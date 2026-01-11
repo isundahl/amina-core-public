@@ -121,9 +121,9 @@ CONTEXT:
     elif tool_name in ["search", "email"]:
         tool_result = ""
         if tool_name == "search":
-             if not reply_text: # Only say filler if we haven't spoken yet
+             if not reply_text:
                 await deps['router'].dispatch("One moment...", mode=source, metadata=metadata)
-             tool_result = deps['web'].search(tool_args.get('query'))
+             tool_result = await deps['web'].search(tool_args.get('query')) # Only say filler if we haven't spoken yet
         elif tool_name == "email":
              if FLAGS["services"]:
                  tool_result = deps['email'].fetch_unread()

@@ -80,7 +80,7 @@ class AsyncScheduler:
             "type": task_type,     # distinguish speech vs action
             "payload": payload or {},
             "repeat": repeat,
-            "created_at": datetime.datetime.utcnow().isoformat() + "Z"
+            "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
         }
 
         self.cache.append(event)

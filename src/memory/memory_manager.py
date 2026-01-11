@@ -82,7 +82,7 @@ class AsyncMemoryManager:
 
     async def add_turn(self, user_id: str, user_text: str, ai_text: str):
         turn = {
-            "timestamp": datetime.datetime.utcnow().isoformat(),
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "user": user_text,
             "ai": ai_text
         }
@@ -124,7 +124,7 @@ class AsyncMemoryManager:
         try:
             data = json.loads(response)
             entry = {
-                "date": datetime.datetime.utcnow().isoformat(),
+                "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 "summary": data.get("narrative", ""), # Narrative goes here
                 "tags": data.get("tags", [])
             }

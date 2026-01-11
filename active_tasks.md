@@ -1,20 +1,20 @@
 # Active Tasks & Roadmap
 
-## 🟢 Current Focus: Ears & Logic
-- [x] Refactor `email_bridge.py` into `src/tools/email_interface.py`.
+## 🟢 Current Focus: System Verification & Polish
+- [x] Refactor `email_interface.py` (IMAP/SMTP).
 - [x] Refactor `memory_manager.py` (Tri-Store: Profile, Journal, Recent).
 - [x] Create `scheduler.py` (Async implementation).
-- [x] Build `router.py` for multi-modal output (Voice/Text/Email).
-- [x] Implement Unit & Integration Tests (`tests/`).
-- [ ] **NEXT:** Implement `src/inputs/microphone.py` (Real-time Whisper + VAD).
-- [ ] **NEXT:** Implement `src/tools/web_search.py` (Currently a stub).
-- [ ] **NEXT:** Run `pytest` and verify system stability.
+- [x] Build `router.py` for multi-modal output.
+- [x] Implement `src/tools/web_search.py` (Threaded DDGS).
+- [x] Implement `src/inputs/microphone.py` (Whisper Large-v3-Turbo).
+- [x] **VERIFICATION:** Achieve 100% Pass Rate on Unit Tests (12/12).
+- [ ] **NEXT:** Live "Voice-to-Action" Test (Run `main_service.py` and speak commands).
+- [ ] **NEXT:** Fine-tune Voice Latency (Optimize VAD thresholds if needed).
 
 ## 🟡 Backlog (Upcoming)
-- [ ] **Vision:** Integrate Gemma-2-27b-Vision for image analysis.
-- [ ] **Smart Home:** Connect to Home Assistant API.
+- [ ] **Vision:** Integrate `Gemma-2-Vision` (or similar) for screen analysis.
+- [ ] **Smart Home:** Connect `homeassistant_api.py`.
 - [ ] **Vector Database:** Migrate Journal search to ChromaDB for semantic recall.
 
 ## 🔴 Known Issues / Bugs
-- `main_service.py`: Ensure `web_search.py` class exists (currently imported but not defined in context).
-- `tts_engine.py`: Needs to be non-blocking (async/threaded) to allow interruption.
+- `webrtcvad` and `dateparser` emit DeprecationWarnings (External libraries). Safe to ignore.
