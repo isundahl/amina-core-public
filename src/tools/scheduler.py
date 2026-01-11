@@ -1,0 +1,142 @@
+import json
+import os
+import asyncio
+import logging
+import datetime
+from dateutil import parser
+from typing import List, Dict, Optional
+
+# Configure logging
+logger = logging.getLogger("Amina.Scheduler")
+
+class AsyncScheduler:
+    def __init__(self):
+        self.data_dir = os.path.join(os.path.dirname(__file__), '../../data')
+        self.schedule_file = os.path.join(self.data_dir, "schedule.json")
+        
+        # Ensure directory exists immediately (sync is fine here at startup)
+        os.makedirs(self.data_dir, exist_ok=True)
+        
+        # Cache the schedule in memory to reduce reads
+        self.cache: List[Dict] = []
+        self._load_cache_sync()
+
+    def _load_cache_sync(self):
+        """Initial synchronous load for startup."""
+        if not os.path.exists(self.schedule_file):
+            self.cache = []
+            return
+        try:
+            with open(self.schedule_file, "r") as f:
+                data = json.load(f)
+                self.cache = data.get("calendar", [])
+        except Exception as e:
+            logger.error(f"Failed to load schedule: {e}")
+            self.cache = []
+
+    async def _save_schedule_async(self):
+        """Offloads the save operation to a thread to prevent blocking the event loop."""
+        loop = asyncio.get_running_loop()
+        data = {"calendar": self.cache}
+        
+        def write_file():
+            with open(self.schedule_file, "w") as f:
+                json.dump(data, f, indent=2)
+                
+        await loop.run_in_executor(None, write_file)
+
+    async def add_task(self, 
+                       subject: str, 
+                       time_str: str, 
+                       task_type: str = "reminder", 
+                       payload: Optional[dict] = None, 
+                       repeat: str = "once") -> str:
+        """
+        Adds a task to the schedule.
+        
+        Args:
+            subject: Human readable description.
+            time_str: ISO format or natural language (e.g. "in 5 minutes").
+            task_type: "reminder" (speak) or "command" (execute tool).
+            payload: Optional args for the command (e.g. {"device": "lights", "state": "off"}).
+            repeat: "once", "daily", or "hourly".
+        """
+        try:
+            # Parse time (Naive objects are assumed to be Local -> converted to UTC)
+            dt = parser.parse(time_str)
+            if dt.tzinfo is None:
+                dt = dt.astimezone() # Assume local system time
+            
+            iso_time = dt.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+            
+        except Exception as e:
+            logger.error(f"Time parsing error: {e}")
+            return f"I could not understand the time '{time_str}'."
+
+        event = {
+            "id": datetime.datetime.now().strftime("%Y%m%d%H%M%S%f"),
+            "subject": subject,
+            "time": iso_time,
+            "type": task_type,     # distinguish speech vs action
+            "payload": payload or {},
+            "repeat": repeat,
+            "created_at": datetime.datetime.utcnow().isoformat() + "Z"
+        }
+
+        self.cache.append(event)
+        await self._save_schedule_async()
+        
+        logger.info(f"Scheduled: {subject} at {iso_time}")
+        return f"Task scheduled: '{subject}' for {iso_time}."
+
+    async def poll(self) -> List[Dict]:
+        """
+        Checks for due tasks. 
+        Returns a list of task objects to be executed by the Main Service.
+        """
+        now = datetime.datetime.utcnow().replace(tzinfo=datetime.timezone.utc)
+        due_tasks = []
+        remaining_tasks = []
+        dirty = False
+
+        for event in self.cache:
+            try:
+                event_time = parser.parse(event["time"])
+                
+                # Check if time has passed
+                if event_time <= now:
+                    due_tasks.append(event)
+                    dirty = True
+                    
+                    # Handle Recurrence
+                    if event.get("repeat") == "daily":
+                        next_time = event_time + datetime.timedelta(days=1)
+                        event["time"] = next_time.isoformat().replace("+00:00", "Z")
+                        remaining_tasks.append(event)
+                    elif event.get("repeat") == "hourly":
+                        next_time = event_time + datetime.timedelta(hours=1)
+                        event["time"] = next_time.isoformat().replace("+00:00", "Z")
+                        remaining_tasks.append(event)
+                    # "once" events are simply dropped from remaining_tasks
+                else:
+                    remaining_tasks.append(event)
+            except Exception as e:
+                logger.error(f"Corrupt event found and removed: {e}")
+                dirty = True
+
+        if dirty:
+            self.cache = remaining_tasks
+            await self._save_schedule_async()
+
+        return due_tasks
+
+    def get_upcoming_summary(self, limit=3) -> str:
+        """Sync method for the LLM to 'see' the calendar context."""
+        if not self.cache:
+            return "No upcoming events."
+        
+        # Sort by time
+        sorted_events = sorted(self.cache, key=lambda x: x["time"])
+        upcoming = sorted_events[:limit]
+        
+        return "\n".join([f"- [{e['type'].upper()}] {e['time']}: {e['subject']}" for e in upcoming])

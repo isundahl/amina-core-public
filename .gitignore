@@ -1,0 +1,22 @@
+# === Security (CRITICAL) ===
+.env
+.env.local
+config.py
+
+# === Personal Data (CRITICAL) ===
+# Never upload Amina's memories or schedule
+data/
+logs/
+*.log
+ModelFile
+
+# === Python & OS Clutter ===
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+env/
+.vscode/
+.idea/
+.DS_Store

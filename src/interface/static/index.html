@@ -1,0 +1,102 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Amina Cards</title>
+  <style>
+    body { font-family: -apple-system, Segoe UI, Arial; margin: 16px; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    h2 { margin: 0 0 8px 0; font-size: 18px; }
+    ul { margin: 0; padding-left: 18px; }
+    .row { display:flex; gap:10px; margin-top: 10px; flex-wrap: wrap; }
+    button, select, input[type="range"] { padding: 10px 12px; border-radius: 10px; border: 1px solid #ccc; background: white; }
+    .label { font-size: 13px; color: #444; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Controls</h2>
+    <div class="row">
+      <button id="enabledBtn" onclick="toggleEnabled()">Enabled: ?</button>
+
+      <select id="micSource" onchange="setMicSource()">
+        <option value="pc">Mic: PC</option>
+        <option value="phone">Mic: Phone (soon)</option>
+      </select>
+    </div>
+
+    <div class="label">Talkative</div>
+    <input id="talkative" type="range" min="0" max="1" step="0.05" value="0.45" oninput="setTalkative()" />
+    <div class="label" id="talkativeVal">0.45</div>
+  </div>
+
+  <div class="card">
+    <h2 id="title">Connected</h2>
+    <ul id="bullets"></ul>
+    <div class="row">
+      <button onclick="sendFeedback('up')">👍 Useful</button>
+      <button onclick="sendFeedback('down')">👎 Too chatty</button>
+    </div>
+  </div>
+
+<script>
+  let enabled = true;
+
+  async function refreshState() {
+    const r = await fetch("/api/state");
+    const s = await r.json();
+    enabled = !!s.enabled;
+    document.getElementById("enabledBtn").textContent = `Enabled: ${enabled ? "YES" : "NO"}`;
+    document.getElementById("micSource").value = s.mic_source || "pc";
+    document.getElementById("talkative").value = s.talkative ?? 0.45;
+    document.getElementById("talkativeVal").textContent = (s.talkative ?? 0.45).toFixed(2);
+  }
+
+  async function postState(patch) {
+    await fetch("/api/state", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(patch),
+    });
+    await refreshState();
+  }
+
+  async function toggleEnabled() {
+    await postState({enabled: !enabled});
+  }
+
+  async function setMicSource() {
+    const v = document.getElementById("micSource").value;
+    await postState({mic_source: v});
+  }
+
+  async function setTalkative() {
+    const v = parseFloat(document.getElementById("talkative").value);
+    document.getElementById("talkativeVal").textContent = v.toFixed(2);
+    // Don't spam server too hard; small debounce
+    clearTimeout(window._tmo);
+    window._tmo = setTimeout(() => postState({talkative: v}), 150);
+  }
+
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (evt) => {
+    const data = JSON.parse(evt.data);
+    document.getElementById("title").textContent = data.title || "Info";
+    const ul = document.getElementById("bullets");
+    ul.innerHTML = "";
+    (data.bullets || []).forEach(b => {
+      const li = document.createElement("li");
+      li.textContent = b;
+      ul.appendChild(li);
+    });
+  };
+
+  function sendFeedback(kind) {
+    try { ws.send(JSON.stringify({type:"feedback", kind, ts: Date.now()})); } catch(e) {}
+  }
+
+  refreshState();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Core Logic
+aiohttp
+python-dotenv
+pydantic
+numpy
+
+# Server & Async
+fastapi
+uvicorn[standard]
+websockets
+duckduckgo-search
+
+# Audio & Speech
+sounddevice
+soundfile
+webrtcvad
+faster-whisper
+coqui-tts
+torch
+python-dateutil
+
+# Testing
+pytest
+pytest-asyncio
