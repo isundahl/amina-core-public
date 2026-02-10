@@ -1,0 +1,77 @@
+# Amina Core
+
+> Local, multi-modal, asynchronous AI assistant ("Jarvis-class")
+
+## Tech Stack
+- **Language:** Python 3.13 (Asyncio-heavy)
+- **Server:** FastAPI + Uvicorn (Port 8000)
+- **Inference (Brain):** llama-cpp-python with local GGUF models (data/), also Ollama (Port 11434)
+- **Speech-to-Text:** faster-whisper with Silero VAD
+- **Text-to-Speech:** Qwen3-TTS 0.6B CustomVoice via `qwen_tts` package (Qwen3TTSModel)
+- **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
+- **PyTorch:** Nightly 2.11+cu130 (required for RTX 5090 CUDA support)
+- **Music:** yt-dlp + ffmpeg + pygame
+- **OS:** Windows 11
+
+## Key Directories
+- `.claude/commands/` - Claude Code custom commands
+- `data/` - GGUF models, user profiles, memory stores
+- `scripts/` - Debug/test utilities, old kokoro scripts
+- `src/brain/` - LLM client, orchestrator, service manager, hw monitor
+- `src/inputs/` - microphone.py (Silero VAD + faster-whisper)
+- `src/outputs/` - tts_engine.py (Qwen3-TTS), router.py
+- `src/interface/` - FastAPI server, static web UI, state management
+- `src/memory/` - memory_manager.py (Tri-Store: short-term, episodic, semantic)
+- `src/tools/` - scheduler, music, email, web search, vision, atmosphere, comfyui
+- `src/main_service.py` - The orchestrator / entry point
+- `tests/` - Test suite
+- `venv/` - Python 3.13 virtual environment
+
+## Architecture
+- Non-blocking event loop: main_service.py runs an async brain cycle, never blocks
+- Fast Pass: LLM returns JSON with tool + reply; reply spoken immediately while tool runs in background
+- Tri-Store Memory: Short-term (RAM ring buffer), Episodic (journal summaries), Semantic (profile facts)
+- Output Router: Dispatches to TTS (voice), WebSocket (UI cards), or Email based on context
+
+## TTS Configuration (IMPORTANT)
+- Model: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice loaded via qwen_tts.Qwen3TTSModel
+- NOT using AutoModelForCausalLM (architecture not registered in transformers)
+- NOT using flash_attention_2 (unavailable on Windows with nightly torch)
+- Current config: dtype=torch.bfloat16, attn_implementation=sdpa, device_map=auto
+- Speaker: serena
+- Known issue: 2-4s generation latency per sentence (autoregressive limitation, affects all users)
+- Watch items: vLLM-Omni online serving, flash-attn sm_120 Windows wheels
+
+## Dependency Warnings
+- qwen-tts 0.1.1 requires transformers==4.57.3 - do NOT upgrade transformers
+- torch, torchvision, torchaudio must all be nightly cu130 for RTX 5090
+- numpy must be less than 2.4 (numba compatibility)
+- requirements.txt is OUTDATED and needs updating
+
+## Testing (MANDATORY)
+Every session that modifies code MUST end by running the test suite:
+```
+python -m pytest tests/ -m "not live" -v --tb=short
+```
+- If tests fail because of YOUR changes, fix them before committing
+- If tests fail due to a pre-existing issue, document it in your commit message
+- Include the final pass/fail summary in your commit message or review report
+- NEVER commit code that breaks previously-passing tests
+- Live tests (camera, YouTube, LLM) are skipped by default. Only run with AMINA_LIVE_TESTS=1
+
+## Environment
+- Virtual environment: `venv\Scripts\activate.bat` (Windows) or use `venv\Scripts\python.exe` directly
+- All commands below assume the venv is active or use the venv python explicitly
+
+## Common Commands
+- .\run.bat to start Amina
+- pip list --outdated to check for updates
+- python -c "import torch; print(torch.cuda.is_available())" to verify CUDA
+- python -m pytest tests/ -m "not live" -v --tb=short to run test suite
+- python -m pytest tests/test_smoke.py -v to run quick acceptance test
+
+## Things NOT to Touch
+- .env contains email credentials and API keys
+- data/*.json are live user memory/profile data
+- user_registry.json is auth/security config
+- Do not upgrade transformers, torch, or numpy without checking compatibility notes above
