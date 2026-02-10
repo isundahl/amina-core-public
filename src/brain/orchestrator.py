@@ -118,7 +118,7 @@ def sanitize_json(raw_str: str) -> str:
         clean = re.sub(r'```json|```', '', clean).strip()
         clean = re.sub(r',\s*([}\]])', r'\1', clean)
         return clean
-    except:
+    except Exception:
         return raw_str
 
 async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict):

@@ -21,7 +21,7 @@ class MicrophoneListener:
         self.frame_len = int(sample_rate * frame_ms / 1000)
         
         # --- NEW: Silero VAD (Neural Net) ---
-        print("👂 Loading Silero VAD...")
+        logger.info("Loading Silero VAD...")
         # Load from Torch Hub (caches locally automatically)
         self.vad_model, _ = torch.hub.load(
             repo_or_dir='snakers4/silero-vad',
@@ -44,7 +44,7 @@ class MicrophoneListener:
         self.transcription_queue = queue.Queue()
         self.final_text_queue = queue.Queue()
         
-        print(f"👂 Loading Whisper Model on RTX 5090...")
+        logger.info("Loading Whisper model on GPU...")
         self.model = WhisperModel(model_name, device="cuda", compute_type="float16")
 
         self.worker = threading.Thread(target=self._transcription_worker, daemon=True)
@@ -58,7 +58,7 @@ class MicrophoneListener:
             try:
                 text = self._transcribe_pcm16(audio_bytes)
                 if text:
-                    print(f"⚡ [Local Mic] {text}")
+                    logger.info(f"[Local Mic] {text}")
                     self.final_text_queue.put(text)
             except Exception as e:
                 logger.error(f"Transcription error: {e}")
@@ -70,7 +70,7 @@ class MicrophoneListener:
                 text = " ".join(s.text.strip() for s in segments).strip()
                 return text
             except Exception as e:
-                print(f"❌ Web Audio Error: {e}")
+                logger.error(f"Web audio error: {e}")
                 return ""
 
     def _transcribe_pcm16(self, pcm16_bytes: bytes) -> str:
@@ -99,7 +99,7 @@ class MicrophoneListener:
         min_speech_frames = max(1, int(min_speech_ms / self.frame_ms))
         end_silence_frames = max(1, int(end_silence_ms / self.frame_ms))
 
-        print("🎤 Mic Active. Listening with Silero VAD...")
+        logger.info("Mic active. Listening with Silero VAD...")
         
         with sd.InputStream(channels=1, samplerate=self.sample_rate, callback=self._callback, blocksize=self.frame_len):
             while self.running:

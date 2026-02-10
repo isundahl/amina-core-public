@@ -26,7 +26,7 @@ class ServiceManager:
         
         try:
             self.docker_client = docker.from_env()
-        except:
+        except Exception:
             logger.warning("Docker not available. Voice server control will fail.")
             self.docker_client = None
 
@@ -194,7 +194,8 @@ class ServiceManager:
                         # Ideally, use an event bus, but for now we can rely on main pulling it
                         # OR simply inject a message into the router directly
                         await self.router.dispatch(f"Reminder: {task['subject']}", mode="voice")
-            except: pass
+            except Exception as e:
+                logger.error(f"Scheduler heartbeat error: {e}")
             await asyncio.sleep(5)
 
     async def email_heartbeat(self):
@@ -208,7 +209,8 @@ class ServiceManager:
                         # Direct notification to avoiding circular import of execute_brain_cycle
                         notify = f"New Email from {e['from']}: {e['subject']}"
                         await self.router.dispatch(notify, mode="voice")
-            except: pass
+            except Exception as e:
+                logger.error(f"Email heartbeat error: {e}")
             await asyncio.sleep(random.randint(180, 420))
             
     async def update_access_codes(self, requester: str, target_user: str, new_codes: list):
@@ -262,8 +264,7 @@ class ServiceManager:
         logger.info("⏳ Waiting for Voice Model to load...")
         while time.time() - start_time < timeout:
             try:
-                # We use sync requests here, but wrap in asyncio.to_thread if you want non-blocking
-                response = requests.get(url)
+                response = await asyncio.to_thread(requests.get, url)
                 if response.status_code == 200:
                     return
             except requests.exceptions.ConnectionError:

@@ -5,9 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from typing import Set
 import json
+import logging
 import os
 import sys
 import asyncio
+
+logger = logging.getLogger("Amina.Server")
 
 # Ensure we can import state.py from the same directory
 sys.path.append(os.path.dirname(__file__))
@@ -109,7 +112,7 @@ async def ws_endpoint(ws: WebSocket):
                 pass
 
     except Exception as e:
-        print(f"WS Error: {e}")
+        logger.error(f"WebSocket error: {e}")
     finally:
         clients.discard(ws)
 
@@ -121,7 +124,7 @@ async def push_card(title: str, bullets: list[str]):
     dead = []
     for c in list(clients):
         try: await c.send_json(payload)
-        except: dead.append(c)
+        except Exception: dead.append(c)
     for c in dead: clients.discard(c)
 
 async def push_chat_event(text: str):
@@ -129,21 +132,21 @@ async def push_chat_event(text: str):
     dead = []
     for c in list(clients):
         try: await c.send_json(payload)
-        except: dead.append(c)
+        except Exception: dead.append(c)
     for c in dead: clients.discard(c)
         
 async def push_audio_chunk(audio_bytes: bytes):
     dead = []
     for c in list(clients):
         try: await c.send_bytes(audio_bytes)
-        except: dead.append(c)
+        except Exception: dead.append(c)
     for c in dead: clients.discard(c)
         
 async def broadcast_event(payload: dict):
     dead = []
     for c in list(clients):
         try: await c.send_json(payload)
-        except: dead.append(c)
+        except Exception: dead.append(c)
     for c in dead: clients.discard(c)
 
 # --- COMMAND API ---

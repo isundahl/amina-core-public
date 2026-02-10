@@ -104,7 +104,7 @@ class VisionSystem:
         
         # We start a fresh, focused chat for this specific cognitive task
         messages = [{"role": "system", "content": synthesis_prompt}]
-        final_answer = await brain.chat(messages)
+        final_answer = await brain.chat_text(messages)
 
         # Sanitize (just in case)
         if "{" in final_answer: 

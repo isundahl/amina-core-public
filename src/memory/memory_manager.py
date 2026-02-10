@@ -86,7 +86,7 @@ class AsyncMemoryManager:
             clean = re.sub(r'```json|```', '', raw_str).strip()
             clean = re.sub(r',\s*([}\]])', r'\1', clean)
             return clean
-        except:
+        except Exception:
             return raw_str
 
     async def _save_async(self):
@@ -157,7 +157,7 @@ class AsyncMemoryManager:
             try:
                 ts = datetime.datetime.fromisoformat(turn['timestamp'])
                 time_tag = ts.astimezone().strftime("%H:%M")
-            except: time_tag = "Unknown"
+            except (ValueError, TypeError): time_tag = "Unknown"
             recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
 
         # --- 4. JOURNAL SEARCH ---
@@ -195,9 +195,14 @@ class AsyncMemoryManager:
         if not os.path.exists(path): return "(Empty)"
         try:
             loop = asyncio.get_running_loop()
-            data = await loop.run_in_executor(None, lambda: json.load(open(path, 'r')))
+            def _read_profile():
+                with open(path, 'r') as f:
+                    return json.load(f)
+            data = await loop.run_in_executor(None, _read_profile)
             return "\n".join([f"- {k}: {v}" for k, v in data.items()])
-        except: return "(Error loading profile)"
+        except Exception as e:
+            logger.error(f"Error loading profile: {e}")
+            return "(Error loading profile)"
 
     async def add_turn(self, user_id: str, user_text: str, ai_text: str):
         turn = {
@@ -316,6 +321,7 @@ class AsyncMemoryManager:
                 self.profile.update(valid)
                 logger.info(f"📝 Profile Update: {valid}")
                 await self._save_async()
-        except: pass
+        except Exception as e:
+            logger.debug(f"Fact extraction failed: {e}")
 
     async def _get_embedding(self, text): return None
