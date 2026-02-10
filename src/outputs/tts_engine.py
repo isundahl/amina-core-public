@@ -5,108 +5,134 @@ import numpy as np
 import queue
 import threading
 
-# === CRITICAL: This registers the 'qwen3_tts' architecture ===
-import qwen_tts 
-# ============================================================
-
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from qwen_tts import Qwen3TTSModel
 
 logger = logging.getLogger(__name__)
+
 
 class TTSEngine:
     def __init__(self):
         print("🔊 Initializing Qwen3-TTS (Local Native)...")
-        
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+
         self.model_id = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
-        self.sample_rate = 24000 
-        
-        # 1. Load Model & Tokenizer
+        self.speaker = "serena"
+
+        # 1. Load Model with SDPA and bfloat16
         try:
-            # We trust remote code AND import the library
-            self.tokenizer = AutoTokenizer.from_pretrained(
+            self.model = Qwen3TTSModel.from_pretrained(
                 self.model_id,
-                trust_remote_code=True
+                device_map="auto",
+                dtype=torch.bfloat16,
+                attn_implementation="sdpa",
             )
-            self.model = AutoModelForCausalLM.from_pretrained(
-                self.model_id, 
-                device_map="auto", 
-                torch_dtype=torch.float16,
-                trust_remote_code=True
-            ).eval()
-            
-            print(f"✅ Model Loaded on {self.device.upper()}")
+            self.sample_rate = None  # Set on first generation
+
+            print(f"✅ Model Loaded (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
         except Exception as e:
             logger.critical(f"❌ Model Load Failed: {e}")
             raise e
 
-        # 2. Configure Voice
-        self.speaker_id = 0 
-        if hasattr(self.model.config, "speaker_map"):
-            self.speaker_id = self.model.config.speaker_map.get("Vivian", 0)
-
-        # 3. Audio & Threading
+        # 2. Audio & Threading
         self.audio_queue = queue.Queue()
         self.text_queue = queue.Queue()
         self.stop_signal = False
-        
-        # 4. Start Workers
+        self._is_generating = False
+
+        # 3. Start Workers
         threading.Thread(target=self._playback_worker, daemon=True).start()
         threading.Thread(target=self._generation_worker, daemon=True).start()
-        
-        # 5. Warmup
+
+        # 4. Warmup
         self.speak_stream("System online.")
+
+    @property
+    def is_playing(self):
+        return self._is_generating or not self.audio_queue.empty()
 
     def speak_stream(self, text):
         if text and text.strip():
             self.text_queue.put(text)
 
-    def _generate(self, text):
-        if not text: return
-        try:
-            inputs = self.tokenizer(
-                text, 
-                return_tensors="pt", 
-                speaker_id=self.speaker_id
-            ).to(self.device)
+    def flush(self):
+        """Clear all pending text and audio."""
+        while not self.text_queue.empty():
+            try:
+                self.text_queue.get_nowait()
+            except queue.Empty:
+                break
+        while not self.audio_queue.empty():
+            try:
+                self.audio_queue.get_nowait()
+            except queue.Empty:
+                break
 
-            with torch.no_grad():
-                output = self.model.generate(
-                    **inputs,
-                    max_new_tokens=1024,
-                    do_sample=True,
-                    top_p=0.8,
-                    temperature=0.7
-                )
-            
-            # The qwen_tts library patches decode_audio onto the model
-            if hasattr(self.model, "decode_audio"):
-                audio_values = self.model.decode_audio(output)
-                audio_numpy = audio_values.cpu().numpy().squeeze().astype(np.float32)
+    def _generate(self, text):
+        if not text:
+            return
+        self._is_generating = True
+        try:
+            wavs, sample_rate = self.model.generate_custom_voice(
+                text=text,
+                speaker=self.speaker,
+                non_streaming_mode=False,
+                do_sample=True,
+                top_p=0.8,
+                temperature=0.7,
+            )
+
+            if self.sample_rate is None:
+                self.sample_rate = sample_rate
+
+            for wav in wavs:
+                audio_numpy = wav.squeeze().astype(np.float32)
                 self.audio_queue.put(audio_numpy)
-            else:
-                logger.error("Model missing decode_audio. Did qwen_tts import fail?")
 
         except Exception as e:
             logger.error(f"Generation Error: {e}")
+        finally:
+            self._is_generating = False
 
     def _generation_worker(self):
         while not self.stop_signal:
             text = self.text_queue.get()
-            if text is None: break 
+            if text is None:
+                break
             self._generate(text)
 
     def _playback_worker(self):
-        stream = sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype='float32')
-        stream.start()
+        # Wait for first audio to know the sample rate
+        while self.sample_rate is None and not self.stop_signal:
+            try:
+                data = self.audio_queue.get(timeout=0.5)
+                if data is None:
+                    return
+                stream = sd.OutputStream(
+                    samplerate=self.sample_rate, channels=1, dtype="float32"
+                )
+                stream.start()
+                stream.write(data)
+                break
+            except queue.Empty:
+                continue
+        else:
+            if self.stop_signal:
+                return
+            stream = sd.OutputStream(
+                samplerate=self.sample_rate, channels=1, dtype="float32"
+            )
+            stream.start()
+
+        # Main playback loop
         while not self.stop_signal:
             try:
                 data = self.audio_queue.get(timeout=0.5)
-                if data is None: break
+                if data is None:
+                    break
                 stream.write(data)
             except queue.Empty:
                 continue
-            except Exception: pass
+            except Exception as e:
+                logger.warning(f"Playback error: {e}")
         stream.stop()
         stream.close()
 
