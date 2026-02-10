@@ -94,7 +94,7 @@ class AsyncScheduler:
         Checks for due tasks. 
         Returns a list of task objects to be executed by the Main Service.
         """
-        now = datetime.datetime.utcnow().replace(tzinfo=datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.timezone.utc)
         due_tasks = []
         remaining_tasks = []
         dirty = False

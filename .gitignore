@@ -20,3 +20,8 @@ env/
 .vscode/
 .idea/
 .DS_Store
+*.exe
+*.onnx
+*.whl
+*.dll
+src/tools/comfyui/

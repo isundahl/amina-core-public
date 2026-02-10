@@ -1,49 +1,116 @@
-import io
-import os
-import torch
+import logging
 import sounddevice as sd
-import soundfile as sf
-from TTS.api import TTS
+import torch
+import numpy as np
+import queue
+import threading
+
+# === CRITICAL: This registers the 'qwen3_tts' architecture ===
+import qwen_tts 
+# ============================================================
+
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+logger = logging.getLogger(__name__)
 
 class TTSEngine:
     def __init__(self):
-        print("🔊 Initializing Neural Voice (Coqui TTS)...")
-        # Check for CUDA
+        print("🔊 Initializing Qwen3-TTS (Local Native)...")
+        
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model_id = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+        self.sample_rate = 24000 
         
-        # Load model once
-        self.tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(self.device)
-        
-        # Path to reference audio
-        self.ref_path = os.path.join(os.path.dirname(__file__), '../../data/amina_reference_merged.wav')
-        
-        if not os.path.exists(self.ref_path):
-            print(f"⚠️ Warning: Voice reference file not found at {self.ref_path}. using default.")
-            self.ref_path = None # Logic to handle no reference if needed
-
-    def speak(self, text):
-        """Synthesizes speech and plays it immediately."""
-        if not text:
-            return
-
-        # Don't speak technical output (simple heuristic)
-        if text.strip().startswith("{") or "Error:" in text:
-            return
-
+        # 1. Load Model & Tokenizer
         try:
-            buffer = io.BytesIO()
-            self.tts.tts_to_file(
-                text=text,
-                file_path=buffer,
-                speaker_wav=self.ref_path if self.ref_path else None,
-                language="en",
-                temperature=0.5,
-                speed=0.95, # Slightly faster for conversational flow
-                enable_text_splitting=True
+            # We trust remote code AND import the library
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                self.model_id,
+                trust_remote_code=True
             )
-            buffer.seek(0)
-            data, fs = sf.read(buffer)
-            sd.play(data, fs)
-            sd.wait() # Blocking for now, can be made async later
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.model_id, 
+                device_map="auto", 
+                torch_dtype=torch.float16,
+                trust_remote_code=True
+            ).eval()
+            
+            print(f"✅ Model Loaded on {self.device.upper()}")
         except Exception as e:
-            print(f"❌ TTS Error: {e}")
+            logger.critical(f"❌ Model Load Failed: {e}")
+            raise e
+
+        # 2. Configure Voice
+        self.speaker_id = 0 
+        if hasattr(self.model.config, "speaker_map"):
+            self.speaker_id = self.model.config.speaker_map.get("Vivian", 0)
+
+        # 3. Audio & Threading
+        self.audio_queue = queue.Queue()
+        self.text_queue = queue.Queue()
+        self.stop_signal = False
+        
+        # 4. Start Workers
+        threading.Thread(target=self._playback_worker, daemon=True).start()
+        threading.Thread(target=self._generation_worker, daemon=True).start()
+        
+        # 5. Warmup
+        self.speak_stream("System online.")
+
+    def speak_stream(self, text):
+        if text and text.strip():
+            self.text_queue.put(text)
+
+    def _generate(self, text):
+        if not text: return
+        try:
+            inputs = self.tokenizer(
+                text, 
+                return_tensors="pt", 
+                speaker_id=self.speaker_id
+            ).to(self.device)
+
+            with torch.no_grad():
+                output = self.model.generate(
+                    **inputs,
+                    max_new_tokens=1024,
+                    do_sample=True,
+                    top_p=0.8,
+                    temperature=0.7
+                )
+            
+            # The qwen_tts library patches decode_audio onto the model
+            if hasattr(self.model, "decode_audio"):
+                audio_values = self.model.decode_audio(output)
+                audio_numpy = audio_values.cpu().numpy().squeeze().astype(np.float32)
+                self.audio_queue.put(audio_numpy)
+            else:
+                logger.error("Model missing decode_audio. Did qwen_tts import fail?")
+
+        except Exception as e:
+            logger.error(f"Generation Error: {e}")
+
+    def _generation_worker(self):
+        while not self.stop_signal:
+            text = self.text_queue.get()
+            if text is None: break 
+            self._generate(text)
+
+    def _playback_worker(self):
+        stream = sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype='float32')
+        stream.start()
+        while not self.stop_signal:
+            try:
+                data = self.audio_queue.get(timeout=0.5)
+                if data is None: break
+                stream.write(data)
+            except queue.Empty:
+                continue
+            except Exception: pass
+        stream.stop()
+        stream.close()
+
+    def shutdown(self):
+        self.stop_signal = True
+        self.text_queue.put(None)
+        self.audio_queue.put(None)

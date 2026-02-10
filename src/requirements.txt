@@ -1,24 +1,33 @@
-# Core Logic
+# === Core & Server ===
 aiohttp
 python-dotenv
 pydantic
 numpy
-
-# Server & Async
 fastapi
 uvicorn[standard]
 websockets
-duckduckgo-search
+psutil
+requests
 
-# Audio & Speech
+# === AI Brain (MANUAL INSTALL ONLY) ===
+# Do NOT uncomment the line below. It is already installed manually.
+# llama-cpp-python
+
+# === AI Ears (Speech-to-Text) ===
+faster-whisper
+
+# === AI Voice (Safe ONNX Version) ===
+kokoro-onnx
 sounddevice
 soundfile
-webrtcvad
-faster-whisper
-coqui-tts
-torch
-python-dateutil
 
-# Testing
+# === Tools ===
+openai
+duckduckgo-search
+Pillow
+yt-dlp
+pygame
+
+# === Testing ===
 pytest
 pytest-asyncio

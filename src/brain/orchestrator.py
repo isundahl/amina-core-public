@@ -1,0 +1,226 @@
+import json
+import logging
+import asyncio
+import re
+
+# Direct import for PC lighting control
+from src.tools.atmosphere import manager as atmosphere
+import src.tools.comfyui.comfy_manager as comfy_manager
+
+logger = logging.getLogger("Amina.ToolProcessor")
+
+# === 1. BASE INSTRUCTIONS ===
+BASE_SYSTEM_PROMPT = """
+Analyze the user input and the AI's reply. Use the context to determine what tool to use, if any.
+
+### RESPONSE FORMAT
+You must output VALID JSON ONLY. No preamble. No markdown.
+Structure: {
+  "tool": "name",
+  "args": {key: value},
+  "mood": "string"
+}
+# Valid moods: "neutral", "happy", "sad", "angry", "annoyed", "curious", "smug", "thinking", "affectionate", "excited".
+
+### AVAILABLE TOOLS
+"""
+
+# === 2. DYNAMIC TOOL TEMPLATES ===
+# Each tool has a 'check' (dependency key) and a 'prompt' (instructions).
+# If 'check' is None, it is considered always available.
+TOOL_REGISTRY = {
+    "schedule": {
+        "check": "scheduler",
+        "prompt": """- "schedule": Use for reminders, calendar, or time-specific tasks.
+   args: "time" (relative or specific), "subject" (what to do).
+   Example: {"tool": "schedule", "args": {"time": "tomorrow 9am", "subject": "Dentist"}}"""
+    },
+    "email": {
+        "check": "email",
+        "prompt": """- "email": Use to read inbox or draft messages.
+   args: "action" ("read" or "send"), "recipient", "subject", "body"."""
+    },
+    "search": {
+        "check": "web",
+        "prompt": """- "search": Use ONLY for real-time info (weather, news, facts).
+   args: "query" (concise search term). Do NOT use for general knowledge."""
+    },
+    "music": {
+        "check": "music",
+        "prompt": """- "music": Control audio playback.
+   args: "action" (play/radio/shuffle/stop/next), "song", "description".
+   Example: {"tool": "music", "args": {"action": "play", "song": "Strobe"}}"""
+    },
+"composer": {
+        "check": "composer",
+        "prompt": """- "composer": GENERATE NEW AUDIO/SONGS.
+   args: "prompt" (style description), "use_menu" (boolean).
+   RULE: Set "use_menu": true if the user references a specific Artist, Song, or "Like [Song]".
+   RULE: Set "use_menu": false for generic requests like "make a beat"."""
+    },
+    "vision": {
+        "check": "vision",
+        "prompt": """- "vision": Look at the webcam.
+   args: "query" (e.g., "What am I holding?")."""
+    },
+    "atmosphere": {
+        "check": None, # Always available via imports
+        "prompt": """- "atmosphere": Control room lighting.
+   args: "description" (e.g. "Sunset", "Forest")."""
+    },
+    "security": {
+        "check": "service_manager",
+        "prompt": """- "security": Update user login/access codes.
+   args: "target_user", "new_codes" (List)."""
+    }
+}
+
+# === 3. THE REJECTION/OFFLINE TEMPLATE ===
+# This is appended if a tool is missing.
+OFFLINE_TEMPLATE = """- "{name}" (STATUS: OFFLINE): 
+   The {name} service is currently NOT running.
+   If the user intent clearly requires this tool, you MUST output:
+   {{"tool": "system_error", "args": {{"msg": "The {name} system is offline. Please say 'Launch {name}' to enable it."}}}}
+"""
+
+FALLBACK_PROMPT = """
+- "none": Use for general conversation or if NO tool matches.
+   Example: {"tool": "none", "args": {}}
+"""
+
+def build_dynamic_prompt(deps: dict) -> str:
+    """Constructs the system prompt based on currently active services."""
+    prompt = BASE_SYSTEM_PROMPT
+    
+    for name, config in TOOL_REGISTRY.items():
+        key = config['check']
+        
+        # Check if the required dependency is in the 'deps' dictionary
+        if key is None or key in deps:
+            prompt += f"\n{config['prompt']}\n"
+        else:
+            # Inject the OFFLINE instruction
+            prompt += f"\n{OFFLINE_TEMPLATE.format(name=name)}\n"
+            
+    prompt += FALLBACK_PROMPT
+    return prompt
+
+def sanitize_json(raw_str: str) -> str:
+    """Aggressively cleans LLM output to extract valid JSON."""
+    try:
+        start = raw_str.find('{')
+        end = raw_str.rfind('}')
+        if start != -1 and end != -1:
+            clean = raw_str[start:end+1]
+        else:
+            clean = raw_str
+        clean = clean.replace('\n', ' ') 
+        clean = re.sub(r'```json|```', '', clean).strip()
+        clean = re.sub(r',\s*([}\]])', r'\1', clean)
+        return clean
+    except:
+        return raw_str
+
+async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict):
+    # 1. GENERATE DYNAMIC PROMPT
+    # We build the prompt fresh every time to catch hot-reloaded services
+    dynamic_system_prompt = build_dynamic_prompt(deps)
+    
+    logger.info(f"🛠️ Orchestrator Engaged.\n   ► Trigger Reply: '{raw_reply}'")
+    clean_reply_for_planner = raw_reply.replace("[TOOL]", "").strip()
+
+    planner_messages = [
+        {"role": "system", "content": dynamic_system_prompt},
+        {"role": "user", "content": f"User: {user_input}\nAmina: {clean_reply_for_planner}"}
+    ]
+    
+    # 2. GENERATE & SANITIZE
+    raw_str = await deps['brain'].chat_text(planner_messages)
+    logger.info(f"👻 RAW TOOL OUTPUT:\n{raw_str}")
+    clean_str = sanitize_json(raw_str)
+    
+    try:
+        plan = json.loads(clean_str)
+    except json.JSONDecodeError as e:
+        logger.error(f"❌ JSON Error: {e}")
+        return
+
+    tool_name = plan.get("tool", "none")
+    tool_args = plan.get("args", {})
+    current_mood = plan.get("mood", "neutral")
+    
+    if tool_name == "none":
+        logger.info("🛑 Rejection Path taken.")
+        return
+
+    # 3. EXECUTE TOOLS
+    logger.info(f"⚙️ EXECUTING: {tool_name} | Args: {tool_args}")
+    tool_result = None 
+
+    # --- MOOD LIGHTING ---
+    if current_mood:
+        logger.info(f"🎨 PC Mood Update: {current_mood}")
+        asyncio.create_task(asyncio.to_thread(atmosphere.update_pc_emotion, current_mood))
+
+    # --- ERROR HANDLING (OFFLINE TOOLS) ---
+    if tool_name == "system_error":
+        # The prompt logic caught an offline tool request
+        tool_result = tool_args.get("msg", "That service is currently offline.")
+
+    # --- TOOL SWITCH ---
+    elif tool_name == "music":
+        await deps['music'].process_request(args=tool_args, brain=deps['brain'], web=deps['web'], router=deps['router'], source=source, raw_input=user_input)
+        
+    elif tool_name == "security":
+        target = tool_args.get("target_user")
+        codes = tool_args.get("new_codes")
+        requester = deps.get("current_user_id", "Guest") 
+        if deps.get('service_manager'):
+            success = await deps['service_manager'].update_access_codes(requester, target, codes)
+            tool_result = "Security update successful." if success else "Security update failed."
+        else:
+            tool_result = "Service Manager not active."
+    
+    elif tool_name == "search":
+        tool_result = await deps['web'].search(tool_args.get('query'))
+        
+    elif tool_name == "composer":
+        # Extract the menu flag from the LLM's plan
+        force_menu = tool_args.get("use_menu", False)
+        
+        full_context = f"User Request: {user_input}\nAmina's Intent: {clean_reply_for_planner}"
+        
+        # Pass the flag to the manager
+        result = await comfy_manager.compose_and_play(full_context, deps, source, force_menu=force_menu)
+        tool_result = result
+        
+    elif tool_name == "schedule":
+        tool_result = await deps['scheduler'].add_task(tool_args.get('subject'), tool_args.get('time'))
+
+    elif tool_name == "atmosphere":
+        description = tool_args.get("description", "neutral")
+        await atmosphere.generate_room_scene(description, deps['brain'])
+
+    elif tool_name == "vision":
+        # Double check existence just in case prompt was stale (race condition)
+        if 'vision' in deps:
+            tool_result = await deps['vision'].analyze(tool_args.get('query'))
+        else:
+            tool_result = "Error: Vision system went offline unexpectedly."
+
+    # 4. SUMMARIZE
+    if tool_result:
+        # LOGGING ONLY FOR COMPOSER (Avoid double-talk)
+        if tool_name == "composer":
+            asyncio.create_task(deps['memory'].add_turn("System", f"Action: {tool_name}", tool_result))
+            return 
+
+        # For everything else, generate a verbal summary
+        summary_messages = [
+            {"role": "system", "content": "You are Amina. Summarize this data for the user in 1 sentence. If it is an error, state it clearly."},
+            {"role": "user", "content": f"Data: {tool_result}"}
+        ]
+        final_summary = await deps['brain'].chat_text(summary_messages)
+        
+        await deps['router'].dispatch(final_summary, mode=source)
+        asyncio.create_task(deps['memory'].add_turn("System", f"Action: {tool_name}", final_summary))

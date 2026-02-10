@@ -1,28 +1,64 @@
 import asyncio
 import sys
 import os
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
 import logging
 import json
 import aiohttp
 import argparse
+import time
+import psutil 
+import random
+import signal
+import requests
+import threading
+import re
+import importlib
+from openai import AsyncOpenAI
+from fastapi import Request
 
 # Path setup
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+from src.brain.llm_client import AsyncLlamaCPP
+from src.brain.orchestrator import background_tool_processor
+from src.brain.service_manager import ServiceManager
 from src.inputs.microphone import MicrophoneListener
-from src.outputs.tts_engine import TTSEngine
+from src.inputs.microphone import USER_IS_SPEAKING
 from src.interface.server import app, push_card
-from src.outputs.router import OutputRouter
-from src.tools.scheduler import AsyncScheduler 
+from src.outputs.router import OutputRouter 
 from src.tools.email_interface import EmailInterface
+from src.tools.scheduler import AsyncScheduler
+from src.tools.atmosphere import manager as atmosphere
+from src.tools.music_player import MusicPlayer
+from src.tools.vision import VisionSystem
 from src.tools.web_search import WebSearch
-from src.memory.memory_manager import AsyncMemoryManager # <--- NEW IMPORT
+from src.memory.memory_manager import AsyncMemoryManager
+from src.outputs.tts_engine import TTSEngine
+
+INPUT_QUEUE = asyncio.Queue()
+
+# Update to v13.1
+CUDA_PATH = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin"
+if os.path.exists(CUDA_PATH):
+    os.environ["PATH"] += os.pathsep + CUDA_PATH
+    print(f"✅ Injected CUDA Path: {CUDA_PATH}")
+# -------------------
+
+class DummyTTS:
+    def __init__(self):
+        self.is_playing = False
+        self.audio_queue = asyncio.Queue()
+    def speak(self, text): pass
+    def set_mood(self, mood): pass
+    def speak_stream(self, t): pass
+    def flush(self): pass
 
 # === CONFIG ===
-WAKE_WORD = "amina"
-OLLAMA_URL = "http://localhost:11434/api/generate"
+WAKE_WORDS = ["amina", "i mean"]
 MODEL_NAME = "amina"
-USER_ID = "Ian" # Default user profile
+USER_ID = "Ian" 
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("Amina.Main")
@@ -35,222 +71,432 @@ FLAGS = {
     "services": True,
     "text_loop": False
 }
+LAST_INTERACTION = 0
+CONVERSATION_TIMEOUT = 10 
 
-class AsyncOllamaClient:
-    async def chat(self, messages, json_mode=False):
-        prompt = ""
-        for m in messages:
-            prompt += f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n"
-        prompt += "<|im_start|>assistant\n"
-        
-        payload = {
-            "model": MODEL_NAME,
-            "prompt": prompt,
-            "stream": False,
-            "options": {"num_ctx": 8192, "temperature": 0.3 if json_mode else 0.7}
-        }
-        if json_mode: payload["format"] = "json"
+INPUT_INTERCEPTOR = None
+    
+# === PROMPTS (Restored Full Version) ===
+CHAT_SYSTEM_PROMPT = """
+You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences).
 
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(OLLAMA_URL, json=payload) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data['response']
-                    return "{}"
-        except Exception as e:
-            logger.error(f"Client Error: {e}")
-            return "{}"
+CRITICAL RULE FOR TOOL USAGE:
+You only have access to 5 external tools: Music, Web Search, Email, Lighting, and Composer.
+- If the user explicitly asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response.
+- For ALL other inputs (general conversation, answering questions, or system checks like "can you hear me"), just chat normally. Do NOT use the tag.
 
-# === PROMPTS ===
-BASE_SYSTEM_PROMPT = """You are Amina. Authoritative, feminine, concise.
-Analyze the input. Output JSON ONLY.
-Fields: "tool" (schedule|search|email|none), "args" {}, "reply" (string).
+Example 1 (External Action):
+User: "Play some Armin van Buuren."
+Amina: "I'd love to. Let me queue that up for you. [TOOL]"
+
+Example 2 (Internal Chat):
+User: "Amina, can you hear me?"
+Amina: "Loud and clear, Ian."
 """
+
+def is_vpn_active():
+    """Checks if Surfshark is running."""
+    for proc in psutil.process_iter(['name']):
+        if 'surfshark' in proc.info['name'].lower():
+            return True
+    return False
 
 async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: dict = None):
-    """Core Logic Pipeline with Memory Injection."""
-    logger.info(f"🧠 Processing ({source}): {input_text}")
+    global LAST_INTERACTION
+    LAST_INTERACTION = time.time() 
+    logger.info(f"🧠 MASTER CYCLE ({source}): {input_text}")
     
-    # 1. RETRIEVE MEMORY
-    # We fetch the user's profile and recent history
-    context_str = await deps['memory'].get_context(USER_ID, current_input=input_text)
+    if 'router' in deps:
+        deps['router'].set_mode(source)
     
-    # 2. CONSTRUCT SYSTEM PROMPT
-    # We inject the memory context into the prompt
-    system_prompt = f"""{BASE_SYSTEM_PROMPT}
+    # 1. LOCAL COMMAND INTERCEPTS
+    text_lower = input_text.lower()
+    if "stop listening" in text_lower or "go to sleep" in text_lower:
+        await deps['router'].dispatch("Deactivating microphone.", mode=source)
+        if 'mic' in deps: deps['mic'].stop()
+        return 
+        
+    if "enable vision" in text_lower: 
+        await deps['service_manager'].manage_service("vision", "enable", source)
+        return
 
-CONTEXT:
-{context_str}
-"""
-
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": input_text}
-    ]
-    
-    # 3. FAST PASS DECISION
-    raw_response = await deps['brain'].chat(messages, json_mode=True)
-    
+    # 2. RETRIEVE MEMORY CONTEXT
     try:
-        plan = json.loads(raw_response)
-    except json.JSONDecodeError:
-        plan = {"tool": "none", "reply": "Processing error."}
+        # Timeout after 2 seconds. If memory hangs, we skip it and keep talking.
+        context_str = await asyncio.wait_for(
+            deps['memory'].get_context(USER_ID, current_input=input_text), 
+            timeout=2.0
+        )
+    except asyncio.TimeoutError:
+        logger.warning("⚠️ Memory retrieval timed out. Proceeding without context.")
+        context_str = ""
+    except Exception as e:
+        logger.error(f"⚠️ Memory Error: {e}")
+        context_str = ""
+    
+    # --- DYNAMIC SYSTEM STATUS ---
+    active_systems = []
+    if 'vision' in deps: active_systems.append("Vision (Camera Active)")
+    if 'tasks' in deps and 'scheduler' in deps['tasks']: active_systems.append("Scheduler (Background Monitoring)")
+    if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
+    if 'music' in deps: active_systems.append("Music Player (Ready)")
+    
+    system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
+    # -----------------------------
 
-    tool_name = plan.get("tool", "none")
-    tool_args = plan.get("args", {})
-    reply_text = plan.get("reply", "")
+    # Update context string to include status
+    chat_messages = [
+        {"role": "system", "content": CHAT_SYSTEM_PROMPT}, 
+        {"role": "user", "content": f"System Status: [{system_status_block}]\nContext:\n{context_str}\n\nUser Input: {input_text}"}
+    ]
 
-    # 4. IMMEDIATE OUTPUT
-    if reply_text:
-        await deps['router'].dispatch(reply_text, mode=source, metadata=metadata)
-        # SAVE MEMORY (Fast Pass)
-        await deps['memory'].add_turn(USER_ID, input_text, reply_text)
+    # 3. STREAM THE RESPONSE (The "Fast Lane" Logic)
+    start_time = time.time()
+    chunk_start_time = time.time()
+    first_token_time = None 
+    full_buffer = "" # Holds the complete response for memory/tools
+    sentence_buffer = "" # Holds chunks for Kokoro TTS
 
-    # 5. TOOL EXECUTION
-    if tool_name == "none": return
+    print("\n[GLM] ", end="", flush=True)    
 
-    elif tool_name == "schedule":
-        if FLAGS["services"]:
-            res = await deps['scheduler'].add_task(tool_args.get('subject'), tool_args.get('time'), task_type=tool_args.get('type', 'reminder'))
-            if res.lower().startswith("error"):
-                await deps['router'].dispatch(f"Correction: {res}", mode=source, metadata=metadata)
+    try:
+        # Stream directly using our new universal method
+        async for token in deps['brain'].stream_chat(chat_messages):
+            if not first_token_time:
+                first_token_time = time.time()
+                logger.info(f"⏱️ TTFT: {first_token_time - start_time:.3f}s")
+
+            print(token, end="", flush=True)
+            full_buffer += token
+            sentence_buffer += token
+
+            # Send completed sentences to TTS instantly
+            if any(p in token for p in ".!?"):
+                clean_chunk = sentence_buffer.replace("[TOOL]", "").strip()
+                if len(clean_chunk) > 10:
+                    sentence_time = time.time() - chunk_start_time
+                    logger.info(f"⏱️ Sentence processed: {sentence_time:.3f}s")
+                    
+                    if source == "voice":
+                        # Local PC Speakers
+                        if 'mic' in deps: 
+                            deps['mic'].last_amina_speech = (deps['mic'].last_amina_speech or "") + " " + clean_chunk
+                        deps['router'].tts.speak_stream(clean_chunk)
+                
+                    elif source == "web_voice":
+                        wav_data = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, clean_chunk)
+                            
+                        # 2. Push to the Web Client (Using the existing function in server.py)
+                        from src.interface.server import push_audio_chunk
+                        if wav_data:
+                            await push_audio_chunk(wav_data)
+
+                    elif source == "text":
+                        pass
+                    
+                    sentence_buffer = "" 
+                    chunk_start_time = time.time()
+
+    except Exception as e: print(f"\n❌ STREAM ERROR: {e}\n")
+
+    # === LOGIC FIX: Force Intent BEFORE Normalization ===
+    
+    # 1. Explicit Intent Check (The Override)
+    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up"]
+    if any(k in input_text.lower() for k in intent_keywords):
+        # Specific check for Composer
+        if "composer" in input_text.lower() or "song" in input_text.lower():
+             if "[tool]" not in full_buffer.lower():
+                 logger.info("🔧 Explicit Intent Detected: Forcing [TOOL] tag.")
+                 full_buffer += " [TOOL]"
+    
+    # 2. Capture and Normalize (Now it sees the forced tag!)
+    raw_content = full_buffer.strip()
+    norm = "".join(raw_content.lower().split())
+    
+    # 3. Trigger List
+    valid_tags = ["[music]", "[tool]", "[atmosphere]", "[search]", "[schedule]", "[vision]", "[lighting]"]
+    
+    # 4. The Execution Logic
+    try:
+        # Check if any valid tag exists in the normalized string
+        trigger_tag = next((t for t in valid_tags if t in norm), None)
+        
+        if trigger_tag:
+            logger.info(f"🎯 TRIGGER MATCHED: {trigger_tag}")
+            asyncio.ensure_future(
+                asyncio.shield(
+                    background_tool_processor(input_text, full_buffer, source, deps)
+                )
+            )
+            logger.info("🚀 Orchestrator task dispatched to background.")
         else:
-            await deps['router'].dispatch("Scheduler is disabled.", mode=source, metadata=metadata)
+            logger.info(f"ℹ️ No match found. Norm: '{norm[-15:]}'")
 
-    elif tool_name in ["search", "email"]:
-        tool_result = ""
-        if tool_name == "search":
-             if not reply_text:
-                await deps['router'].dispatch("One moment...", mode=source, metadata=metadata)
-             tool_result = await deps['web'].search(tool_args.get('query')) # Only say filler if we haven't spoken yet
-        elif tool_name == "email":
-             if FLAGS["services"]:
-                 tool_result = deps['email'].fetch_unread()
-             else:
-                 tool_result = "Email service is disabled."
+    except Exception as e:
+        logger.error(f"❌ CRITICAL ERROR in Trigger Logic: {e}")
+    
+    # 4. Clean Reply & Archive
+    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting)\s*\]"
+    clean_reply = re.sub(tag_pattern, "", full_buffer).strip()
+    
+    # 5. Output to Chat UI (Double Speak Fix)
+    # We already spoke via streaming. Do NOT dispatch as 'voice' again.
+    if source == "voice":
+        # Manually update the visual card (Connects to 'Amina Cards')
+        await push_card("Amina", [f"🗣️ {full_buffer}"])
+        # Manually update the chat log (Connects to 'Chat Window')
+        await deps['router'].dispatch(full_buffer, mode="text")
+    else:
+        # For non-voice inputs (text/silent), we DO want dispatch to handle it
+        await deps['router'].dispatch(full_buffer, mode=source)
 
-        # 6. SUMMARY PASS (If tool was used)
-        summary_prompt = f"Input: {input_text}\nResult: {tool_result}\nSummarize."
-        
-        # We append the tool result to the message history so the Brain sees the flow
-        messages.append({"role": "assistant", "content": raw_response})
-        messages.append({"role": "system", "content": summary_prompt})
-        
-        final_answer = await deps['brain'].chat(messages)
-        
-        await deps['router'].dispatch(final_answer, mode=source, metadata=metadata)
-        
-        # SAVE MEMORY (Summary Pass)
-        # We only save the final summary, not the intermediate tool steps, to keep memory clean
-        await deps['memory'].add_turn(USER_ID, f"Action: {tool_name}", final_answer)
+    # 6. Archive to Memory
+    asyncio.create_task(deps['memory'].add_turn(USER_ID, input_text, clean_reply))
 
-# === BACKGROUND TASKS ===
+    # 5. CLEANUP
+    while not deps['router'].tts.audio_queue.empty() or getattr(deps['router'].tts, 'is_playing', False):
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)
 
-async def scheduler_heartbeat():
-    logger.info("💓 Scheduler Heartbeat started.")
-    while True:
-        try:
-            due_tasks = await deps['scheduler'].poll()
-            for task in due_tasks:
-                await execute_brain_cycle(f"[SYSTEM] Task Due: {task['subject']}", source="scheduler")
-        except Exception:
-            pass
-        await asyncio.sleep(5)
-
-async def email_heartbeat():
-    logger.info("📧 Email Heartbeat started.")
-    loop = asyncio.get_running_loop()
-    while True:
-        try:
-            # We check if email service is enabled in flags before running
-            if FLAGS["services"]:
-                emails = await loop.run_in_executor(None, deps['email'].fetch_unread)
-                for e in emails:
-                    meta = {"sender_email": e['from'], "subject": f"Re: {e['subject']}"}
-                    trigger = f"[EMAIL] From: {e['from']}\nBody: {e['body']}\nDraft reply."
-                    await execute_brain_cycle(trigger, source="email", metadata=meta)
-        except Exception:
-            pass
-        await asyncio.sleep(60)
-
-# === INPUT LOOPS ===
-
-def mic_loop_sync():
-    """Blocking Mic Listener."""
-    logger.info("👂 Microphone listening...")
-    loop = asyncio.get_event_loop()
-    mic = deps['mic']
-    for user_text in mic.listen_utterances():
-        if user_text and WAKE_WORD in user_text.lower():
-            asyncio.run_coroutine_threadsafe(execute_brain_cycle(user_text, source="voice"), loop)
+def get_welcome_message(user_name):
+    """
+    Returns a custom system prompt to guide Amina's first greeting.
+    You can randomize this or add time-of-day logic later.
+    """
+    # Dynamic time of day check
+    hour = time.localtime().tm_hour
+    time_greeting = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+    
+    return (
+        f"System: The user {user_name} has just logged in. "
+        f"The time is {time_greeting}. "
+        f"Greet {user_name} warmly but very briefly (max 1 sentence). "
+    )
 
 async def console_input_loop():
-    """Async Console Listener for Text Mode."""
-    logger.info("⌨️ Console Chat ready. Type message and hit Enter.")
+    logger.info("⌨️ Console Chat ready.")
     loop = asyncio.get_running_loop()
     while True:
         text = await loop.run_in_executor(None, input, "You: ")
-        if text.lower() in ["exit", "quit"]:
-            break
+        if text.lower() in ["exit", "quit"]: break
         await execute_brain_cycle(text, source="text")
-
+        
+def mic_producer_thread(loop):
+    """Reads from blocking mic, pushes to the async INPUT_QUEUE."""
+    mic = deps['mic']
+    for text_chunk in mic.listen_utterances():
+        if not text_chunk: continue
+        
+        # --- RESTORED LOGIC ---
+        # No "Hard Cut". We rely on this filter to ignore her own voice.
+        if hasattr(mic, 'last_amina_speech') and mic.last_amina_speech:
+             # Normalize both to prevent casing mismatches
+             if text_chunk.lower() in mic.last_amina_speech.lower(): 
+                 continue
+        
+        # Push to main loop
+        asyncio.run_coroutine_threadsafe(INPUT_QUEUE.put((text_chunk, "voice")), loop)
+        
 async def run_amina():
-    print(f"🚀 Starting Amina | Audio: {FLAGS['audio']} | Services: {FLAGS['services']} | Text: {FLAGS['text_loop']}")
-
-    # 1. Core Deps
-    deps['brain'] = AsyncOllamaClient()
-    deps['web'] = WebSearch()
-    deps['email'] = EmailInterface() 
-    deps['scheduler'] = AsyncScheduler()
+    # 1. Hardware Initialization
+    deps['mic'] = MicrophoneListener()
+    deps['music'] = MusicPlayer()
+    deps['mic'].last_amina_speech = ""
     
-    # 2. Init Memory (Inject Brain)
-    deps['memory'] = AsyncMemoryManager(deps['brain']) # <--- Initialize Memory
+    deps['input_interceptor'] = None
+    def set_interceptor(func):
+        deps['input_interceptor'] = func
+        logger.info(f"🔗 Interceptor Hook Registered: {func.__name__}")
+    deps['set_interceptor'] = set_interceptor
+    
+    tts = TTSEngine()
+    deps['router'] = OutputRouter(tts, None, music_player=deps['music'])
 
-    # 3. Output Router Setup
-    if FLAGS['audio']:
-        tts = TTSEngine() 
+# 2. Security Registry (JSON Persistence)
+    REGISTRY_FILE = "user_registry.json"
+    
+    if os.path.exists(REGISTRY_FILE):
+        try:
+            with open(REGISTRY_FILE, "r") as f:
+                deps['user_registry'] = json.load(f)
+            logger.info(f"🔑 Loaded User Registry from {REGISTRY_FILE}")
+        except Exception as e:
+            logger.error(f"❌ Failed to load registry: {e}")
+            deps['user_registry'] = {} # Fail open/empty to trigger fallback
     else:
-        class DummyTTS: 
-            def speak(self, text): pass
-        tts = DummyTTS()
+        logger.warning("⚠️ No registry file found. Creating default.")
+        deps['user_registry'] = {}
 
-    deps['router'] = OutputRouter(tts, deps['email'])
-
-    # 4. Start Tasks
-    tasks = []
+    if not deps.get('user_registry'):
+        deps['user_registry'] = {
+            "Ian": ["code", "821"],          
+            "Maia": ["silly", "bunny"],      
+            "Admin": ["override", "alpha", "admin", "midnight"], 
+            "Default": ["default", "1"]
+        }
     
-    if FLAGS['services']:
-        tasks.append(asyncio.create_task(scheduler_heartbeat()))
-        tasks.append(asyncio.create_task(email_heartbeat()))
+        # Save immediately so the file exists next time
+        with open(REGISTRY_FILE, "w") as f:
+            json.dump(deps['user_registry'], f, indent=4)
+         
+    # 3. Initialize Service Manager
+    service_mgr = ServiceManager(deps, deps['router'], FLAGS)
+    deps['service_manager'] = service_mgr
 
-    if FLAGS['audio']:
-        deps['mic'] = MicrophoneListener()
-        loop = asyncio.get_running_loop()
-        tasks.append(loop.run_in_executor(None, mic_loop_sync))
+    # Link the Server to the Brain so web buttons work
+    from src.interface.server import set_input_queue
+    set_input_queue(INPUT_QUEUE)
     
-    if FLAGS['text_loop']:
-        tasks.append(asyncio.create_task(console_input_loop()))
+    # 4. Start Unified Input
+    loop = asyncio.get_running_loop()
+    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
 
-    if tasks:
-        await asyncio.gather(*tasks)
+    print(f"🔒 SYSTEM LOCKED: Awaiting Authorization...")
+    
+    authorized = False
+    CURRENT_USER = None
+    LOGIN_SOURCE = "voice" # Default to voice to be safe
+    
+    # === LINK WEB SERVER TO EXISTING BRAIN ===
+    from src.interface.server import set_input_queue, set_transcriber
+    set_input_queue(INPUT_QUEUE)
+
+    # Define a tiny hook that uses the existing Mic class
+    async def bridge_web_audio(filename):
+        # We run this in a thread so the Server doesn't block the Brain
+        text = await asyncio.to_thread(deps['mic'].transcribe_file, filename)
+        if text:
+            print(f"🌍 Web Input: {text}")
+        return text
+
+    # Plug the bridge into the server
+    set_transcriber(bridge_web_audio)
+
+    # --- UNIFIED AUTH LOOP ---
+    while not authorized:
+        text_input, source = await INPUT_QUEUE.get()
+        
+        clean = text_input.lower()
+        for user, keywords in deps['user_registry'].items():
+            if all(k in clean for k in keywords):
+                CURRENT_USER = user
+                deps['current_user_id'] = CURRENT_USER
+                LOGIN_SOURCE = source 
+                authorized = True
+                
+                msg = f"Access Granted. Welcome, {CURRENT_USER}."
+                
+                # Update filter so she doesn't hear herself say "Access Granted"
+                if source == "voice" and 'mic' in deps:
+                    deps['mic'].last_amina_speech = msg 
+
+                await deps['router'].dispatch(msg, mode=source) 
+                break
+
+    # 5. Load Brain
+    user_aware_prompt = f"You are Amina. You are an advanced AI helper for {CURRENT_USER}. Speak in the first person."
+    deps['brain'] = AsyncLlamaCPP(
+        model_path=r"C:\Users\Ian\Desktop\amina-core\data\Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf",
+        chat_format="chatml", n_ctx=32768, n_gpu_layers=-1, 
+        system_prompt=user_aware_prompt, verbose=False
+    )
+    deps['memory'] = AsyncMemoryManager(deps['brain'])
+    await deps['memory'].switch_user(CURRENT_USER)
+    deps['web'] = WebSearch()
+
+    # 6. Welcome Message
+    # We use LOGIN_SOURCE. If you typed the code, she prints the welcome.
+    # If you spoke the code, she speaks the welcome.
+    welcome_prompt = get_welcome_message(CURRENT_USER)
+    await execute_brain_cycle(welcome_prompt, source=LOGIN_SOURCE)
+    
+    logger.info("🟢 Main Loop Active (Voice + Text)")
+    
+    # === UNIFIED MAIN LOOP ===
+    while True:
+        text_input, source = await INPUT_QUEUE.get()
+        clean_lower = text_input.lower()
+
+        # --- A. INTERCEPTOR CHECK ---
+        if deps.get('input_interceptor'):
+            interceptor = deps['input_interceptor']
+            try:
+                if asyncio.iscoroutinefunction(interceptor):
+                    response = await interceptor(text_input)
+                else:
+                    response = interceptor(text_input)
+                
+                deps['input_interceptor'] = None 
+                if response: await deps['router'].dispatch(response, mode=source)
+            except Exception as e:
+                logger.error(f"Interceptor Error: {e}")
+                deps['input_interceptor'] = None 
+            continue 
+
+        # --- B. SERVICE COMMANDS ---
+        if "launch " in clean_lower or "start " in clean_lower:
+             active = await service_mgr.handle_activation_request(clean_lower)
+             if active:
+                 await deps['router'].dispatch(f"Initializing {', '.join(active)}.", mode=source)
+                 continue 
+
+        if "stop " in clean_lower or "disable " in clean_lower:
+             target = next((s for s in ["vision", "email", "scheduler"] if s in clean_lower), None)
+             if target:
+                 await service_mgr.manage_service(target, "disable")
+                 await deps['router'].dispatch(f"Stopping {target}.", mode=source)
+                 continue
+
+        # --- C. WAKE WORD & EXECUTION ---
+        should_process = (source == "text") # Always process text
+        
+        if source == "voice":
+            is_active_context = (time.time() - LAST_INTERACTION) < CONVERSATION_TIMEOUT
+            has_wake_word = any(alias in clean_lower for alias in WAKE_WORDS)
+            if is_active_context or has_wake_word:
+                should_process = True
+
+        if should_process:
+            if deps['router'].tts.is_playing: deps['router'].tts.flush()
+            
+            # Clear the old speech buffer now that we have confirmed new user input
+            if 'mic' in deps: deps['mic'].last_amina_speech = ""
+            
+            await execute_brain_cycle(text_input, source=source)
+
+@app.post("/api/chat")
+async def api_handle_chat(request: Request):
+    """
+    Receives text from the web UI and feeds it into the brain queue.
+    """
+    data = await request.json()
+    text = data.get("text")
+    if text:
+        # Push to the unified queue. The main loop will handle Auth/Brain logic.
+        await INPUT_QUEUE.put((text, "text"))
+    return {"status": "received"}
 
 if __name__ == "__main__":
     import uvicorn
-    
-    parser = argparse.ArgumentParser(description="Amina Core Service")
-    parser.add_argument("--text", action="store_true", help="Enable console text chat")
-    parser.add_argument("--no-audio", action="store_true", help="Disable Microphone and TTS")
-    parser.add_argument("--no-services", action="store_true", help="Disable Scheduler and Email polling")
-    
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--text", action="store_true")
+    parser.add_argument("--no-audio", action="store_true")
+    parser.add_argument("--no-services", action="store_true")
     args = parser.parse_args()
     
     if args.text: FLAGS['text_loop'] = True
     if args.no_audio: FLAGS['audio'] = False
     if args.no_services: FLAGS['services'] = False
+    
+    # 1. OS-Level Intercept: Bypasses Python's GIL and Audio Drivers
+    def nuclear_exit(signum, frame):
+        print("\n🛑 FATAL INTERRUPT DETECTED. SEVERING PROCESS...")
+        os._exit(0)
+        
+    signal.signal(signal.SIGINT, nuclear_exit)
 
     @app.on_event("startup")
-    async def start_services():
-        asyncio.create_task(run_amina())
+    async def start(): asyncio.create_task(run_amina())
 
     uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -36,6 +36,26 @@ Amina moves away from the standard Request-Response cycle to a continuous **Even
 
 ---
 
+# Qwen3 TTS Engine - Implementation Details
+
+**Status:** Operational
+**Hardware:** RTX 5090
+
+## Critical Configuration
+If you need to reinstall or move this project, adhere to these rules:
+
+1. **Flash Attention is OFF:** Windows cannot load the `flash_attn_2_cuda.dll` correctly with current Nightly PyTorch. 
+   **Solution:** Always initialize the model with `attn_implementation="eager"`.
+
+2. **Import Strategy:**
+   The `qwen_tts` folder behaves like a package but has relative import issues if treated as a top-level script.
+   **Solution:** Always append `os.path.join(ROOT, 'src')` to `sys.path` before importing.
+
+3. **Voice Consistency:**
+   Voices are defined by a specific `seed` + `instruct` string. 
+   These are saved in `amina-core/voices/*.json`.
+   To generate a new voice, run `python voice_lab.py`.
+
 ## 🛠️ Installation
 
 ### Prerequisites

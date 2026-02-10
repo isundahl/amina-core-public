@@ -1,101 +1,151 @@
 import queue
 import numpy as np
 import sounddevice as sd
-import webrtcvad
+import torch # Replaces webrtcvad
+import time
+import threading
+import asyncio
 import logging
+from difflib import SequenceMatcher 
 from faster_whisper import WhisperModel
 
-# Filter out common Whisper hallucinations on silence
-HALLUCINATIONS = {
-    "you", "thanks for watching", "thank you", "bye", "subtitles by", "copyright", "music"
-}
+# --- GLOBAL FLAG ---
+USER_IS_SPEAKING = asyncio.Event()
+logger = logging.getLogger(__name__)
 
 class MicrophoneListener:
-    def __init__(self, sample_rate=16000, frame_ms=30, vad_mode=3, device=None, model_name="deepdml/faster-whisper-large-v3-turbo-ct2"):
-        """
-        vad_mode: 3 (Most Aggressive) ensures we don't send breathing noises to the heavy model.
-        model_name: "large-v3-turbo" gives best-in-class accuracy/speed ratio for RTX cards.
-        """
-        self.logger = logging.getLogger("Amina.Ears")
+    def __init__(self, sample_rate=16000, frame_ms=32, vad_threshold=0.5, model_name="deepdml/faster-whisper-large-v3-turbo-ct2"):
         self.sample_rate = sample_rate
-        self.frame_ms = frame_ms
+        # Silero works best with 512 samples at 16k (32ms)
+        self.frame_ms = frame_ms 
         self.frame_len = int(sample_rate * frame_ms / 1000)
-        self.vad = webrtcvad.Vad(vad_mode)
-        self.q = queue.Queue()
-        self.device = device
         
-        self.logger.info(f"👂 Loading SOTA Model ({model_name}) on CUDA...")
-        # float16 is native for RTX 5090; int8_float16 is faster but unnecessary for you
+        # --- NEW: Silero VAD (Neural Net) ---
+        print("👂 Loading Silero VAD...")
+        # Load from Torch Hub (caches locally automatically)
+        self.vad_model, _ = torch.hub.load(
+            repo_or_dir='snakers4/silero-vad',
+            model='silero_vad',
+            trust_repo=True,
+            onnx=False # Use PyTorch native for simplicity
+        )
+        self.vad_model.eval() # Optimization
+        self.vad_threshold = vad_threshold
+        
+        self.audio_queue = queue.Queue()
+        self.running = True 
+        self.is_paused = False
+        self.last_amina_speech = ""
+        
+        # --- THREAD SAFETY LOCK ---
+        self.model_lock = threading.Lock() 
+        
+        # --- WHISPER WORKER ---
+        self.transcription_queue = queue.Queue()
+        self.final_text_queue = queue.Queue()
+        
+        print(f"👂 Loading Whisper Model on RTX 5090...")
         self.model = WhisperModel(model_name, device="cuda", compute_type="float16")
 
-    def _callback(self, indata, frames, time_info, status):
-        if status:
-            print(f"Audio Status: {status}")
-        pcm = (indata[:, 0] * 32768).astype(np.int16).tobytes()
-        self.q.put(pcm)
+        self.worker = threading.Thread(target=self._transcription_worker, daemon=True)
+        self.worker.start()
 
-    def listen_utterances(self, min_speech_ms=250, end_silence_ms=600):
-        """
-        Yields transcribed text from microphone input.
-        """
+    def _transcription_worker(self):
+        while self.running:
+            audio_bytes = self.transcription_queue.get()
+            if audio_bytes is None: break
+
+            try:
+                text = self._transcribe_pcm16(audio_bytes)
+                if text:
+                    print(f"⚡ [Local Mic] {text}")
+                    self.final_text_queue.put(text)
+            except Exception as e:
+                logger.error(f"Transcription error: {e}")
+
+    def transcribe_file(self, file_path: str) -> str:
+        with self.model_lock:
+            try:
+                segments, _ = self.model.transcribe(file_path, beam_size=5, language="en")
+                text = " ".join(s.text.strip() for s in segments).strip()
+                return text
+            except Exception as e:
+                print(f"❌ Web Audio Error: {e}")
+                return ""
+
+    def _transcribe_pcm16(self, pcm16_bytes: bytes) -> str:
+        with self.model_lock:
+            # Convert Int16 bytes -> Float32 for Whisper
+            audio = np.frombuffer(pcm16_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+            segments, _ = self.model.transcribe(audio, language="en", beam_size=5, vad_filter=True)
+            text = " ".join(seg.text.strip() for seg in segments).strip()
+            
+            if text and self.last_amina_speech:
+                if SequenceMatcher(None, text.lower(), self.last_amina_speech.lower()).ratio() > 0.75:
+                    return ""
+            return text
+
+    def _callback(self, indata, frames, time_info, status):
+        if self.running and not self.is_paused:
+            # Buffer incoming audio as PCM16 bytes
+            pcm = (indata[:, 0] * 32768).astype(np.int16).tobytes()
+            self.audio_queue.put(pcm)
+
+    def listen_utterances(self, min_speech_ms=200, end_silence_ms=500):
+        # Increased silence buffer slightly for neural VAD
         speech = bytearray()
         speech_frames = 0
         silence_frames = 0
-        
         min_speech_frames = max(1, int(min_speech_ms / self.frame_ms))
         end_silence_frames = max(1, int(end_silence_ms / self.frame_ms))
 
-        self.logger.info("🎤 Mic Active. Listening...")
+        print("🎤 Mic Active. Listening with Silero VAD...")
         
-        with sd.InputStream(channels=1, samplerate=self.sample_rate, callback=self._callback, blocksize=self.frame_len, device=self.device):
-            while True:
-                frame = self.q.get()
-                
+        with sd.InputStream(channels=1, samplerate=self.sample_rate, callback=self._callback, blocksize=self.frame_len):
+            while self.running:
+                while not self.final_text_queue.empty():
+                    yield self.final_text_queue.get()
+
                 try:
-                    is_speech = self.vad.is_speech(frame, self.sample_rate)
-                except Exception:
-                    is_speech = False
+                    frame = self.audio_queue.get(timeout=0.01)
+                except queue.Empty:
+                    continue
+
+                # --- NEW: Neural VAD Check ---
+                # 1. Convert bytes to Float32 Tensor
+                audio_int16 = np.frombuffer(frame, dtype=np.int16)
+                audio_float32 = audio_int16.astype(np.float32) / 32768.0
+                tensor = torch.from_numpy(audio_float32)
+                
+                # 2. Get Probability
+                # We suppress gradients because we aren't training
+                with torch.no_grad():
+                    speech_prob = self.vad_model(tensor, self.sample_rate).item()
+                
+                is_speech = speech_prob > self.vad_threshold
+                # -----------------------------
 
                 if is_speech:
+                    if silence_frames > 0: 
+                        USER_IS_SPEAKING.set()
                     speech += frame
                     speech_frames += 1
-                    silence_frames = 0 
+                    silence_frames = 0
                 else:
                     if speech_frames > 0:
                         silence_frames += 1
-                        # Keep a tiny tail for natural cutoffs
-                        if silence_frames <= 10:
-                            speech += frame
+                        speech += frame
 
                     if speech_frames >= min_speech_frames and silence_frames >= end_silence_frames:
-                        self.logger.debug("Processing audio...")
-                        text = self._transcribe_pcm16(bytes(speech))
+                        raw_audio = np.frombuffer(bytes(speech), dtype=np.int16)
+                        if np.abs(raw_audio).mean() > 500: # Simple noise gate
+                            self.transcription_queue.put(bytes(speech))
                         
-                        clean_text = text.strip().lower().replace(".", "")
-                        if clean_text and clean_text not in HALLUCINATIONS:
-                            self.logger.info(f"🗣️ Heard: '{text}'")
-                            yield text
-                        
-                        speech.clear()
+                        USER_IS_SPEAKING.clear()
+                        speech.clear() 
                         speech_frames = 0
                         silence_frames = 0
-                    
-                    if silence_frames > end_silence_frames * 2 and len(speech) > 0:
-                         speech.clear()
-                         speech_frames = 0
 
-    def _transcribe_pcm16(self, pcm16_bytes: bytes) -> str:
-        audio = np.frombuffer(pcm16_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-        
-        # Optimized parameters for Large-V3
-        segments, _info = self.model.transcribe(
-            audio, 
-            language="en", 
-            beam_size=5, 
-            vad_filter=True, # Use Whisper's internal VAD to double-check
-            vad_parameters=dict(min_silence_duration_ms=500),
-            condition_on_previous_text=False # Prevents looping hallucinations
-        )
-        
-        text = " ".join(seg.text.strip() for seg in segments).strip()
-        return text
+    def stop(self):
+        self.running = False
+        self.transcription_queue.put(None)

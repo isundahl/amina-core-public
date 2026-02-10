@@ -39,13 +39,13 @@ def mock_external_deps():
 
 def test_initialization(mock_external_deps):
     """Verify the class loads the model with correct parameters."""
-    mic = MicrophoneListener(model_name="test-model", device="cuda")
+    mic = MicrophoneListener(model_name="test-model", device="cpu")
     
     # Did it try to load the model?
     mock_external_deps['whisper'].assert_called_with(
         "test-model", 
-        device="cuda", 
-        compute_type="float16"
+        device="cpu", 
+        compute_type="int8"
     )
     # Did it init VAD?
     mock_external_deps['vad'].Vad.assert_called()

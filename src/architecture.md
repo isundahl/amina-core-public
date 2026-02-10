@@ -12,7 +12,7 @@
    * **Email:** `email_heartbeat` -> `execute_brain_cycle`
 2. **Context Injection:** `memory_manager.py` builds context (Profile Facts + Journal Search + Recent History) and injects it into the System Prompt.
 3. **Decision (Fast Pass):** `llm_client.py` returns a JSON plan:
-   * `tool`: "none" | "schedule" | "search"
+   * `tool`: "none" | "schedule" | "search" | "music"
    * `reply`: Immediate text to speak.
 4. **Output Routing:** `router.py` directs the `reply` to:
    * `tts_engine.py` (if Source=Voice)
@@ -35,4 +35,5 @@ The Brain (LLM) outputs JSON logic. All System Prompts must request this format:
     "time": "5pm"
   },
   "reply": "I have scheduled your meeting." // Spoken immediately
-}
+}```
+

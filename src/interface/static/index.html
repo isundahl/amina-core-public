@@ -1,102 +1,403 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Amina Cards</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina Core | Mission Control</title>
   <style>
-    body { font-family: -apple-system, Segoe UI, Arial; margin: 16px; }
-    .card { border: 1px solid #ddd; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-    h2 { margin: 0 0 8px 0; font-size: 18px; }
-    ul { margin: 0; padding-left: 18px; }
-    .row { display:flex; gap:10px; margin-top: 10px; flex-wrap: wrap; }
-    button, select, input[type="range"] { padding: 10px 12px; border-radius: 10px; border: 1px solid #ccc; background: white; }
-    .label { font-size: 13px; color: #444; margin-top: 6px; }
+    :root {
+        --bg-color: #121212;
+        --card-bg: #1e1e1e;
+        --text-main: #e0e0e0;
+        --text-dim: #a0a0a0;
+        --accent: #007AFF;
+        --accent-hover: #0062c4;
+        --success: #34c759;
+        --danger: #ff3b30;
+    }
+
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        background-color: var(--bg-color);
+        color: var(--text-main);
+        margin: 0;
+        padding: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+        justify-content: center;
+        align-items: flex-start;
+        height: 100vh;
+        box-sizing: border-box;
+    }
+
+    /* --- LAYOUT --- */
+    .dashboard-col {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 100%;
+        max-width: 400px;
+    }
+
+    .card {
+        background: var(--card-bg);
+        border-radius: 16px;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        padding: 20px;
+        border: 1px solid rgba(255,255,255,0.05);
+    }
+
+    h2 { margin: 0 0 15px 0; font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+
+    /* --- SERVICE GRID --- */
+    .service-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    
+    .svc-btn {
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.1);
+        color: var(--text-main);
+        padding: 15px;
+        border-radius: 12px;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        font-weight: 500;
+    }
+    .svc-btn:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
+    .svc-btn:active { transform: translateY(0); }
+    
+    .svc-btn.active { border-color: var(--success); background: rgba(52, 199, 89, 0.1); color: var(--success); }
+    .svc-btn i { font-size: 20px; margin-bottom: 5px; }
+
+    /* --- CHAT --- */
+    #chatHistory {
+        height: 400px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-right: 5px;
+        margin-bottom: 15px;
+    }
+    
+    /* Scrollbar */
+    #chatHistory::-webkit-scrollbar { width: 6px; }
+    #chatHistory::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+
+    .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; line-height: 1.5; font-size: 14px; }
+    .msg.user { align-self: flex-end; background-color: var(--accent); color: white; border-bottom-right-radius: 2px; }
+    .msg.bot { align-self: flex-start; background-color: rgba(255,255,255,0.1); color: var(--text-main); border-bottom-left-radius: 2px; }
+    .msg.sys { align-self: center; background: transparent; color: var(--text-dim); font-size: 12px; text-align: center; margin: 10px 0; }
+
+    /* --- INPUT AREA --- */
+    .input-row { display: flex; gap: 10px; }
+    input[type="text"] {
+        flex-grow: 1;
+        padding: 12px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.1);
+        background: rgba(0,0,0,0.2);
+        color: white;
+        outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    
+    .send-btn {
+        background: var(--accent);
+        border: none;
+        color: white;
+        padding: 0 20px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    /* --- AUDIO PLAYER CARD --- */
+    #audioCard {
+        display: none; /* Hidden by default */
+        margin-top: 15px;
+        background: rgba(0,0,0,0.3);
+        padding: 15px;
+        border-radius: 12px;
+        border-left: 4px solid var(--accent);
+    }
+    .track-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .track-title { font-weight: bold; font-size: 14px; }
+    .dwn-btn { 
+        text-decoration: none; 
+        background: rgba(255,255,255,0.1); 
+        padding: 5px 10px; 
+        border-radius: 6px; 
+        font-size: 12px; 
+        color: white; 
+        transition: background 0.2s;
+    }
+    .dwn-btn:hover { background: var(--accent); }
+	
+	.mic-btn {
+        background: rgba(255,255,255,0.1);
+        border: 1px solid rgba(255,255,255,0.2);
+        color: white;
+        width: 44px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 20px;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    
+    .mic-btn:hover { background: rgba(255,255,255,0.2); }
+    
+    .mic-btn.recording {
+        background: var(--danger);
+        border-color: var(--danger);
+        box-shadow: 0 0 10px rgba(255, 59, 48, 0.5);
+        animation: pulse 1.5s infinite;
+    }
+    
+    @keyframes pulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+        100% { transform: scale(1); }
+    }
+    
+    audio { width: 100%; height: 32px; margin-top: 5px; }
+
   </style>
 </head>
 <body>
 
-  <div class="card">
-    <h2>Controls</h2>
-    <div class="row">
-      <button id="enabledBtn" onclick="toggleEnabled()">Enabled: ?</button>
-
-      <select id="micSource" onchange="setMicSource()">
-        <option value="pc">Mic: PC</option>
-        <option value="phone">Mic: Phone (soon)</option>
-      </select>
+  <div class="dashboard-col">
+    <div class="card">
+        <h2>Service Manager</h2>
+        <div class="service-grid">
+            <div class="svc-btn" onclick="sendCommand('Enable Vision', this)">
+                <span>👁️</span> Vision
+            </div>
+            <div class="svc-btn" onclick="sendCommand('Launch Composer', this)">
+                <span>🎹</span> Composer
+            </div>
+            <div class="svc-btn" onclick="sendCommand('Enable Email', this)">
+                <span>📧</span> Email
+            </div>
+            <div class="svc-btn" onclick="sendCommand('Enable Scheduler', this)">
+                <span>📅</span> Scheduler
+            </div>
+            <div class="svc-btn" style="border-color: var(--danger); color: var(--danger);" onclick="sendCommand('Stop All Services', this)">
+                <span>🛑</span> Stop All
+            </div>
+            <div class="svc-btn" onclick="location.reload()">
+                <span>🔄</span> Refresh UI
+            </div>
+        </div>
     </div>
 
-    <div class="label">Talkative</div>
-    <input id="talkative" type="range" min="0" max="1" step="0.05" value="0.45" oninput="setTalkative()" />
-    <div class="label" id="talkativeVal">0.45</div>
+    <div class="card">
+        <h2>System Status</h2>
+        <div id="statusLog" style="font-size: 13px; color: var(--text-dim);">
+            Waiting for connection...
+        </div>
+    </div>
   </div>
 
-  <div class="card">
-    <h2 id="title">Connected</h2>
-    <ul id="bullets"></ul>
-    <div class="row">
-      <button onclick="sendFeedback('up')">👍 Useful</button>
-      <button onclick="sendFeedback('down')">👎 Too chatty</button>
+  <div class="dashboard-col">
+    <div class="card" style="height: 100%;">
+        <h2>Amina Live Feed</h2>
+        
+        <div id="chatHistory">
+            <div class="msg sys">Secure Tunnel Established.</div>
+        </div>
+
+        <div id="audioCard">
+            <div class="track-info">
+                <span class="track-title" id="trackTitle">Unknown Track</span>
+                <a id="downloadLink" href="#" class="dwn-btn" target="_blank" download>⬇ Download</a>
+            </div>
+            <audio id="musicPlayer" controls></audio>
+        </div>
+
+		<div class="input-row">
+            <button id="micBtn" class="mic-btn" title="Hold to Speak">🎤</button>
+            
+            <input id="chatInput" type="text" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendChat()">
+            <button class="send-btn" onclick="sendChat()">Send</button>
+        </div>
     </div>
   </div>
 
 <script>
-  let enabled = true;
-
-  async function refreshState() {
-    const r = await fetch("/api/state");
-    const s = await r.json();
-    enabled = !!s.enabled;
-    document.getElementById("enabledBtn").textContent = `Enabled: ${enabled ? "YES" : "NO"}`;
-    document.getElementById("micSource").value = s.mic_source || "pc";
-    document.getElementById("talkative").value = s.talkative ?? 0.45;
-    document.getElementById("talkativeVal").textContent = (s.talkative ?? 0.45).toFixed(2);
+  // --- CORE UTILS ---
+  function logStatus(msg) {
+    const el = document.getElementById("statusLog");
+    if(el) el.textContent = `> ${msg}`;
   }
 
-  async function postState(patch) {
-    await fetch("/api/state", {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify(patch),
-    });
-    await refreshState();
+  function appendLog(text, type) {
+    const box = document.getElementById("chatHistory");
+    const div = document.createElement("div");
+    div.className = `msg ${type}`;
+    div.textContent = text;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
   }
 
-  async function toggleEnabled() {
-    await postState({enabled: !enabled});
+  // --- API: COMMANDS ---
+  async function sendCommand(cmd, btnElement) {
+    if(btnElement) {
+        btnElement.style.opacity = "0.5";
+        setTimeout(() => btnElement.style.opacity = "1", 200);
+    }
+    try {
+        logStatus(`Sending: ${cmd}...`);
+        await fetch("/api/command", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ command: cmd })
+        });
+        logStatus(`Sent: ${cmd}`);
+    } catch (e) {
+        logStatus("Error sending command.");
+    }
   }
 
-  async function setMicSource() {
-    const v = document.getElementById("micSource").value;
-    await postState({mic_source: v});
+  async function sendChat() {
+    const input = document.getElementById("chatInput");
+    const text = input.value.trim();
+    if (!text) return;
+    
+    appendLog(text, "user"); 
+    const payload = { text: text };
+    input.value = ""; 
+    
+    try {
+        await fetch("/api/chat", {
+            method: "POST", 
+            headers: {"Content-Type": "application/json"}, 
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { appendLog("Connection Error", "sys"); }
   }
 
-  async function setTalkative() {
-    const v = parseFloat(document.getElementById("talkative").value);
-    document.getElementById("talkativeVal").textContent = v.toFixed(2);
-    // Don't spam server too hard; small debounce
-    clearTimeout(window._tmo);
-    window._tmo = setTimeout(() => postState({talkative: v}), 150);
-  }
+  // --- WEBSOCKET SETUP ---
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${protocol}//${location.host}/ws`);
 
-  const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage = (evt) => {
-    const data = JSON.parse(evt.data);
-    document.getElementById("title").textContent = data.title || "Info";
-    const ul = document.getElementById("bullets");
-    ul.innerHTML = "";
-    (data.bullets || []).forEach(b => {
-      const li = document.createElement("li");
-      li.textContent = b;
-      ul.appendChild(li);
-    });
+  ws.onopen = () => {
+      logStatus("Connected to Brain.");
+      console.log("WS Connected");
+  };
+  
+  ws.onclose = () => logStatus("Disconnected.");
+  
+  ws.onerror = (e) => {
+      console.error("WS Error:", e);
+      logStatus("Connection Failed.");
   };
 
-  function sendFeedback(kind) {
-    try { ws.send(JSON.stringify({type:"feedback", kind, ts: Date.now()})); } catch(e) {}
+  // --- AUDIO / MIC LOGIC ---
+  let mediaRecorder = null;
+  let audioChunks = [];
+  const micBtn = document.getElementById("micBtn");
+
+  // 1. Initialize Mic Permission
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(stream => {
+        mediaRecorder = new MediaRecorder(stream);
+        
+        mediaRecorder.ondataavailable = (e) => {
+            if (e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+            audioChunks = [];
+            if (ws.readyState === WebSocket.OPEN) {
+                // Send Blob directly (Binary Frame)
+                ws.send(audioBlob);
+                appendLog("🎤 Audio Sent", "sys");
+            }
+        };
+        console.log("Microphone Ready");
+    })
+    .catch(err => {
+        console.error("Mic Error:", err);
+        if(micBtn) micBtn.style.opacity = "0.5";
+    });
+
+  // 2. Handlers
+  const startRecording = () => {
+    if (mediaRecorder && mediaRecorder.state === "inactive") {
+        audioChunks = [];
+        mediaRecorder.start();
+        micBtn.classList.add("recording");
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        micBtn.classList.remove("recording");
+    }
+  };
+
+  // 3. Bind Events
+  if(micBtn) {
+      micBtn.addEventListener("mousedown", startRecording);
+      micBtn.addEventListener("mouseup", stopRecording);
+      micBtn.addEventListener("mouseleave", stopRecording);
+      
+      micBtn.addEventListener("touchstart", (e) => { 
+          e.preventDefault(); 
+          startRecording(); 
+      });
+      micBtn.addEventListener("touchend", (e) => { 
+          e.preventDefault(); 
+          stopRecording(); 
+      });
   }
 
-  refreshState();
+  // --- INCOMING MESSAGES ---
+  ws.onmessage = async (evt) => {
+    // A. Binary Data (TTS Audio)
+    if (evt.data instanceof Blob) {
+        const arrayBuffer = await evt.data.arrayBuffer();
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(audioCtx.destination);
+        source.start(0);
+        return;
+    }
+
+    // B. JSON Data (Chat/Events)
+    try {
+        const data = JSON.parse(evt.data);
+        
+        if (data.type === "chat") {
+            appendLog(data.text, "bot");
+        }
+        else if (data.type === "play_url") {
+            const card = document.getElementById("audioCard");
+            const player = document.getElementById("musicPlayer");
+            const title = document.getElementById("trackTitle");
+            const dwn = document.getElementById("downloadLink");
+
+            title.textContent = "Incoming Audio Stream";
+            player.src = data.url;
+            dwn.href = data.url;
+            card.style.display = "block";
+            player.play().catch(e => console.log("Autoplay blocked"));
+            appendLog("🎵 Audio Ready", "sys");
+        }
+    } catch (e) { console.log("WS Parse Error", e); }
+  };
 </script>
 </body>
 </html>

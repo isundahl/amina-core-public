@@ -1,0 +1,273 @@
+import asyncio
+import importlib
+import logging
+import random
+import json
+import os
+import docker
+import requests
+import time
+
+# Import your tools here so main_service doesn't have to clutter up
+import src.tools.vision
+import src.tools.email_interface
+import src.tools.scheduler
+from src.tools.music_player import MusicPlayer
+import src.tools.comfyui.comfy_manager as comfy_manager
+
+logger = logging.getLogger("Amina.ServiceManager")
+
+class ServiceManager:
+    def __init__(self, deps, router, flags):
+        self.deps = deps
+        self.router = router
+        self.flags = flags
+        self.tasks = {} # Tracks background tasks (heartbeats)
+        
+        try:
+            self.docker_client = docker.from_env()
+        except:
+            logger.warning("Docker not available. Voice server control will fail.")
+            self.docker_client = None
+
+        # Ensure active tasks container exists in deps for global access if needed
+        if 'tasks' not in self.deps:
+            self.deps['tasks'] = self.tasks
+
+    async def manage_service(self, service_name, action, source=None):
+        """Handles starting, stopping, and HOT-RELOADING services."""
+        service_name = service_name.lower()
+        
+        # --- STOPPING ---
+        if action in ["disable", "stop", "end"]:
+            await self._stop_service(service_name, source)
+
+        # --- STARTING ---
+        elif action in ["enable", "start", "launch"]:
+            await self._start_service(service_name, source)
+
+    async def _stop_service(self, name, source=None):
+        if name == "vision" and 'vision' in self.deps:
+            try:
+                self.deps['vision'].shutdown()
+                del self.deps['vision']
+                await self.router.dispatch("Vision system offline.", mode=source)
+            except Exception as e:
+                logger.error(f"Error stopping vision: {e}")
+
+        elif name == "scheduler":
+            if 'scheduler' in self.tasks:
+                self.tasks['scheduler'].cancel()
+                del self.tasks['scheduler']
+                await self.router.dispatch("Scheduler background task terminated.", mode=source)
+
+        elif name == "email":
+            if 'email' in self.tasks:
+                self.tasks['email'].cancel()
+                del self.tasks['email']
+                await self.router.dispatch("Email monitoring stopped.", mode=source)
+                
+        elif name in ["composer", "studio"]:
+            success = await asyncio.to_thread(comfy_manager.stop_service, self.deps)
+            
+            # Ensure flag is removed even if stop_service failed cleanly
+            if 'composer' in self.deps: del self.deps['composer']
+            
+            if success:
+                await self.router.dispatch("Music Studio has been shut down.", mode=source)
+            else:
+                await self.router.dispatch("Forced shutdown of Music Studio.", mode=source)
+                
+        elif name == "voice":
+            if self.router.tts:
+                self.router.tts.shutdown()
+                self.router.tts = None
+                await self.router.dispatch("Voice engine disabled.", mode=source)
+                
+    async def _start_service(self, name, source=None):
+        await self.router.dispatch(f"Reloading and initializing {name}...", mode=source)
+        try:
+            if name == "vision":
+                importlib.reload(src.tools.vision) # Hot Reload
+                self.deps['vision'] = src.tools.vision.VisionSystem()
+                await self.router.dispatch("Vision System online (Code Reloaded).", mode=source)
+
+            elif name == "scheduler":
+                importlib.reload(src.tools.scheduler)
+                self.deps['scheduler'] = src.tools.scheduler.AsyncScheduler()
+                # Start Heartbeat
+                self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
+                await self.router.dispatch("Scheduler active and updated.", mode=source)
+
+            elif name == "email":
+                importlib.reload(src.tools.email_interface)
+                self.deps['email'] = src.tools.email_interface.EmailInterface()
+                self.tasks['email'] = asyncio.create_task(self.email_heartbeat())
+                await self.router.dispatch("Email service synced and running.", mode=source)
+
+            elif name == "music":
+                 # Music doesn't usually need a hot reload, just a verify
+                 if 'music' not in self.deps:
+                     self.deps['music'] = MusicPlayer()
+                 await self.router.dispatch("Music Player standing by.", mode=source)
+            
+            elif name in ["composer", "studio"]:
+                # 1. Run the Launch in a thread
+                success = await asyncio.to_thread(comfy_manager.start_service, self.deps)
+                
+                if success:
+                    # === THE FIX: Force Global Update ===
+                    # Instead of just self.deps['composer'] = True, we force an update
+                    # This ensures the pointer is fresh for the Orchestrator thread.
+                    self.deps['composer'] = True
+                    self.deps.update({'composer': True}) 
+                    
+                    logger.info("🎹 COMPOSER FLAG SET: TRUE (Global Sync)")
+                    await self.router.dispatch("Music Studio initialized and ready.", mode=source)
+                else:
+                    if 'composer' in self.deps: del self.deps['composer']
+                    await self.router.dispatch("Failed to launch the Music Studio server.", mode=source)
+                    
+            elif name == "voice":
+                try:
+                    # Direct Python Load
+                    await self.router.dispatch("Initializing Local Voice Engine...", mode=source)
+                    
+                    # Run loading in a thread to prevent freezing the brain
+                    def load_engine():
+                        from src.tools.tts_engine import TTSEngine
+                        return TTSEngine()
+
+                    self.router.tts = await asyncio.to_thread(load_engine)
+                    
+                    await self.router.dispatch("Voice System Online (Local).", mode=source)
+                
+                except Exception as e:
+                    logger.error(f"Failed to load voice: {e}")
+                    await self.router.dispatch("Critical Voice Failure.", mode=source)
+        except Exception as e:
+            logger.error(f"Failed to hot-reload {name}: {e}")
+            await self.router.dispatch(f"Critical error starting {name}: {e}", mode=source)
+
+    async def handle_activation_request(self, text, source=None):
+        """Parses text for service keywords and triggers logic."""
+        resp_lower = text.lower().strip()
+        activated = []
+
+        if "vision" in resp_lower:
+            await self.manage_service("vision", "enable", source)
+            activated.append("Vision")
+        
+        if "email" in resp_lower:
+            if self.flags.get("services", True):
+                # Ensure we don't double-start
+                if 'email' not in self.tasks:
+                     self.tasks['email'] = asyncio.create_task(self.email_heartbeat())
+                activated.append("Email")
+
+        if "music" in resp_lower or "player" in resp_lower:
+            if 'music' not in self.deps: self.deps['music'] = MusicPlayer()
+            activated.append("Music Player")
+
+        if "scheduler" in resp_lower or "calendar" in resp_lower:
+            if 'scheduler' not in self.tasks:
+                self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
+            activated.append("Scheduler")
+            
+        if "composer" in resp_lower or "studio" in resp_lower or "make music" in resp_lower:
+            # We map all these phrases to the "composer" service
+            await self.manage_service("composer", "enable", source)
+            activated.append("Composer")
+
+        return activated
+
+    # --- BACKGROUND HEARTBEATS (Moved from main) ---
+    async def scheduler_heartbeat(self):
+        logger.info("💓 Scheduler Heartbeat started.")
+        while True:
+            try:
+                # We refer to self.deps because the main loop shares this dictionary
+                if 'scheduler' in self.deps:
+                    due_tasks = await self.deps['scheduler'].poll()
+                    for task in due_tasks:
+                        # We need a way to callback to the brain. 
+                        # Ideally, use an event bus, but for now we can rely on main pulling it
+                        # OR simply inject a message into the router directly
+                        await self.router.dispatch(f"Reminder: {task['subject']}", mode="voice")
+            except: pass
+            await asyncio.sleep(5)
+
+    async def email_heartbeat(self):
+        logger.info("📧 Email Heartbeat started.")
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                if self.flags["services"] and 'email' in self.deps:
+                    emails = await loop.run_in_executor(None, self.deps['email'].fetch_unread)
+                    for e in emails:
+                        # Direct notification to avoiding circular import of execute_brain_cycle
+                        notify = f"New Email from {e['from']}: {e['subject']}"
+                        await self.router.dispatch(notify, mode="voice")
+            except: pass
+            await asyncio.sleep(random.randint(180, 420))
+            
+    async def update_access_codes(self, requester: str, target_user: str, new_codes: list):
+        registry = self.deps.get('user_registry')
+        
+        # 1. PERMISSION CHECKS (Same as before)
+        if requester == "Guest":
+            await self.router.dispatch("Access Denied: Guests cannot modify security protocols.", mode="voice")
+            return False
+            
+        allowed = (requester == "Admin") or (requester == target_user)
+        
+        if not allowed:
+            await self.router.dispatch(f"Access Denied: {requester} is not authorized to modify {target_user}.", mode="voice")
+            return False
+
+        # 2. EXECUTE UPDATE
+        if target_user in registry:
+            old_codes = registry[target_user]
+            registry[target_user] = new_codes
+            
+            # 3. PERSIST TO DISK (New Logic)
+            self._save_registry_to_disk()
+            
+            logger.info(f"🔐 Security Update: {target_user} changed from {old_codes} to {new_codes}")
+            await self.router.dispatch(f"Security protocol updated for {target_user}.", mode="voice")
+            return True
+        else:
+            await self.router.dispatch(f"Error: User {target_user} does not exist.", mode="voice")
+            return False
+
+    def _save_registry_to_disk(self):
+        """Helper to save the registry to data/security.json"""
+        try:
+            # Assumes data folder is up two levels from src/brain
+            data_path = os.path.join(os.path.dirname(__file__), '../../data/security.json')
+            os.makedirs(os.path.dirname(data_path), exist_ok=True)
+            
+            with open(data_path, 'w') as f:
+                json.dump(self.deps['user_registry'], f, indent=4)
+            logger.info("💾 Security registry saved to disk.")
+        except Exception as e:
+            logger.error(f"❌ Failed to save security registry: {e}")
+            
+    # === ADD THIS METHOD ===
+    async def _wait_for_voice_health(self, timeout=60):
+        """Polls the vLLM server until the model is loaded."""
+        url = "http://localhost:8080/v1/models"
+        start_time = time.time()
+        
+        logger.info("⏳ Waiting for Voice Model to load...")
+        while time.time() - start_time < timeout:
+            try:
+                # We use sync requests here, but wrap in asyncio.to_thread if you want non-blocking
+                response = requests.get(url)
+                if response.status_code == 200:
+                    return
+            except requests.exceptions.ConnectionError:
+                pass
+            await asyncio.sleep(1) # Async sleep prevents blocking the main brain loop
+            
+        raise TimeoutError("Voice server failed to initialize.")
