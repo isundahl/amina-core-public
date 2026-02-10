@@ -1,112 +1,176 @@
+# tests/test_integration.py
+"""
+Integration tests for the brain cycle.
+Mocks all heavy dependencies (LLM, TTS, memory, router).
+Tests that execute_brain_cycle correctly:
+  - Streams from the brain
+  - Dispatches output through the router
+  - Archives to memory
+  - Detects [TOOL] tags and fires the orchestrator
+"""
 import pytest
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
-import sys
-import os
+import re
+from unittest.mock import AsyncMock, MagicMock, patch
 
-# Add src to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# We need to mock heavy imports BEFORE importing main_service
+# because main_service imports MicrophoneListener, TTSEngine, etc. at module level.
 
-# Import the specific function and the global dependency container
-from src.main_service import execute_brain_cycle, deps, FLAGS
 
 @pytest.fixture
-def mock_env(monkeypatch):
+def mock_amina_env(monkeypatch):
     """
-    Sets up a sterile environment. 
-    Replaces real tools with MagicMocks.
+    Builds a fully mocked Amina environment so execute_brain_cycle
+    can run without GPU, mic, TTS, or a real LLM.
     """
-    # 1. Create Mocks
+    # --- 1. Pre-patch heavy module-level imports ---
+    # These run when main_service.py is imported, so we patch their sources.
+    import sys
+
+    # Fake out modules that require hardware
+    mock_modules = {
+        "llama_cpp": MagicMock(),
+        "sounddevice": MagicMock(),
+        "pynvml": MagicMock(),
+    }
+    for mod_name, mock_mod in mock_modules.items():
+        if mod_name not in sys.modules:
+            sys.modules[mod_name] = mock_mod
+
+    # --- 2. Import after patching ---
+    from src.main_service import execute_brain_cycle, deps, FLAGS
+
+    # --- 3. Build mock components ---
     mock_brain = AsyncMock()
-    mock_mem = AsyncMock()
+    mock_memory = AsyncMock()
     mock_router = AsyncMock()
-    mock_sched = AsyncMock()
-    mock_web = MagicMock() # WebSearch is usually sync in your code, but checking calls is easy
-    mock_email = MagicMock()
+    mock_tts = MagicMock()
+    mock_scheduler = AsyncMock()
 
-    # 2. Configure Default Behaviors
-    # Memory should just return empty context so the prompt doesn't crash
-    mock_mem.get_context.return_value = "[CONTEXT: None]"
-    
-    # Scheduler should succeed by default
-    mock_sched.add_task.return_value = "Task Scheduled Successfully"
+    # Memory returns empty context
+    mock_memory.get_context = AsyncMock(return_value="[CONTEXT: None]")
+    mock_memory.add_turn = AsyncMock()
 
-    # 3. Inject into the global 'deps' container
-    # We use monkeypatch.setitem to safely modify the global dictionary
-    monkeypatch.setitem(deps, 'brain', mock_brain)
-    monkeypatch.setitem(deps, 'memory', mock_mem)
-    monkeypatch.setitem(deps, 'router', mock_router)
-    monkeypatch.setitem(deps, 'scheduler', mock_sched)
-    monkeypatch.setitem(deps, 'web', mock_web)
-    monkeypatch.setitem(deps, 'email', mock_email)
+    # TTS stubs
+    mock_tts.speak_stream = MagicMock()
+    mock_tts.is_playing = False
+    mock_tts.audio_queue = MagicMock()
+    mock_tts.audio_queue.empty.return_value = True
+    mock_tts.flush = MagicMock()
 
-    # Ensure services are "enabled" in flags for these tests
+    # Router has a tts attribute
+    mock_router.tts = mock_tts
+    mock_router.set_mode = MagicMock()
+    mock_router.dispatch = AsyncMock()
+
+    # Scheduler
+    mock_scheduler.add_task = AsyncMock(return_value="Task scheduled.")
+
+    # --- 4. Inject into deps ---
+    deps['brain'] = mock_brain
+    deps['memory'] = mock_memory
+    deps['router'] = mock_router
+    deps['scheduler'] = mock_scheduler
+    deps['web'] = MagicMock()
+    deps['music'] = MagicMock()
+
     FLAGS['services'] = True
-    
+
     return {
+        "execute": execute_brain_cycle,
         "brain": mock_brain,
+        "memory": mock_memory,
         "router": mock_router,
-        "scheduler": mock_sched
+        "tts": mock_tts,
+        "scheduler": mock_scheduler,
+        "deps": deps,
     }
 
-@pytest.mark.asyncio
-async def test_fast_pass_conversation(mock_env):
-    """Test A: Simple chat response (No tools)."""
-    
-    # Simulate Brain Output: "tool": "none", "reply": "Hello Ian."
-    mock_env['brain'].chat.return_value = '{"tool": "none", "reply": "Hello Ian."}'
 
-    # Run the cycle
-    await execute_brain_cycle("Hi Amina")
+def make_streaming_brain(response_text: str):
+    """
+    Configures a mock brain that yields tokens via stream_chat,
+    matching the real AsyncLlamaCPP streaming interface.
+    """
+    async def fake_stream(messages):
+        # Yield word by word like the real LLM
+        for word in response_text.split():
+            yield word + " "
 
-    # Assertions
-    # 1. Did she speak?
-    mock_env['router'].dispatch.assert_called_with("Hello Ian.", mode="voice", metadata=None)
-    
-    # 2. Did she verify no tools were called?
-    mock_env['scheduler'].add_task.assert_not_called()
+    return fake_stream
+
 
 @pytest.mark.asyncio
-async def test_tool_execution_scheduler(mock_env):
-    """Test B: Scheduling a task."""
-    
-    # Simulate Brain Output: Schedule a meeting
-    mock_env['brain'].chat.return_value = '{"tool": "schedule", "args": {"subject": "Gym", "time": "6pm"}, "reply": "Scheduling gym."}'
+async def test_simple_conversation(mock_amina_env):
+    """A response with no [TOOL] tag should speak and archive, but not trigger tools."""
+    mock_amina_env["brain"].stream_chat = make_streaming_brain(
+        "Hello Ian, how are you today."
+    )
 
-    # Run the cycle
-    await execute_brain_cycle("Schedule gym for 6pm")
+    with patch("src.main_service.push_card", new_callable=AsyncMock):
+        await mock_amina_env["execute"]("Hi Amina", source="text")
 
-    # Assertions
-    # 1. Did she speak the confirmation ("Scheduling gym.")?
-    mock_env['router'].dispatch.assert_any_call("Scheduling gym.", mode="voice", metadata=None)
-    
-    # 2. Did she actually call the scheduler class?
-    mock_env['scheduler'].add_task.assert_called_once()
-    args = mock_env['scheduler'].add_task.call_args[0] # Get positional args
-    kwargs = mock_env['scheduler'].add_task.call_args[1] # Get keyword args
-    
-    # Verify she extracted the right info
-    assert args[0] == "Gym" # Subject
-    assert args[1] == "6pm" # Time
+    # Router should have dispatched the response
+    mock_amina_env["router"].dispatch.assert_called()
+    dispatch_text = mock_amina_env["router"].dispatch.call_args[0][0]
+    assert "Hello Ian" in dispatch_text
+
+    # Memory should have archived the turn
+    mock_amina_env["memory"].add_turn.assert_called_once()
+
+    # Scheduler should NOT have been called
+    mock_amina_env["scheduler"].add_task.assert_not_called()
+
 
 @pytest.mark.asyncio
-async def test_self_correction_logic(mock_env):
-    """Test C: What happens when the tool fails?"""
-    
-    # 1. Brain tries to schedule
-    mock_env['brain'].chat.return_value = '{"tool": "schedule", "args": {"subject": "Error", "time": "Now"}, "reply": "Done."}'
-    
-    # 2. But the Scheduler TOOL returns an Error string
-    mock_env['scheduler'].add_task.return_value = "Error: Invalid Time Format"
+async def test_tool_tag_triggers_orchestrator(mock_amina_env):
+    """A response containing [TOOL] should dispatch the background orchestrator."""
+    mock_amina_env["brain"].stream_chat = make_streaming_brain(
+        "Let me play that for you. [TOOL]"
+    )
 
-    # Run the cycle
-    await execute_brain_cycle("Bad schedule command")
+    with patch("src.main_service.push_card", new_callable=AsyncMock), \
+         patch("src.main_service.background_tool_processor", new_callable=AsyncMock) as mock_orch:
+        await mock_amina_env["execute"]("Play some music", source="text")
 
-    # Assertions
-    # She should have spoken twice:
-    # 1. "Done." (Optimistic)
-    # 2. "Correction: Error: Invalid Time Format" (Reaction)
-    calls = mock_env['router'].dispatch.call_args_list
-    
-    assert len(calls) >= 2
-    assert "Correction" in calls[-1][0][0] # The last spoken phrase should contain "Correction"
+    # Orchestrator should have been invoked
+    mock_orch.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_stop_command_shortcircuits(mock_amina_env):
+    """'stop listening' should dispatch a message and return early, no LLM call."""
+    mock_amina_env["deps"]["mic"] = MagicMock()
+
+    with patch("src.main_service.push_card", new_callable=AsyncMock):
+        await mock_amina_env["execute"]("stop listening", source="text")
+
+    # Brain should NOT have been called (short-circuit)
+    mock_amina_env["brain"].stream_chat.assert_not_called()
+
+    # Router should have said something about deactivating
+    mock_amina_env["router"].dispatch.assert_called()
+    msg = mock_amina_env["router"].dispatch.call_args[0][0]
+    assert "deactivat" in msg.lower()
+
+
+@pytest.mark.asyncio
+async def test_memory_timeout_doesnt_crash(mock_amina_env):
+    """If memory retrieval times out, the cycle should still complete."""
+    # Make memory hang forever
+    async def slow_memory(*args, **kwargs):
+        await asyncio.sleep(10)
+        return "late context"
+
+    mock_amina_env["memory"].get_context = slow_memory
+    mock_amina_env["brain"].stream_chat = make_streaming_brain("Still working.")
+
+    with patch("src.main_service.push_card", new_callable=AsyncMock):
+        # Should not hang — execute_brain_cycle has a 2s timeout on memory
+        await asyncio.wait_for(
+            mock_amina_env["execute"]("test timeout", source="text"),
+            timeout=10.0,
+        )
+
+    # Should still have responded
+    mock_amina_env["router"].dispatch.assert_called()

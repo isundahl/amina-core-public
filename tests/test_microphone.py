@@ -1,87 +1,114 @@
+# tests/test_microphone.py
+"""
+Tests for MicrophoneListener — mocks Silero VAD, Whisper, and sounddevice.
+No GPU, no microphone, no network required.
+"""
 import pytest
-import sys
-import os
 import numpy as np
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, patch, PropertyMock
+import queue
 
-# Ensure src is in path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.inputs.microphone import MicrophoneListener
+# We need to mock heavy imports BEFORE the class loads them.
+# Patch at the module level where they're used.
 
-# 1. Mock the heavy dependencies BEFORE importing the class if possible,
-# or patch them where they are used.
 @pytest.fixture
-def mock_external_deps():
-    with patch('src.inputs.microphone.WhisperModel') as mock_whisper, \
-         patch('src.inputs.microphone.sd') as mock_sd, \
-         patch('src.inputs.microphone.webrtcvad') as mock_vad:
-        
-        # Setup Whisper Mock
-        mock_model_instance = MagicMock()
-        # Mock the transcribe return value (segments, info)
-        mock_segment = MagicMock()
-        mock_segment.text = "Hello world"
-        mock_model_instance.transcribe.return_value = ([mock_segment], None)
-        mock_whisper.return_value = mock_model_instance
-        
-        # Setup VAD Mock
-        mock_vad_instance = MagicMock()
-        mock_vad_instance.is_speech.return_value = True # Always detected speech for testing
-        mock_vad.Vad.return_value = mock_vad_instance
+def mock_mic_deps():
+    """Mock all hardware dependencies for MicrophoneListener."""
+    mock_vad_model = MagicMock()
+    # Default: speech detected (probability > 0.5 threshold)
+    mock_vad_model.return_value = MagicMock(item=MagicMock(return_value=0.9))
+    mock_vad_model.eval = MagicMock()
+
+    mock_whisper_instance = MagicMock()
+    mock_segment = MagicMock()
+    mock_segment.text = "Hello world"
+    mock_whisper_instance.transcribe.return_value = ([mock_segment], None)
+
+    with patch("src.inputs.microphone.torch") as mock_torch, \
+         patch("src.inputs.microphone.sd") as mock_sd, \
+         patch("src.inputs.microphone.WhisperModel") as mock_whisper_cls:
+
+        # Silero VAD mock
+        mock_torch.hub.load.return_value = (mock_vad_model, None)
+        mock_torch.from_numpy = lambda x: MagicMock(item=MagicMock(return_value=0.9))
+        mock_torch.no_grad.return_value.__enter__ = MagicMock()
+        mock_torch.no_grad.return_value.__exit__ = MagicMock()
+
+        # Whisper mock
+        mock_whisper_cls.return_value = mock_whisper_instance
+
+        from src.inputs.microphone import MicrophoneListener
+        mic = MicrophoneListener(model_name="mock-model")
 
         yield {
-            "whisper": mock_whisper, 
-            "sd": mock_sd, 
-            "vad": mock_vad,
-            "model_instance": mock_model_instance
+            "mic": mic,
+            "vad_model": mock_vad_model,
+            "whisper": mock_whisper_instance,
+            "torch": mock_torch,
         }
 
-def test_initialization(mock_external_deps):
-    """Verify the class loads the model with correct parameters."""
-    mic = MicrophoneListener(model_name="test-model", device="cpu")
-    
-    # Did it try to load the model?
-    mock_external_deps['whisper'].assert_called_with(
-        "test-model", 
-        device="cpu", 
-        compute_type="int8"
-    )
-    # Did it init VAD?
-    mock_external_deps['vad'].Vad.assert_called()
+        mic.stop()
 
-def test_transcription_logic(mock_external_deps):
-    """Verify the _transcribe_pcm16 method formats data correctly."""
-    mic = MicrophoneListener()
-    
-    # Create fake PCM data (16-bit integers)
-    fake_audio_data = np.zeros(16000, dtype=np.int16).tobytes()
-    
-    # Call the private method directly to test logic
-    result = mic._transcribe_pcm16(fake_audio_data)
-    
-    # Assertions
-    assert result == "Hello world"
-    # Verify it called the model with the right VAD filter settings
-    mock_external_deps['model_instance'].transcribe.assert_called_once()
-    
-    # Check if VAD filter was enabled in the call
-    call_kwargs = mock_external_deps['model_instance'].transcribe.call_args[1]
-    assert call_kwargs['vad_filter'] is True
 
-def test_callback_handling(mock_external_deps):
-    """Verify the audio callback puts data into the queue."""
-    mic = MicrophoneListener()
-    
-    # Create fake input (Numpy array representing audio chunk)
-    # Shape: (Frames, Channels) -> (480, 1)
+def test_initialization(mock_mic_deps):
+    """MicrophoneListener should load VAD and Whisper without crashing."""
+    mic = mock_mic_deps["mic"]
+    assert mic.sample_rate == 16000
+    assert mic.vad_threshold == 0.5
+    assert mic.running is True
+
+
+def test_callback_enqueues_audio(mock_mic_deps):
+    """_callback should convert float32 input to PCM16 bytes and enqueue."""
+    mic = mock_mic_deps["mic"]
+
+    # Simulate audio input: (480 samples, 1 channel) of silence
     fake_indata = np.zeros((480, 1), dtype=np.float32)
-    
-    # Call the callback manually
-    mic._callback(fake_indata, 10, None, None)
-    
-    # Check queue
-    assert not mic.q.empty()
-    item = mic.q.get()
+    mic._callback(fake_indata, 480, None, None)
+
+    assert not mic.audio_queue.empty()
+    item = mic.audio_queue.get()
     assert isinstance(item, bytes)
-    assert len(item) == 480 * 2 # 480 samples * 2 bytes (16-bit)
+    assert len(item) == 480 * 2  # 480 samples × 2 bytes per int16
+
+
+def test_callback_respects_pause(mock_mic_deps):
+    """When paused, _callback should NOT enqueue audio."""
+    mic = mock_mic_deps["mic"]
+    mic.is_paused = True
+
+    fake_indata = np.zeros((480, 1), dtype=np.float32)
+    mic._callback(fake_indata, 480, None, None)
+
+    assert mic.audio_queue.empty()
+
+
+def test_transcribe_pcm16(mock_mic_deps):
+    """_transcribe_pcm16 should return text from Whisper."""
+    mic = mock_mic_deps["mic"]
+
+    fake_audio = np.zeros(16000, dtype=np.int16).tobytes()
+    result = mic._transcribe_pcm16(fake_audio)
+
+    assert result == "Hello world"
+    mock_mic_deps["whisper"].transcribe.assert_called_once()
+
+
+def test_echo_cancellation(mock_mic_deps):
+    """If transcribed text matches Amina's last speech, it should be filtered out."""
+    mic = mock_mic_deps["mic"]
+    mic.last_amina_speech = "Hello world"
+
+    fake_audio = np.zeros(16000, dtype=np.int16).tobytes()
+    result = mic._transcribe_pcm16(fake_audio)
+
+    # Should return empty string (echo filtered)
+    assert result == ""
+
+
+def test_stop_sets_flag(mock_mic_deps):
+    """stop() should set running to False."""
+    mic = mock_mic_deps["mic"]
+    mic.stop()
+    assert mic.running is False
