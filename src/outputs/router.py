@@ -2,12 +2,11 @@ import logging
 import asyncio
 import re
 from src.interface.server import push_card, push_chat_event
-from src.tools.email_interface import EmailInterface
 
 logger = logging.getLogger("Amina.Router")
 
 class OutputRouter:
-    def __init__(self, tts: None, email, music_player=None):
+    def __init__(self, tts=None, email=None, music_player=None):
         self.tts = tts
         self.email = email
         self.music = music_player
@@ -33,8 +32,8 @@ class OutputRouter:
         if target_mode in ["voice", "scheduler"]:
             # 1. Duck Music
             if self.music and hasattr(self.music, 'duck'):
-                try: self.music.duck() 
-                except: pass
+                try: self.music.duck()
+                except Exception: logger.debug("Duck failed (music not active)")
 
             # 2. Clean Text
             tts_text = re.sub(r'[\*#]+', '', text)
@@ -59,7 +58,7 @@ class OutputRouter:
             # 4. Unduck
             if self.music and hasattr(self.music, 'unduck'):
                 try: self.music.unduck()
-                except: pass
+                except Exception: logger.debug("Unduck failed (music not active)")
 
             # 5. Visual Log
             await push_card("Amina", [f"🗣️ {text}"])
@@ -78,7 +77,6 @@ class OutputRouter:
             else:
                 logger.error("Cannot reply via email: No recipient in metadata.")
                 await push_card("Email Error", ["Failed to send reply.", text])
-            pass
 
         elif target_mode == "silent":
             logger.info(f"Silent Log: {text}")

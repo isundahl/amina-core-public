@@ -36,7 +36,7 @@ class HardwareMonitor:
     def _get_cpu_name(self):
         try:
             return platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER', 'Unknown CPU')
-        except:
+        except Exception:
             return "Generic CPU"
 
     def get_snapshot(self) -> str:
@@ -78,6 +78,7 @@ class HardwareMonitor:
             disk = psutil.disk_usage('C:\\')
             free_gb = round(disk.free / (1024**3), 1)
             stats.append(f"Disk (C:): {free_gb}GB Free")
-        except: pass
+        except Exception:
+            logger.debug("Could not read disk usage for C:\\")
 
         return "\n".join([f"- {s}" for s in stats])

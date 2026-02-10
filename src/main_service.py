@@ -11,11 +11,8 @@ import time
 import psutil 
 import random
 import signal
-import requests
 import threading
 import re
-import importlib
-from openai import AsyncOpenAI
 from fastapi import Request
 
 # Path setup
@@ -46,19 +43,9 @@ if os.path.exists(CUDA_PATH):
     print(f"✅ Injected CUDA Path: {CUDA_PATH}")
 # -------------------
 
-class DummyTTS:
-    def __init__(self):
-        self.is_playing = False
-        self.audio_queue = asyncio.Queue()
-    def speak(self, text): pass
-    def set_mood(self, mood): pass
-    def speak_stream(self, t): pass
-    def flush(self): pass
-
 # === CONFIG ===
 WAKE_WORDS = ["amina", "i mean"]
-MODEL_NAME = "amina"
-USER_ID = "Ian" 
+USER_ID = "Ian"
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("Amina.Main")
@@ -197,7 +184,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
                     sentence_buffer = "" 
                     chunk_start_time = time.time()
 
-    except Exception as e: print(f"\n❌ STREAM ERROR: {e}\n")
+    except Exception as e: logger.error(f"❌ STREAM ERROR: {e}")
 
     # === LOGIC FIX: Force Intent BEFORE Normalization ===
     
@@ -344,10 +331,6 @@ async def run_amina():
     service_mgr = ServiceManager(deps, deps['router'], FLAGS)
     deps['service_manager'] = service_mgr
 
-    # Link the Server to the Brain so web buttons work
-    from src.interface.server import set_input_queue
-    set_input_queue(INPUT_QUEUE)
-    
     # 4. Start Unified Input
     loop = asyncio.get_running_loop()
     threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()

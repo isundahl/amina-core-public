@@ -4,8 +4,8 @@
 - [x] **Music Tool:** Implement Hybrid Player (Local + YouTube Fallback).
 - [x] **Audio Engine:** Implement "Audio Ducking" (Volume auto-fades during speech).
 - [x] **Verification:** Achieve 100% Pass Rate on Unit Tests.
-- [ ] **Vision:** Integrate `Llava` (or `BakLLaVA`) for screen/webcam analysis.
-- [ ] **Vision Tool:** Create `src/tools/vision.py` to handle image capture.
+- [x] **Vision:** Integrate vision for screen/webcam analysis.
+- [x] **Vision Tool:** Created `src/tools/vision.py` for image capture (uses Ollama).
 
 ## 🟡 Backlog (Upcoming)
 - [ ] **Smart Home:** Connect `homeassistant_api.py`.
@@ -21,5 +21,5 @@
 - [x] Implement `src/inputs/microphone.py` (Whisper).
 
 ## 🔴 Known Issues
-- `webrtcvad` deprecation warnings (Safe to ignore).
 - First YouTube search may take ~2s due to Cold Boot of `yt-dlp`.
+- TTS speaker config mismatch: CLAUDE.md says "vivian", tts_engine.py uses "serena" — verify intended speaker.

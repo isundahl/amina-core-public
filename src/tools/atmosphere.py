@@ -134,7 +134,7 @@ class AtmosphereManager:
                     # Force Direct mode to prevent flickering on high-end controllers
                     if hasattr(device, 'set_mode'):
                         try: device.set_mode("direct")
-                        except: pass 
+                        except Exception: pass
                     
                     device.set_color(color)
                 except Exception as dev_err: 
@@ -149,8 +149,8 @@ class AtmosphereManager:
         """Robustly extracts and repairs JSON."""
         try:
             return json.loads(raw_text)
-        except: pass
-        
+        except Exception: pass
+
         try:
             # Regex to find the main object
             match = re.search(r'\{.*\}', raw_text, re.DOTALL)
@@ -160,7 +160,7 @@ class AtmosphereManager:
                 json_str = re.sub(r',\s*}', '}', json_str)
                 json_str = re.sub(r',\s*]', ']', json_str)
                 return json.loads(json_str)
-        except: pass
+        except Exception: pass
         return None
 
     def _send_hue_command(self, light_id, rgb, bri, transition_time, on=True):
@@ -182,7 +182,8 @@ class AtmosphereManager:
         
         try:
             requests.put(f"{HUE_BASE_URL}/lights/{light_id}/state", json=payload, timeout=0.1)
-        except: pass
+        except Exception:
+            pass  # Hue commands are fire-and-forget with short timeout
 
     # --- ANIMATION LOOP ---
     def _run_dynamic_scene(self):

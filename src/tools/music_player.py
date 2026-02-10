@@ -72,12 +72,12 @@ class MusicPlayer:
     def _load_index(self):
         try:
             with open(self.index_path, 'r') as f: return json.load(f)
-        except: return []
+        except Exception: return []
 
     def _save_index(self):
         try:
             with open(self.index_path, 'w') as f: json.dump(self.library_index, f, indent=2)
-        except: pass
+        except Exception: logger.warning("Failed to save library index")
         
     def _get_duration(self, fpath):
         """Asks FFmpeg for duration. Uses shell=False for path safety."""
@@ -111,33 +111,31 @@ class MusicPlayer:
 
     # --- CONTROLS ---
     def set_volume(self, v):
-        try: 
+        try:
             self.base_volume = max(0.0, min(1.0, v))
-            # Only apply immediately if NOT ducked. 
-            # If ducked, the unduck() call will apply the new base_volume when done speaking.
             if not self.is_ducked:
                 pygame.mixer.music.set_volume(self.base_volume)
-        except: pass
+        except Exception: pass
 
-    def duck(self): 
-        try: 
+    def duck(self):
+        try:
             self.is_ducked = True
             pygame.mixer.music.set_volume(0.3)
-        except: pass
+        except Exception: pass
 
-    def unduck(self): 
-        try: 
+    def unduck(self):
+        try:
             self.is_ducked = False
             pygame.mixer.music.set_volume(self.base_volume)
-        except: pass
-    
+        except Exception: pass
+
     def stop(self):
         try:
             self.stop_loop()
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()
-            self.playback_finish_time = 0 # RESET TIMER
-        except: pass
+            self.playback_finish_time = 0
+        except Exception: pass
         
     def pause(self): 
         pygame.mixer.music.pause()
@@ -185,11 +183,11 @@ class MusicPlayer:
                     with open(index_path, 'r') as f: 
                         data = json.load(f)
                         if isinstance(data, list):
-                            for e in data: 
+                            for e in data:
                                 if 'filename' in e: current_map[e['filename']] = e
                         elif isinstance(data, dict):
                             current_map = data
-                except: pass
+                except Exception: pass
 
             # 2. LAZY CHECK
             if len(files_on_disk) == len(current_map) and len(files_on_disk) > 0:
@@ -352,7 +350,8 @@ class MusicPlayer:
                 
                 candidates.sort(key=lambda x: x['score'], reverse=True)
                 res = candidates[:limit]
-        except Exception as e: logger.error(f"Search fail: {e}")
+        except Exception as e:
+            logger.error(f"Search fail: {e}")
         return res
 
     def play(self, tid, mode="voice"):
@@ -801,7 +800,7 @@ class MusicPlayer:
                                     # If Vibe match is better than the weak text match, use it
                                     if not cands or vibe_cands[0]['score'] > cands[0]['score']:
                                         cands = vibe_cands
-                            except: pass
+                            except Exception: pass
 
                     # C. YOUTUBE FALLBACK
                     # If best candidate is STILL weak (< 0.85), check YouTube
