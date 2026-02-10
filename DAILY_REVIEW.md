@@ -1,3 +1,72 @@
+# Review - 2026-02-10 (Second Review)
+
+## Changes Made
+- `src/tools/vision.py:107`: **Bug fix** — `brain.chat()` → `brain.chat_text()`. The `chat` method doesn't exist on the LLM client; `process_request()` would crash at runtime.
+- `src/brain/orchestrator.py:121`: Bare `except:` → `except Exception:` in `sanitize_json()`.
+- `src/brain/service_manager.py`: 3 bare `except:` → `except Exception` with logging (Docker init, scheduler heartbeat, email heartbeat). Wrapped blocking `requests.get()` in `asyncio.to_thread()` in `_wait_for_voice_health()`.
+- `src/memory/memory_manager.py`: 4 bare `except:` → typed exceptions (`Exception`, `ValueError/TypeError`) with logging. Fixed file handle leak in `_load_profile_text()` (bare `open()` without context manager).
+- `src/interface/server.py`: Added `logging` import + logger. Replaced `print(f"WS Error: {e}")` with `logger.error()`. Changed 4 bare `except:` → `except Exception:` in push functions.
+- `src/inputs/microphone.py`: Replaced 5 `print()` calls with `logger.info()`/`logger.error()`.
+- `tests/test_memory.py:63`: Fixed `mgr.recent_turns` → `mgr.recent` (attribute name mismatch causing test failure).
+- Committed expanded test suite from previous session (8 test files, +539/-403 lines).
+
+## Dependency Upgrades Applied
+- yt-dlp: 2026.1.29 → 2026.2.4 (patch)
+- fastapi: 0.128.6 → 0.128.7 (patch)
+- MarkupSafe: 3.0.2 → 3.0.3 (patch)
+- Markdown: 3.10.1 → 3.10.2 (patch)
+- opencv-python: 4.13.0.90 → 4.13.0.92 (patch)
+- aiofiles: Attempted 24.1.0 → 25.1.0 but **reverted** — conflicts with `gradio<25.0` constraint.
+
+## Issues Found (Not Fixed)
+- **comfyui/comfy_manager.py**: ~10 bare `except:` clauses, multiple `print()` statements, hardcoded paths. Too large/risky for incremental review — recommend dedicated cleanup pass.
+- **server.py:96-98**: Blocking `open()` in async WebSocket handler for temp audio file. Should use `aiofiles` or `asyncio.to_thread`.
+- **Default credentials in source** (`main_service.py:319-324`): Still present from previous review. Needs Ian's decision.
+- **TTS speaker mismatch**: Still unresolved — CLAUDE.md says "vivian", code uses "serena".
+- **Race conditions in music_player.py**: `is_downloading`, `play_start_time` accessed across threads without locks.
+- **subprocess.run with shell=True** in `comfyui/comfy_manager.py:65-68` (WMIC command).
+
+## Remaining Bare Excepts
+All bare `except:` in non-comfyui source files are now fixed. Remaining ~10 are in `src/tools/comfyui/comfy_manager.py`.
+
+## Test Results
+- **25 passed, 0 failed, 2 deselected** (live tests skipped)
+- Fixed 1 test bug: `test_turn_buffer_tracks_conversation` was referencing wrong attribute name
+
+## Dependency Status (Still Available)
+**Safe upgrades remaining:**
+- babel 2.17.0 → 2.18.0
+- ctranslate2 4.6.3 → 4.7.1
+- grpcio 1.76.0 → 1.78.0
+- jiter 0.12.0 → 0.13.0
+- setuptools 78.1.0 → 82.0.0
+- tomlkit 0.13.3 → 0.14.0
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 → 1.4.1 (major version bump)
+- rfc3986 1.5.0 → 2.0.0 (major bump)
+- nvidia-cudnn-cu12 9.18.1.3 → 9.19.0.56 (may affect CUDA ops)
+- triton-windows 3.3.1 → 3.6.0 (major)
+
+**DO NOT upgrade (per CLAUDE.md):**
+- transformers 4.57.3, numpy 2.3.5, torch/torchvision/torchaudio
+
+## Watch Items
+- git repo still warns about loose objects — run `git gc --prune=now`
+- `requirements.txt` still outdated
+- aiofiles upgrade blocked by gradio constraint (gradio requires `aiofiles<25.0`)
+- Qwen3-TTS latency: no upstream improvements detected yet
+
+## Suggested Next Steps
+1. **Confirm TTS speaker**: "vivian" vs "serena" — update CLAUDE.md or tts_engine.py
+2. **Clean up comfyui/comfy_manager.py**: ~10 bare excepts, print→logger, hardcoded paths
+3. **Centralize config**: Move hardcoded paths/IPs to `.env` or `config.py`
+4. **Regenerate requirements.txt**: Current file is outdated
+5. **Run `git gc --prune=now`**: Clear loose objects warning
+6. **Use aiofiles in server.py**: Replace sync file write in WebSocket handler
+
+---
+
 # Review - 2026-02-10 (First Review)
 
 ## Changes Made
