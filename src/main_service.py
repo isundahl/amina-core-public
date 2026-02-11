@@ -13,7 +13,6 @@ import random
 import signal
 import threading
 import re
-from fastapi import Request
 
 # Path setup
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -131,10 +130,31 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
     # -----------------------------
 
+    # --- DEV CONTEXT (tickets + recent review) ---
+    dev_context = ""
+    try:
+        tickets_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'tickets.json')
+        if os.path.exists(tickets_path):
+            with open(tickets_path, 'r') as f:
+                tickets = json.load(f)
+            open_tickets = [t for t in tickets if t.get('status') in ('open', 'in-progress')]
+            if open_tickets:
+                dev_context = "Dev Tickets: " + "; ".join(
+                    f"{t['title']} ({t['status']})" for t in open_tickets[:3]
+                )
+    except Exception:
+        pass
+    # -----------------------------
+
     # Update context string to include status
+    user_block = f"System Status: [{system_status_block}]"
+    if dev_context:
+        user_block += f"\n{dev_context}"
+    user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
+
     chat_messages = [
         {"role": "system", "content": CHAT_SYSTEM_PROMPT}, 
-        {"role": "user", "content": f"System Status: [{system_status_block}]\nContext:\n{context_str}\n\nUser Input: {input_text}"}
+        {"role": "user", "content": user_block}
     ]
 
     # 3. STREAM THE RESPONSE (The "Fast Lane" Logic)
@@ -447,18 +467,6 @@ async def run_amina():
             if 'mic' in deps: deps['mic'].last_amina_speech = ""
             
             await execute_brain_cycle(text_input, source=source)
-
-@app.post("/api/chat")
-async def api_handle_chat(request: Request):
-    """
-    Receives text from the web UI and feeds it into the brain queue.
-    """
-    data = await request.json()
-    text = data.get("text")
-    if text:
-        # Push to the unified queue. The main loop will handle Auth/Brain logic.
-        await INPUT_QUEUE.put((text, "text"))
-    return {"status": "received"}
 
 if __name__ == "__main__":
     import uvicorn

@@ -11,8 +11,8 @@ from qwen_vl_utils import process_vision_info
 
 try:
     import pygetwindow as gw
-except:
-    gw = None 
+except Exception:
+    gw = None
 
 logger = logging.getLogger("Amina.Vision")
 
@@ -73,7 +73,7 @@ class ScreenWatcher:
         try:
             win = gw.getActiveWindow()
             return win.title.replace('\n', ' ').strip() if win else "Desktop"
-        except: return "Unknown"
+        except Exception: return "Unknown"
 
     def analyze_image(self, image):
         if not self.model: return "Vision offline."
