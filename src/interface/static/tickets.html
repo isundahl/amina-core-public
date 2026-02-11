@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Task Board</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --card-bg: #1a1a24;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --success: #00cec9;
+      --warning: #feca57;
+      --danger: #ff6b6b;
+      --border: rgba(255,255,255,0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .nav-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .nav-title span { color: var(--accent); }
+    .nav-link {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      border: 1px solid var(--border);
+    }
+    .nav-link:hover { background: rgba(255,255,255,0.08); color: var(--text-main); }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 24px 20px;
+    }
+
+    .new-ticket {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .form-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .form-row:last-child { margin-bottom: 0; }
+
+    input[type="text"], textarea, select {
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus {
+      border-color: var(--accent);
+    }
+    input[type="text"] { flex: 1; }
+    textarea { flex: 1; resize: vertical; min-height: 60px; }
+    select { min-width: 130px; cursor: pointer; }
+
+    .btn {
+      border: none;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--accent); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
+
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .filter-tab {
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      cursor: pointer;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid transparent;
+      color: var(--text-dim);
+      transition: all 0.2s;
+    }
+    .filter-tab:hover { background: rgba(255,255,255,0.1); }
+    .filter-tab.active {
+      background: rgba(108,92,231,0.15);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .filter-count {
+      display: inline-block;
+      background: rgba(255,255,255,0.1);
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-size: 11px;
+      margin-left: 4px;
+    }
+
+    .ticket-list { display: flex; flex-direction: column; gap: 10px; }
+
+    .ticket {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      transition: all 0.2s;
+      cursor: default;
+    }
+    .ticket:hover { border-color: rgba(255,255,255,0.15); }
+
+    .ticket-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .ticket-title {
+      font-size: 15px;
+      font-weight: 600;
+      flex: 1;
+      line-height: 1.4;
+    }
+    .ticket-meta {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .badge-open { background: rgba(108,92,231,0.15); color: var(--accent); }
+    .badge-in-progress { background: rgba(255,159,10,0.15); color: var(--warning); }
+    .badge-done { background: rgba(52,199,89,0.15); color: var(--success); }
+    .badge-rejected { background: rgba(255,59,48,0.1); color: var(--danger); }
+    .badge-recurring { background: rgba(138,43,226,0.15); color: #b388ff; font-size: 10px; }
+
+    .priority-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    }
+    .priority-high { background: var(--danger); box-shadow: 0 0 6px rgba(255,59,48,0.4); }
+    .priority-medium { background: var(--warning); }
+    .priority-low { background: var(--text-dim); }
+
+    .ticket-desc {
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.5;
+      margin-bottom: 10px;
+    }
+
+    .ticket-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ticket-date { font-size: 11px; color: rgba(255,255,255,0.25); }
+    .ticket-actions { display: flex; gap: 6px; }
+    .ticket-author { font-size: 11px; color: rgba(255,255,255,0.3); font-style: italic; }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-dim);
+    }
+    .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    @media (max-width: 600px) {
+      .form-row { flex-direction: column; }
+      select { width: 100%; }
+      .ticket-header { flex-direction: column; gap: 8px; }
+      .ticket-meta { align-self: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <div class="nav-title"><span>Amina</span> Task Board</div>
+    <div>
+      <a href="/" class="nav-link">&larr; Mission Control</a>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="new-ticket">
+      <div class="form-row">
+        <input type="text" id="ticketTitle" placeholder="What needs to be done?">
+        <select id="ticketPriority">
+          <option value="medium">&#x1F7E1; Medium</option>
+          <option value="high">&#x1F534; High</option>
+          <option value="low">&#x26AA; Low</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <textarea id="ticketDesc" placeholder="Details, context, or instructions for Claude... (optional)"></textarea>
+      </div>
+      <div class="form-row" style="justify-content: space-between; align-items: center;">
+        <input type="text" id="ticketAuthor" placeholder="Your name (optional)" style="max-width: 200px;">
+        <button class="btn btn-primary" onclick="submitTicket()">Add Ticket</button>
+      </div>
+    </div>
+
+    <div class="filter-bar" id="filterBar"></div>
+    <div class="ticket-list" id="ticketList"></div>
+
+    <div id="completedSection" style="margin-top:32px; display:none;">
+      <h2 style="font-size:14px; text-transform:uppercase; letter-spacing:1px; color:var(--text-dim); border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:12px;">Recently Completed</h2>
+      <div class="ticket-list" id="completedList"></div>
+    </div>
+
+  </div>
+
+<script>
+  const API = '/api/tickets';
+  let allTickets = [];
+  let currentFilter = 'open';
+
+  async function fetchTickets() {
+    try {
+      const res = await fetch(API);
+      allTickets = await res.json();
+      renderFilters();
+      renderTickets();
+    } catch (e) {
+      console.error('Failed to load tickets:', e);
+    }
+  }
+
+  async function submitTicket() {
+    const title = document.getElementById('ticketTitle').value.trim();
+    const desc = document.getElementById('ticketDesc').value.trim();
+    const priority = document.getElementById('ticketPriority').value;
+    const author = document.getElementById('ticketAuthor').value.trim() || 'Anonymous';
+
+    if (!title) {
+      document.getElementById('ticketTitle').style.borderColor = 'var(--danger)';
+      setTimeout(() => document.getElementById('ticketTitle').style.borderColor = '', 1500);
+      return;
+    }
+
+    await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, description: desc, priority, author })
+    });
+
+    document.getElementById('ticketTitle').value = '';
+    document.getElementById('ticketDesc').value = '';
+    fetchTickets();
+  }
+
+  async function updateTicket(id, updates) {
+    await fetch(API + '/' + id, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates)
+    });
+    fetchTickets();
+  }
+
+  async function deleteTicket(id) {
+    await fetch(API + '/' + id, { method: 'DELETE' });
+    fetchTickets();
+  }
+
+  // --- RENDERING ---
+  function renderFilters() {
+    const counts = { all: allTickets.length, open: 0, 'in-progress': 0, done: 0 };
+    allTickets.forEach(t => { if (counts[t.status] !== undefined) counts[t.status]++; });
+
+    const bar = document.getElementById('filterBar');
+    bar.innerHTML = '';
+
+    [
+      { key: 'open', label: 'Open' },
+      { key: 'in-progress', label: 'In Progress' },
+      { key: 'done', label: 'Done' },
+      { key: 'all', label: 'All' },
+    ].forEach(tab => {
+      const el = document.createElement('div');
+      el.className = 'filter-tab' + (currentFilter === tab.key ? ' active' : '');
+      el.innerHTML = tab.label + '<span class="filter-count">' + counts[tab.key] + '</span>';
+      el.onclick = () => { currentFilter = tab.key; renderFilters(); renderTickets(); };
+      bar.appendChild(el);
+    });
+  }
+
+  function renderTickets() {
+    const list = document.getElementById('ticketList');
+    let filtered = currentFilter === 'all' ? allTickets : allTickets.filter(t => t.status === currentFilter);
+
+    const pOrder = { high: 0, medium: 1, low: 2 };
+    filtered.sort((a, b) => {
+      const au = (a.author !== 'system') ? 0 : 1;
+      const bu = (b.author !== 'system') ? 0 : 1;
+      if (au !== bu) return au - bu;
+      if (pOrder[a.priority] !== pOrder[b.priority]) return pOrder[a.priority] - pOrder[b.priority];
+      return new Date(a.created) - new Date(b.created);
+    });
+
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">' +
+        (currentFilter === 'done' ? '&#127881;' : '&#128237;') +
+        '</div><p>' + (currentFilter === 'done' ? 'No completed tickets yet.' : 'No tickets here. Add one above!') + '</p></div>';
+    } else {
+      list.innerHTML = filtered.map(t => renderTicketCard(t)).join('');
+    }
+
+    // Recently Completed
+    const cs = document.getElementById('completedSection');
+    const cl = document.getElementById('completedList');
+    if (currentFilter === 'open' || currentFilter === 'in-progress' || currentFilter === 'all') {
+      const done = allTickets.filter(t => t.status === 'done' && !t.recurring)
+        .sort((a, b) => new Date(b.updated) - new Date(a.updated)).slice(0, 5);
+      if (done.length > 0) {
+        cs.style.display = 'block';
+        cl.innerHTML = done.map(t => renderTicketCard(t)).join('');
+      } else { cs.style.display = 'none'; }
+    } else { cs.style.display = 'none'; }
+  }
+
+  function renderTicketCard(t) {
+    const isSystem = (t.author === 'system');
+    const isUserTicket = !isSystem;
+
+    // Build action buttons based on role permissions
+    let actions = '';
+
+    // Users can edit their own open tickets (title/desc/priority)
+    if (isUserTicket && t.status === 'open') {
+      actions += '<button class="btn btn-sm btn-ghost" onclick="editTicket(\'' + t.id + '\')" title="Edit">&#9998;</button>';
+    }
+
+    // Users can reopen their own done tickets
+    if (isUserTicket && t.status === 'done') {
+      actions += '<button class="btn btn-sm btn-ghost" onclick="confirmAction(\'Reopen this ticket?\', \'' + t.id + '\', \'open\')">&#8617; Reopen</button>';
+    }
+
+    // Users can withdraw their own open tickets (not recurring, not system)
+    if (isUserTicket && !t.recurring && t.status === 'open') {
+      actions += '<button class="btn btn-sm btn-ghost" onclick="confirmDelete(\'' + t.id + '\')">&#10006; Withdraw</button>';
+    }
+
+    // Claude note display
+    let noteHtml = '';
+    if (t.claude_note) {
+      noteHtml = '<div class="ticket-desc" style="border-left: 2px solid var(--accent); padding-left: 10px; margin-top: 6px; color: var(--accent);">&#129302; ' + esc(t.claude_note) + '</div>';
+    }
+
+    return '<div class="ticket" id="ticket-' + t.id + '" style="' + (t.status === 'done' ? 'opacity:0.7;' : '') + '">' +
+      '<div class="ticket-header">' +
+        '<div style="display:flex; align-items:center; gap:10px; flex:1;">' +
+          '<div class="priority-dot priority-' + t.priority + '" title="' + t.priority + ' priority"></div>' +
+          '<div class="ticket-title">' + esc(t.title) + '</div>' +
+        '</div>' +
+        '<div class="ticket-meta">' +
+          (t.recurring ? '<span class="badge badge-recurring">&#9851; recurring</span>' : '') +
+          '<span class="badge badge-' + t.status + '">' + t.status + '</span>' +
+        '</div>' +
+      '</div>' +
+      (t.description ? '<div class="ticket-desc">' + esc(t.description) + '</div>' : '') +
+      noteHtml +
+      '<div class="ticket-footer">' +
+        '<div>' +
+          '<span class="ticket-date">' + formatDate(t.created) + '</span>' +
+          (t.author ? '<span class="ticket-author"> &middot; ' + esc(t.author) + '</span>' : '') +
+        '</div>' +
+        '<div class="ticket-actions">' + actions + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // --- CONFIRM DIALOGS ---
+  function confirmAction(msg, id, newStatus) {
+    if (confirm(msg)) {
+      updateTicket(id, { status: newStatus });
+    }
+  }
+
+  function confirmDelete(id) {
+    if (confirm('Withdraw this ticket? It will be permanently removed.')) {
+      deleteTicket(id);
+    }
+  }
+
+  // --- EDIT (user tickets only, open status only) ---
+  function editTicket(id) {
+    const t = allTickets.find(x => x.id === id);
+    if (!t || t.author === 'system' || t.status !== 'open') return;
+
+    const el = document.getElementById('ticket-' + id);
+    if (!el) return;
+
+    el.innerHTML =
+      '<div style="display:flex; flex-direction:column; gap:10px;">' +
+        '<div style="display:flex; gap:10px;">' +
+          '<input type="text" id="edit-title-' + id + '" value="' + esc(t.title) + '" style="flex:1;">' +
+          '<select id="edit-priority-' + id + '">' +
+            '<option value="high"' + (t.priority==='high'?' selected':'') + '>High</option>' +
+            '<option value="medium"' + (t.priority==='medium'?' selected':'') + '>Medium</option>' +
+            '<option value="low"' + (t.priority==='low'?' selected':'') + '>Low</option>' +
+          '</select>' +
+        '</div>' +
+        '<textarea id="edit-desc-' + id + '" style="min-height:60px;">' + esc(t.description || '') + '</textarea>' +
+        '<div style="display:flex; justify-content:flex-end; gap:8px;">' +
+          '<button class="btn btn-sm btn-ghost" onclick="fetchTickets()">Cancel</button>' +
+          '<button class="btn btn-sm btn-primary" onclick="saveEdit(\'' + id + '\')">Save</button>' +
+        '</div>' +
+      '</div>';
+
+    document.getElementById('edit-title-' + id).focus();
+  }
+
+  async function saveEdit(id) {
+    const title = document.getElementById('edit-title-' + id).value.trim();
+    const desc = document.getElementById('edit-desc-' + id).value.trim();
+    const priority = document.getElementById('edit-priority-' + id).value;
+    if (!title) return;
+    await updateTicket(id, { title: title, description: desc, priority: priority });
+  }
+
+  // --- HELPERS ---
+  function esc(str) {
+    const d = document.createElement('div');
+    d.textContent = str;
+    return d.innerHTML;
+  }
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    const now = new Date();
+    const diff = now - d;
+    if (diff < 60000) return 'just now';
+    if (diff < 3600000) return Math.floor(diff/60000) + 'm ago';
+    if (diff < 86400000) return Math.floor(diff/3600000) + 'h ago';
+    if (diff < 604800000) return Math.floor(diff/86400000) + 'd ago';
+    return d.toLocaleDateString();
+  }
+
+  // --- INIT ---
+  fetchTickets();
+  setInterval(fetchTickets, 30000);
+</script>
+</body>
+</html>

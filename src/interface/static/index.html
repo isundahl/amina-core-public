@@ -3,239 +3,322 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Amina Core | Mission Control</title>
+  <title>Amina | Mission Control</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <style>
     :root {
-        --bg-color: #121212;
-        --card-bg: #1e1e1e;
-        --text-main: #e0e0e0;
-        --text-dim: #a0a0a0;
-        --accent: #007AFF;
-        --accent-hover: #0062c4;
-        --success: #34c759;
-        --danger: #ff3b30;
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
     }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        background-color: var(--bg-color);
-        color: var(--text-main);
-        margin: 0;
-        padding: 20px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 20px;
-        justify-content: center;
-        align-items: flex-start;
-        height: 100vh;
-        box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
     }
 
-    /* --- LAYOUT --- */
-    .dashboard-col {
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-        width: 100%;
-        max-width: 400px;
+    /* --- NAV HEADER --- */
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      flex-shrink: 0;
+    }
+    .nav-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .nav-title span { color: var(--accent); }
+    .nav-right { display: flex; align-items: center; gap: 12px; }
+    .nav-link {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      border: 1px solid var(--border);
+    }
+    .nav-link:hover { background: var(--surface-hover); color: var(--text-main); }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 6px rgba(0, 206, 201, 0.4);
+    }
+    .status-dot.offline { background: var(--danger); box-shadow: 0 0 6px rgba(255,107,107,0.4); }
+
+    /* --- MAIN CHAT AREA --- */
+    .chat-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 800px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 20px 0 20px;
+      min-height: 0;
     }
 
-    .card {
-        background: var(--card-bg);
-        border-radius: 16px;
-        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-        padding: 20px;
-        border: 1px solid rgba(255,255,255,0.05);
-    }
-
-    h2 { margin: 0 0 15px 0; font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
-
-    /* --- SERVICE GRID --- */
-    .service-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    
-    .svc-btn {
-        background: rgba(255,255,255,0.05);
-        border: 1px solid rgba(255,255,255,0.1);
-        color: var(--text-main);
-        padding: 15px;
-        border-radius: 12px;
-        cursor: pointer;
-        transition: all 0.2s;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 5px;
-        font-weight: 500;
-    }
-    .svc-btn:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
-    .svc-btn:active { transform: translateY(0); }
-    
-    .svc-btn.active { border-color: var(--success); background: rgba(52, 199, 89, 0.1); color: var(--success); }
-    .svc-btn i { font-size: 20px; margin-bottom: 5px; }
-
-    /* --- CHAT --- */
     #chatHistory {
-        height: 400px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        padding-right: 5px;
-        margin-bottom: 15px;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px 4px 8px 0;
+      min-height: 0;
     }
-    
-    /* Scrollbar */
-    #chatHistory::-webkit-scrollbar { width: 6px; }
-    #chatHistory::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+    #chatHistory::-webkit-scrollbar { width: 5px; }
+    #chatHistory::-webkit-scrollbar-track { background: transparent; }
+    #chatHistory::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
 
-    .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; line-height: 1.5; font-size: 14px; }
-    .msg.user { align-self: flex-end; background-color: var(--accent); color: white; border-bottom-right-radius: 2px; }
-    .msg.bot { align-self: flex-start; background-color: rgba(255,255,255,0.1); color: var(--text-main); border-bottom-left-radius: 2px; }
-    .msg.sys { align-self: center; background: transparent; color: var(--text-dim); font-size: 12px; text-align: center; margin: 10px 0; }
+    .msg {
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      max-width: 80%;
+      line-height: 1.5;
+      font-size: 14px;
+      animation: fadeIn 0.2s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
-    /* --- INPUT AREA --- */
-    .input-row { display: flex; gap: 10px; }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: white;
+      border-bottom-right-radius: 3px;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--surface);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 3px;
+    }
+    .msg.sys {
+      align-self: center;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      text-align: center;
+      padding: 4px 0;
+    }
+
+    /* --- AUDIO CARD --- */
+    #audioCard {
+      display: none;
+      background: var(--surface);
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      margin-top: 8px;
+    }
+    .track-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .track-title { font-weight: 600; font-size: 13px; }
+    .dwn-btn {
+      text-decoration: none;
+      background: rgba(255,255,255,0.08);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--text-dim);
+      transition: all 0.2s;
+    }
+    .dwn-btn:hover { background: var(--accent); color: white; }
+    audio { width: 100%; height: 32px; margin-top: 4px; }
+
+    /* --- INPUT ROW --- */
+    .input-row {
+      display: flex;
+      gap: 8px;
+      padding: 12px 0;
+      flex-shrink: 0;
+    }
+    .mic-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      width: 44px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 18px;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .mic-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .mic-btn.recording {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: white;
+      box-shadow: 0 0 12px rgba(255,107,107,0.4);
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+
     input[type="text"] {
-        flex-grow: 1;
-        padding: 12px;
-        border-radius: 8px;
-        border: 1px solid rgba(255,255,255,0.1);
-        background: rgba(0,0,0,0.2);
-        color: white;
-        outline: none;
+      flex: 1;
+      padding: 11px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
     }
     input[type="text"]:focus { border-color: var(--accent); }
-    
+    input[type="text"]::placeholder { color: var(--text-dim); }
+
     .send-btn {
-        background: var(--accent);
-        border: none;
-        color: white;
-        padding: 0 20px;
-        border-radius: 8px;
-        cursor: pointer;
-        font-weight: bold;
+      background: var(--accent);
+      border: none;
+      color: white;
+      padding: 0 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      transition: background 0.2s;
+      flex-shrink: 0;
     }
+    .send-btn:hover { background: var(--accent-hover); }
 
-    /* --- AUDIO PLAYER CARD --- */
-    #audioCard {
-        display: none; /* Hidden by default */
-        margin-top: 15px;
-        background: rgba(0,0,0,0.3);
-        padding: 15px;
-        border-radius: 12px;
-        border-left: 4px solid var(--accent);
+    /* --- BOTTOM SERVICE BAR --- */
+    .service-bar {
+      display: flex;
+      gap: 6px;
+      padding: 10px 20px 14px;
+      justify-content: center;
+      flex-wrap: wrap;
+      border-top: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      flex-shrink: 0;
     }
-    .track-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .track-title { font-weight: bold; font-size: 14px; }
-    .dwn-btn { 
-        text-decoration: none; 
-        background: rgba(255,255,255,0.1); 
-        padding: 5px 10px; 
-        border-radius: 6px; 
-        font-size: 12px; 
-        color: white; 
-        transition: background 0.2s;
+    .svc-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
-    .dwn-btn:hover { background: var(--accent); }
-	
-	.mic-btn {
-        background: rgba(255,255,255,0.1);
-        border: 1px solid rgba(255,255,255,0.2);
-        color: white;
-        width: 44px;
-        border-radius: 8px;
-        cursor: pointer;
-        font-size: 20px;
-        transition: all 0.2s;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-    
-    .mic-btn:hover { background: rgba(255,255,255,0.2); }
-    
-    .mic-btn.recording {
-        background: var(--danger);
-        border-color: var(--danger);
-        box-shadow: 0 0 10px rgba(255, 59, 48, 0.5);
-        animation: pulse 1.5s infinite;
-    }
-    
-    @keyframes pulse {
-        0% { transform: scale(1); }
-        50% { transform: scale(1.05); }
-        100% { transform: scale(1); }
-    }
-    
-    audio { width: 100%; height: 32px; margin-top: 5px; }
+    .svc-btn:hover { background: var(--surface-hover); color: var(--text-main); border-color: rgba(255,255,255,0.12); }
+    .svc-btn:active { transform: scale(0.97); }
+    .svc-btn.active { border-color: var(--success); color: var(--success); background: rgba(0, 206, 201, 0.08); }
+    .svc-btn.danger { border-color: rgba(255,107,107,0.3); color: var(--danger); }
+    .svc-btn.danger:hover { background: rgba(255,107,107,0.08); }
 
+    /* --- SYSTEM STATUS TOAST --- */
+    #statusLog {
+      position: fixed;
+      bottom: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: var(--text-dim);
+      background: var(--surface);
+      padding: 6px 16px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 50;
+    }
+    #statusLog.visible { opacity: 1; }
+
+    @media (max-width: 600px) {
+      .chat-container { padding: 10px 12px 0 12px; }
+      .service-bar { padding: 8px 12px 10px; }
+      .svc-btn { padding: 7px 12px; font-size: 12px; }
+      .msg { max-width: 90%; }
+    }
   </style>
 </head>
 <body>
 
-  <div class="dashboard-col">
-    <div class="card">
-        <h2>Service Manager</h2>
-        <div class="service-grid">
-            <div class="svc-btn" onclick="sendCommand('Enable Vision', this)">
-                <span>👁️</span> Vision
-            </div>
-            <div class="svc-btn" onclick="sendCommand('Launch Composer', this)">
-                <span>🎹</span> Composer
-            </div>
-            <div class="svc-btn" onclick="sendCommand('Enable Email', this)">
-                <span>📧</span> Email
-            </div>
-            <div class="svc-btn" onclick="sendCommand('Enable Scheduler', this)">
-                <span>📅</span> Scheduler
-            </div>
-            <div class="svc-btn" style="border-color: var(--danger); color: var(--danger);" onclick="sendCommand('Stop All Services', this)">
-                <span>🛑</span> Stop All
-            </div>
-            <div class="svc-btn" onclick="location.reload()">
-                <span>🔄</span> Refresh UI
-            </div>
-        </div>
-    </div>
-
-    <div class="card">
-        <h2>System Status</h2>
-        <div id="statusLog" style="font-size: 13px; color: var(--text-dim);">
-            Waiting for connection...
-        </div>
+  <div class="nav">
+    <div class="nav-title"><span>Amina</span> Mission Control</div>
+    <div class="nav-right">
+      <div class="status-dot" id="statusDot" title="Connected"></div>
+      <a href="/tickets" class="nav-link">Task Board &rarr;</a>
     </div>
   </div>
 
-  <div class="dashboard-col">
-    <div class="card" style="height: 100%;">
-        <h2>Amina Live Feed</h2>
-        
-        <div id="chatHistory">
-            <div class="msg sys">Secure Tunnel Established.</div>
-        </div>
+  <div class="chat-container">
+    <div id="chatHistory">
+      <div class="msg sys">Secure Tunnel Established.</div>
+    </div>
 
-        <div id="audioCard">
-            <div class="track-info">
-                <span class="track-title" id="trackTitle">Unknown Track</span>
-                <a id="downloadLink" href="#" class="dwn-btn" target="_blank" download>⬇ Download</a>
-            </div>
-            <audio id="musicPlayer" controls></audio>
-        </div>
+    <div id="audioCard">
+      <div class="track-info">
+        <span class="track-title" id="trackTitle">Unknown Track</span>
+        <a id="downloadLink" href="#" class="dwn-btn" target="_blank" download>Download</a>
+      </div>
+      <audio id="musicPlayer" controls></audio>
+    </div>
 
-		<div class="input-row">
-            <button id="micBtn" class="mic-btn" title="Hold to Speak">🎤</button>
-            
-            <input id="chatInput" type="text" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendChat()">
-            <button class="send-btn" onclick="sendChat()">Send</button>
-        </div>
+    <div class="input-row">
+      <button id="micBtn" class="mic-btn" title="Hold to Speak">&#127908;</button>
+      <input id="chatInput" type="text" placeholder="Talk to Amina..." onkeydown="if(event.key==='Enter') sendChat()">
+      <button class="send-btn" onclick="sendChat()">Send</button>
     </div>
   </div>
+
+  <div class="service-bar">
+    <div class="svc-btn" onclick="sendCommand('Enable Vision', this)"><span>&#128065;</span> Vision</div>
+    <div class="svc-btn" onclick="sendCommand('Launch Composer', this)"><span>&#127929;</span> Composer</div>
+    <div class="svc-btn" onclick="sendCommand('Enable Email', this)"><span>&#9993;</span> Email</div>
+    <div class="svc-btn" onclick="sendCommand('Enable Scheduler', this)"><span>&#128197;</span> Scheduler</div>
+    <div class="svc-btn danger" onclick="sendCommand('Stop All Services', this)"><span>&#9724;</span> Stop All</div>
+  </div>
+
+  <div id="statusLog"></div>
 
 <script>
-  // --- CORE UTILS ---
+  // --- STATUS TOAST ---
+  let statusTimer = null;
   function logStatus(msg) {
     const el = document.getElementById("statusLog");
-    if(el) el.textContent = `> ${msg}`;
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("visible");
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => el.classList.remove("visible"), 3000);
   }
 
   function appendLog(text, type) {
@@ -249,20 +332,20 @@
 
   // --- API: COMMANDS ---
   async function sendCommand(cmd, btnElement) {
-    if(btnElement) {
-        btnElement.style.opacity = "0.5";
-        setTimeout(() => btnElement.style.opacity = "1", 200);
+    if (btnElement) {
+      btnElement.style.opacity = "0.5";
+      setTimeout(() => btnElement.style.opacity = "1", 300);
     }
     try {
-        logStatus(`Sending: ${cmd}...`);
-        await fetch("/api/command", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({ command: cmd })
-        });
-        logStatus(`Sent: ${cmd}`);
+      logStatus(`Sending: ${cmd}...`);
+      await fetch("/api/command", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ command: cmd })
+      });
+      logStatus(`Sent: ${cmd}`);
     } catch (e) {
-        logStatus("Error sending command.");
+      logStatus("Error sending command.");
     }
   }
 
@@ -270,133 +353,113 @@
     const input = document.getElementById("chatInput");
     const text = input.value.trim();
     if (!text) return;
-    
-    appendLog(text, "user"); 
-    const payload = { text: text };
-    input.value = ""; 
-    
+
+    appendLog(text, "user");
+    input.value = "";
+
     try {
-        await fetch("/api/chat", {
-            method: "POST", 
-            headers: {"Content-Type": "application/json"}, 
-            body: JSON.stringify(payload),
-        });
+      await fetch("/api/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ text: text }),
+      });
     } catch (e) { appendLog("Connection Error", "sys"); }
   }
 
-  // --- WEBSOCKET SETUP ---
+  // --- WEBSOCKET ---
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+  const dot = document.getElementById("statusDot");
 
   ws.onopen = () => {
-      logStatus("Connected to Brain.");
-      console.log("WS Connected");
+    if (dot) { dot.classList.remove("offline"); dot.title = "Connected"; }
+    logStatus("Connected to Brain.");
   };
-  
-  ws.onclose = () => logStatus("Disconnected.");
-  
-  ws.onerror = (e) => {
-      console.error("WS Error:", e);
-      logStatus("Connection Failed.");
+  ws.onclose = () => {
+    if (dot) { dot.classList.add("offline"); dot.title = "Disconnected"; }
+    logStatus("Disconnected.");
+  };
+  ws.onerror = () => {
+    if (dot) { dot.classList.add("offline"); dot.title = "Connection Failed"; }
+    logStatus("Connection Failed.");
   };
 
-  // --- AUDIO / MIC LOGIC ---
+  // --- AUDIO / MIC ---
   let mediaRecorder = null;
   let audioChunks = [];
   const micBtn = document.getElementById("micBtn");
 
-  // 1. Initialize Mic Permission
   navigator.mediaDevices.getUserMedia({ audio: true })
     .then(stream => {
-        mediaRecorder = new MediaRecorder(stream);
-        
-        mediaRecorder.ondataavailable = (e) => {
-            if (e.data.size > 0) audioChunks.push(e.data);
-        };
-
-        mediaRecorder.onstop = () => {
-            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-            audioChunks = [];
-            if (ws.readyState === WebSocket.OPEN) {
-                // Send Blob directly (Binary Frame)
-                ws.send(audioBlob);
-                appendLog("🎤 Audio Sent", "sys");
-            }
-        };
-        console.log("Microphone Ready");
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+        audioChunks = [];
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(audioBlob);
+          appendLog("Audio Sent", "sys");
+        }
+      };
     })
-    .catch(err => {
-        console.error("Mic Error:", err);
-        if(micBtn) micBtn.style.opacity = "0.5";
+    .catch(() => {
+      if (micBtn) micBtn.style.opacity = "0.3";
     });
 
-  // 2. Handlers
   const startRecording = () => {
     if (mediaRecorder && mediaRecorder.state === "inactive") {
-        audioChunks = [];
-        mediaRecorder.start();
-        micBtn.classList.add("recording");
+      audioChunks = [];
+      mediaRecorder.start();
+      micBtn.classList.add("recording");
     }
   };
-
   const stopRecording = () => {
     if (mediaRecorder && mediaRecorder.state === "recording") {
-        mediaRecorder.stop();
-        micBtn.classList.remove("recording");
+      mediaRecorder.stop();
+      micBtn.classList.remove("recording");
     }
   };
 
-  // 3. Bind Events
-  if(micBtn) {
-      micBtn.addEventListener("mousedown", startRecording);
-      micBtn.addEventListener("mouseup", stopRecording);
-      micBtn.addEventListener("mouseleave", stopRecording);
-      
-      micBtn.addEventListener("touchstart", (e) => { 
-          e.preventDefault(); 
-          startRecording(); 
-      });
-      micBtn.addEventListener("touchend", (e) => { 
-          e.preventDefault(); 
-          stopRecording(); 
-      });
+  if (micBtn) {
+    micBtn.addEventListener("mousedown", startRecording);
+    micBtn.addEventListener("mouseup", stopRecording);
+    micBtn.addEventListener("mouseleave", stopRecording);
+    micBtn.addEventListener("touchstart", (e) => { e.preventDefault(); startRecording(); });
+    micBtn.addEventListener("touchend", (e) => { e.preventDefault(); stopRecording(); });
   }
 
   // --- INCOMING MESSAGES ---
   ws.onmessage = async (evt) => {
-    // A. Binary Data (TTS Audio)
     if (evt.data instanceof Blob) {
-        const arrayBuffer = await evt.data.arrayBuffer();
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        const source = audioCtx.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(audioCtx.destination);
-        source.start(0);
-        return;
+      const arrayBuffer = await evt.data.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      const source = audioCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(audioCtx.destination);
+      source.start(0);
+      return;
     }
 
-    // B. JSON Data (Chat/Events)
     try {
-        const data = JSON.parse(evt.data);
-        
-        if (data.type === "chat") {
-            appendLog(data.text, "bot");
-        }
-        else if (data.type === "play_url") {
-            const card = document.getElementById("audioCard");
-            const player = document.getElementById("musicPlayer");
-            const title = document.getElementById("trackTitle");
-            const dwn = document.getElementById("downloadLink");
-
-            title.textContent = "Incoming Audio Stream";
-            player.src = data.url;
-            dwn.href = data.url;
-            card.style.display = "block";
-            player.play().catch(e => console.log("Autoplay blocked"));
-            appendLog("🎵 Audio Ready", "sys");
-        }
-    } catch (e) { console.log("WS Parse Error", e); }
+      const data = JSON.parse(evt.data);
+      if (data.type === "chat") {
+        appendLog(data.text, "bot");
+      } else if (data.type === "play_url") {
+        const card = document.getElementById("audioCard");
+        const player = document.getElementById("musicPlayer");
+        const title = document.getElementById("trackTitle");
+        const dwn = document.getElementById("downloadLink");
+        title.textContent = "Incoming Audio Stream";
+        player.src = data.url;
+        dwn.href = data.url;
+        card.style.display = "block";
+        player.play().catch(() => {});
+        appendLog("Audio Ready", "sys");
+      }
+    } catch (e) {}
   };
 </script>
 </body>

@@ -1,3 +1,40 @@
+# Review - 2026-02-11
+
+## Changes Made
+- `src/interface/static/index.html`: **Full redesign** — Chat is now the main window filling the viewport. Removed ticket preview, activity feed, service grid, and system status cards. Added sticky nav header with "Task Board" link and connection status dot. Service buttons moved to bottom bar. New unified color scheme (midnight blue/purple, `#6c5ce7` accent). Status messages are now auto-fading toasts instead of a persistent card. Message animations added.
+- `src/interface/static/tickets.html`: Updated CSS variables to match new unified color scheme. Added favicon link. Updated nav link styling with border for consistency.
+- `src/interface/static/favicon.svg`: **New file** — Purple gradient SVG favicon with "A" lettermark, shown on browser tab for both pages.
+- `src/interface/server.py`: **Bug fix** — Added missing `/api/chat` POST endpoint. The chat input in the UI was calling this endpoint but it didn't exist, so typed messages were silently failing. Now properly queues text to the input queue.
+- `data/tickets.json`: Marked ticket `97b6c663` as done.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:319-324`): Still present. Needs Ian's decision.
+- **TTS speaker mismatch**: CLAUDE.md says "serena", should verify this is correct speaker name in tts_engine.py.
+- **comfyui/comfy_manager.py**: Still has ~10 bare excepts, print statements, hardcoded paths. Recommend dedicated cleanup pass.
+- **Blocking file I/O in server.py:125-127**: `open(temp_filename, "wb")` is sync in an async handler.
+
+## Tickets Addressed
+- **97b6c663** "Update the Website Design" (Ian, medium) → **done**. Redesigned both pages with unified color scheme, chat-focused Mission Control, nav headers, bottom service bar, and SVG favicon. Also fixed missing `/api/chat` endpoint.
+
+## Test Results
+- **37 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Dependency Status
+- No new upgrades attempted this session. Previous safe upgrades from 2026-02-10 still current.
+
+## Watch Items
+- The "always-on background service" ticket (e2e5101d) is a significant architecture change — needs careful planning
+- Qwen3-TTS latency: no upstream improvements detected yet
+- flash-attn sm_120 Windows wheels: still unavailable
+
+## Suggested Next Steps
+1. **Review the new UI** — visit http://localhost:8000 and http://localhost:8000/tickets to verify the redesign meets expectations
+2. **Background service ticket** (e2e5101d) — needs architectural planning for idle state, mic timeout, brain unloading
+3. **Clean up comfyui/comfy_manager.py** — last remaining file with bare excepts and print statements
+4. **Centralize config** — move hardcoded paths/IPs to `.env` or `config.py`
+
+---
+
 # Review - 2026-02-10 (Second Review)
 
 ## Changes Made
