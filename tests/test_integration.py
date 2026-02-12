@@ -28,8 +28,10 @@ def mock_amina_env(monkeypatch):
     import sys
 
     # Fake out modules that require hardware
+    llama_mock = MagicMock()
     mock_modules = {
-        "llama_cpp": MagicMock(),
+        "llama_cpp": llama_mock,
+        "llama_cpp.llama_chat_format": llama_mock.llama_chat_format,
         "sounddevice": MagicMock(),
         "pynvml": MagicMock(),
     }

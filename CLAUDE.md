@@ -5,7 +5,9 @@
 ## Tech Stack
 - **Language:** Python 3.13 (Asyncio-heavy)
 - **Server:** FastAPI + Uvicorn (Port 8000)
-- **Inference (Brain):** llama-cpp-python with local GGUF models (data/), also Ollama (Port 11434)
+- **Inference (Brain):** llama-cpp-python with local GGUF models (models/), also Ollama (Port 11434)
+- **Brain Model:** maginum-cydoms-24b.gguf (via llama-cpp-python, chatml format)
+- **Vision Model:** qwen3-uncensored-vision-8b.gguf (via llama-cpp-python, Qwen2VL/Llava handler)
 - **Speech-to-Text:** faster-whisper with Silero VAD
 - **Text-to-Speech:** Qwen3-TTS 0.6B CustomVoice via `qwen_tts` package (Qwen3TTSModel)
 - **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
@@ -15,7 +17,8 @@
 
 ## Key Directories
 - `.claude/commands/` - Claude Code custom commands
-- `data/` - GGUF models, user profiles, memory stores
+- `data/` - User profiles, memory stores
+- `models/` - GGUF model files (brain + vision)
 - `scripts/` - Debug/test utilities, old kokoro scripts
 - `src/brain/` - LLM client, orchestrator, service manager, hw monitor
 - `src/inputs/` - microphone.py (Silero VAD + faster-whisper)

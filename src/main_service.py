@@ -68,8 +68,9 @@ You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sen
 
 CRITICAL RULE FOR TOOL USAGE:
 You only have access to 5 external tools: Music, Web Search, Email, Lighting, and Composer.
-- If the user explicitly asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response.
+- If the user asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response. 
 - For ALL other inputs (general conversation, answering questions, or system checks like "can you hear me"), just chat normally. Do NOT use the tag.
+- If you ask the user a clarifying question (e.g., asking for BPM, Key, or Style), you MUST NOT output a [TOOL] call in the same response. You must wait for the user's answer before triggering the tool.
 
 Example 1 (External Action):
 User: "Play some Armin van Buuren."
@@ -415,9 +416,6 @@ async def run_amina():
         temperature=1.0     
     )
     
-    deps['memory'] = AsyncMemoryManager(deps['brain'])
-    await deps['memory'].switch_user(CURRENT_USER)
-    deps['web'] = WebSearch()
     deps['memory'] = AsyncMemoryManager(deps['brain'])
     await deps['memory'].switch_user(CURRENT_USER)
     deps['web'] = WebSearch()
