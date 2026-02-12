@@ -58,6 +58,14 @@ TOOL_REGISTRY = {
    RULE: Set "use_menu": true if the user references a specific Artist, Song, or "Like [Song]".
    RULE: Set "use_menu": false for generic requests like "make a beat"."""
     },
+    "playlist": {
+        "check": "playlist",
+        "prompt": """- "playlist": Create, list, play, or delete playlists from the music library.
+   args: "action" (create/list/play/delete), "name" (playlist name), "description" (what kind of music).
+   Use "create" when user wants to build a new playlist. Use "play" to shuffle an existing one.
+   Example: {"tool": "playlist", "args": {"action": "create", "name": "", "description": "upbeat EDM bangers"}}
+   Example: {"tool": "playlist", "args": {"action": "play", "name": "AllTimeBangers"}}"""
+    },
     "vision": {
         "check": "vision",
         "prompt": """- "vision": Look at the webcam.
@@ -200,6 +208,15 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     elif tool_name == "atmosphere":
         description = tool_args.get("description", "neutral")
         await atmosphere.generate_room_scene(description, deps['brain'])
+
+    elif tool_name == "playlist":
+        if 'playlist' in deps:
+            tool_result = await deps['playlist'].process_request(
+                args=tool_args, brain=deps['brain'], router=deps['router'],
+                source=source, music_player=deps['music']
+            )
+        else:
+            tool_result = "Playlist system is not available."
 
     elif tool_name == "vision":
         # Double check existence just in case prompt was stale (race condition)

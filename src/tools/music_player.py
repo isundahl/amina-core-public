@@ -607,7 +607,7 @@ class MusicPlayer:
                     elif self.autoplay_mode == "radio" and self.radio_queue:
                         next_query = self.radio_queue.pop(0)
                         logger.info(f"Radio picking: {next_query}")
-                        
+
                         # Try Local
                         loc = self.search_library(next_query)
                         if loc and loc[0]['score'] > 0.8:
@@ -619,6 +619,37 @@ class MusicPlayer:
                             if yt:
                                 next_track_id = yt[0]['id']
                                 next_track_title = yt[0]['title']
+
+                    # 3. Playlist Mode (direct file paths from playlist_manager)
+                    elif self.autoplay_mode == "playlist" and self.radio_queue:
+                        next_entry = self.radio_queue.pop(0)
+                        if next_entry.startswith("playlist:"):
+                            rel_path = next_entry.split("playlist:", 1)[1]
+                            playlists_dir = os.path.join(self.library_path, "Amina Generations")
+                            full_path = os.path.join(playlists_dir, rel_path)
+                            if os.path.exists(full_path):
+                                # Play directly via pygame (no download needed)
+                                try:
+                                    pygame.mixer.music.stop()
+                                    pygame.mixer.music.load(full_path)
+                                    pygame.mixer.music.play()
+                                    self.play_start_time = time.time()
+                                    self.current_track_duration = self._get_duration(full_path)
+                                    self.playback_finish_time = time.time() + self.current_track_duration - 2
+                                    self.is_paused = False
+                                    next_track_title = os.path.splitext(os.path.basename(full_path))[0]
+                                    logger.info(f"Playlist: playing {next_track_title}")
+                                    await self.speak(router, f"Up next: {next_track_title}")
+                                except Exception as e:
+                                    logger.error(f"Playlist playback error: {e}")
+                                # Skip the normal execution path below
+                                next_track_id = None
+                            else:
+                                logger.warning(f"Playlist file missing: {full_path}")
+                    elif self.autoplay_mode == "playlist" and not self.radio_queue:
+                        # Playlist exhausted
+                        await self.speak(router, "Playlist finished.")
+                        self.autoplay_mode = None
 
                     # --- C. EXECUTION (ASYNC) ---
                     if next_track_id:

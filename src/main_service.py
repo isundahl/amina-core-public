@@ -28,6 +28,7 @@ from src.tools.email_interface import EmailInterface
 from src.tools.scheduler import AsyncScheduler
 from src.tools.atmosphere import manager as atmosphere
 from src.tools.music_player import MusicPlayer
+from src.tools.playlist_manager import PlaylistManager
 from src.tools.vision import VisionSystem
 from src.tools.web_search import WebSearch
 from src.memory.memory_manager import AsyncMemoryManager
@@ -310,6 +311,7 @@ async def run_amina():
     # 1. Hardware Initialization
     deps['mic'] = MicrophoneListener()
     deps['music'] = MusicPlayer()
+    deps['playlist'] = PlaylistManager(deps['music'])
     deps['mic'].last_amina_speech = ""
     
     deps['input_interceptor'] = None
