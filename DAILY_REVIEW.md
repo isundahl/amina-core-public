@@ -1,3 +1,82 @@
+# Review - 2026-02-12 (Second Review)
+
+## Changes Made
+- **`src/tools/playlist_manager.py` (NEW)**: Playlist manager v1. `PlaylistManager` class with create, list, play, delete operations. Brain-powered song selection — sends the full library catalog to the LLM which picks 10-20 matching songs based on the user's request (genre, mood, artist, song names). Playlists stored as folders in `C:\Users\Ian\Music\Amina Generations\`.
+- **`src/brain/orchestrator.py`**: Registered "playlist" tool in `TOOL_REGISTRY` with prompt template. Added execution branch in `background_tool_processor` to route playlist requests to `PlaylistManager.process_request()`.
+- **`src/main_service.py`**: Import and initialize `PlaylistManager` in `run_amina()`, added to `deps['playlist']`.
+- **`src/tools/music_player.py`**: Added "playlist" mode to `_radio_loop` — plays songs from a playlist folder sequentially via pygame. Handles playlist exhaustion gracefully ("Playlist finished.").
+- **`tests/test_playlist.py` (NEW)**: 10 unit tests covering CRUD operations, name sanitization, duplicate prevention, nonexistent playlist handling.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Race conditions in music_player.py**: Thread-unsafe access to `is_downloading`, `play_start_time` — same as previous reviews.
+- **Playlist play mode doesn't support remote/web playback**: The playlist mode in `_radio_loop` plays directly via pygame. Web clients won't hear it. Future enhancement: stream playlist tracks to web client like the existing `mode="text"` path.
+
+## Dependency Status
+- No upgrades attempted this session.
+
+## Tickets Addressed
+- **39b689fe** "Playlist feature for music" (Ian, medium) → **done**. Implemented v1 with brain-powered song selection, folder-based storage, shuffle playback, and full CRUD. Future upgrades noted in ticket: edit contents, web UI browser, remix/concatenation.
+- **sys00001** "Maintain test suite coverage" (system, recurring) → Updated with 10 new playlist tests.
+
+## Test Results
+- **47 passed, 0 failed, 2 deselected** (live tests skipped)
+- 10 new tests added for playlist manager, all passing.
+
+## Watch Items
+- Qwen3-TTS latency: no upstream improvements detected yet
+- flash-attn sm_120 Windows wheels: still unavailable
+- Background service ticket (e2e5101d) still pending — needs dedicated session
+- Playlist web playback: currently local-only via pygame
+
+## Suggested Next Steps
+1. **Test playlist feature live** — Try "Amina, build me an EDM playlist" or "play the AllTimeBangers playlist"
+2. **Add web playback for playlists** — Route playlist tracks through `/api/stream_music` for web clients
+3. **Playlist UI on task board or dedicated page** — Browse/manage playlists from the web interface
+4. **Implement background service** (e2e5101d) — architecture plan ready
+5. **Add thread locks to music_player.py** — race conditions on shared state
+
+---
+
+# Review - 2026-02-12
+
+## Changes Made
+- `tests/test_integration.py:31-38`: **Bug fix** — Added `llama_cpp.llama_chat_format` to the mock modules dictionary. The fixture only mocked `llama_cpp` as a flat MagicMock, so when `vision.py` imported `from llama_cpp.llama_chat_format import Llava15ChatHandler`, it failed with "'llama_cpp' is not a package". This caused 4 integration test errors and 1 vision test failure whenever tests ran in default alphabetical order (integration before vision). Tests only passed previously because of favorable ordering or cached module state.
+- `src/main_service.py:419-424`: **Bug fix** — Removed duplicate initialization of `deps['memory']` and `deps['web']`. Both were created twice (copy-paste artifact), causing `AsyncMemoryManager` to be instantiated twice and `switch_user()` to run twice on startup.
+- `CLAUDE.md:8-9,18-19`: **Docs update** — Added brain model name (`maginum-cydoms-24b.gguf`) and vision model name (`qwen3-uncensored-vision-8b.gguf`). Corrected GGUF models directory from `data/` to `models/`. Added separate `models/` entry to Key Directories.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Race conditions in music_player.py**: `is_downloading`, `play_start_time` accessed across threads without locks. Adding locks would touch many code paths in an 840-line file — too risky for incremental review.
+- **screen_watcher.py:40** uses `flash_attention_2` which is noted as unavailable on Windows. This module isn't actively used (not imported in main_service.py), so low priority.
+- **Background service ticket** (e2e5101d): Architecture plan documented, needs dedicated implementation session (~200 lines).
+
+## Dependency Status
+- No upgrades attempted this session. Previous safe patch upgrades still available (babel, ctranslate2, grpcio, setuptools, etc.).
+
+## Tickets Addressed
+- **sys00001** "Maintain test suite coverage" — Fixed test ordering bug that caused 5 test failures in default run order.
+- **sys00002** "Keep documentation in sync" — Updated CLAUDE.md with new model names and corrected directory paths after Ian's model swap (3b33c41).
+- **sys00003** "Code quality maintenance" — Removed duplicate initialization in main_service.py.
+
+## Test Results
+- **37 passed, 0 failed, 2 deselected** (live tests skipped)
+- Previously had 1 failed + 4 errors due to test ordering bug — now fixed.
+
+## Watch Items
+- Qwen3-TTS latency: no upstream improvements detected yet
+- flash-attn sm_120 Windows wheels: still unavailable
+- Background service ticket (e2e5101d) ready for implementation
+- Ian's prompt tweak in main_service.py (tool clarification) was committed alongside — looks intentional
+
+## Suggested Next Steps
+1. **Implement background service** (e2e5101d) — architecture plan is in the ticket, needs a dedicated session
+2. **Add thread locks to music_player.py** — `is_downloading`, `play_start_time` race conditions
+3. **Centralize config** — hardcoded paths/IPs still scattered throughout
+4. **Regenerate requirements.txt** — still outdated
+
+---
+
 # Review - 2026-02-11 (Third Review)
 
 ## Changes Made
