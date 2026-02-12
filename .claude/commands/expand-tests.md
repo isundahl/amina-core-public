@@ -1,18 +1,18 @@
 ---
 allowed-tools: Read, Grep, Glob, Bash(git *), Bash(pip *), Bash(python *), Write
-description: Incrementally expand the test suite — add 2-3 tests per run, verify they pass
+description: Review and improve test coverage — ensure tests catch regressions for changed code
 ---
 
-You are improving amina-core's test suite. Work in small batches: 2-3 new test functions per session.
+You are reviewing and improving amina-core's test suite. Your goal is to ensure the tests catch real bugs when code changes — not to inflate test count.
 
-## Step 0: Understand the Current State
+## Step 0: Understand What Changed
 - Read CLAUDE.md (especially the Testing section)
-- Run `python -m pytest tests/ -m "not live" -v --tb=short` to see what currently passes
-- Read existing test files to understand patterns and avoid duplicating coverage
-- Read `tests/conftest.py` for shared fixtures
+- Run `git log --oneline -10` to see what source files changed recently
+- Run `python -m pytest tests/ -m "not live" -v --tb=short` to see current status
+- Read existing test files to understand what's already covered
 
-## Step 1: Pick Your Targets
-Choose 2-3 NEW test functions to write. Prioritize in this order:
+## Step 1: Find Coverage Gaps
+Look for source files that changed recently but whose tests don't cover the changes. Also check for:
 
 ### HIGH PRIORITY (write these first across multiple runs)
 1. **Smoke / acceptance test** (`tests/test_smoke.py`) — fast sanity check that all core modules import without crashing. This should be the first test file you create if it doesn't exist.

@@ -36,6 +36,10 @@ _last_card: dict | None = None
 _input_queue = None
 _transcriber_func = None
 
+def _write_bytes(path: str, data: bytes):
+    with open(path, "wb") as f:
+        f.write(data)
+
 def set_transcriber(func):
     global _transcriber_func
     _transcriber_func = func
@@ -57,15 +61,15 @@ def _load_tickets():
     if not tickets_file.exists():
         return []
     try:
-        with open(tickets_file, "r") as f:
+        with open(tickets_file, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return []
 
 def _save_tickets(tickets):
     os.makedirs(tickets_file.parent, exist_ok=True)
-    with open(tickets_file, "w") as f:
-        json.dump(tickets, f, indent=2)
+    with open(tickets_file, "w", encoding="utf-8") as f:
+        json.dump(tickets, f, indent=2, ensure_ascii=False)
 
 @app.get("/")
 def index():
@@ -121,10 +125,9 @@ async def ws_endpoint(ws: WebSocket):
             if "bytes" in data:
                 audio_bytes = data["bytes"]
                 if _transcriber_func and _input_queue:
-                    # Save to temp file for Whisper
+                    # Save to temp file for Whisper (run sync I/O off event loop)
                     temp_filename = "temp_web_audio.webm"
-                    with open(temp_filename, "wb") as f:
-                        f.write(audio_bytes)
+                    await asyncio.to_thread(_write_bytes, temp_filename, audio_bytes)
                         
                     # Call the bridge function (Runs on RTX 5090)
                     text = await _transcriber_func(temp_filename)
@@ -352,6 +355,11 @@ async def api_chat(request: Request):
 
 @app.get("/api/stream_music")
 async def stream_music(path: str):
-    if not os.path.exists(path):
+    # Validate path is within the music library to prevent path traversal
+    allowed_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")).resolve()
+    resolved = Path(path).resolve()
+    if not str(resolved).startswith(str(allowed_dir)):
+        return {"error": "Access denied"}
+    if not resolved.exists():
         return {"error": "File not found"}
-    return FileResponse(path, media_type="audio/mpeg", filename=os.path.basename(path))
+    return FileResponse(str(resolved), media_type="audio/mpeg", filename=resolved.name)

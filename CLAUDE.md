@@ -59,6 +59,14 @@ python -m pytest tests/ -m "not live" -v --tb=short
 - NEVER commit code that breaks previously-passing tests
 - Live tests (camera, YouTube, LLM) are skipped by default. Only run with AMINA_LIVE_TESTS=1
 
+## Git Workflow
+- Claude Code commits directly to main (no side branches)
+- Only commit if ALL tests pass
+- If tests fail and can't be fixed, revert changes and document in DAILY_REVIEW.md
+- Commit messages include test results: `auto: description [25 passed, 0 failed]`
+- To undo a bad commit: `git revert <hash>` or `git reset --hard <hash>`
+- To see recent auto commits: `git log --oneline --author="Claude" -10`
+
 ## Environment
 - Virtual environment: `venv\Scripts\activate.bat` (Windows) or use `venv\Scripts\python.exe` directly
 - All commands below assume the venv is active or use the venv python explicitly
@@ -72,6 +80,14 @@ python -m pytest tests/ -m "not live" -v --tb=short
 
 ## Things NOT to Touch
 - .env contains email credentials and API keys
-- data/*.json are live user memory/profile data
+- data/*.json are live user memory/profile data — EXCEPT data/tickets.json (read/write OK)
 - user_registry.json is auth/security config
 - Do not upgrade transformers, torch, or numpy without checking compatibility notes above
+
+## Task Board
+- Users submit tickets via http://localhost:8000/tickets
+- Tickets stored in data/tickets.json
+- Claude Code should read tickets at the start of every review session
+- Valid statuses: open, in-progress, done, rejected
+- When completing a ticket, set status to "done" and add a "claude_note" explaining what was done
+- High priority tickets take precedence over routine review work

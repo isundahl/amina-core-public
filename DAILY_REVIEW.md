@@ -1,3 +1,81 @@
+# Review - 2026-02-11 (Third Review)
+
+## Changes Made
+- `src/interface/server.py:357-363`: **Security fix** — `/api/stream_music` endpoint now validates that the requested path resolves within the music library directory (`C:\Users\Ian\Music` or `AMINA_MUSIC_DIR` env var). Previously accepted any filesystem path, allowing arbitrary file reads.
+- `src/interface/server.py:42-43,127`: **Async fix** — Moved blocking `open(temp_filename, "wb")` in WebSocket audio handler to `asyncio.to_thread()` via a `_write_bytes` helper, preventing event loop blocking during web mic transcription.
+- `src/interface/server.py:60,68`: UTF-8 encoding added to ticket file I/O, `ensure_ascii=False` for proper Unicode support (pre-existing unstaged change, now committed).
+- `src/interface/static/tickets.html:360-373`: Improved ticket sorting — in-progress tickets first, then user tickets by priority, system tickets, recurring last (pre-existing unstaged change, now committed).
+- `CLAUDE.md`: Added Git Workflow and Task Board documentation sections (pre-existing unstaged change, now committed).
+- `.claude/commands/daily-review.md`: Updated with ticket queue priority system (pre-existing unstaged change, now committed).
+- `.claude/commands/expand-tests.md`: Refined to focus on regression coverage (pre-existing unstaged change, now committed).
+- `active_tasks.md`: Deleted — was stale, replaced by ticket system (pre-existing unstaged change, now committed).
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Race conditions in music_player.py**: `is_downloading`, `play_start_time` accessed across threads without locks.
+- **Background service ticket** (e2e5101d): Architecture plan documented, needs dedicated implementation session (~200 lines).
+
+## Dependency Status
+- No upgrades attempted this session. Safe patch upgrades from previous reviews still available.
+
+## Tickets Addressed
+- **sys00003** "Code quality maintenance" (system, recurring) — Fixed path traversal in `/api/stream_music`, fixed blocking I/O in WebSocket handler. Updated claude_note. Remaining: music_player.py race conditions.
+
+## Test Results
+- **37 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Watch Items
+- Qwen3-TTS latency: no upstream improvements detected yet
+- flash-attn sm_120 Windows wheels: still unavailable
+- Background service ticket (e2e5101d) ready for implementation
+
+## Suggested Next Steps
+1. **Implement background service** (e2e5101d) — architecture plan is in the ticket, needs a dedicated session
+2. **Add thread locks to music_player.py** — `is_downloading`, `play_start_time` race conditions
+3. **Centralize config** — hardcoded paths/IPs still scattered throughout
+4. **Regenerate requirements.txt** — still outdated
+
+---
+
+# Review - 2026-02-11 (Second Review)
+
+## Changes Made
+- `src/main_service.py`: Removed duplicate `@app.post("/api/chat")` endpoint (was defined both here and in server.py after the UI redesign). Removed unused `from fastapi import Request` import. Pre-existing dev context changes (ticket awareness in brain cycle) committed alongside.
+- `src/tools/screen_watcher.py`: Fixed 2 bare `except:` → `except Exception:` (import fallback and get_active_window).
+- `src/tools/comfyui/comfy_manager.py` (gitignored, local only): Fixed ~8 bare `except:` → `except Exception:`, converted ~17 `print()` calls to `logger.info()`/`logger.error()`/`logger.debug()`. Zero bare excepts and zero print statements remain.
+- `data/tickets.json` (gitignored): Updated code quality ticket note with progress. Added architecture plan to background service ticket.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Path traversal in `/api/stream_music`** (`server.py:354`): Takes arbitrary filesystem `path` param and serves it via `FileResponse`. Should validate path is within allowed music directories.
+- **Blocking file I/O in server.py:125-127**: `open(temp_filename, "wb")` is sync in an async WebSocket handler.
+- **Race conditions in music_player.py**: `is_downloading`, `play_start_time` accessed across threads without locks.
+- **Pre-existing unstaged changes**: CLAUDE.md, .claude/commands/, active_tasks.md deletion are sitting unstaged from a previous session.
+
+## Dependency Status
+- No upgrades attempted this session. Safe patch upgrades from previous reviews still available.
+
+## Tickets Addressed
+- **e2e5101d** "Establish Amina as an always-on background service" (Anonymous, low) → Added detailed architecture plan as claude_note. Proposes ServiceState enum (BACKGROUND/ACTIVE/IDLE), decoupled server startup, 1hr idle timeout, mic sleep. Too large for incremental review — left open.
+- **sys00003** "Code quality maintenance" (system, recurring) → Fixed all remaining bare excepts in Amina source. Updated note with remaining items (blocking I/O, race conditions).
+
+## Test Results
+- **37 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Watch Items
+- The background service ticket (e2e5101d) is ready for implementation — plan documented in ticket
+- Zero bare excepts remain in Amina's own source (only in vendor dirs)
+- Qwen3-TTS latency: no upstream improvements detected yet
+- flash-attn sm_120 Windows wheels: still unavailable
+
+## Suggested Next Steps
+1. **Review pre-existing unstaged changes** — CLAUDE.md updates, command file edits, active_tasks.md deletion are sitting in working tree
+2. **Fix path traversal in `/api/stream_music`** — validate path against allowed directories before serving
+3. **Implement background service** (e2e5101d) — architecture plan is in the ticket, needs a dedicated session
+4. **Centralize config** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-11
 
 ## Changes Made
