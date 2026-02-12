@@ -5,11 +5,16 @@ import base64
 import io
 import logging
 import asyncio
-import json
+import os
 from PIL import Image
-import aiohttp
+
+# ✅ Import Llama-CPP-Python components
+from llama_cpp import Llama
+from llama_cpp.llama_chat_format import Llava15ChatHandler
 
 logger = logging.getLogger("Amina.Vision")
+
+VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\qwen3-uncensored-vision-8b.gguf"
 
 class VisionSystem:
     def __init__(self, camera_index=0):
@@ -23,9 +28,34 @@ class VisionSystem:
         if self.cap.isOpened():
             self.running = True
             threading.Thread(target=self._update_loop, daemon=True).start()
-            logger.info("👁️ Vision System Online (Qwen3-Thinking).")
+            logger.info("👁️ Vision System Camera Online.")
         else:
             logger.error("❌ Camera failed to open.")
+
+        # 2. LOAD THE VISION MODEL (Qwen3-VL)
+        logger.info(f"👁️ Loading Vision Brain: {VISION_MODEL_PATH}...")
+        try:
+            # Try to grab the specific Qwen2 handler if available (newer versions)
+            try:
+                from llama_cpp.llama_chat_format import Qwen2VLChatHandler
+                chat_handler = Qwen2VLChatHandler(clip_model_path=VISION_MODEL_PATH)
+                logger.info("✅ Using Native Qwen2-VL Handler.")
+            except ImportError:
+                # Fallback to Llava1.5 (Often works for generic GGUF vision wrappers)
+                chat_handler = Llava15ChatHandler(clip_model_path=VISION_MODEL_PATH)
+                logger.info("⚠️ Qwen2 Handler not found. Falling back to Llava1.5 Handler.")
+
+            self.vision_model = Llama(
+                model_path=VISION_MODEL_PATH,
+                chat_handler=chat_handler,
+                n_ctx=8192,         # Vision needs high context
+                n_gpu_layers=-1,    # Put it all on the 5090
+                verbose=False
+            )
+            logger.info("✅ Vision Model Loaded Successfully.")
+        except Exception as e:
+            logger.critical(f"❌ FAILED TO LOAD VISION MODEL: {e}")
+            self.vision_model = None
 
     def _update_loop(self):
         """Keeps buffer fresh."""
@@ -36,13 +66,11 @@ class VisionSystem:
                     self.latest_frame = frame
             time.sleep(0.03)
 
-    def get_snapshot(self):
-        with self.lock:
-            if self.latest_frame is None: return None
-            return cv2.cvtColor(self.latest_frame, cv2.COLOR_BGR2RGB)
-
     async def analyze(self, prompt="Describe this image in detail."):
-        """Raw VLM call to Qwen3-VL."""
+        """Direct GGUF Inference (No API)."""
+        if not self.vision_model:
+            return "Error: Vision model is not loaded."
+
         frame_bgr = None
         with self.lock:
             if self.latest_frame is not None:
@@ -50,42 +78,52 @@ class VisionSystem:
         
         if frame_bgr is None: return "Error: Camera is blind (No Frame)."
 
-        # Encode
+        # 1. Encode Image to Base64
         img_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         pil_img = Image.fromarray(img_rgb)
         buffered = io.BytesIO()
-        pil_img.save(buffered, format="JPEG")
+        pil_img.save(buffered, format="JPEG", quality=90)
         img_b64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
+        data_uri = f"data:image/jpeg;base64,{img_b64}"
 
-        payload = {
-            "model": "qwen3-vl",
-            "prompt": prompt,
-            "images": [img_b64],
-            "stream": False,
-            "options": {"temperature": 0.6, "num_ctx": 8192, "num_predict": 1024}
-        }
-
+        # 2. Run Inference via Llama-CPP
+        # Qwen/Llava expects the image in the user message
         try:
-            logger.info(f"👁️ Sending to Qwen3... Prompt: {prompt}")
-            async with aiohttp.ClientSession() as session:
-                async with session.post("http://localhost:11434/api/generate", json=payload) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data['response']
-                    return f"Error: Qwen3 returned {resp.status}"
+            logger.info(f"👁️ Analyzing Frame with Qwen3-VL... Prompt: {prompt}")
+            
+            # Offload blocking inference to thread
+            response = await asyncio.to_thread(
+                self.vision_model.create_chat_completion,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": data_uri}}
+                        ]
+                    }
+                ],
+                max_tokens=512,
+                temperature=0.6
+            )
+            
+            result_text = response['choices'][0]['message']['content']
+            return result_text
+
         except Exception as e:
-            return f"Error: {e}"
+            logger.error(f"Vision Inference Failed: {e}")
+            return f"Error analyzing image: {e}"
 
     async def process_request(self, brain, user_query):
         """
         Full Pipeline: 
-        1. Technical Analysis (Qwen3-VL)
+        1. Technical Analysis (Qwen3-VL Local)
         2. Persona Synthesis (Amina)
         """
         # Step 1: Get Raw Forensic Data
         technical_prompt = (
-            "Perform a forensic visual analysis. "
-            "Describe the environment, objects, and text in detail."
+            "Describe the scene in detail. "
+            "Identify objects, text, and people."
         )
         raw_visuals = await self.analyze(prompt=technical_prompt)
         

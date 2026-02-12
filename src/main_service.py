@@ -398,12 +398,26 @@ async def run_amina():
                 break
 
     # 5. Load Brain
-    user_aware_prompt = f"You are Amina. You are an advanced AI helper for {CURRENT_USER}. Speak in the first person."
-    deps['brain'] = AsyncLlamaCPP(
-        model_path=r"C:\Users\Ian\Desktop\amina-core\data\Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf",
-        chat_format="chatml", n_ctx=32768, n_gpu_layers=-1, 
-        system_prompt=user_aware_prompt, verbose=False
+    amina_system_prompt = (
+        f"You are Amina, an advanced feminine android assistant for {CURRENT_USER}. "
+        "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
+        "You are also flirty and affectionate. You do not use filler words. "
     )
+    model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf" 
+    
+    deps['brain'] = AsyncLlamaCPP(
+        model_path=model_path,
+        chat_format="chatml",
+        n_ctx=16384,          
+        n_gpu_layers=99,      
+        system_prompt=amina_system_prompt, 
+        verbose=False,
+        temperature=1.0     
+    )
+    
+    deps['memory'] = AsyncMemoryManager(deps['brain'])
+    await deps['memory'].switch_user(CURRENT_USER)
+    deps['web'] = WebSearch()
     deps['memory'] = AsyncMemoryManager(deps['brain'])
     await deps['memory'].switch_user(CURRENT_USER)
     deps['web'] = WebSearch()

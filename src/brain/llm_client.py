@@ -30,7 +30,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=2048, n_gpu_layers=-1, chat_format="chatml", temperature=0.7, system_prompt=None, verbose=False):
+    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=0.8, system_prompt=None, verbose=False):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
         
@@ -52,11 +52,29 @@ class AsyncLlamaCPP:
             logger.critical(f"❌ FATAL: Could not load model: {e}")
             raise e
 
+    # --- HELPER: ENSURE SYSTEM PROMPT ---
+    def _inject_system_prompt(self, messages):
+        """Ensures the Ume persona is always the first message."""
+        if not self.system_prompt:
+            return messages
+            
+        # If no messages, just return the system prompt
+        if not messages:
+            return [{"role": "system", "content": self.system_prompt}]
+
+        if messages[0]['role'] != 'system':
+            messages.insert(0, {"role": "system", "content": self.system_prompt})
+        else:
+            # If a system message exists but it's not ours, verify we aren't doubling up
+            if self.system_prompt not in messages[0]['content']:
+                messages[0]['content'] = self.system_prompt + "\n\n" + messages[0]['content']
+        
+        return messages
+
     # --- PATH 1: STREAMING CHAT ---
     async def stream_chat(self, messages):
-        # Inject System Prompt Override if set
-        if self.system_prompt and messages and messages[0]['role'] == 'system':
-            messages[0]['content'] = self.system_prompt + "\n\n" + messages[0]['content']
+        # ✅ UPDATED: Use the robust injection helper
+        messages = self._inject_system_prompt(messages)
 
         async with self.lock: 
             loop = asyncio.get_running_loop()
@@ -68,7 +86,10 @@ class AsyncLlamaCPP:
                     stream = self.model.create_chat_completion(
                         messages=messages,
                         stream=True,
-                        temperature=self.temperature
+                        temperature=self.temperature,
+                        top_p=0.9,
+                        min_p=0.1,      
+                        repeat_penalty=1.05
                     )
                     for chunk in stream:
                         if stop_event.is_set(): break
@@ -95,12 +116,16 @@ class AsyncLlamaCPP:
 
     # --- PATH 2: JSON TOOL PATH ---
     async def chat_json(self, messages):
+        # ✅ UPDATED: Ensure persona is present even for JSON calls so she knows to use tools
+        messages = self._inject_system_prompt(messages)
+        
         async with self.lock: 
             def _run():
                 kwargs = {
                     "messages": messages,
-                    "temperature": 0.2, 
-                    "max_tokens": 512
+                    "temperature": 0.2, # Low temp for tools is correct
+                    "max_tokens": 512,
+                    "response_format": {"type": "json_object"} # ✅ UPDATED: Hint to schema
                 }
                 if GRAMMAR is not None:
                     kwargs["grammar"] = GRAMMAR
@@ -112,6 +137,7 @@ class AsyncLlamaCPP:
 
     # --- PATH 3: TEXT SUMMARY PATH ---
     async def chat_text(self, messages):
+        messages = self._inject_system_prompt(messages)
         async with self.lock: 
             def _run():
                 return self.model.create_chat_completion(
