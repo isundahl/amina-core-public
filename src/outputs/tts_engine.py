@@ -1,8 +1,10 @@
+import io
 import logging
 import os
 import sounddevice as sd
 import numpy as np
 import queue
+import struct
 import threading
 
 logger = logging.getLogger(__name__)
@@ -129,6 +131,39 @@ class TTSEngine:
                 logger.warning(f"Playback error: {e}")
         stream.stop()
         stream.close()
+
+    def generate_audio_bytes(self, text: str) -> bytes:
+        """Generate WAV audio bytes from text (for web streaming).
+
+        Returns raw 16-bit PCM WAV data suitable for sending over WebSocket.
+        """
+        if not text or not text.strip():
+            return b""
+        chunks = []
+        try:
+            for chunk in self.model.infer_stream(text, self.ref_codes, self.ref_text):
+                chunks.append(chunk.astype(np.float32))
+        except Exception as e:
+            logger.error(f"generate_audio_bytes error: {e}")
+            return b""
+        if not chunks:
+            return b""
+        audio = np.concatenate(chunks)
+        # Convert float32 [-1, 1] to int16 PCM
+        pcm = (audio * 32767).clip(-32768, 32767).astype(np.int16)
+        # Build WAV in memory
+        buf = io.BytesIO()
+        num_samples = len(pcm)
+        data_size = num_samples * 2  # 16-bit = 2 bytes per sample
+        buf.write(b"RIFF")
+        buf.write(struct.pack("<I", 36 + data_size))
+        buf.write(b"WAVE")
+        buf.write(b"fmt ")
+        buf.write(struct.pack("<IHHIIHH", 16, 1, 1, self.sample_rate, self.sample_rate * 2, 2, 16))
+        buf.write(b"data")
+        buf.write(struct.pack("<I", data_size))
+        buf.write(pcm.tobytes())
+        return buf.getvalue()
 
     def shutdown(self):
         self.stop_signal = True

@@ -1,0 +1,68 @@
+# tests/test_tts.py
+"""Unit tests for the TTS engine's generate_audio_bytes method."""
+import io
+import struct
+import sys
+import numpy as np
+import pytest
+from unittest.mock import MagicMock
+
+
+@pytest.fixture(autouse=True)
+def mock_heavy_imports(monkeypatch):
+    """Mock neutts and sounddevice so tts_engine can be imported."""
+    mock_neutts = MagicMock()
+    mock_neutts.NeuTTS.return_value = MagicMock(sample_rate=24000)
+    monkeypatch.setitem(sys.modules, "neutts", mock_neutts)
+    monkeypatch.setitem(sys.modules, "sounddevice", MagicMock())
+
+
+@pytest.fixture
+def engine():
+    """Build a TTSEngine-like object with generate_audio_bytes but no real model."""
+    from src.outputs.tts_engine import TTSEngine
+
+    # Bypass __init__ by creating bare instance
+    obj = object.__new__(TTSEngine)
+    obj.model = MagicMock()
+    obj.ref_codes = "fake"
+    obj.ref_text = "fake"
+    obj.sample_rate = 24000
+    return obj
+
+
+class TestGenerateAudioBytes:
+    def test_empty_text_returns_empty(self, engine):
+        assert engine.generate_audio_bytes("") == b""
+        assert engine.generate_audio_bytes(None) == b""
+        assert engine.generate_audio_bytes("   ") == b""
+
+    def test_returns_valid_wav(self, engine):
+        chunk1 = np.array([0.0, 0.5, -0.5], dtype=np.float32)
+        chunk2 = np.array([0.25, -0.25], dtype=np.float32)
+        engine.model.infer_stream.return_value = [chunk1, chunk2]
+
+        wav_data = engine.generate_audio_bytes("Hello world")
+
+        # Validate WAV header
+        assert wav_data[:4] == b"RIFF"
+        assert wav_data[8:12] == b"WAVE"
+        assert wav_data[12:16] == b"fmt "
+        assert wav_data[36:40] == b"data"
+
+        # File size field
+        file_size = struct.unpack_from("<I", wav_data, 4)[0]
+        assert file_size == len(wav_data) - 8
+
+        # Sample rate
+        sample_rate = struct.unpack_from("<I", wav_data, 24)[0]
+        assert sample_rate == 24000
+
+        # Data size: 5 samples * 2 bytes each
+        data_size = struct.unpack_from("<I", wav_data, 40)[0]
+        assert data_size == 10
+
+    def test_model_error_returns_empty(self, engine):
+        engine.model.infer_stream.side_effect = RuntimeError("model failed")
+        result = engine.generate_audio_bytes("Hello")
+        assert result == b""
