@@ -1,3 +1,107 @@
+# Review - 2026-02-13
+
+## Changes Made
+- **`src/outputs/tts_engine.py:134-164`**: **New method** — Added `generate_audio_bytes(text)` to TTSEngine. Generates complete WAV audio (16-bit PCM, 24kHz mono) as bytes, for streaming to web clients over WebSocket. This fixes the `web_voice` code path in `main_service.py:196` which called this method but it didn't exist after the NeuTTS switch, causing a runtime `AttributeError` for any web voice user.
+- **`tests/test_tts.py` (NEW)**: 3 unit tests for `generate_audio_bytes` — empty/None input returns empty bytes, valid input produces correct WAV header (RIFF/WAVE/fmt/data chunks, correct sample rate and data size), and model errors return empty bytes gracefully.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Race conditions in music_player.py**: Thread-unsafe access to `is_downloading`, `play_start_time` — same as previous reviews.
+- **Background service ticket** (e2e5101d): Architecture plan documented, needs dedicated implementation session (~200 lines).
+- **`nul` file in repo root**: Untracked empty file, likely from a redirected command. Can be deleted.
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1
+- dill 0.4.0 -> 0.4.1
+- fsspec 2025.10.0 -> 2026.2.0
+- fastapi 0.128.7 -> 0.129.0
+- filelock 3.20.3 -> 3.21.2
+- platformdirs 4.5.1 -> 4.7.0
+- rdflib 7.5.0 -> 7.6.0
+- setuptools 78.1.0 -> 82.0.0
+- tomlkit 0.13.3 -> 0.14.0
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major version bump)
+- rfc3986 1.5.0 -> 2.0.0 (major bump)
+- openai 2.16.0 -> 2.20.0
+- triton-windows 3.3.1 -> 3.6.0 (major)
+
+**DO NOT upgrade (per CLAUDE.md):**
+- transformers 4.57.3, numpy 2.2.6, torch/torchvision/torchaudio
+
+## Tickets Addressed
+- **sys00001** "Maintain test suite coverage" (system, recurring) — Added 3 TTS tests for generate_audio_bytes.
+- **sys00003** "Code quality maintenance" (system, recurring) — Fixed missing generate_audio_bytes method that caused web_voice runtime crash.
+
+## Test Results
+- **52 passed, 0 failed, 2 deselected** (live tests skipped)
+- 3 new TTS tests added, all passing.
+
+## Watch Items
+- NeuTTS voice quality needs live testing — Ian should try web voice after restart
+- Background service ticket (e2e5101d) still pending — needs dedicated session
+- flash-attn sm_120 Windows wheels: still unavailable
+- `nul` file in repo root should be deleted
+
+## Suggested Next Steps
+1. **Test web voice live** — Restart Amina and use the web mic to verify generate_audio_bytes works end-to-end
+2. **Implement background service** (e2e5101d) — architecture plan ready, ~200 lines in main_service.py
+3. **Add thread locks to music_player.py** — race conditions on shared state
+4. **Centralize config** — hardcoded paths/IPs still scattered throughout
+5. **Safe dependency upgrades** — pillow, fastapi, dill, fsspec are all safe patch bumps
+
+---
+
+# Review - 2026-02-12 (Third Review)
+
+## Changes Made
+- **`src/brain/orchestrator.py:116-148`**: **Bug fix** — Rewrote `sanitize_json()` to handle multi-object LLM output. The brain was outputting two JSON objects (a `"none"` followed by a `"playlist"` tool call) with `<|im_start|>` chat template tokens between them. The old approach used `rfind('}')` which grabbed everything as one invalid blob. New approach: strips chat template tokens, finds all top-level JSON objects by tracking brace depth, validates each with `json.loads()`, returns the last valid one.
+- **`src/outputs/tts_engine.py`**: **TTS swap** — Replaced Qwen3-TTS with NeuTTS Air Q8-GGUF. NeuTTS runs on CPU (`backbone_device="cpu"`, `codec_device="cpu"`) to free GPU VRAM for the brain model. Uses streaming inference (`infer_stream`) for lower latency. Voice cloned from a female reference sample (`models/neutts-voice/reference.wav`). Auto-detects espeak-ng on Windows via `PHONEMIZER_ESPEAK_LIBRARY` env var.
+- **`tests/test_orchestrator.py`**: Added 2 tests — `test_extracts_last_json_from_multi_object` and `test_strips_chat_template_tokens` covering the exact bug scenario from ticket 5d555080.
+- **`CLAUDE.md`**: Updated TTS Configuration section to reflect NeuTTS Air (model path, CPU config, voice cloning, espeak requirement).
+- **`models/neutts-voice/`**: Downloaded `reference.wav` (jo voice sample) and `reference.txt` from neutts-air GitHub repo.
+- **Dependencies**: Installed `neutts 1.1.0` + `neucodec`, `phonemizer`, `torchao`, `torchtune`, `resemble-perth`, etc. numpy changed from 2.3.5 to 2.2.6 (still <2.4, numba OK). transformers restored to 4.57.3 after neutts tried to downgrade it.
+
+## Issues Found (Not Fixed)
+- **Default credentials in source** (`main_service.py:339-345`): Still present. Needs Ian's decision.
+- **Race conditions in music_player.py**: Thread-unsafe access to `is_downloading`, `play_start_time` — same as previous reviews.
+- **NeuTTS voice quality**: Using "jo" sample as placeholder voice. Ian should record or select a preferred voice and replace `models/neutts-voice/reference.wav` (3-15s clean mono WAV).
+- **web_voice source** (`main_service.py:196`): calls `generate_audio_bytes` which doesn't exist in the new TTS engine. Web voice playback will need a separate implementation.
+
+## Dependency Status
+- neutts 1.1.0 installed (new)
+- numpy: 2.3.5 -> 2.2.6 (still <2.4, numba compatible)
+- transformers: kept at 4.57.3 (neutts wants ~=4.56.1, qwen-tts wants ==4.57.3 — works in practice)
+- No other upgrades attempted this session.
+
+## Tickets Addressed
+- **5d555080** "Bug in playlist maker" (Ian, high) -> **done**. Fixed sanitize_json to extract last valid JSON object from multi-object LLM output. Added 2 regression tests.
+- **2a7611c5** "TTS patch" (Ian, medium) -> **done**. Switched TTS to NeuTTS Air Q8 GGUF on CPU with voice cloning. Using "jo" female voice reference as starting point.
+- **sys00001** "Maintain test suite coverage" (system, recurring) -> Updated with 2 new orchestrator tests.
+- **sys00002** "Keep documentation in sync" (system, recurring) -> Updated CLAUDE.md TTS section.
+
+## Test Results
+- **49 passed, 0 failed, 2 deselected** (live tests skipped)
+- 2 new tests added for sanitize_json multi-object and chat template token handling.
+
+## Watch Items
+- NeuTTS voice quality needs live testing — try "Amina, hello" after restarting the service
+- The "jo" reference voice may not match desired Amina personality — Ian can record a custom reference
+- `web_voice` source path in main_service.py will fail (missing `generate_audio_bytes` method)
+- Background service ticket (e2e5101d) still pending
+- flash-attn sm_120 Windows wheels: still unavailable
+
+## Suggested Next Steps
+1. **Test NeuTTS live** — Restart Amina (`.\run.bat`) and test voice quality. If unsatisfactory, record a custom 10-second reference WAV.
+2. **Add `generate_audio_bytes` to NeuTTS engine** — For web_voice support (returns WAV bytes instead of playing through speakers)
+3. **Implement background service** (e2e5101d) — architecture plan ready
+4. **Add thread locks to music_player.py** — race conditions on shared state
+5. **Centralize config** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-12 (Second Review)
 
 ## Changes Made
