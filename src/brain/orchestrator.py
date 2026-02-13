@@ -114,18 +114,47 @@ def build_dynamic_prompt(deps: dict) -> str:
     return prompt
 
 def sanitize_json(raw_str: str) -> str:
-    """Aggressively cleans LLM output to extract valid JSON."""
+    """Aggressively cleans LLM output to extract valid JSON.
+
+    When the LLM outputs multiple JSON objects (e.g. a "none" followed by the
+    real tool call), this extracts the last valid one.
+    """
     try:
-        start = raw_str.find('{')
-        end = raw_str.rfind('}')
-        if start != -1 and end != -1:
-            clean = raw_str[start:end+1]
-        else:
-            clean = raw_str
-        clean = clean.replace('\n', ' ') 
+        clean = raw_str.replace('\n', ' ')
         clean = re.sub(r'```json|```', '', clean).strip()
-        clean = re.sub(r',\s*([}\]])', r'\1', clean)
-        return clean
+        # Strip chat template tokens that sometimes leak through
+        clean = re.sub(r'<\|im_start\|>.*?(?=\{|$)', '', clean)
+        clean = re.sub(r'<\|im_end\|>', '', clean)
+
+        # Find all top-level JSON objects by matching balanced braces
+        candidates = []
+        depth = 0
+        start = None
+        for i, ch in enumerate(clean):
+            if ch == '{':
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0 and start is not None:
+                    candidates.append(clean[start:i+1])
+                    start = None
+
+        if not candidates:
+            return raw_str
+
+        # Use the last valid JSON object (the real tool call)
+        for candidate in reversed(candidates):
+            candidate = re.sub(r',\s*([}\]])', r'\1', candidate)
+            try:
+                json.loads(candidate)
+                return candidate
+            except json.JSONDecodeError:
+                continue
+
+        # Fallback: return last candidate even if not perfectly valid
+        return re.sub(r',\s*([}\]])', r'\1', candidates[-1])
     except Exception:
         return raw_str
 

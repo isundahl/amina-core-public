@@ -1,48 +1,72 @@
 import logging
+import os
 import sounddevice as sd
-import torch
 import numpy as np
 import queue
 import threading
 
-from qwen_tts import Qwen3TTSModel
-
 logger = logging.getLogger(__name__)
+
+# Set espeak library path for Windows before importing neutts
+_ESPEAK_LIB = os.environ.get("PHONEMIZER_ESPEAK_LIBRARY")
+if not _ESPEAK_LIB:
+    _candidate = r"C:\Program Files\eSpeak NG\libespeak-ng.dll"
+    if os.path.exists(_candidate):
+        os.environ["PHONEMIZER_ESPEAK_LIBRARY"] = _candidate
+
+from neutts import NeuTTS
 
 
 class TTSEngine:
+    """NeuTTS-based TTS engine using a local GGUF model on CPU.
+
+    Drop-in replacement for the previous Qwen3-TTS engine.
+    Uses voice cloning from a reference audio sample.
+    """
+
     def __init__(self):
-        print("🔊 Initializing Qwen3-TTS (Local Native)...")
+        print("Loading NeuTTS Air (CPU, GGUF)...")
 
-        self.model_id = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
-        self.speaker = "serena"
+        # Paths
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.join(base_dir, "..", "..")
+        model_dir = os.path.join(project_root, "models", "neuphonic-air-q8")
+        voice_dir = os.path.join(project_root, "models", "neutts-voice")
 
-        # 1. Load Model with SDPA and bfloat16
-        try:
-            self.model = Qwen3TTSModel.from_pretrained(
-                self.model_id,
-                device_map="auto",
-                dtype=torch.bfloat16,
-                attn_implementation="sdpa",
-            )
-            self.sample_rate = None  # Set on first generation
+        self.model_path = os.path.join(model_dir, "neutts-air-Q8_0.gguf")
+        self.ref_audio_path = os.path.join(voice_dir, "reference.wav")
+        self.ref_text_path = os.path.join(voice_dir, "reference.txt")
 
-            print(f"✅ Model Loaded (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
-        except Exception as e:
-            logger.critical(f"❌ Model Load Failed: {e}")
-            raise e
+        # Load reference text
+        with open(self.ref_text_path, "r", encoding="utf-8") as f:
+            self.ref_text = f.read().strip()
 
-        # 2. Audio & Threading
+        # Load model (CPU to free VRAM for the brain)
+        self.model = NeuTTS(
+            backbone_repo=self.model_path,
+            backbone_device="cpu",
+            codec_repo="neuphonic/neucodec",
+            codec_device="cpu",
+            language="en-us",
+        )
+        self.sample_rate = self.model.sample_rate  # 24000
+
+        # Encode reference audio once at startup
+        print("Encoding reference voice...")
+        self.ref_codes = self.model.encode_reference(self.ref_audio_path)
+        print(f"NeuTTS ready (sample_rate={self.sample_rate})")
+
+        # Audio & Threading
         self.audio_queue = queue.Queue()
         self.text_queue = queue.Queue()
         self.stop_signal = False
         self._is_generating = False
 
-        # 3. Start Workers
+        # Start Workers
         threading.Thread(target=self._playback_worker, daemon=True).start()
         threading.Thread(target=self._generation_worker, daemon=True).start()
 
-        # 4. Warmup
+        # Warmup
         self.speak_stream("System online.")
 
     @property
@@ -71,22 +95,10 @@ class TTSEngine:
             return
         self._is_generating = True
         try:
-            wavs, sample_rate = self.model.generate_custom_voice(
-                text=text,
-                speaker=self.speaker,
-                non_streaming_mode=False,
-                do_sample=True,
-                top_p=0.8,
-                temperature=0.7,
-            )
-
-            if self.sample_rate is None:
-                self.sample_rate = sample_rate
-
-            for wav in wavs:
-                audio_numpy = wav.squeeze().astype(np.float32)
+            # Use streaming inference for lower latency
+            for chunk in self.model.infer_stream(text, self.ref_codes, self.ref_text):
+                audio_numpy = chunk.astype(np.float32)
                 self.audio_queue.put(audio_numpy)
-
         except Exception as e:
             logger.error(f"Generation Error: {e}")
         finally:
@@ -100,29 +112,11 @@ class TTSEngine:
             self._generate(text)
 
     def _playback_worker(self):
-        # Wait for first audio to know the sample rate
-        while self.sample_rate is None and not self.stop_signal:
-            try:
-                data = self.audio_queue.get(timeout=0.5)
-                if data is None:
-                    return
-                stream = sd.OutputStream(
-                    samplerate=self.sample_rate, channels=1, dtype="float32"
-                )
-                stream.start()
-                stream.write(data)
-                break
-            except queue.Empty:
-                continue
-        else:
-            if self.stop_signal:
-                return
-            stream = sd.OutputStream(
-                samplerate=self.sample_rate, channels=1, dtype="float32"
-            )
-            stream.start()
+        stream = sd.OutputStream(
+            samplerate=self.sample_rate, channels=1, dtype="float32"
+        )
+        stream.start()
 
-        # Main playback loop
         while not self.stop_signal:
             try:
                 data = self.audio_queue.get(timeout=0.5)

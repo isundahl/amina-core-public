@@ -9,7 +9,7 @@
 - **Brain Model:** maginum-cydoms-24b.gguf (via llama-cpp-python, chatml format)
 - **Vision Model:** qwen3-uncensored-vision-8b.gguf (via llama-cpp-python, Qwen2VL/Llava handler)
 - **Speech-to-Text:** faster-whisper with Silero VAD
-- **Text-to-Speech:** Qwen3-TTS 0.6B CustomVoice via `qwen_tts` package (Qwen3TTSModel)
+- **Text-to-Speech:** NeuTTS Air 0.5B Q8-GGUF via `neutts` package (CPU, voice cloning)
 - **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
 - **PyTorch:** Nightly 2.11+cu130 (required for RTX 5090 CUDA support)
 - **Music:** yt-dlp + ffmpeg + pygame
@@ -22,7 +22,7 @@
 - `scripts/` - Debug/test utilities, old kokoro scripts
 - `src/brain/` - LLM client, orchestrator, service manager, hw monitor
 - `src/inputs/` - microphone.py (Silero VAD + faster-whisper)
-- `src/outputs/` - tts_engine.py (Qwen3-TTS), router.py
+- `src/outputs/` - tts_engine.py (NeuTTS Air), router.py
 - `src/interface/` - FastAPI server, static web UI, state management
 - `src/memory/` - memory_manager.py (Tri-Store: short-term, episodic, semantic)
 - `src/tools/` - scheduler, music, email, web search, vision, atmosphere, comfyui
@@ -37,13 +37,15 @@
 - Output Router: Dispatches to TTS (voice), WebSocket (UI cards), or Email based on context
 
 ## TTS Configuration (IMPORTANT)
-- Model: Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice loaded via qwen_tts.Qwen3TTSModel
-- NOT using AutoModelForCausalLM (architecture not registered in transformers)
-- NOT using flash_attention_2 (unavailable on Windows with nightly torch)
-- Current config: dtype=torch.bfloat16, attn_implementation=sdpa, device_map=auto
-- Speaker: serena
-- Known issue: 2-4s generation latency per sentence (autoregressive limitation, affects all users)
-- Watch items: vLLM-Omni online serving, flash-attn sm_120 Windows wheels
+- Model: NeuTTS Air Q8-GGUF (0.5B backbone) via `neutts` package
+- GGUF model: models/neuphonic-air-q8/neutts-air-Q8_0.gguf
+- Runs on CPU (backbone_device="cpu", codec_device="cpu") to free GPU VRAM
+- Voice cloning: uses models/neutts-voice/reference.wav + reference.txt
+- Current voice: "jo" sample from neutts-air repo (female)
+- To customize: replace reference.wav (3-15s clean mono WAV) and reference.txt (transcript)
+- Requires espeak-ng (auto-detected at C:\Program Files\eSpeak NG\libespeak-ng.dll)
+- Streaming inference enabled for lower latency
+- Previous TTS (Qwen3-TTS) still installed but not loaded — can revert by restoring old tts_engine.py
 
 ## Dependency Warnings
 - qwen-tts 0.1.1 requires transformers==4.57.3 - do NOT upgrade transformers

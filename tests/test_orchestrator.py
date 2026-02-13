@@ -28,6 +28,26 @@ class TestSanitizeJson:
         assert parsed["tool"] == "music"
         assert parsed["args"]["song"] == "Strobe"
 
+    def test_extracts_last_json_from_multi_object(self):
+        """When the LLM outputs multiple JSON objects, extract the last valid one."""
+        raw = (
+            '{"tool": "none", "args": {}, "mood": "thinking"}\n'
+            '<|im_start|>user\nsome text\n<|im_start|>assistant\n'
+            '{"tool": "playlist", "args": {"action": "create"}, "mood": "happy"}'
+        )
+        result = sanitize_json(raw)
+        import json
+        parsed = json.loads(result)
+        assert parsed["tool"] == "playlist"
+        assert parsed["args"]["action"] == "create"
+
+    def test_strips_chat_template_tokens(self):
+        raw = '<|im_start|>assistant\n{"tool": "none", "args": {}, "mood": "neutral"}<|im_end|>'
+        result = sanitize_json(raw)
+        import json
+        parsed = json.loads(result)
+        assert parsed["tool"] == "none"
+
 
 class TestBuildDynamicPrompt:
     def test_includes_available_tools(self):
