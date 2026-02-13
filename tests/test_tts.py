@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 
 @pytest.fixture(autouse=True)
 def mock_heavy_imports(monkeypatch):
-    """Mock neutts and sounddevice so tts_engine can be imported."""
-    mock_neutts = MagicMock()
-    mock_neutts.NeuTTS.return_value = MagicMock(sample_rate=24000)
-    monkeypatch.setitem(sys.modules, "neutts", mock_neutts)
+    """Mock qwen_tts, torch, and sounddevice so tts_engine can be imported."""
+    mock_qwen_tts = MagicMock()
+    monkeypatch.setitem(sys.modules, "qwen_tts", mock_qwen_tts)
+    monkeypatch.setitem(sys.modules, "torch", MagicMock())
     monkeypatch.setitem(sys.modules, "sounddevice", MagicMock())
 
 
@@ -25,8 +25,7 @@ def engine():
     # Bypass __init__ by creating bare instance
     obj = object.__new__(TTSEngine)
     obj.model = MagicMock()
-    obj.ref_codes = "fake"
-    obj.ref_text = "fake"
+    obj.speaker = "serena"
     obj.sample_rate = 24000
     return obj
 
@@ -40,7 +39,7 @@ class TestGenerateAudioBytes:
     def test_returns_valid_wav(self, engine):
         chunk1 = np.array([0.0, 0.5, -0.5], dtype=np.float32)
         chunk2 = np.array([0.25, -0.25], dtype=np.float32)
-        engine.model.infer_stream.return_value = [chunk1, chunk2]
+        engine.model.generate_custom_voice.return_value = ([chunk1, chunk2], 24000)
 
         wav_data = engine.generate_audio_bytes("Hello world")
 
@@ -63,6 +62,6 @@ class TestGenerateAudioBytes:
         assert data_size == 10
 
     def test_model_error_returns_empty(self, engine):
-        engine.model.infer_stream.side_effect = RuntimeError("model failed")
+        engine.model.generate_custom_voice.side_effect = RuntimeError("model failed")
         result = engine.generate_audio_bytes("Hello")
         assert result == b""

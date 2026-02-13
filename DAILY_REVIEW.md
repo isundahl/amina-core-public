@@ -1,3 +1,41 @@
+# Review - 2026-02-13 (Second Review)
+
+## Changes Made
+- **`src/outputs/tts_engine.py`**: **TTS revert** — Restored Qwen3-TTS-12Hz-0.6B-CustomVoice engine (speaker "serena", SDPA+bf16, GPU). Removed NeuTTS Air code and espeak-ng environment setup. Kept `generate_audio_bytes()` method (adapted to use `generate_custom_voice` instead of `infer_stream`) for web voice streaming support.
+- **`tests/test_tts.py`**: Updated mocks from `neutts`→`qwen_tts`, added `torch` mock, changed `infer_stream`→`generate_custom_voice` in test assertions. All 3 tests still pass.
+- **`CLAUDE.md`**: Updated Tech Stack, Key Directories, and TTS Configuration sections to reflect Qwen3-TTS. Noted NeuTTS files remain but are not loaded. Added latency monitoring notes.
+
+## Issues Found (Not Fixed)
+- **Default credentials** (`main_service.py:339-345`): Ian confirmed these are intentional as a fallback — no longer flagging this.
+- **Race conditions in music_player.py**: Thread-unsafe access to `is_downloading`, `play_start_time` — same as previous reviews.
+- **Background service ticket** (e2e5101d): Architecture plan documented, needs dedicated implementation session (~200 lines).
+- **TTS latency**: Qwen3-TTS has 2-4s first-token latency. Monitoring vLLM-Omni and flash-attn sm_120 Windows wheels for potential improvements.
+
+## Dependency Status
+- No upgrades attempted this session.
+- NeuTTS packages (neutts, neucodec, phonemizer, etc.) still installed but no longer imported. Can be uninstalled to reduce env size if desired.
+
+## Tickets Addressed
+- **la46g1s5** "TTS Bug" (Ian, high) → **done**. Reverted TTS from NeuTTS Air to Qwen3-TTS-12Hz-0.6B-CustomVoice. Acknowledged default credentials are intentional.
+
+## Test Results
+- **52 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Background service ticket (e2e5101d) still pending
+- NeuTTS packages could be cleaned up: `pip uninstall neutts neucodec phonemizer`
+- `nul` file in repo root should be deleted
+
+## Suggested Next Steps
+1. **Restart Amina and test Qwen3-TTS** — Verify voice works after revert (`.\run.bat`)
+2. **Implement background service** (e2e5101d) — architecture plan ready, ~200 lines
+3. **Add thread locks to music_player.py** — race conditions on shared state
+4. **Clean up NeuTTS packages** — `pip uninstall neutts neucodec phonemizer resemble-perth torchao torchtune` to reduce env
+5. **Centralize config** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-13
 
 ## Changes Made
