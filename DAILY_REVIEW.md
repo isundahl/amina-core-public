@@ -1,3 +1,81 @@
+# Review - 2026-02-14
+
+## Changes Made
+- **`src/tools/cloudflare.py` (NEW)**: Cloudflare tunnel manager module. `ensure_tunnel_running()` checks if the `cloudflared` Windows service is running via `Get-Service`, starts it via `Start-Service` if stopped. `get_tunnel_status()` returns structured status info. All subprocess calls run via `asyncio.to_thread()` to avoid blocking the event loop. Handles not-installed, timeout, and permission-denied cases gracefully.
+- **`src/main_service.py`**: Imported `ensure_tunnel_running`, added call during `run_amina()` boot sequence (after server linkage, before auth loop). Tunnel status stored in `deps['tunnel_active']`. Added tunnel to system status block so Amina knows if external access is available.
+- **`tests/test_cloudflare.py` (NEW)**: 6 unit tests covering: already running, stopped-then-started, not installed, start failure, and `get_tunnel_status()` for both running and not-installed states. All subprocess calls mocked.
+
+## Issues Found (Not Fixed)
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — can be deleted (carried forward)
+- **Background service ticket** (e2e5101d) — architecture plan ready, needs dedicated session
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2025.10.0 -> 2026.2.0, filelock 3.20.3 -> 3.23.0, platformdirs 4.5.1 -> 4.8.0
+- rdflib 7.5.0 -> 7.6.0, setuptools 78.1.0 -> 82.0.0, tomlkit 0.13.3 -> 0.14.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.23.1
+- transformers 4.57.3 -> 5.1.0 (DO NOT upgrade)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **c162af8f** "Cloudflare agent" (Ian, high) -> **done**. Auto-check/start of cloudflared Windows service on boot. V2 external connection notes added to ticket (WebRTC, mobile app, Cloudflare Workers options).
+
+## New Tickets (not worked this session)
+- **c6c97326** "Rapid sample of vision" (Ian, medium) — Multi-mode vision sampling (passive 30s, active 4s). May need smaller vision model for high-frequency sampling.
+- **a52b4cb8** "Editable Facts in the memory system" (Ian, low) — Editable profile memories with persistent/pinned facts, web UI for memory management.
+
+## Test Results
+- **58 passed, 0 failed, 2 deselected** (live tests skipped)
+- 6 new cloudflare tests added, all passing.
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Background service ticket (e2e5101d) still pending — needs dedicated session
+- Rapid vision ticket (c6c97326) needs architecture discussion — 8B VL model may be too heavy for 4s sampling
+- NeuTTS packages can be uninstalled to reduce env
+- `nul` file in repo root should be deleted
+
+## Suggested Next Steps
+1. **Test Cloudflare tunnel** — Restart Amina (`.\run.bat`) and verify tunnel auto-starts. Check external access works.
+2. **Plan rapid vision sampling** (c6c97326) — Decide on vision model size, sampling architecture (screenshot vs camera), and how to integrate with brain cycle.
+3. **Implement background service** (e2e5101d) — architecture plan ready, ~200 lines
+4. **Memory editor UI** (a52b4cb8) — new web page for profile memory management
+5. **Add thread locks to music_player.py** — race conditions on shared state
+
+---
+
+# Review - 2026-02-13 (Third Review)
+
+## No Action Needed
+No code changes since the last review (commit `030cd29`). No new tickets submitted. All 52 tests pass (2 deselected/live). Dependency landscape unchanged — same safe patch upgrades available (pillow, dill, fastapi, fsspec, filelock, platformdirs, rdflib, setuptools, tomlkit). No regressions detected.
+
+## Dependency Status (unchanged)
+**Safe patch upgrades available:** pillow 12.1.1, dill 0.4.1, fastapi 0.129.0, fsspec 2026.2.0, filelock 3.21.2, platformdirs 4.7.1, rdflib 7.6.0, setuptools 82.0.0, tomlkit 0.14.0
+**New since last check:** primp 0.15.0→1.0.0 (major), typer 0.21.1→0.23.1
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Test Results
+- **52 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Open Items (carried forward)
+- Background service ticket (e2e5101d) — architecture plan ready, needs dedicated session
+- Race conditions in music_player.py — thread-unsafe shared state
+- Config centralization — hardcoded paths/IPs
+- `nul` file in repo root — can be deleted
+- NeuTTS packages — can be uninstalled to reduce env
+
+---
+
 # Review - 2026-02-13 (Second Review)
 
 ## Changes Made
