@@ -31,6 +31,7 @@ from src.tools.music_player import MusicPlayer
 from src.tools.playlist_manager import PlaylistManager
 from src.tools.vision import VisionSystem
 from src.tools.web_search import WebSearch
+from src.tools.cloudflare import ensure_tunnel_running
 from src.memory.memory_manager import AsyncMemoryManager
 from src.outputs.tts_engine import TTSEngine
 
@@ -128,7 +129,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     if 'tasks' in deps and 'scheduler' in deps['tasks']: active_systems.append("Scheduler (Background Monitoring)")
     if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
     if 'music' in deps: active_systems.append("Music Player (Ready)")
-    
+    if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
+
     system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
     # -----------------------------
 
@@ -378,6 +380,14 @@ async def run_amina():
 
     # Plug the bridge into the server
     set_transcriber(bridge_web_audio)
+
+    # --- CLOUDFLARE TUNNEL CHECK ---
+    tunnel_ok = await ensure_tunnel_running()
+    deps['tunnel_active'] = tunnel_ok
+    if tunnel_ok:
+        logger.info("☁️ External access via Cloudflare tunnel is active.")
+    else:
+        logger.warning("☁️ Cloudflare tunnel not available. Local access only.")
 
     # --- UNIFIED AUTH LOOP ---
     while not authorized:
