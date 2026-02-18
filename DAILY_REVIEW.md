@@ -1,3 +1,67 @@
+# Review - 2026-02-17
+
+## Changes Made
+- **`src/main_service.py:427`**: Increased brain context window from 16,384 to 32,768 tokens. This prevents context overflow when tools send large prompts (e.g., playlist builder with 2900+ songs). Also committed pre-existing vision watcher integration (import, deps init, intent keywords, stop handler).
+- **`src/tools/playlist_manager.py`**: Added `_pre_filter()` method that scores library songs by keyword overlap with the user's request. Sends only the top 500 matching songs to the LLM instead of the full catalog. Falls back to padding with random entries if fewer than 20 keyword matches. Updated `create_playlist()` to handle `rel_path` strings (subfolder songs). Updated `build_playlist_with_brain()` to return `rel_path` instead of bare `filename`.
+- **`src/tools/music_player.py:170-234`**: Rewrote `_scan_files()` to use `os.walk()` for recursive subfolder indexing. Adds `rel_path` field to each library entry (relative path from library root). Lazy check and full scan both handle the new field. Preserves backward compatibility with existing index entries that lack `rel_path`.
+- **`tests/test_playlist.py`**: Added 4 new tests: `test_pre_filter_matches_keywords`, `test_pre_filter_empty_keywords_returns_all`, `test_pre_filter_pads_short_results`, `test_create_playlist_with_rel_path`. Updated mock fixture to include `rel_path` field.
+- **`tests/test_vision_watcher.py`**: Fixed 3 failing tests — changed `is True`/`is False` to truthiness checks since `numpy` returns `np.True_`/`np.False_` which aren't identity-equal to Python booleans.
+- **`src/tools/vision_watcher.py` (pre-existing, committed)**: Vision watcher module with passive (30s) and active (4s) screen/camera monitoring modes.
+- **`src/brain/orchestrator.py` (pre-existing, committed)**: Registered "watch" tool in TOOL_REGISTRY and added execution branch.
+- **`src/brain/service_manager.py` (pre-existing, committed)**: Added "watch" keyword detection for voice-activated vision watcher control.
+- **Dependency fix**: Reinstalled `transformers==4.57.3` (was downgraded to 4.53.3, breaking `qwen_tts` import). Also updated `tokenizers` 0.21.4 -> 0.22.2.
+
+## Issues Found (Not Fixed)
+- **neutts causes transformers downgrade**: neutts 1.1.0 requires `transformers~=4.56.1`. Any `pip install` touching neutts will pull transformers back down. Recommend uninstalling neutts to prevent recurrence: `pip uninstall neutts neucodec phonemizer resemble-perth torchao torchtune`
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — can be deleted (carried forward)
+- **`scripts/download_kokoro.py` deleted from disk** — git shows as deleted but not staged. Can be committed or restored.
+- **`scripts/enroll_nemo_titanet.py` untracked** — Ian's script for voice enrollment, related to ticket 1908e6ee
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.2, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, tomlkit 0.13.3 -> 0.14.0, uvicorn 0.40.0 -> 0.41.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.24.0, protobuf 5.29.6 -> 6.33.5 (major)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **c83b72e2** "Dependency bug after computer restart" (Ian, high) -> **done**. Root cause: transformers downgraded from 4.57.3 to 4.53.3 (likely by neutts dependency resolver). Fixed by reinstalling transformers==4.57.3.
+- **a2e8e8b1** "Bug in the playlist system" (Ian, medium) -> **done**. Three-part fix: (1) pre-filter songs by keyword matching before sending to LLM, (2) increase context window 16K->32K, (3) recursive subfolder indexing.
+- **c6c97326** "Rapid sample of vision" (Ian, medium) -> **committed pre-existing work**. Vision watcher module with passive/active modes was sitting unstaged. All 15 tests pass. Feature ready for live testing.
+
+## Test Results
+- **77 passed, 0 failed, 2 deselected** (live tests skipped)
+- 4 new playlist tests added (pre-filter, subfolder support)
+- 3 vision watcher test fixes (numpy boolean identity)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- neutts still installed — risk of re-downgrading transformers on any pip install
+- 32K context window uses more VRAM — monitor GPU memory with the 24B brain model
+- Vision watcher needs live testing — try "Amina, watch me play" or "Amina, watch my screen"
+- NeMo TitaNet ticket (1908e6ee) — Ian has enrollment script and .npy ready
+
+## Suggested Next Steps
+1. **Uninstall neutts** — `pip uninstall neutts neucodec phonemizer resemble-perth torchao torchtune` to prevent transformers downgrade
+2. **Test vision watcher live** — Start Amina, try active mode while gaming
+3. **NeMo TitaNet voice recognition** (1908e6ee) — Voice ID filtering on microphone input
+4. **Memory editor UI** (a52b4cb8) — Editable profile facts with persistent/pinned support
+5. **Background service** (e2e5101d) — Architecture plan ready, ~200 lines
+6. **Delete `nul` file** and commit `scripts/download_kokoro.py` deletion
+
+---
+
 # Review - 2026-02-14
 
 ## Changes Made
