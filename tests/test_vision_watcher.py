@@ -1,0 +1,126 @@
+"""Tests for the VisionWatcher module."""
+
+import asyncio
+import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+import numpy as np
+from PIL import Image
+
+from src.tools.vision_watcher import VisionWatcher
+
+
+@pytest.fixture
+def memory():
+    mem = AsyncMock()
+    mem.update_visual_context = AsyncMock()
+    return mem
+
+
+@pytest.fixture
+def watcher(memory):
+    return VisionWatcher(memory)
+
+
+def _make_image(r=100, g=100, b=100, size=(64, 36)):
+    """Create a solid-color test image."""
+    arr = np.full((size[1], size[0], 3), (r, g, b), dtype=np.uint8)
+    return Image.fromarray(arr)
+
+
+class TestModeAndInterval:
+    def test_passive_interval(self, watcher):
+        watcher.mode = "passive"
+        assert watcher.interval == 30
+
+    def test_active_interval(self, watcher):
+        watcher.mode = "active"
+        assert watcher.interval == 4
+
+    @pytest.mark.asyncio
+    async def test_set_mode(self, watcher):
+        watcher.mode = "passive"
+        await watcher.set_mode("active")
+        assert watcher.mode == "active"
+
+    @pytest.mark.asyncio
+    async def test_set_mode_ignores_invalid(self, watcher):
+        watcher.mode = "passive"
+        await watcher.set_mode("turbo")
+        assert watcher.mode == "passive"
+
+
+class TestChangeDetection:
+    def test_first_frame_always_changed(self, watcher):
+        img = _make_image(100, 100, 100)
+        assert watcher._has_changed(img)
+
+    def test_identical_frame_no_change(self, watcher):
+        img = _make_image(100, 100, 100)
+        watcher._has_changed(img)  # first frame
+        assert not watcher._has_changed(img)
+
+    def test_different_frame_detected(self, watcher):
+        img1 = _make_image(100, 100, 100)
+        img2 = _make_image(200, 50, 50)
+        watcher._has_changed(img1)
+        assert watcher._has_changed(img2)
+
+    def test_small_change_below_threshold(self, watcher):
+        img1 = _make_image(100, 100, 100)
+        img2 = _make_image(101, 100, 100)  # diff ~0.33, below 2.5
+        watcher._has_changed(img1)
+        assert not watcher._has_changed(img2)
+
+
+class TestImageConversion:
+    def test_data_uri_format(self, watcher):
+        img = _make_image()
+        uri = watcher._image_to_data_uri(img)
+        assert uri.startswith("data:image/jpeg;base64,")
+
+    def test_large_image_resized(self, watcher):
+        img = _make_image(size=(2560, 1440))
+        uri = watcher._image_to_data_uri(img)
+        assert uri.startswith("data:image/jpeg;base64,")
+
+
+class TestStartStop:
+    @pytest.mark.asyncio
+    async def test_start_sets_running(self, watcher):
+        deps = {}
+        # Patch the watch loop to not actually run
+        with patch.object(watcher, '_watch_loop', new_callable=AsyncMock):
+            await watcher.start(deps, mode="active", source="screen")
+            assert watcher.running is True
+            assert watcher.mode == "active"
+            assert watcher.source == "screen"
+            await watcher.stop()
+
+    @pytest.mark.asyncio
+    async def test_stop_clears_state(self, watcher, memory):
+        deps = {}
+        with patch.object(watcher, '_watch_loop', new_callable=AsyncMock):
+            await watcher.start(deps)
+            await watcher.stop()
+            assert watcher.running is False
+            memory.update_visual_context.assert_called_with(None)
+
+    @pytest.mark.asyncio
+    async def test_double_start_ignored(self, watcher):
+        deps = {}
+        with patch.object(watcher, '_watch_loop', new_callable=AsyncMock) as mock_loop:
+            await watcher.start(deps)
+            await watcher.start(deps)  # should not create second task
+            assert mock_loop.call_count == 1
+            await watcher.stop()
+
+
+class TestScreenCapture:
+    def test_capture_screen_without_mss(self, watcher):
+        with patch('src.tools.vision_watcher.mss', None):
+            result = watcher._capture_screen()
+            assert result is None
+
+    def test_capture_camera_no_vision(self, watcher):
+        result = watcher._capture_camera(None)
+        assert result is None

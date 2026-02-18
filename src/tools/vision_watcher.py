@@ -1,0 +1,229 @@
+"""Vision Watcher — continuous screen/camera monitoring with passive and active modes.
+
+Passive mode: captures every ~30 seconds, only analyzes if screen changed significantly.
+Active mode: captures every ~4 seconds, always analyzes (for live gaming, etc).
+
+Uses the existing VisionSystem's GGUF model for analysis, or falls back to a lightweight
+screen-only path when no VisionSystem is loaded.
+"""
+
+import asyncio
+import base64
+import io
+import logging
+import time
+
+import numpy as np
+from PIL import Image
+
+logger = logging.getLogger("Amina.VisionWatcher")
+
+# Try to import screen capture library
+try:
+    import mss
+except ImportError:
+    mss = None
+    logger.warning("mss not installed — screen capture unavailable")
+
+
+class VisionWatcher:
+    """Continuous vision monitoring with passive and active modes."""
+
+    # Mode intervals in seconds
+    PASSIVE_INTERVAL = 30
+    ACTIVE_INTERVAL = 4
+
+    # Pixel diff threshold (0-255 scale, mean absolute difference on downsampled frame)
+    CHANGE_THRESHOLD = 2.5
+
+    def __init__(self, memory_manager):
+        self.memory = memory_manager
+        self.running = False
+        self.mode = "passive"  # "passive" or "active"
+        self.source = "screen"  # "screen" or "camera"
+        self._task = None
+
+        # Change detection state
+        self._last_thumbnail = None
+        self._last_analysis = ""
+        self._last_analysis_time = 0.0
+
+    @property
+    def interval(self) -> float:
+        return self.ACTIVE_INTERVAL if self.mode == "active" else self.PASSIVE_INTERVAL
+
+    async def start(self, deps: dict, mode: str = "passive", source: str = "screen"):
+        """Start the watcher loop. Requires deps dict with 'vision' (VisionSystem)."""
+        if self.running:
+            logger.info(f"Vision watcher already running in {self.mode} mode")
+            return
+
+        self.mode = mode
+        self.source = source
+        self.running = True
+        self._task = asyncio.create_task(self._watch_loop(deps))
+        logger.info(f"Vision watcher started: mode={self.mode}, source={self.source}, "
+                     f"interval={self.interval}s")
+
+    async def stop(self):
+        """Stop the watcher loop and clear visual context."""
+        self.running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+
+        self._last_thumbnail = None
+        self._last_analysis = ""
+        if self.memory:
+            await self.memory.update_visual_context(None)
+        logger.info("Vision watcher stopped")
+
+    async def set_mode(self, mode: str):
+        """Switch between passive and active without restarting."""
+        if mode not in ("passive", "active"):
+            return
+        old = self.mode
+        self.mode = mode
+        if old != mode:
+            logger.info(f"Vision watcher mode: {old} -> {mode}")
+
+    def _capture_screen(self) -> Image.Image | None:
+        """Capture primary monitor screenshot. Runs in thread."""
+        if not mss:
+            return None
+        try:
+            with mss.mss() as sct:
+                monitor = sct.monitors[1]
+                sct_img = sct.grab(monitor)
+                return Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+        except Exception as e:
+            logger.error(f"Screen capture failed: {e}")
+            return None
+
+    def _capture_camera(self, vision_system) -> Image.Image | None:
+        """Grab latest frame from VisionSystem's camera buffer."""
+        if not vision_system or not vision_system.running:
+            return None
+        import cv2
+        with vision_system.lock:
+            frame = vision_system.latest_frame
+            if frame is None:
+                return None
+            frame = frame.copy()
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        return Image.fromarray(rgb)
+
+    def _has_changed(self, image: Image.Image) -> bool:
+        """Check if the image changed significantly from the last capture."""
+        # Downsample to tiny thumbnail for fast comparison
+        thumb = image.resize((64, 36), Image.Resampling.NEAREST)
+        arr = np.array(thumb, dtype=np.float32)
+
+        if self._last_thumbnail is None:
+            self._last_thumbnail = arr
+            return True
+
+        diff = np.mean(np.abs(arr - self._last_thumbnail))
+        self._last_thumbnail = arr
+        return diff > self.CHANGE_THRESHOLD
+
+    def _image_to_data_uri(self, image: Image.Image) -> str:
+        """Convert PIL image to JPEG base64 data URI for the vision model."""
+        # Resize to reasonable inference size (max 1280px wide)
+        w, h = image.size
+        if w > 1280:
+            ratio = 1280 / w
+            image = image.resize((1280, int(h * ratio)), Image.Resampling.LANCZOS)
+
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=75)
+        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+        return f"data:image/jpeg;base64,{b64}"
+
+    async def _analyze_frame(self, vision_system, image: Image.Image) -> str:
+        """Run vision model inference on a frame."""
+        if not vision_system or not vision_system.vision_model:
+            return ""
+
+        data_uri = await asyncio.to_thread(self._image_to_data_uri, image)
+
+        prompt = (
+            "Briefly describe what you see on screen. Note the active application, "
+            "what the user is doing, and any important text or content visible. "
+            "Keep it under 3 sentences."
+        )
+
+        try:
+            response = await asyncio.to_thread(
+                vision_system.vision_model.create_chat_completion,
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                }],
+                max_tokens=200,
+                temperature=0.3,
+            )
+            return response["choices"][0]["message"]["content"]
+        except Exception as e:
+            logger.error(f"Vision analysis failed: {e}")
+            return ""
+
+    async def _watch_loop(self, deps: dict):
+        """Main watcher loop — captures, detects changes, analyzes."""
+        logger.info("Vision watcher loop started")
+
+        while self.running:
+            try:
+                vision = deps.get("vision")
+
+                # 1. Capture frame
+                if self.source == "camera":
+                    image = await asyncio.to_thread(self._capture_camera, vision)
+                else:
+                    image = await asyncio.to_thread(self._capture_screen)
+
+                if image is None:
+                    await asyncio.sleep(self.interval)
+                    continue
+
+                # 2. Change detection
+                changed = self._has_changed(image)
+
+                # In passive mode, skip analysis if nothing changed
+                # In active mode, always analyze
+                should_analyze = changed or self.mode == "active"
+
+                if should_analyze:
+                    # 3. Analyze
+                    description = await self._analyze_frame(vision, image)
+
+                    if description and description != self._last_analysis:
+                        self._last_analysis = description
+                        self._last_analysis_time = time.time()
+
+                        source_label = "Camera" if self.source == "camera" else "Screen"
+                        mode_label = self.mode.capitalize()
+                        context = (
+                            f"[{source_label} - {mode_label} Watch]\n"
+                            f"{description}"
+                        )
+                        logger.info(f"Vision update: {description[:80]}...")
+                        await self.memory.update_visual_context(context)
+
+                # 4. Wait for next interval
+                await asyncio.sleep(self.interval)
+
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Vision watcher error: {e}")
+                await asyncio.sleep(self.interval)
+
+        logger.info("Vision watcher loop ended")

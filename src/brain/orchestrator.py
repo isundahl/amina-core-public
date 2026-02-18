@@ -71,6 +71,15 @@ TOOL_REGISTRY = {
         "prompt": """- "vision": Look at the webcam.
    args: "query" (e.g., "What am I holding?")."""
     },
+    "watch": {
+        "check": "vision_watcher",
+        "prompt": """- "watch": Start or stop continuous vision monitoring (screen or camera).
+   args: "action" (start/stop/mode), "mode" ("passive" for 30s intervals, "active" for 4s intervals), "source" ("screen" or "camera").
+   Use "active" mode when user wants you to watch them play games or needs frequent visual updates.
+   Use "passive" mode for casual background awareness.
+   Example: {"tool": "watch", "args": {"action": "start", "mode": "active", "source": "screen"}}
+   Example: {"tool": "watch", "args": {"action": "stop"}}"""
+    },
     "atmosphere": {
         "check": None, # Always available via imports
         "prompt": """- "atmosphere": Control room lighting.
@@ -246,6 +255,27 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             )
         else:
             tool_result = "Playlist system is not available."
+
+    elif tool_name == "watch":
+        watcher = deps.get('vision_watcher')
+        if watcher:
+            action = tool_args.get('action', 'start')
+            if action == 'start':
+                mode = tool_args.get('mode', 'passive')
+                source = tool_args.get('source', 'screen')
+                await watcher.start(deps, mode=mode, source=source)
+                tool_result = f"Vision watcher started in {mode} mode, watching {source}."
+            elif action == 'stop':
+                await watcher.stop()
+                tool_result = "Vision watcher stopped."
+            elif action == 'mode':
+                new_mode = tool_args.get('mode', 'passive')
+                await watcher.set_mode(new_mode)
+                tool_result = f"Vision watcher switched to {new_mode} mode."
+            else:
+                tool_result = f"Unknown watch action: {action}"
+        else:
+            tool_result = "Vision watcher is not available."
 
     elif tool_name == "vision":
         # Double check existence just in case prompt was stale (race condition)

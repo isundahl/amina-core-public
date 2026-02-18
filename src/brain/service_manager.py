@@ -154,6 +154,14 @@ class ServiceManager:
         resp_lower = text.lower().strip()
         activated = []
 
+        if "watch" in resp_lower and "vision" not in resp_lower:
+            watcher = self.deps.get('vision_watcher')
+            if watcher:
+                mode = "active" if "active" in resp_lower else "passive"
+                src_type = "camera" if "camera" in resp_lower else "screen"
+                await watcher.start(self.deps, mode=mode, source=src_type)
+                activated.append(f"Vision Watcher ({mode})")
+
         if "vision" in resp_lower:
             await self.manage_service("vision", "enable", source)
             activated.append("Vision")
