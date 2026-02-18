@@ -35,6 +35,7 @@ _last_card: dict | None = None
 # Global Hooks (Linked by main_service.py)
 _input_queue = None
 _transcriber_func = None
+_memory_manager = None
 
 def _write_bytes(path: str, data: bytes):
     with open(path, "wb") as f:
@@ -47,6 +48,10 @@ def set_transcriber(func):
 def set_input_queue(queue):
     global _input_queue
     _input_queue = queue
+
+def set_memory_manager(mgr):
+    global _memory_manager
+    _memory_manager = mgr
 
 # --- STATIC FILES SETUP ---
 base_path = Path(__file__).parent
@@ -83,6 +88,13 @@ def tickets_page():
     page_file = static_path / "tickets.html"
     if not page_file.exists():
         return HTMLResponse("<h1>Error: tickets.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
+@app.get("/memory")
+def memory_page():
+    page_file = static_path / "memory.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: memory.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 # --- STATE API ---
@@ -353,6 +365,111 @@ async def api_chat(request: Request):
         await _input_queue.put((text, "text"))
         return {"status": "queued", "text": text}
     return {"status": "error", "message": "Queue not linked or empty text"}
+
+# --- MEMORY API ---
+data_dir = Path(__file__).parent.parent.parent / "data"
+
+def _load_profile(user: str) -> dict:
+    path = data_dir / f"profile_{user}.json"
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def _save_profile(user: str, profile: dict):
+    path = data_dir / f"profile_{user}.json"
+    os.makedirs(path.parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(profile, f, indent=2, ensure_ascii=False)
+
+def _normalize_fact(value):
+    if isinstance(value, dict) and "value" in value:
+        return value
+    return {"value": str(value), "pinned": False}
+
+@app.get("/api/memory/users")
+def api_memory_users():
+    """List users that have profile files."""
+    users = []
+    for f in data_dir.glob("profile_*.json"):
+        name = f.stem.replace("profile_", "")
+        users.append(name)
+    return users
+
+@app.get("/api/memory/{user}")
+def api_get_memory(user: str):
+    profile = _load_profile(user)
+    facts = []
+    for k, v in profile.items():
+        entry = _normalize_fact(v)
+        facts.append({"key": k, "value": entry["value"], "pinned": entry.get("pinned", False)})
+    return facts
+
+@app.post("/api/memory/{user}")
+async def api_add_fact(user: str, request: Request):
+    data = await request.json()
+    key = data.get("key", "").strip()
+    value = data.get("value", "").strip()
+    pinned = bool(data.get("pinned", False))
+    if not key or not value:
+        return {"error": "Key and value are required"}
+
+    profile = _load_profile(user)
+    if key in profile:
+        return {"error": "Fact already exists. Use PATCH to update."}
+
+    profile[key] = {"value": value, "pinned": pinned}
+    _save_profile(user, profile)
+
+    # Sync in-memory state
+    if _memory_manager and _memory_manager.current_user == user:
+        _memory_manager.profile[key] = {"value": value, "pinned": pinned}
+
+    return {"ok": True, "key": key}
+
+@app.patch("/api/memory/{user}/{key}")
+async def api_update_fact(user: str, key: str, request: Request):
+    data = await request.json()
+    profile = _load_profile(user)
+    if key not in profile:
+        return {"error": "Fact not found"}
+
+    entry = _normalize_fact(profile[key])
+    if "value" in data:
+        entry["value"] = str(data["value"]).strip()
+    if "pinned" in data:
+        entry["pinned"] = bool(data["pinned"])
+    if "new_key" in data:
+        new_key = data["new_key"].strip()
+        if new_key and new_key != key:
+            del profile[key]
+            key = new_key
+
+    profile[key] = entry
+    _save_profile(user, profile)
+
+    if _memory_manager and _memory_manager.current_user == user:
+        _memory_manager.profile = profile.copy()
+        _memory_manager._normalize_profile()
+
+    return {"ok": True, "key": key}
+
+@app.delete("/api/memory/{user}/{key}")
+def api_delete_fact(user: str, key: str):
+    profile = _load_profile(user)
+    if key not in profile:
+        return {"error": "Fact not found"}
+
+    del profile[key]
+    _save_profile(user, profile)
+
+    if _memory_manager and _memory_manager.current_user == user:
+        _memory_manager.profile.pop(key, None)
+
+    return {"ok": True}
 
 @app.get("/api/stream_music")
 async def stream_music(path: str):

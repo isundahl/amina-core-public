@@ -1,0 +1,157 @@
+# tests/test_memory_api.py
+"""
+Tests for the memory API endpoints in server.py.
+Uses FastAPI TestClient — no running server needed.
+"""
+import pytest
+import json
+import os
+import sys
+from unittest.mock import patch, MagicMock
+
+# Mock modules that server.py imports transitively
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
+
+@pytest.fixture
+def memory_client(tmp_path):
+    """Create a test client with a temporary data directory."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+
+    # Write a test profile
+    profile = {
+        "Color": {"value": "Blue", "pinned": False},
+        "Name": {"value": "Ian", "pinned": True},
+    }
+    with open(data_dir / "profile_TestUser.json", "w") as f:
+        json.dump(profile, f)
+
+    from src.interface.server import app, data_dir as server_data_dir
+    import src.interface.server as server_mod
+
+    # Patch data_dir to use temp
+    original_data_dir = server_mod.data_dir
+    server_mod.data_dir = data_dir
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, data_dir
+
+    # Restore
+    server_mod.data_dir = original_data_dir
+
+
+def test_get_memory_returns_facts(memory_client):
+    client, data_dir = memory_client
+    res = client.get("/api/memory/TestUser")
+    assert res.status_code == 200
+    facts = res.json()
+    assert len(facts) == 2
+    keys = {f["key"] for f in facts}
+    assert "Color" in keys
+    assert "Name" in keys
+    pinned = {f["key"]: f["pinned"] for f in facts}
+    assert pinned["Name"] is True
+    assert pinned["Color"] is False
+
+
+def test_get_memory_empty_user(memory_client):
+    client, _ = memory_client
+    res = client.get("/api/memory/NonExistentUser")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_add_fact(memory_client):
+    client, data_dir = memory_client
+    res = client.post("/api/memory/TestUser", json={
+        "key": "Pet",
+        "value": "Dog",
+        "pinned": False,
+    })
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+    # Verify in file
+    with open(data_dir / "profile_TestUser.json") as f:
+        profile = json.load(f)
+    assert profile["Pet"] == {"value": "Dog", "pinned": False}
+
+
+def test_add_duplicate_fact_rejected(memory_client):
+    client, _ = memory_client
+    res = client.post("/api/memory/TestUser", json={
+        "key": "Color",
+        "value": "Red",
+    })
+    assert res.status_code == 200
+    assert "error" in res.json()
+
+
+def test_update_fact_value(memory_client):
+    client, data_dir = memory_client
+    res = client.patch("/api/memory/TestUser/Color", json={
+        "value": "Red",
+    })
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+    with open(data_dir / "profile_TestUser.json") as f:
+        profile = json.load(f)
+    assert profile["Color"]["value"] == "Red"
+
+
+def test_update_fact_pin(memory_client):
+    client, data_dir = memory_client
+    res = client.patch("/api/memory/TestUser/Color", json={
+        "pinned": True,
+    })
+    assert res.status_code == 200
+
+    with open(data_dir / "profile_TestUser.json") as f:
+        profile = json.load(f)
+    assert profile["Color"]["pinned"] is True
+
+
+def test_rename_fact(memory_client):
+    client, data_dir = memory_client
+    res = client.patch("/api/memory/TestUser/Color", json={
+        "new_key": "Favorite Color",
+    })
+    assert res.status_code == 200
+
+    with open(data_dir / "profile_TestUser.json") as f:
+        profile = json.load(f)
+    assert "Color" not in profile
+    assert "Favorite Color" in profile
+    assert profile["Favorite Color"]["value"] == "Blue"
+
+
+def test_delete_fact(memory_client):
+    client, data_dir = memory_client
+    res = client.delete("/api/memory/TestUser/Color")
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+    with open(data_dir / "profile_TestUser.json") as f:
+        profile = json.load(f)
+    assert "Color" not in profile
+    assert "Name" in profile  # Untouched
+
+
+def test_delete_nonexistent_fact(memory_client):
+    client, _ = memory_client
+    res = client.delete("/api/memory/TestUser/NonExistent")
+    assert res.status_code == 200
+    assert "error" in res.json()
+
+
+def test_list_users(memory_client):
+    client, _ = memory_client
+    res = client.get("/api/memory/users")
+    assert res.status_code == 200
+    users = res.json()
+    assert "TestUser" in users

@@ -28,13 +28,42 @@ class AsyncMemoryManager:
         self.admin_mode = False
         
         # State containers
-        self.visual_context = None 
+        self.visual_context = None
         self.recent = []
         self.profile = {}
-        
+
         # Load default user immediately
         self._refresh_paths()
         self._load_all_sync()
+
+    # --- PROFILE FACT HELPERS ---
+    @staticmethod
+    def _normalize_fact(value):
+        """Convert legacy string facts to dict format."""
+        if isinstance(value, dict) and "value" in value:
+            return value
+        return {"value": str(value), "pinned": False}
+
+    def _normalize_profile(self):
+        """Ensure all profile facts use the new dict format."""
+        for k in list(self.profile.keys()):
+            self.profile[k] = self._normalize_fact(self.profile[k])
+
+    def get_fact_value(self, key):
+        """Get the plain string value for a fact key."""
+        entry = self.profile.get(key)
+        if entry is None:
+            return None
+        if isinstance(entry, dict) and "value" in entry:
+            return entry["value"]
+        return str(entry)
+
+    def is_fact_pinned(self, key):
+        """Check if a fact is pinned (persistent)."""
+        entry = self.profile.get(key)
+        if isinstance(entry, dict):
+            return entry.get("pinned", False)
+        return False
 
     def _refresh_paths(self):
         """Updates file paths based on current user."""
@@ -78,6 +107,7 @@ class AsyncMemoryManager:
             if os.path.exists(self.profile_file):
                 with open(self.profile_file, "r") as f: self.profile = json.load(f)
             else: self.profile = {}
+            self._normalize_profile()
         except Exception as e:
             logger.error(f"Memory Load Error: {e}")
 
@@ -133,17 +163,25 @@ class AsyncMemoryManager:
         if self.admin_mode:
             # ADMIN RULE: "Use both Ian + Maia's memory"
             facts = "=== 🛡️ ADMIN OMNISCIENCE ===\n"
-            
+
             # Load Ian
             facts += "[Ian's Known Facts]\n"
             facts += await self._load_profile_text("Ian")
-            
+
             # Load Maia
             facts += "\n[Maia's Known Facts]\n"
             facts += await self._load_profile_text("Maia")
         else:
-            # Standard User
-            facts = "\n".join([f"- {k}: {v}" for k, v in self.profile.items()])
+            # Standard User — pinned facts listed first
+            pinned_lines = []
+            normal_lines = []
+            for k, entry in self.profile.items():
+                val = entry.get("value", entry) if isinstance(entry, dict) else entry
+                if self.is_fact_pinned(k):
+                    pinned_lines.append(f"- [PINNED] {k}: {val}")
+                else:
+                    normal_lines.append(f"- {k}: {val}")
+            facts = "\n".join(pinned_lines + normal_lines)
         
         # --- 2. VISION HUD ---
         vision_block = ""
@@ -199,7 +237,13 @@ class AsyncMemoryManager:
                 with open(path, 'r') as f:
                     return json.load(f)
             data = await loop.run_in_executor(None, _read_profile)
-            return "\n".join([f"- {k}: {v}" for k, v in data.items()])
+            lines = []
+            for k, v in data.items():
+                val = v.get("value", v) if isinstance(v, dict) else v
+                pinned = v.get("pinned", False) if isinstance(v, dict) else False
+                prefix = "[PINNED] " if pinned else ""
+                lines.append(f"- {prefix}{k}: {val}")
+            return "\n".join(lines)
         except Exception as e:
             logger.error(f"Error loading profile: {e}")
             return "(Error loading profile)"
@@ -314,12 +358,15 @@ class AsyncMemoryManager:
             valid = {}
             for k, v in new_facts.items():
                 if not v: continue
-                # (Bad word filter omitted for brevity, assumed from previous step)
-                valid[k] = v
-            
+                # Skip pinned facts — Amina cannot overwrite them
+                if self.is_fact_pinned(k):
+                    logger.debug(f"Skipping pinned fact: {k}")
+                    continue
+                valid[k] = {"value": str(v), "pinned": False}
+
             if valid:
                 self.profile.update(valid)
-                logger.info(f"📝 Profile Update: {valid}")
+                logger.info(f"📝 Profile Update: {list(valid.keys())}")
                 await self._save_async()
         except Exception as e:
             logger.debug(f"Fact extraction failed: {e}")

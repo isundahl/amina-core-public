@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Memory</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --card-bg: #1a1a24;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --success: #00cec9;
+      --warning: #feca57;
+      --danger: #ff6b6b;
+      --border: rgba(255,255,255,0.06);
+      --pinned: #feca57;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .nav-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .nav-title span { color: var(--accent); }
+    .nav-links { display: flex; gap: 8px; }
+    .nav-link {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      border: 1px solid var(--border);
+    }
+    .nav-link:hover { background: rgba(255,255,255,0.08); color: var(--text-main); }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 24px 20px;
+    }
+
+    .user-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .user-bar label {
+      font-size: 13px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .user-bar select {
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+    }
+    .user-bar select:focus { border-color: var(--accent); }
+    .fact-count {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-left: auto;
+    }
+
+    .new-fact {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+    }
+    .form-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .form-row:last-child { margin-bottom: 0; }
+
+    input[type="text"], select {
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    input[type="text"] { flex: 1; }
+    input[type="text"]::placeholder { color: var(--text-dim); }
+
+    .btn {
+      border: none;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--accent); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
+
+    .pin-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--text-dim);
+      user-select: none;
+    }
+    .pin-toggle input { display: none; }
+    .pin-toggle .pin-icon {
+      width: 20px; height: 20px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      transition: all 0.2s;
+    }
+    .pin-toggle input:checked + .pin-icon {
+      background: rgba(254, 202, 87, 0.2);
+      border-color: var(--pinned);
+      color: var(--pinned);
+    }
+
+    .fact-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .fact {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+      transition: all 0.2s;
+    }
+    .fact:hover { border-color: rgba(255,255,255,0.15); }
+    .fact.pinned { border-left: 3px solid var(--pinned); }
+
+    .fact-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .fact-key {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+      flex: 1;
+    }
+    .fact-badges { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+    .badge-pinned {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      background: rgba(254, 202, 87, 0.15);
+      color: var(--pinned);
+    }
+
+    .fact-value {
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.5;
+      margin-top: 6px;
+      word-break: break-word;
+    }
+
+    .fact-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+      justify-content: flex-end;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-dim);
+    }
+    .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: var(--text-dim);
+      background: var(--card-bg);
+      padding: 8px 20px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 50;
+    }
+    .toast.visible { opacity: 1; }
+
+    @media (max-width: 600px) {
+      .form-row { flex-direction: column; }
+      .fact-header { flex-direction: column; gap: 6px; }
+      .fact-badges { align-self: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <div class="nav-title"><span>Amina</span> Memory</div>
+    <div class="nav-links">
+      <a href="/" class="nav-link">&larr; Mission Control</a>
+      <a href="/tickets" class="nav-link">Task Board</a>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="user-bar">
+      <label>Profile:</label>
+      <select id="userSelect" onchange="loadFacts()"></select>
+      <span class="fact-count" id="factCount"></span>
+    </div>
+
+    <div class="new-fact">
+      <div class="form-row">
+        <input type="text" id="newKey" placeholder="Fact name (e.g. Favorite Color)">
+        <label class="pin-toggle" title="Pin this fact so Amina can't change it">
+          <input type="checkbox" id="newPinned">
+          <div class="pin-icon">&#128204;</div>
+          Pin
+        </label>
+      </div>
+      <div class="form-row">
+        <input type="text" id="newValue" placeholder="Value (e.g. Blue)" style="flex:1;">
+        <button class="btn btn-primary" onclick="addFact()">Add Fact</button>
+      </div>
+    </div>
+
+    <div class="fact-list" id="factList"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  let currentUser = '';
+  let facts = [];
+
+  async function init() {
+    try {
+      const res = await fetch('/api/memory/users');
+      const users = await res.json();
+      const sel = document.getElementById('userSelect');
+      sel.innerHTML = '';
+      users.forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = u;
+        sel.appendChild(opt);
+      });
+      if (users.length > 0) {
+        currentUser = users[0];
+        sel.value = currentUser;
+        loadFacts();
+      }
+    } catch (e) {
+      showToast('Failed to load users');
+    }
+  }
+
+  async function loadFacts() {
+    currentUser = document.getElementById('userSelect').value;
+    if (!currentUser) return;
+    try {
+      const res = await fetch('/api/memory/' + encodeURIComponent(currentUser));
+      facts = await res.json();
+      renderFacts();
+    } catch (e) {
+      showToast('Failed to load facts');
+    }
+  }
+
+  function renderFacts() {
+    const list = document.getElementById('factList');
+    document.getElementById('factCount').textContent = facts.length + ' fact' + (facts.length !== 1 ? 's' : '');
+
+    // Pinned first
+    const sorted = [...facts].sort((a, b) => {
+      if (a.pinned && !b.pinned) return -1;
+      if (!a.pinned && b.pinned) return 1;
+      return 0;
+    });
+
+    if (sorted.length === 0) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">&#129504;</div><p>No memories yet. Add facts above.</p></div>';
+      return;
+    }
+
+    list.innerHTML = sorted.map(f => {
+      const pinnedClass = f.pinned ? ' pinned' : '';
+      const pinnedBadge = f.pinned ? '<span class="badge-pinned">&#128204; pinned</span>' : '';
+      return '<div class="fact' + pinnedClass + '" id="fact-' + esc(f.key) + '">' +
+        '<div class="fact-header">' +
+          '<div class="fact-key">' + esc(f.key) + '</div>' +
+          '<div class="fact-badges">' + pinnedBadge + '</div>' +
+        '</div>' +
+        '<div class="fact-value">' + esc(f.value) + '</div>' +
+        '<div class="fact-actions">' +
+          '<button class="btn btn-sm btn-ghost" onclick="togglePin(\'' + escAttr(f.key) + '\', ' + !f.pinned + ')">' +
+            (f.pinned ? '&#128275; Unpin' : '&#128204; Pin') +
+          '</button>' +
+          '<button class="btn btn-sm btn-ghost" onclick="editFact(\'' + escAttr(f.key) + '\')">&#9998; Edit</button>' +
+          '<button class="btn btn-sm btn-ghost" onclick="deleteFact(\'' + escAttr(f.key) + '\')">&#10006; Delete</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  async function addFact() {
+    const key = document.getElementById('newKey').value.trim();
+    const value = document.getElementById('newValue').value.trim();
+    const pinned = document.getElementById('newPinned').checked;
+
+    if (!key || !value) {
+      document.getElementById('newKey').style.borderColor = 'var(--danger)';
+      setTimeout(() => document.getElementById('newKey').style.borderColor = '', 1500);
+      return;
+    }
+
+    const res = await fetch('/api/memory/' + encodeURIComponent(currentUser), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, value, pinned })
+    });
+    const data = await res.json();
+    if (data.error) {
+      showToast(data.error);
+      return;
+    }
+
+    document.getElementById('newKey').value = '';
+    document.getElementById('newValue').value = '';
+    document.getElementById('newPinned').checked = false;
+    showToast('Fact added');
+    loadFacts();
+  }
+
+  async function togglePin(key, pinned) {
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pinned })
+    });
+    showToast(pinned ? 'Fact pinned' : 'Fact unpinned');
+    loadFacts();
+  }
+
+  function editFact(key) {
+    const f = facts.find(x => x.key === key);
+    if (!f) return;
+
+    const el = document.getElementById('fact-' + esc(key));
+    if (!el) return;
+
+    el.innerHTML =
+      '<div style="display:flex; flex-direction:column; gap:10px;">' +
+        '<div style="display:flex; gap:10px;">' +
+          '<input type="text" id="edit-key-' + escAttr(key) + '" value="' + escAttr(f.key) + '" style="flex:1;" placeholder="Fact name">' +
+          '<label class="pin-toggle">' +
+            '<input type="checkbox" id="edit-pin-' + escAttr(key) + '"' + (f.pinned ? ' checked' : '') + '>' +
+            '<div class="pin-icon">&#128204;</div> Pin' +
+          '</label>' +
+        '</div>' +
+        '<input type="text" id="edit-val-' + escAttr(key) + '" value="' + escAttr(f.value) + '" style="width:100%;" placeholder="Value">' +
+        '<div style="display:flex; justify-content:flex-end; gap:8px;">' +
+          '<button class="btn btn-sm btn-ghost" onclick="loadFacts()">Cancel</button>' +
+          '<button class="btn btn-sm btn-primary" onclick="saveFact(\'' + escAttr(key) + '\')">Save</button>' +
+        '</div>' +
+      '</div>';
+
+    document.getElementById('edit-key-' + escAttr(key)).focus();
+  }
+
+  async function saveFact(origKey) {
+    const newKey = document.getElementById('edit-key-' + origKey).value.trim();
+    const newVal = document.getElementById('edit-val-' + origKey).value.trim();
+    const pinned = document.getElementById('edit-pin-' + origKey).checked;
+    if (!newKey || !newVal) return;
+
+    const body = { value: newVal, pinned };
+    if (newKey !== origKey) body.new_key = newKey;
+
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(origKey), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    showToast('Fact updated');
+    loadFacts();
+  }
+
+  async function deleteFact(key) {
+    if (!confirm('Delete "' + key + '"? This cannot be undone.')) return;
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'DELETE'
+    });
+    showToast('Fact deleted');
+    loadFacts();
+  }
+
+  // --- HELPERS ---
+  function esc(str) {
+    const d = document.createElement('div');
+    d.textContent = str;
+    return d.innerHTML;
+  }
+
+  function escAttr(str) {
+    return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('visible'), 2500);
+  }
+
+  // --- INIT ---
+  init();
+</script>
+</body>
+</html>

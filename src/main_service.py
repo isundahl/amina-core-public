@@ -372,7 +372,7 @@ async def run_amina():
     LOGIN_SOURCE = "voice" # Default to voice to be safe
     
     # === LINK WEB SERVER TO EXISTING BRAIN ===
-    from src.interface.server import set_input_queue, set_transcriber
+    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager
     set_input_queue(INPUT_QUEUE)
 
     # Define a tiny hook that uses the existing Mic class
@@ -441,6 +441,7 @@ async def run_amina():
     
     deps['memory'] = AsyncMemoryManager(deps['brain'])
     await deps['memory'].switch_user(CURRENT_USER)
+    set_memory_manager(deps['memory'])
     deps['web'] = WebSearch()
     deps['vision_watcher'] = VisionWatcher(deps['memory'])
 
