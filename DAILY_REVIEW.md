@@ -1,3 +1,62 @@
+# Review - 2026-02-18
+
+## Changes Made
+- **`src/inputs/speaker_id.py` (NEW)**: `SpeakerVerifier` class — loads NeMo TitaNet Large (cached at `~/.cache/torch/NeMo/`) and enrolled `.npy` embeddings from `data/profiles/`. Provides `verify(pcm16_bytes)` which extracts a 192-dim embedding via `infer_segment()` (direct numpy, no temp files) and computes cosine similarity against enrolled profiles. Returns `(is_match, username, score)`. Threshold default: 0.4. Passthrough if model fails to load or no profiles exist.
+- **`src/inputs/microphone.py`**: Added optional `speaker_verifier` attribute to `MicrophoneListener`. Modified `_transcription_worker` to run speaker verification before Whisper transcription — if the speaker doesn't match, the utterance is silently dropped (saves Whisper GPU compute).
+- **`src/main_service.py`**: Imported `SpeakerVerifier`, initialized at boot (`deps['speaker_verifier']`). After user login, sets `active_user` on verifier and attaches it to the mic instance, activating the speaker gate.
+- **`tests/test_speaker_id.py` (NEW)**: 11 unit tests covering: profile loading, cosine similarity math, passthrough on missing model/profiles, match/reject with active user, short audio passthrough, all-profiles scan without active user.
+- **`CLAUDE.md`**: Committed Ian's addition of Communication section (NOTES.md + user_note channels).
+- **`.claude/commands/daily-review.md`**: Committed Ian's addition of NOTES.md and user_note references.
+- **`NOTES.md`**: Committed to repo, marked Ian's guidance as addressed.
+
+## Issues Found (Not Fixed)
+- **Speaker threshold tuning needed**: The default threshold of 0.4 may need adjustment based on live testing. If Ian gets rejected, lower it. If strangers get through, raise it. TitaNet cosine similarities typically range 0.3-0.9.
+- **TitaNet loads on GPU at boot**: Uses some VRAM alongside the brain model. If VRAM is tight, could move to CPU with `.to('cpu')` but inference will be slower.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — Ian tried to delete it but it keeps coming back (likely from a Windows NUL redirect somewhere)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.2, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, tomlkit 0.13.3 -> 0.14.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.24.0, protobuf 5.29.6 -> 6.33.5 (major)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+**Good news:** neutts/neucodec/phonemizer/resemble-perth/torchao/torchtune uninstalled by Ian — transformers downgrade risk eliminated.
+
+## Tickets Addressed
+- **1908e6ee** "Incorporating NeMo TitaNet into the microphone" (Ian, medium) -> **done**. V1 speaker verification: TitaNet Large extracts 192-dim embeddings, cosine similarity check gates mic transcription. Activated after login, only processes utterances matching the logged-in user's voice profile. 11 tests.
+
+## Test Results
+- **88 passed, 0 failed, 2 deselected** (live tests skipped)
+- 11 new speaker ID tests added
+
+## Watch Items
+- **Speaker verification threshold tuning** — needs live testing. Start Amina, log in, speak normally. If rejected, lower threshold from 0.4. If non-Ian voices get through, raise it.
+- **TitaNet VRAM usage** — model loads on GPU alongside brain. Monitor with `nvidia-smi`.
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Vision watcher needs live testing (from previous review)
+- 32K context window VRAM usage (from previous review)
+
+## Suggested Next Steps
+1. **Test speaker verification live** — Restart Amina, log in, try speaking. Check logs for "Speaker Gate" messages. Have someone else speak to verify rejection works.
+2. **Editable Facts memory system** (a52b4cb8) — Next user ticket in queue. Web UI for profile memory CRUD with persistent/pinned facts.
+3. **Background service** (e2e5101d) — Architecture plan ready, ~200 lines
+4. **Safe dependency upgrades** — pillow, fastapi, dill, fsspec, pandas are all safe patch bumps
+5. **Investigate `nul` file** — keeps reappearing; search codebase for NUL redirects
+
+---
+
 # Review - 2026-02-17
 
 ## Changes Made
