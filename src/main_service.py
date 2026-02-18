@@ -22,6 +22,7 @@ from src.brain.orchestrator import background_tool_processor
 from src.brain.service_manager import ServiceManager
 from src.inputs.microphone import MicrophoneListener
 from src.inputs.microphone import USER_IS_SPEAKING
+from src.inputs.speaker_id import SpeakerVerifier
 from src.interface.server import app, push_card
 from src.outputs.router import OutputRouter 
 from src.tools.email_interface import EmailInterface
@@ -318,6 +319,7 @@ async def run_amina():
     deps['music'] = MusicPlayer()
     deps['playlist'] = PlaylistManager(deps['music'])
     deps['mic'].last_amina_speech = ""
+    deps['speaker_verifier'] = SpeakerVerifier()
     
     deps['input_interceptor'] = None
     def set_interceptor(func):
@@ -405,12 +407,18 @@ async def run_amina():
                 authorized = True
                 
                 msg = f"Access Granted. Welcome, {CURRENT_USER}."
-                
+
+                # Activate speaker gate — mic only processes this user's voice
+                verifier = deps.get('speaker_verifier')
+                if verifier and verifier.enrolled:
+                    verifier.set_active_user(CURRENT_USER)
+                    deps['mic'].speaker_verifier = verifier
+
                 # Update filter so she doesn't hear herself say "Access Granted"
                 if source == "voice" and 'mic' in deps:
-                    deps['mic'].last_amina_speech = msg 
+                    deps['mic'].last_amina_speech = msg
 
-                await deps['router'].dispatch(msg, mode=source) 
+                await deps['router'].dispatch(msg, mode=source)
                 break
 
     # 5. Load Brain

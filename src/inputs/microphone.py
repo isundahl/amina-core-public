@@ -33,13 +33,14 @@ class MicrophoneListener:
         self.vad_threshold = vad_threshold
         
         self.audio_queue = queue.Queue()
-        self.running = True 
+        self.running = True
         self.is_paused = False
         self.last_amina_speech = ""
-        
+        self.speaker_verifier = None  # Set externally to enable voice gating
+
         # --- THREAD SAFETY LOCK ---
-        self.model_lock = threading.Lock() 
-        
+        self.model_lock = threading.Lock()
+
         # --- WHISPER WORKER ---
         self.transcription_queue = queue.Queue()
         self.final_text_queue = queue.Queue()
@@ -56,6 +57,13 @@ class MicrophoneListener:
             if audio_bytes is None: break
 
             try:
+                # Speaker verification gate (if enabled)
+                if self.speaker_verifier:
+                    is_match, user, score = self.speaker_verifier.verify(audio_bytes)
+                    if not is_match:
+                        logger.info(f"[Speaker Gate] Rejected utterance (score={score:.3f})")
+                        continue
+
                 text = self._transcribe_pcm16(audio_bytes)
                 if text:
                     logger.info(f"[Local Mic] {text}")

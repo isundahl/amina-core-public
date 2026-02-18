@@ -94,3 +94,8 @@ python -m pytest tests/ -m "not live" -v --tb=short
 - Valid statuses: open, in-progress, done, rejected
 - When completing a ticket, set status to "done" and add a "claude_note" explaining what was done
 - High priority tickets take precedence over routine review work
+
+## Communication with Ian
+Two channels for Ian to leave you guidance:
+1. **NOTES.md** (project root) — general guidance, warnings, answers to DAILY_REVIEW.md questions. Read this every session. Mark items "(DONE)" when addressed.
+2. **user_note field on tickets** — Ian/Maia's replies to your `claude_note` questions on specific tickets. Check these before continuing work on a ticket.

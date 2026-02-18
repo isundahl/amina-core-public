@@ -12,7 +12,9 @@ You are performing a scheduled autonomous review of amina-core. Work independent
 
 ## Step 1: Read Context & Build Work Queue
 - Read CLAUDE.md for project rules and dependency warnings
+- Read NOTES.md — this contains direct guidance and answers from Ian. Follow any instructions here.
 - Read data/tickets.json — this is your PRIORITIZED WORK QUEUE
+  - Check for `user_note` fields on tickets — these are Ian/Maia's replies to your questions
 - Read active_tasks.md for background context
 
 ### How to work the ticket queue:
