@@ -35,12 +35,12 @@ class PlaylistManager:
             return None
         return [f for f in os.listdir(playlist_dir) if f.endswith('.mp3')]
 
-    def create_playlist(self, name, song_filenames):
+    def create_playlist(self, name, song_paths):
         """Creates a playlist folder and copies songs into it.
 
         Args:
             name: Playlist folder name
-            song_filenames: List of filenames from the main library to include
+            song_paths: List of rel_path or filename strings from the library index
 
         Returns:
             dict with name, path, song_count, and copied list
@@ -54,15 +54,17 @@ class PlaylistManager:
         os.makedirs(playlist_dir, exist_ok=True)
 
         copied = []
-        for fname in song_filenames:
-            src = os.path.join(self.library_path, fname)
+        for path_str in song_paths:
+            src = os.path.join(self.library_path, path_str)
+            # Flatten into playlist dir using just the filename
+            fname = os.path.basename(path_str)
             dst = os.path.join(playlist_dir, fname)
             if os.path.exists(src) and not os.path.exists(dst):
                 try:
                     shutil.copy2(src, dst)
                     copied.append(fname)
                 except Exception as e:
-                    logger.warning(f"Failed to copy {fname}: {e}")
+                    logger.warning(f"Failed to copy {path_str}: {e}")
             elif os.path.exists(dst):
                 copied.append(fname)  # Already there
 
@@ -83,6 +85,46 @@ class PlaylistManager:
         logger.info(f"Deleted playlist '{name}'")
         return True
 
+    def _pre_filter(self, request, index, max_results=500):
+        """Pre-filter the library index by keyword matching to reduce token count.
+
+        Scores each song by how many request keywords appear in its title or description.
+        Returns the top max_results entries sorted by relevance.
+        """
+        keywords = set(re.findall(r'[a-z]+', request.lower()))
+        # Remove common stop words
+        keywords -= {'a', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'in', 'my',
+                      'me', 'i', 'some', 'with', 'like', 'from', 'that', 'this',
+                      'make', 'create', 'build', 'playlist', 'songs', 'music', 'want'}
+        keywords.discard('')
+
+        if not keywords:
+            # No useful keywords — return everything (truncated)
+            return index[:max_results]
+
+        scored = []
+        for entry in index:
+            text = (entry.get('title', '') + ' ' + entry.get('description', '')).lower()
+            score = sum(1 for kw in keywords if kw in text)
+            if score > 0:
+                scored.append((score, entry))
+
+        # Sort by score descending
+        scored.sort(key=lambda x: x[0], reverse=True)
+        filtered = [entry for _, entry in scored[:max_results]]
+
+        if len(filtered) < 20:
+            # Not enough keyword matches — pad with random entries
+            used = {id(e) for e in filtered}
+            for entry in index:
+                if id(entry) not in used:
+                    filtered.append(entry)
+                if len(filtered) >= max_results:
+                    break
+
+        logger.info(f"Pre-filter: {len(index)} songs -> {len(filtered)} candidates for '{request}'")
+        return filtered
+
     async def build_playlist_with_brain(self, request, brain):
         """Uses the brain to select songs from the library matching a user request.
 
@@ -91,16 +133,19 @@ class PlaylistManager:
             brain: The LLM client for smart selection
 
         Returns:
-            List of filenames selected from the library
+            List of rel_path strings selected from the library
         """
         index = self.music_player.library_index
         if not index:
             self.music_player._scan_files()
             index = self.music_player.library_index
 
+        # Pre-filter to avoid exceeding context window
+        candidates = self._pre_filter(request, index)
+
         # Build a compact catalog for the brain
         catalog_lines = []
-        for i, entry in enumerate(index):
+        for i, entry in enumerate(candidates):
             desc = entry.get('description', '')
             line = f"{i}. {entry['title']}"
             if desc:
@@ -134,8 +179,10 @@ INSTRUCTIONS:
             selected = []
             for n in numbers:
                 idx = int(n)
-                if 0 <= idx < len(index):
-                    selected.append(index[idx]['filename'])
+                if 0 <= idx < len(candidates):
+                    # Use rel_path if available, fall back to filename
+                    entry = candidates[idx]
+                    selected.append(entry.get('rel_path', entry['filename']))
             return selected
         except Exception as e:
             logger.error(f"Brain playlist selection failed: {e}")

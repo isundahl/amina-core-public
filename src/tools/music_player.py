@@ -169,22 +169,32 @@ class MusicPlayer:
 
     def _scan_files(self):
         """
-        The Lazy Librarian. 
+        The Lazy Librarian.
         Maintains 'library_index.json' as a LIST of entries.
+        Recursively indexes MP3 files in the library path and all subfolders.
         """
         try:
             index_path = os.path.join(self.library_path, "library_index.json")
-            files_on_disk = [f for f in os.listdir(self.library_path) if f.endswith('.mp3')]
-            
+
+            # Walk all subdirectories to find every MP3
+            files_on_disk = []
+            for dirpath, _dirnames, filenames in os.walk(self.library_path):
+                for f in filenames:
+                    if f.lower().endswith('.mp3'):
+                        full_path = os.path.join(dirpath, f)
+                        rel_path = os.path.relpath(full_path, self.library_path)
+                        files_on_disk.append((f, full_path, rel_path))
+
             # 1. LOAD EXISTING
-            current_map = {} 
+            current_map = {}
             if os.path.exists(index_path):
                 try:
-                    with open(index_path, 'r') as f: 
+                    with open(index_path, 'r') as f:
                         data = json.load(f)
                         if isinstance(data, list):
                             for e in data:
-                                if 'filename' in e: current_map[e['filename']] = e
+                                key = e.get('rel_path') or e.get('filename', '')
+                                if key: current_map[key] = e
                         elif isinstance(data, dict):
                             current_map = data
                 except Exception: pass
@@ -192,30 +202,29 @@ class MusicPlayer:
             # 2. LAZY CHECK
             if len(files_on_disk) == len(current_map) and len(files_on_disk) > 0:
                 self.library_index = list(current_map.values())
-                # Debug log to confirm it worked
                 logger.info(f"💤 Lazy Indexer: Skipped scan. (Disk={len(files_on_disk)} == Index={len(current_map)})")
                 return
 
             # 3. FULL SCAN (Only happens if counts mismatch)
             logger.info(f"📚 Indexing Required. (Disk={len(files_on_disk)} != Index={len(current_map)})")
-            
+
             new_library_list = []
-            for f in files_on_disk:
-                full_path = os.path.join(self.library_path, f)
-                existing = current_map.get(f, {})
-                
+            for fname, full_path, rel_path in files_on_disk:
+                existing = current_map.get(rel_path) or current_map.get(fname, {})
+
                 # Cleanup Display Title
                 if existing.get('title') and len(existing['title']) > 10:
                     display_title = existing['title']
                 else:
-                    clean_name = f.rsplit('.', 1)[0]
+                    clean_name = fname.rsplit('.', 1)[0]
                     # Regex: Remove ID prefix if present
                     match = re.match(r'^[a-zA-Z0-9_-]{11}\s+-\s+(.*)', clean_name)
                     if match: clean_name = match.group(1)
                     display_title = clean_name.replace('_', ' ').title()
 
                 entry = {
-                    "filename": f,
+                    "filename": fname,
+                    "rel_path": rel_path,
                     "path": full_path,
                     "title": display_title,
                     "size": os.path.getsize(full_path),
@@ -225,9 +234,9 @@ class MusicPlayer:
 
             with open(index_path, 'w') as f:
                 json.dump(new_library_list, f, indent=2)
-            
+
             self.library_index = new_library_list
-            logger.info("✅ Library Index Updated.")
+            logger.info(f"✅ Library Index Updated. ({len(new_library_list)} songs)")
 
         except Exception as e:
             logger.error(f"⚠️ Library Scan Failed: {e}")

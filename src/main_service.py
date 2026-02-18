@@ -30,6 +30,7 @@ from src.tools.atmosphere import manager as atmosphere
 from src.tools.music_player import MusicPlayer
 from src.tools.playlist_manager import PlaylistManager
 from src.tools.vision import VisionSystem
+from src.tools.vision_watcher import VisionWatcher
 from src.tools.web_search import WebSearch
 from src.tools.cloudflare import ensure_tunnel_running
 from src.memory.memory_manager import AsyncMemoryManager
@@ -130,6 +131,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
     if 'music' in deps: active_systems.append("Music Player (Ready)")
     if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
+    watcher = deps.get('vision_watcher')
+    if watcher and watcher.running: active_systems.append(f"Vision Watcher ({watcher.mode.capitalize()}, {watcher.source})")
 
     system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
     # -----------------------------
@@ -213,7 +216,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     # === LOGIC FIX: Force Intent BEFORE Normalization ===
     
     # 1. Explicit Intent Check (The Override)
-    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up"]
+    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up", "watch me", "watch my"]
     if any(k in input_text.lower() for k in intent_keywords):
         # Specific check for Composer
         if "composer" in input_text.lower() or "song" in input_text.lower():
@@ -226,7 +229,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     norm = "".join(raw_content.lower().split())
     
     # 3. Trigger List
-    valid_tags = ["[music]", "[tool]", "[atmosphere]", "[search]", "[schedule]", "[vision]", "[lighting]"]
+    valid_tags = ["[music]", "[tool]", "[atmosphere]", "[search]", "[schedule]", "[vision]", "[lighting]", "[watch]"]
     
     # 4. The Execution Logic
     try:
@@ -421,7 +424,7 @@ async def run_amina():
     deps['brain'] = AsyncLlamaCPP(
         model_path=model_path,
         chat_format="chatml",
-        n_ctx=16384,          
+        n_ctx=32768,          
         n_gpu_layers=99,      
         system_prompt=amina_system_prompt, 
         verbose=False,
@@ -431,6 +434,7 @@ async def run_amina():
     deps['memory'] = AsyncMemoryManager(deps['brain'])
     await deps['memory'].switch_user(CURRENT_USER)
     deps['web'] = WebSearch()
+    deps['vision_watcher'] = VisionWatcher(deps['memory'])
 
     # 6. Welcome Message
     # We use LOGIN_SOURCE. If you typed the code, she prints the welcome.
@@ -469,6 +473,12 @@ async def run_amina():
                  continue 
 
         if "stop " in clean_lower or "disable " in clean_lower:
+             if "watch" in clean_lower:
+                 watcher = deps.get('vision_watcher')
+                 if watcher:
+                     await watcher.stop()
+                     await deps['router'].dispatch("Vision watcher stopped.", mode=source)
+                     continue
              target = next((s for s in ["vision", "email", "scheduler"] if s in clean_lower), None)
              if target:
                  await service_mgr.manage_service(target, "disable")
