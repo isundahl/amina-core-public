@@ -1,3 +1,60 @@
+# Review - 2026-02-18 (Second Review)
+
+## Changes Made
+- **`src/memory/memory_manager.py`**: Evolved profile format from flat `{key: value}` to `{key: {value, pinned}}`. Added helper methods: `_normalize_fact()`, `_normalize_profile()`, `get_fact_value()`, `is_fact_pinned()`. Profile auto-normalizes on load (backward compatible with legacy string values). Pinned facts appear first in context with `[PINNED]` prefix and cannot be overwritten by LLM fact extraction.
+- **`src/interface/server.py`**: Added complete Memory API: `GET /api/memory/users` (list profiles), `GET /api/memory/{user}` (list facts), `POST /api/memory/{user}` (add fact), `PATCH /api/memory/{user}/{key}` (update/rename/pin), `DELETE /api/memory/{user}/{key}`. Added `set_memory_manager()` hook for in-memory state sync. Added `/memory` page route.
+- **`src/interface/static/memory.html` (NEW)**: Memory editor web page. User selector dropdown, add fact form with pin toggle, inline edit/delete, pin/unpin buttons. Matches existing midnight blue/purple design. Pinned facts shown first with gold highlight border.
+- **`src/interface/static/index.html`**: Added "Memory" nav link in header.
+- **`src/interface/static/tickets.html`**: Added "Memory" nav link in header.
+- **`src/main_service.py`**: Imported `set_memory_manager`, wired it after memory manager creation so web API can sync in-memory state.
+- **`tests/test_memory.py`**: Updated existing tests for new dict format. Added 4 new tests: legacy normalization, pinned facts protection, pinned facts context ordering, legacy file loading.
+- **`tests/test_memory_api.py` (NEW)**: 10 tests covering: list facts, empty user, add fact, duplicate rejection, update value, toggle pin, rename fact, delete fact, delete nonexistent, list users.
+
+## Issues Found (Not Fixed)
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+- **Vision watcher needs live testing** — V1 committed but not tried in practice (carried forward)
+- **Speaker verification threshold tuning** — needs live testing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.2, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, tomlkit 0.13.3 -> 0.14.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.24.0, protobuf 5.29.6 -> 6.33.5 (major)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **a52b4cb8** "Editable Facts in the memory system" (Ian, medium) -> **done**. V1.1 memory system: web UI at /memory for profile fact CRUD with persistent/pinned support. Pinned facts prioritized in context and protected from LLM overwrites. 14 new tests.
+
+## Test Results
+- **102 passed, 0 failed, 2 deselected** (live tests skipped)
+- 14 new tests added (4 memory manager + 10 API)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Speaker verification threshold tuning — needs live testing
+- Vision watcher needs live testing
+- Memory page could use auth gating in future (currently accessible without login)
+
+## Suggested Next Steps
+1. **Test memory page live** — Visit http://localhost:8000/memory after restarting Amina. Try adding, editing, pinning, and deleting facts.
+2. **Background service** (e2e5101d) — Architecture plan ready, ~200 lines, next major feature
+3. **Vision watcher live testing** (c6c97326) — Try active/passive modes
+4. **Safe dependency upgrades** — pillow, fastapi, dill, fsspec, pandas are all safe patch bumps
+5. **Config centralization** — hardcoded paths/IPs still need moving to config
+
+---
+
 # Review - 2026-02-18
 
 ## Changes Made
