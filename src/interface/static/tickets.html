@@ -422,6 +422,16 @@
       noteHtml = '<div class="ticket-desc" style="border-left: 2px solid var(--accent); padding-left: 10px; margin-top: 6px; color: var(--accent);">&#129302; ' + esc(t.claude_note) + '</div>';
     }
 
+    // User reply display
+    if (t.user_note) {
+      noteHtml += '<div class="ticket-desc" style="border-left: 2px solid var(--success); padding-left: 10px; margin-top: 6px; color: var(--success);">&#128172; ' + esc(t.user_note) + '</div>';
+    }
+
+    // Reply button (show when there's a claude note to respond to)
+    if (t.claude_note && t.status !== 'done') {
+      actions += '<button class="btn btn-sm btn-ghost" onclick="replyToTicket(\'' + t.id + '\')" title="Reply">&#128172; Reply</button>';
+    }
+
     return '<div class="ticket" id="ticket-' + t.id + '" style="' + (t.status === 'done' ? 'opacity:0.7;' : '') + '">' +
       '<div class="ticket-header">' +
         '<div style="display:flex; align-items:center; gap:10px; flex:1;">' +
@@ -456,6 +466,35 @@
     if (confirm('Withdraw this ticket? It will be permanently removed.')) {
       deleteTicket(id);
     }
+  }
+
+  // --- REPLY TO TICKET ---
+  function replyToTicket(id) {
+    const t = allTickets.find(x => x.id === id);
+    if (!t) return;
+    const el = document.getElementById('ticket-' + id);
+    if (!el) return;
+
+    // Insert a reply box at the bottom of the ticket
+    const existing = document.getElementById('reply-box-' + id);
+    if (existing) { existing.remove(); return; } // Toggle off
+
+    const replyBox = document.createElement('div');
+    replyBox.id = 'reply-box-' + id;
+    replyBox.style.cssText = 'margin-top:10px; display:flex; gap:8px;';
+    replyBox.innerHTML =
+      '<textarea id="reply-text-' + id + '" placeholder="Reply to Claude\'s note..." style="flex:1; min-height:40px; font-size:13px;"></textarea>' +
+      '<div style="display:flex; flex-direction:column; gap:4px;">' +
+        '<button class="btn btn-sm btn-primary" onclick="sendReply(\'' + id + '\')" style="height:100%;">Send</button>' +
+      '</div>';
+    el.appendChild(replyBox);
+    document.getElementById('reply-text-' + id).focus();
+  }
+
+  async function sendReply(id) {
+    const text = document.getElementById('reply-text-' + id).value.trim();
+    if (!text) return;
+    await updateTicket(id, { user_note: text });
   }
 
   // --- EDIT (user tickets only, open status only) ---

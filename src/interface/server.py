@@ -199,6 +199,7 @@ async def api_create_ticket(request: Request):
         "author": data.get("author", "Anonymous").strip(),
         "recurring": data.get("recurring", False),
         "claude_note": "",
+        "user_note": "",
         "created": datetime.datetime.now().isoformat(),
         "updated": datetime.datetime.now().isoformat(),
     }
@@ -215,7 +216,7 @@ async def api_update_ticket(ticket_id: str, request: Request):
 
     for t in tickets:
         if t["id"] == ticket_id:
-            for key in ["title", "description", "priority", "status", "claude_note", "recurring"]:
+            for key in ["title", "description", "priority", "status", "claude_note", "user_note", "recurring"]:
                 if key in data:
                     t[key] = data[key]
             t["updated"] = datetime.datetime.now().isoformat()
