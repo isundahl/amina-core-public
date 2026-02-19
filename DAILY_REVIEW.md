@@ -1,3 +1,63 @@
+# Review - 2026-02-19
+
+## Changes Made
+- **`src/outputs/tts_engine.py:22,37`**: Converted 2 `print()` calls to `logger.info()` — TTS model loading and load-complete messages now go through the logging system instead of raw stdout.
+- **`src/tools/email_interface.py:28`**: Converted `print()` to `logger.warning()` — email credential missing warning now uses the Amina.Email logger.
+
+## Issues Found (Not Fixed)
+- **Remaining `print()` calls in `main_service.py`** (lines 46, 175, 184, 368, 383, 528): These are intentional console output — CUDA path injection, LLM token streaming (needs `end=""` + `flush=True`), auth lock banner, web input echo, and fatal interrupt. Converting these would require restructuring (e.g., custom log handler for streaming tokens). Leaving as-is.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+- **Vision watcher needs live testing** (carried forward)
+- **Speaker verification threshold tuning** — needs live testing (carried forward)
+- **Memory page auth gating** — currently accessible without login (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.3, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, tomlkit 0.13.3 -> 0.14.0, uvicorn 0.40.0 -> 0.41.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+- pyarrow 23.0.0 -> 23.0.1, sentry-sdk 2.52.0 -> 2.53.0
+
+**New since last check:**
+- gradio 6.5.1 -> 6.6.0, gradio_client 2.0.3 -> 2.1.0
+- numba 0.63.1 -> 0.64.0, numba-cuda 0.15.1 -> 0.27.0
+- packaging 24.2 -> 26.0 (major)
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.24.0, protobuf 5.29.6 -> 6.33.5 (major)
+- lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **sys00003** "Code quality maintenance" (system, recurring) — Converted 3 `print()` calls to logger in tts_engine.py and email_interface.py. Remaining print() in main_service.py are intentional console output.
+
+## Test Results
+- **102 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Speaker verification threshold tuning — needs live testing
+- Vision watcher needs live testing
+- Memory page auth gating for future
+- **Background service** (e2e5101d) — architecture plan ready, next major feature (~200 lines)
+- numba 0.64.0 available — check numpy compatibility before upgrading (must stay <2.4)
+
+## Suggested Next Steps
+1. **Background service** (e2e5101d) — Architecture plan ready, ~200 lines in main_service.py. This is the next significant feature.
+2. **Live testing** — Vision watcher, speaker verification, memory page all need real-world testing
+3. **Safe dependency upgrades** — pillow, fastapi, dill, fsspec, pandas, pyarrow, uvicorn are all safe patch bumps
+4. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-18 (Second Review)
 
 ## Changes Made
