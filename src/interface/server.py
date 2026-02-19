@@ -37,6 +37,7 @@ _input_queue = None
 _transcriber_func = None
 _memory_manager = None
 _current_user = None
+_service_state = "background"
 
 def _write_bytes(path: str, data: bytes):
     with open(path, "wb") as f:
@@ -57,6 +58,10 @@ def set_memory_manager(mgr):
 def set_current_user(user: str | None):
     global _current_user
     _current_user = user
+
+def set_service_state_hook(state: str):
+    global _service_state
+    _service_state = state
 
 # --- STATIC FILES SETUP ---
 base_path = Path(__file__).parent
@@ -105,6 +110,10 @@ def memory_page():
 @app.get("/api/auth/status")
 def api_auth_status():
     return {"logged_in": _current_user is not None, "user": _current_user}
+
+@app.get("/api/service/state")
+def api_service_state():
+    return {"state": _service_state, "user": _current_user}
 
 # --- STATE API ---
 @app.get("/api/state")

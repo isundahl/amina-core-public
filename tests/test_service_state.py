@@ -1,0 +1,276 @@
+"""Tests for the background service state management (ticket e2e5101d)."""
+import pytest
+import asyncio
+import time
+from unittest.mock import patch, MagicMock, AsyncMock
+
+import src.main_service as ms
+
+
+class TestServiceStateEnum:
+    """Test ServiceState enum values."""
+
+    def test_states_exist(self):
+        assert ms.ServiceState.BACKGROUND.value == "background"
+        assert ms.ServiceState.ACTIVE.value == "active"
+        assert ms.ServiceState.IDLE.value == "idle"
+
+    def test_get_service_state(self):
+        original = ms._service_state
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+            assert ms.get_service_state() == "background"
+            ms._service_state = ms.ServiceState.ACTIVE
+            assert ms.get_service_state() == "active"
+        finally:
+            ms._service_state = original
+
+    def test_idle_timeout_constant(self):
+        assert ms.IDLE_TIMEOUT == 3600
+
+
+class TestTransitionToBackground:
+    """Test transition_to_background() logic."""
+
+    @pytest.mark.asyncio
+    async def test_noop_if_already_background(self):
+        original = ms._service_state
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+            # Should return immediately without doing anything
+            await ms.transition_to_background()
+            assert ms._service_state == ms.ServiceState.BACKGROUND
+        finally:
+            ms._service_state = original
+
+    @pytest.mark.asyncio
+    async def test_unloads_brain(self):
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.deps['brain'] = MagicMock()
+            mock_mic = MagicMock()
+            ms.deps['mic'] = mock_mic
+
+            with patch("src.main_service.MicrophoneListener") as MockMic, \
+                 patch("src.main_service.threading.Thread") as MockThread, \
+                 patch("src.interface.server.set_current_user"), \
+                 patch("src.interface.server.set_service_state_hook"):
+                MockMic.return_value = MagicMock(last_amina_speech="")
+                await ms.transition_to_background()
+
+            assert 'brain' not in ms.deps
+            assert ms._service_state == ms.ServiceState.BACKGROUND
+            mock_mic.stop.assert_called_once()
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+    @pytest.mark.asyncio
+    async def test_clears_current_user(self):
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.deps['current_user_id'] = "Ian"
+            ms.deps['mic'] = MagicMock()
+
+            with patch("src.main_service.MicrophoneListener") as MockMic, \
+                 patch("src.main_service.threading.Thread"), \
+                 patch("src.interface.server.set_current_user") as mock_set_user, \
+                 patch("src.interface.server.set_service_state_hook"):
+                MockMic.return_value = MagicMock(last_amina_speech="")
+                await ms.transition_to_background()
+
+            mock_set_user.assert_called_with(None)
+            assert ms.deps['current_user_id'] is None
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+
+class TestTransitionToActive:
+    """Test transition_to_active() logic."""
+
+    @pytest.mark.asyncio
+    async def test_noop_if_already_active(self):
+        original = ms._service_state
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            await ms.transition_to_active("Ian")
+            assert ms._service_state == ms.ServiceState.ACTIVE
+        finally:
+            ms._service_state = original
+
+    @pytest.mark.asyncio
+    async def test_loads_brain_and_memory(self):
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+            ms.deps['mic'] = MagicMock(last_amina_speech="")
+            ms.deps['speaker_verifier'] = MagicMock(enrolled=False)
+
+            mock_brain = MagicMock()
+            mock_memory = AsyncMock()
+
+            with patch("src.main_service.AsyncLlamaCPP", return_value=mock_brain) as MockLlama, \
+                 patch("src.main_service.AsyncMemoryManager", return_value=mock_memory), \
+                 patch("src.main_service.WebSearch"), \
+                 patch("src.main_service.VisionWatcher"), \
+                 patch("src.interface.server.set_current_user"), \
+                 patch("src.interface.server.set_memory_manager"), \
+                 patch("src.interface.server.set_service_state_hook"):
+                await ms.transition_to_active("Ian")
+
+            assert ms._service_state == ms.ServiceState.ACTIVE
+            assert ms.deps['brain'] is mock_brain
+            MockLlama.assert_called_once()
+            mock_memory.switch_user.assert_called_once_with("Ian")
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+    @pytest.mark.asyncio
+    async def test_sets_current_user(self):
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+            ms.deps['mic'] = MagicMock(last_amina_speech="")
+            ms.deps['speaker_verifier'] = MagicMock(enrolled=False)
+
+            with patch("src.main_service.AsyncLlamaCPP"), \
+                 patch("src.main_service.AsyncMemoryManager", return_value=AsyncMock()), \
+                 patch("src.main_service.WebSearch"), \
+                 patch("src.main_service.VisionWatcher"), \
+                 patch("src.interface.server.set_current_user") as mock_set_user, \
+                 patch("src.interface.server.set_memory_manager"), \
+                 patch("src.interface.server.set_service_state_hook"):
+                await ms.transition_to_active("Ian")
+
+            mock_set_user.assert_called_with("Ian")
+            assert ms.deps['current_user_id'] == "Ian"
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+
+class TestIdleTimeoutWatcher:
+    """Test idle_timeout_watcher() logic."""
+
+    @pytest.mark.asyncio
+    async def test_triggers_background_on_timeout(self):
+        original_state = ms._service_state
+        original_interaction = ms.LAST_INTERACTION
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.LAST_INTERACTION = time.time() - 7200  # 2 hours ago
+
+            with patch("src.main_service.transition_to_background", new_callable=AsyncMock) as mock_bg, \
+                 patch("src.main_service.asyncio.sleep", side_effect=[None, asyncio.CancelledError]):
+                mock_router = MagicMock()
+                mock_router.dispatch = AsyncMock()
+                ms.deps['router'] = mock_router
+                try:
+                    await ms.idle_timeout_watcher()
+                except asyncio.CancelledError:
+                    pass
+
+            mock_bg.assert_called_once()
+        finally:
+            ms._service_state = original_state
+            ms.LAST_INTERACTION = original_interaction
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+    @pytest.mark.asyncio
+    async def test_no_trigger_when_active(self):
+        original_state = ms._service_state
+        original_interaction = ms.LAST_INTERACTION
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.LAST_INTERACTION = time.time()  # Just now
+
+            with patch("src.main_service.transition_to_background", new_callable=AsyncMock) as mock_bg, \
+                 patch("src.main_service.asyncio.sleep", side_effect=[None, asyncio.CancelledError]):
+                try:
+                    await ms.idle_timeout_watcher()
+                except asyncio.CancelledError:
+                    pass
+
+            mock_bg.assert_not_called()
+        finally:
+            ms._service_state = original_state
+            ms.LAST_INTERACTION = original_interaction
+
+    @pytest.mark.asyncio
+    async def test_no_trigger_in_background(self):
+        original_state = ms._service_state
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+
+            with patch("src.main_service.transition_to_background", new_callable=AsyncMock) as mock_bg, \
+                 patch("src.main_service.asyncio.sleep", side_effect=[None, asyncio.CancelledError]):
+                try:
+                    await ms.idle_timeout_watcher()
+                except asyncio.CancelledError:
+                    pass
+
+            mock_bg.assert_not_called()
+        finally:
+            ms._service_state = original_state
+
+
+class TestBackgroundCommand:
+    """Test that 'go to background' command is handled in execute_brain_cycle."""
+
+    @pytest.mark.asyncio
+    async def test_go_to_background_intercept(self):
+        original_deps = ms.deps.copy()
+        try:
+            mock_router = MagicMock()
+            mock_router.dispatch = AsyncMock()
+            ms.deps['router'] = mock_router
+
+            with patch("src.main_service.transition_to_background", new_callable=AsyncMock) as mock_bg:
+                await ms.execute_brain_cycle("Amina, go to background", source="voice")
+
+            mock_bg.assert_called_once()
+            # Should have dispatched the goodbye message
+            mock_router.dispatch.assert_called()
+        finally:
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+
+class TestServerEndpoint:
+    """Test the /api/service/state endpoint."""
+
+    def test_service_state_endpoint(self):
+        from src.interface import server
+        original = server._service_state
+        try:
+            server._service_state = "active"
+            server._current_user = "Ian"
+            result = server.api_service_state()
+            assert result == {"state": "active", "user": "Ian"}
+        finally:
+            server._service_state = original
+
+    def test_set_service_state_hook(self):
+        from src.interface import server
+        original = server._service_state
+        try:
+            server.set_service_state_hook("background")
+            assert server._service_state == "background"
+            server.set_service_state_hook("active")
+            assert server._service_state == "active"
+        finally:
+            server._service_state = original

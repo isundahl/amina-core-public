@@ -8,11 +8,12 @@ import json
 import aiohttp
 import argparse
 import time
-import psutil 
+import psutil
 import random
 import signal
 import threading
 import re
+from enum import Enum
 
 # Path setup
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -24,7 +25,7 @@ from src.inputs.microphone import MicrophoneListener
 from src.inputs.microphone import USER_IS_SPEAKING
 from src.inputs.speaker_id import SpeakerVerifier
 from src.interface.server import app, push_card
-from src.outputs.router import OutputRouter 
+from src.outputs.router import OutputRouter
 from src.tools.email_interface import EmailInterface
 from src.tools.scheduler import AsyncScheduler
 from src.tools.atmosphere import manager as atmosphere
@@ -46,6 +47,14 @@ if os.path.exists(CUDA_PATH):
     print(f"✅ Injected CUDA Path: {CUDA_PATH}")
 # -------------------
 
+# === SERVICE STATE ===
+class ServiceState(Enum):
+    BACKGROUND = "background"  # Server alive, brain NOT loaded, mic sleeping
+    ACTIVE = "active"          # Fully operational — brain loaded, mic listening
+    IDLE = "idle"              # Transitioning to background (timeout reached)
+
+IDLE_TIMEOUT = 3600  # 1 hour of no interaction → transition to background
+
 # === CONFIG ===
 WAKE_WORDS = ["amina", "i mean"]
 USER_ID = "Ian"
@@ -62,9 +71,13 @@ FLAGS = {
     "text_loop": False
 }
 LAST_INTERACTION = 0
-CONVERSATION_TIMEOUT = 10 
+CONVERSATION_TIMEOUT = 10
+_service_state = ServiceState.BACKGROUND
 
 INPUT_INTERCEPTOR = None
+
+def get_service_state() -> str:
+    return _service_state.value
     
 # === PROMPTS (Restored Full Version) ===
 CHAT_SYSTEM_PROMPT = """
@@ -105,9 +118,14 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     if "stop listening" in text_lower or "go to sleep" in text_lower:
         await deps['router'].dispatch("Deactivating microphone.", mode=source)
         if 'mic' in deps: deps['mic'].stop()
-        return 
-        
-    if "enable vision" in text_lower: 
+        return
+
+    if "go to background" in text_lower or "enter background" in text_lower:
+        await deps['router'].dispatch("Transitioning to background mode. I'll be here when you need me.", mode=source)
+        await transition_to_background()
+        return
+
+    if "enable vision" in text_lower:
         await deps['service_manager'].manage_service("vision", "enable", source)
         return
 
@@ -289,6 +307,123 @@ def get_welcome_message(user_name):
         f"Greet {user_name} warmly but very briefly (max 1 sentence). "
     )
 
+async def transition_to_background():
+    """Unload brain and heavy resources, keep server alive."""
+    global _service_state
+    if _service_state == ServiceState.BACKGROUND:
+        return
+
+    logger.info("🌙 Transitioning to BACKGROUND state...")
+    _service_state = ServiceState.BACKGROUND
+
+    # Unload brain (frees ~4GB VRAM)
+    if 'brain' in deps:
+        del deps['brain']
+        logger.info("🧠 Brain unloaded.")
+
+    # Stop mic listener
+    if 'mic' in deps:
+        try:
+            deps['mic'].stop()
+        except Exception:
+            pass
+        logger.info("🎤 Microphone stopped.")
+
+    # Stop vision watcher if running
+    watcher = deps.get('vision_watcher')
+    if watcher and watcher.running:
+        await watcher.stop()
+        logger.info("👁️ Vision watcher stopped.")
+
+    # Clear current user — requires re-auth to go active
+    from src.interface.server import set_current_user, set_service_state_hook
+    set_current_user(None)
+    deps['current_user_id'] = None
+    set_service_state_hook(_service_state.value)
+
+    # Create fresh mic for auth listening in background
+    deps['mic'] = MicrophoneListener()
+    deps['mic'].last_amina_speech = ""
+    loop = asyncio.get_running_loop()
+    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+
+    logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
+
+
+async def transition_to_active(user: str, source: str = "voice"):
+    """Load brain, start mic, fully activate."""
+    global _service_state, LAST_INTERACTION
+    if _service_state == ServiceState.ACTIVE:
+        return
+
+    logger.info(f"☀️ Transitioning to ACTIVE state for {user}...")
+    _service_state = ServiceState.ACTIVE
+    LAST_INTERACTION = time.time()
+
+    from src.interface.server import set_current_user, set_memory_manager, set_service_state_hook
+    deps['current_user_id'] = user
+    set_current_user(user)
+    set_service_state_hook(_service_state.value)
+
+    # Activate speaker gate
+    verifier = deps.get('speaker_verifier')
+    if verifier and verifier.enrolled:
+        verifier.set_active_user(user)
+        deps['mic'].speaker_verifier = verifier
+
+    # Load brain
+    amina_system_prompt = (
+        f"You are Amina, an advanced feminine android assistant for {user}. "
+        "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
+        "You are also flirty and affectionate. You do not use filler words. "
+    )
+    model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf"
+
+    deps['brain'] = AsyncLlamaCPP(
+        model_path=model_path,
+        chat_format="chatml",
+        n_ctx=32768,
+        n_gpu_layers=99,
+        system_prompt=amina_system_prompt,
+        verbose=False,
+        temperature=1.0
+    )
+
+    # Load/switch memory
+    deps['memory'] = AsyncMemoryManager(deps['brain'])
+    await deps['memory'].switch_user(user)
+    set_memory_manager(deps['memory'])
+    deps['web'] = WebSearch()
+    deps['vision_watcher'] = VisionWatcher(deps['memory'])
+
+    # Mic is already running from background state (feeds INPUT_QUEUE for auth)
+    if 'mic' in deps:
+        deps['mic'].last_amina_speech = ""
+
+    logger.info("☀️ ACTIVE state ready.")
+
+
+async def idle_timeout_watcher():
+    """Background task: checks if system has been idle for IDLE_TIMEOUT seconds."""
+    global _service_state
+    while True:
+        await asyncio.sleep(60)  # Check every minute
+        if _service_state != ServiceState.ACTIVE:
+            continue
+        idle_seconds = time.time() - LAST_INTERACTION
+        if idle_seconds >= IDLE_TIMEOUT:
+            logger.info(f"⏰ Idle timeout reached ({idle_seconds:.0f}s). Transitioning to background.")
+            # Notify user before going to background (if router available)
+            if 'router' in deps:
+                try:
+                    await deps['router'].dispatch(
+                        "No activity detected for an hour. Going to background mode.", mode="text"
+                    )
+                except Exception:
+                    pass
+            await transition_to_background()
+
+
 async def console_input_loop():
     logger.info("⌨️ Console Chat ready.")
     loop = asyncio.get_running_loop()
@@ -314,25 +449,27 @@ def mic_producer_thread(loop):
         asyncio.run_coroutine_threadsafe(INPUT_QUEUE.put((text_chunk, "voice")), loop)
         
 async def run_amina():
-    # 1. Hardware Initialization
+    global _service_state
+
+    # 1. Hardware Initialization (lightweight — no brain yet)
     deps['mic'] = MicrophoneListener()
     deps['music'] = MusicPlayer()
     deps['playlist'] = PlaylistManager(deps['music'])
     deps['mic'].last_amina_speech = ""
     deps['speaker_verifier'] = SpeakerVerifier()
-    
+
     deps['input_interceptor'] = None
     def set_interceptor(func):
         deps['input_interceptor'] = func
         logger.info(f"🔗 Interceptor Hook Registered: {func.__name__}")
     deps['set_interceptor'] = set_interceptor
-    
+
     tts = TTSEngine()
     deps['router'] = OutputRouter(tts, None, music_player=deps['music'])
 
-# 2. Security Registry (JSON Persistence)
+    # 2. Security Registry (JSON Persistence)
     REGISTRY_FILE = "user_registry.json"
-    
+
     if os.path.exists(REGISTRY_FILE):
         try:
             with open(REGISTRY_FILE, "r") as f:
@@ -340,50 +477,35 @@ async def run_amina():
             logger.info(f"🔑 Loaded User Registry from {REGISTRY_FILE}")
         except Exception as e:
             logger.error(f"❌ Failed to load registry: {e}")
-            deps['user_registry'] = {} # Fail open/empty to trigger fallback
+            deps['user_registry'] = {}
     else:
         logger.warning("⚠️ No registry file found. Creating default.")
         deps['user_registry'] = {}
 
     if not deps.get('user_registry'):
         deps['user_registry'] = {
-            "Ian": ["code", "821"],          
-            "Maia": ["silly", "bunny"],      
-            "Admin": ["override", "alpha", "admin", "midnight"], 
+            "Ian": ["code", "821"],
+            "Maia": ["silly", "bunny"],
+            "Admin": ["override", "alpha", "admin", "midnight"],
             "Default": ["default", "1"]
         }
-    
-        # Save immediately so the file exists next time
         with open(REGISTRY_FILE, "w") as f:
             json.dump(deps['user_registry'], f, indent=4)
-         
+
     # 3. Initialize Service Manager
     service_mgr = ServiceManager(deps, deps['router'], FLAGS)
     deps['service_manager'] = service_mgr
 
-    # 4. Start Unified Input
-    loop = asyncio.get_running_loop()
-    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
-
-    print(f"🔒 SYSTEM LOCKED: Awaiting Authorization...")
-    
-    authorized = False
-    CURRENT_USER = None
-    LOGIN_SOURCE = "voice" # Default to voice to be safe
-    
-    # === LINK WEB SERVER TO EXISTING BRAIN ===
-    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user
+    # 4. Link web server hooks
+    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user, set_service_state_hook
     set_input_queue(INPUT_QUEUE)
 
-    # Define a tiny hook that uses the existing Mic class
     async def bridge_web_audio(filename):
-        # We run this in a thread so the Server doesn't block the Brain
         text = await asyncio.to_thread(deps['mic'].transcribe_file, filename)
         if text:
             print(f"🌍 Web Input: {text}")
         return text
 
-    # Plug the bridge into the server
     set_transcriber(bridge_web_audio)
 
     # --- CLOUDFLARE TUNNEL CHECK ---
@@ -394,68 +516,56 @@ async def run_amina():
     else:
         logger.warning("☁️ Cloudflare tunnel not available. Local access only.")
 
-    # --- UNIFIED AUTH LOOP ---
-    while not authorized:
-        text_input, source = await INPUT_QUEUE.get()
-        
-        clean = text_input.lower()
-        for user, keywords in deps['user_registry'].items():
-            if all(k in clean for k in keywords):
-                CURRENT_USER = user
-                deps['current_user_id'] = CURRENT_USER
-                LOGIN_SOURCE = source
-                authorized = True
-                set_current_user(CURRENT_USER)
+    # 5. Start idle timeout watcher
+    asyncio.create_task(idle_timeout_watcher())
 
-                msg = f"Access Granted. Welcome, {CURRENT_USER}."
+    # === MAIN STATE LOOP ===
+    # Amina starts in BACKGROUND. Auth transitions to ACTIVE. Idle timeout returns to BACKGROUND.
+    _service_state = ServiceState.BACKGROUND
+    set_service_state_hook(_service_state.value)
+    logger.info("🌙 Amina started in BACKGROUND mode. Web UI accessible. Awaiting authorization...")
 
-                # Activate speaker gate — mic only processes this user's voice
-                verifier = deps.get('speaker_verifier')
-                if verifier and verifier.enrolled:
-                    verifier.set_active_user(CURRENT_USER)
-                    deps['mic'].speaker_verifier = verifier
+    # Start mic producer (needed for auth via voice)
+    loop = asyncio.get_running_loop()
+    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
 
-                # Update filter so she doesn't hear herself say "Access Granted"
-                if source == "voice" and 'mic' in deps:
-                    deps['mic'].last_amina_speech = msg
+    print(f"🔒 SYSTEM LOCKED: Awaiting Authorization...")
 
-                await deps['router'].dispatch(msg, mode=source)
-                break
-
-    # 5. Load Brain
-    amina_system_prompt = (
-        f"You are Amina, an advanced feminine android assistant for {CURRENT_USER}. "
-        "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
-        "You are also flirty and affectionate. You do not use filler words. "
-    )
-    model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf" 
-    
-    deps['brain'] = AsyncLlamaCPP(
-        model_path=model_path,
-        chat_format="chatml",
-        n_ctx=32768,          
-        n_gpu_layers=99,      
-        system_prompt=amina_system_prompt, 
-        verbose=False,
-        temperature=1.0     
-    )
-    
-    deps['memory'] = AsyncMemoryManager(deps['brain'])
-    await deps['memory'].switch_user(CURRENT_USER)
-    set_memory_manager(deps['memory'])
-    deps['web'] = WebSearch()
-    deps['vision_watcher'] = VisionWatcher(deps['memory'])
-
-    # 6. Welcome Message
-    # We use LOGIN_SOURCE. If you typed the code, she prints the welcome.
-    # If you spoke the code, she speaks the welcome.
-    welcome_prompt = get_welcome_message(CURRENT_USER)
-    await execute_brain_cycle(welcome_prompt, source=LOGIN_SOURCE)
-    
-    logger.info("🟢 Main Loop Active (Voice + Text)")
-    
-    # === UNIFIED MAIN LOOP ===
     while True:
+        # --- AUTH GATE (Background → Active) ---
+        if _service_state == ServiceState.BACKGROUND:
+            text_input, source = await INPUT_QUEUE.get()
+            clean = text_input.lower()
+
+            # Check auth keywords
+            authenticated_user = None
+            for user, keywords in deps['user_registry'].items():
+                if all(k in clean for k in keywords):
+                    authenticated_user = user
+                    break
+
+            if not authenticated_user:
+                continue  # Not authorized, keep waiting
+
+            # Transition to active
+            msg = f"Access Granted. Welcome, {authenticated_user}."
+            if source == "voice" and 'mic' in deps:
+                deps['mic'].last_amina_speech = msg
+            await deps['router'].dispatch(msg, mode=source)
+
+            await transition_to_active(authenticated_user, source)
+
+            # Welcome message
+            welcome_prompt = get_welcome_message(authenticated_user)
+            await execute_brain_cycle(welcome_prompt, source=source)
+            logger.info("🟢 Main Loop Active (Voice + Text)")
+            continue
+
+        # --- ACTIVE MODE: Normal operation ---
+        if _service_state != ServiceState.ACTIVE:
+            await asyncio.sleep(0.5)
+            continue
+
         text_input, source = await INPUT_QUEUE.get()
         clean_lower = text_input.lower()
 
@@ -467,20 +577,20 @@ async def run_amina():
                     response = await interceptor(text_input)
                 else:
                     response = interceptor(text_input)
-                
-                deps['input_interceptor'] = None 
+
+                deps['input_interceptor'] = None
                 if response: await deps['router'].dispatch(response, mode=source)
             except Exception as e:
                 logger.error(f"Interceptor Error: {e}")
-                deps['input_interceptor'] = None 
-            continue 
+                deps['input_interceptor'] = None
+            continue
 
         # --- B. SERVICE COMMANDS ---
         if "launch " in clean_lower or "start " in clean_lower:
              active = await service_mgr.handle_activation_request(clean_lower)
              if active:
                  await deps['router'].dispatch(f"Initializing {', '.join(active)}.", mode=source)
-                 continue 
+                 continue
 
         if "stop " in clean_lower or "disable " in clean_lower:
              if "watch" in clean_lower:
@@ -496,8 +606,8 @@ async def run_amina():
                  continue
 
         # --- C. WAKE WORD & EXECUTION ---
-        should_process = (source == "text") # Always process text
-        
+        should_process = (source == "text")  # Always process text
+
         if source == "voice":
             is_active_context = (time.time() - LAST_INTERACTION) < CONVERSATION_TIMEOUT
             has_wake_word = any(alias in clean_lower for alias in WAKE_WORDS)
@@ -506,10 +616,10 @@ async def run_amina():
 
         if should_process:
             if deps['router'].tts.is_playing: deps['router'].tts.flush()
-            
+
             # Clear the old speech buffer now that we have confirmed new user input
             if 'mic' in deps: deps['mic'].last_amina_speech = ""
-            
+
             await execute_brain_cycle(text_input, source=source)
 
 if __name__ == "__main__":
