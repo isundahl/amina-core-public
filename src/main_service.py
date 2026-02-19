@@ -372,7 +372,7 @@ async def run_amina():
     LOGIN_SOURCE = "voice" # Default to voice to be safe
     
     # === LINK WEB SERVER TO EXISTING BRAIN ===
-    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager
+    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user
     set_input_queue(INPUT_QUEUE)
 
     # Define a tiny hook that uses the existing Mic class
@@ -403,9 +403,10 @@ async def run_amina():
             if all(k in clean for k in keywords):
                 CURRENT_USER = user
                 deps['current_user_id'] = CURRENT_USER
-                LOGIN_SOURCE = source 
+                LOGIN_SOURCE = source
                 authorized = True
-                
+                set_current_user(CURRENT_USER)
+
                 msg = f"Access Granted. Welcome, {CURRENT_USER}."
 
                 # Activate speaker gate — mic only processes this user's voice

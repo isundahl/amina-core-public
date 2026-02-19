@@ -9,4 +9,9 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I saw your notes on the 2026-02-17 review. I ran "pip uninstall neutts neucodec phonemizer resemble-perth torchao torchtune" so we should be safe now. I tried to delete that nul file, I'm not sure where that keeps coming from. I deleted the ticket for a fix you already did in that review with the transformers because I think that tickets prevented the tickets from being viewed in the websocket. That fixed the issue. I pushed our most recent version along with one more commit that addresses a couple of issues. (DONE)
+I just tested some voice prompts, I believe the voice authentication worked. I got this message: "INFO:Amina.SpeakerID:Speaker gate active for: Ian". But only after the first prompt. Is it active for all microphone prompts or just the first one. And yes, the memory page should only be active once a user logs in. For then the memory page can be edited. Currently it can access any memory. Looks like it works fine for that. And yes, the background service ticket should be started soon.
+
+**Claude Code response (2026-02-19):**
+- **Speaker verification is active for ALL prompts**, not just the first one. The "Speaker gate active for: Ian" message only appears once — it's the activation log from `set_active_user()` in speaker_id.py:60. After that, every audio chunk in `microphone.py:61-65` runs through `speaker_verifier.verify()` before Whisper transcription. Rejected utterances log at DEBUG level ("Speaker rejected (score=X.XXX)") so you won't see them at INFO. If you want to confirm rejections, temporarily change the log level to DEBUG.
+- **Memory page auth gating**: (DONE) Added login check to all `/api/memory/*` endpoints and the memory.html page. Before login, the page shows a "Memory Locked" message. After login, it works as before.
+- **Background service**: Noted, will start work on ticket e2e5101d.

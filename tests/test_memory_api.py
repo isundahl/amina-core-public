@@ -16,7 +16,7 @@ sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 @pytest.fixture
 def memory_client(tmp_path):
-    """Create a test client with a temporary data directory."""
+    """Create a test client with a temporary data directory and logged-in user."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
 
@@ -35,6 +35,10 @@ def memory_client(tmp_path):
     original_data_dir = server_mod.data_dir
     server_mod.data_dir = data_dir
 
+    # Set current user so auth gates pass
+    original_user = server_mod._current_user
+    server_mod._current_user = "TestUser"
+
     from fastapi.testclient import TestClient
     client = TestClient(app)
 
@@ -42,6 +46,7 @@ def memory_client(tmp_path):
 
     # Restore
     server_mod.data_dir = original_data_dir
+    server_mod._current_user = original_user
 
 
 def test_get_memory_returns_facts(memory_client):
@@ -155,3 +160,59 @@ def test_list_users(memory_client):
     assert res.status_code == 200
     users = res.json()
     assert "TestUser" in users
+
+
+def test_auth_status_logged_in(memory_client):
+    client, _ = memory_client
+    res = client.get("/api/auth/status")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["logged_in"] is True
+    assert data["user"] == "TestUser"
+
+
+def test_auth_status_not_logged_in(tmp_path):
+    """When no user is logged in, auth status shows not logged in."""
+    import src.interface.server as server_mod
+    original_user = server_mod._current_user
+    server_mod._current_user = None
+
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+
+    res = client.get("/api/auth/status")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["logged_in"] is False
+    assert data["user"] is None
+
+    server_mod._current_user = original_user
+
+
+def test_memory_api_blocked_without_login(tmp_path):
+    """Memory API endpoints return error when not logged in."""
+    import src.interface.server as server_mod
+    original_user = server_mod._current_user
+    server_mod._current_user = None
+
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+
+    res = client.get("/api/memory/users")
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.get("/api/memory/TestUser")
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.post("/api/memory/TestUser", json={"key": "X", "value": "Y"})
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.patch("/api/memory/TestUser/Color", json={"value": "Red"})
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.delete("/api/memory/TestUser/Color")
+    assert res.json()["error"] == "Not logged in"
+
+    server_mod._current_user = original_user

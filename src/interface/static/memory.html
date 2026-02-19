@@ -237,6 +237,15 @@
     .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
     .empty-state p { font-size: 14px; }
 
+    .locked-state {
+      text-align: center;
+      padding: 80px 20px;
+      color: var(--text-dim);
+    }
+    .locked-state .icon { font-size: 48px; margin-bottom: 16px; }
+    .locked-state h2 { color: var(--text-main); margin-bottom: 8px; font-size: 18px; }
+    .locked-state p { font-size: 14px; line-height: 1.6; }
+
     .toast {
       position: fixed;
       bottom: 24px;
@@ -305,9 +314,32 @@
   let facts = [];
 
   async function init() {
+    // Check auth status first
+    try {
+      const authRes = await fetch('/api/auth/status');
+      const auth = await authRes.json();
+      if (!auth.logged_in) {
+        document.querySelector('.container').innerHTML =
+          '<div class="locked-state">' +
+            '<div class="icon">&#128274;</div>' +
+            '<h2>Memory Locked</h2>' +
+            '<p>Log in to Amina via voice or web to access memory editing.</p>' +
+          '</div>';
+        return;
+      }
+      currentUser = auth.user;
+    } catch (e) {
+      showToast('Failed to check auth status');
+      return;
+    }
+
     try {
       const res = await fetch('/api/memory/users');
       const users = await res.json();
+      if (users.error) {
+        showToast(users.error);
+        return;
+      }
       const sel = document.getElementById('userSelect');
       sel.innerHTML = '';
       users.forEach(u => {
@@ -317,8 +349,13 @@
         sel.appendChild(opt);
       });
       if (users.length > 0) {
-        currentUser = users[0];
-        sel.value = currentUser;
+        // Default to logged-in user if available
+        if (users.includes(currentUser)) {
+          sel.value = currentUser;
+        } else {
+          currentUser = users[0];
+          sel.value = currentUser;
+        }
         loadFacts();
       }
     } catch (e) {

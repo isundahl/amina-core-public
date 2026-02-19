@@ -36,6 +36,7 @@ _last_card: dict | None = None
 _input_queue = None
 _transcriber_func = None
 _memory_manager = None
+_current_user = None
 
 def _write_bytes(path: str, data: bytes):
     with open(path, "wb") as f:
@@ -52,6 +53,10 @@ def set_input_queue(queue):
 def set_memory_manager(mgr):
     global _memory_manager
     _memory_manager = mgr
+
+def set_current_user(user: str | None):
+    global _current_user
+    _current_user = user
 
 # --- STATIC FILES SETUP ---
 base_path = Path(__file__).parent
@@ -96,6 +101,10 @@ def memory_page():
     if not page_file.exists():
         return HTMLResponse("<h1>Error: memory.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
+@app.get("/api/auth/status")
+def api_auth_status():
+    return {"logged_in": _current_user is not None, "user": _current_user}
 
 # --- STATE API ---
 @app.get("/api/state")
@@ -392,7 +401,9 @@ def _normalize_fact(value):
 
 @app.get("/api/memory/users")
 def api_memory_users():
-    """List users that have profile files."""
+    """List users that have profile files. Requires login."""
+    if not _current_user:
+        return {"error": "Not logged in"}
     users = []
     for f in data_dir.glob("profile_*.json"):
         name = f.stem.replace("profile_", "")
@@ -401,6 +412,8 @@ def api_memory_users():
 
 @app.get("/api/memory/{user}")
 def api_get_memory(user: str):
+    if not _current_user:
+        return {"error": "Not logged in"}
     profile = _load_profile(user)
     facts = []
     for k, v in profile.items():
@@ -410,6 +423,8 @@ def api_get_memory(user: str):
 
 @app.post("/api/memory/{user}")
 async def api_add_fact(user: str, request: Request):
+    if not _current_user:
+        return {"error": "Not logged in"}
     data = await request.json()
     key = data.get("key", "").strip()
     value = data.get("value", "").strip()
@@ -432,6 +447,8 @@ async def api_add_fact(user: str, request: Request):
 
 @app.patch("/api/memory/{user}/{key}")
 async def api_update_fact(user: str, key: str, request: Request):
+    if not _current_user:
+        return {"error": "Not logged in"}
     data = await request.json()
     profile = _load_profile(user)
     if key not in profile:
@@ -459,6 +476,8 @@ async def api_update_fact(user: str, key: str, request: Request):
 
 @app.delete("/api/memory/{user}/{key}")
 def api_delete_fact(user: str, key: str):
+    if not _current_user:
+        return {"error": "Not logged in"}
     profile = _load_profile(user)
     if key not in profile:
         return {"error": "Fact not found"}
