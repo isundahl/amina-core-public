@@ -19,7 +19,7 @@ class TTSEngine:
     """
 
     def __init__(self):
-        print("Loading Qwen3-TTS (Local Native)...")
+        logger.info("Loading Qwen3-TTS (Local Native)...")
 
         self.model_id = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
         self.speaker = "serena"
@@ -34,7 +34,7 @@ class TTSEngine:
             )
             self.sample_rate = None  # Set on first generation
 
-            print(f"Model Loaded (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
+            logger.info(f"Model Loaded (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
         except Exception as e:
             logger.critical(f"Model Load Failed: {e}")
             raise e

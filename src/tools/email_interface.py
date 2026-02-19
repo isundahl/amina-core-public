@@ -25,7 +25,7 @@ class EmailInterface:
         
         # Validation
         if not self.email_address or not self.email_password:
-            print("⚠️ Email credentials missing in .env")
+            logger.warning("Email credentials missing in .env")
         
         # Parse and clean the whitelist
         raw_allowed = os.getenv("ALLOWED_SENDERS", "")
