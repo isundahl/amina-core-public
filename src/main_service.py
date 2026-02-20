@@ -319,7 +319,19 @@ async def transition_to_background():
     # Unload brain (frees ~4GB VRAM)
     if 'brain' in deps:
         del deps['brain']
-        logger.info("🧠 Brain unloaded.")
+        # Force garbage collection + CUDA cache clear to actually free VRAM
+        import gc
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize()
+                logger.info("🧠 Brain unloaded, CUDA cache cleared.")
+            else:
+                logger.info("🧠 Brain unloaded.")
+        except ImportError:
+            logger.info("🧠 Brain unloaded.")
 
     # Stop mic listener
     if 'mic' in deps:
@@ -371,7 +383,7 @@ async def transition_to_active(user: str, source: str = "voice"):
         verifier.set_active_user(user)
         deps['mic'].speaker_verifier = verifier
 
-    # Load brain
+    # Load brain (with retry — GPU memory may need a moment to free after background transition)
     amina_system_prompt = (
         f"You are Amina, an advanced feminine android assistant for {user}. "
         "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
@@ -379,15 +391,33 @@ async def transition_to_active(user: str, source: str = "voice"):
     )
     model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf"
 
-    deps['brain'] = AsyncLlamaCPP(
-        model_path=model_path,
-        chat_format="chatml",
-        n_ctx=32768,
-        n_gpu_layers=99,
-        system_prompt=amina_system_prompt,
-        verbose=False,
-        temperature=1.0
-    )
+    for attempt in range(3):
+        try:
+            deps['brain'] = AsyncLlamaCPP(
+                model_path=model_path,
+                chat_format="chatml",
+                n_ctx=32768,
+                n_gpu_layers=99,
+                system_prompt=amina_system_prompt,
+                verbose=False,
+                temperature=1.0
+            )
+            break
+        except (ValueError, RuntimeError) as e:
+            if attempt < 2:
+                logger.warning(f"⚠️ Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
+                import gc
+                gc.collect()
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                        torch.cuda.synchronize()
+                except ImportError:
+                    pass
+                await asyncio.sleep(2)
+            else:
+                raise
 
     # Load/switch memory
     deps['memory'] = AsyncMemoryManager(deps['brain'])

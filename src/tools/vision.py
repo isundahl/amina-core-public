@@ -10,11 +10,37 @@ from PIL import Image
 
 # ✅ Import Llama-CPP-Python components
 from llama_cpp import Llama
-from llama_cpp.llama_chat_format import Llava15ChatHandler
 
 logger = logging.getLogger("Amina.Vision")
 
 VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\qwen3-uncensored-vision-8b.gguf"
+VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\qwen3-uncensored-vision-8b-mmproj.gguf"
+
+
+def _find_mmproj(model_path: str) -> str | None:
+    """Search for mmproj file alongside the model GGUF."""
+    model_dir = os.path.dirname(model_path)
+    model_stem = os.path.splitext(os.path.basename(model_path))[0]
+    # Check common mmproj naming patterns
+    candidates = [
+        VISION_MMPROJ_PATH,
+        os.path.join(model_dir, f"{model_stem}-mmproj.gguf"),
+        os.path.join(model_dir, f"{model_stem}.mmproj-f16.gguf"),
+        os.path.join(model_dir, f"{model_stem}.mmproj-Q8_0.gguf"),
+        os.path.join(model_dir, f"mmproj-{model_stem}.gguf"),
+    ]
+    # Also search for any file with 'mmproj' in the name
+    try:
+        for f in os.listdir(model_dir):
+            if "mmproj" in f.lower() and f.endswith(".gguf"):
+                candidates.append(os.path.join(model_dir, f))
+    except OSError:
+        pass
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
 
 class VisionSystem:
     def __init__(self, camera_index=0):
@@ -22,7 +48,7 @@ class VisionSystem:
         self.running = False
         self.latest_frame = None
         self.lock = threading.Lock()
-        
+
         # 1. HOG CAMERA (Secure Lock)
         self.cap = cv2.VideoCapture(self.camera_index)
         if self.cap.isOpened():
@@ -34,22 +60,28 @@ class VisionSystem:
 
         # 2. LOAD THE VISION MODEL (Qwen3-VL)
         logger.info(f"👁️ Loading Vision Brain: {VISION_MODEL_PATH}...")
+
+        # Find the mmproj (multimodal projector) file — required for vision models
+        mmproj_path = _find_mmproj(VISION_MODEL_PATH)
+        if not mmproj_path:
+            logger.critical(
+                "❌ VISION MODEL MMPROJ NOT FOUND. Qwen VL models require a separate "
+                "mmproj GGUF file for vision. Download the mmproj file and place it in "
+                f"the models/ directory. Expected: {VISION_MMPROJ_PATH}"
+            )
+            self.vision_model = None
+            return
+
         try:
-            # Try to grab the specific Qwen2 handler if available (newer versions)
-            try:
-                from llama_cpp.llama_chat_format import Qwen2VLChatHandler
-                chat_handler = Qwen2VLChatHandler(clip_model_path=VISION_MODEL_PATH)
-                logger.info("✅ Using Native Qwen2-VL Handler.")
-            except ImportError:
-                # Fallback to Llava1.5 (Often works for generic GGUF vision wrappers)
-                chat_handler = Llava15ChatHandler(clip_model_path=VISION_MODEL_PATH)
-                logger.info("⚠️ Qwen2 Handler not found. Falling back to Llava1.5 Handler.")
+            from llama_cpp.llama_chat_format import Qwen25VLChatHandler
+            logger.info(f"👁️ Using Qwen2.5-VL Handler with mmproj: {mmproj_path}")
+            chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
             self.vision_model = Llama(
                 model_path=VISION_MODEL_PATH,
                 chat_handler=chat_handler,
-                n_ctx=8192,         # Vision needs high context
-                n_gpu_layers=-1,    # Put it all on the 5090
+                n_ctx=8192,
+                n_gpu_layers=-1,
                 verbose=False
             )
             logger.info("✅ Vision Model Loaded Successfully.")
