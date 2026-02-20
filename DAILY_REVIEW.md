@@ -1,3 +1,62 @@
+# Review - 2026-02-19 (Third Review)
+
+## Changes Made
+- **`src/tools/vision.py`**: Fixed vision model loading failure reported by Ian. Root cause: the code was passing the main model GGUF as the `clip_model_path` to `Llava15ChatHandler`, but Qwen VL models require a **separate mmproj (multimodal projector) GGUF file**. Changed to use `Qwen25VLChatHandler` (correct handler for llama-cpp-python 0.3.16). Added `_find_mmproj()` helper that auto-discovers mmproj files by name patterns or directory scan. Gives clear error message when mmproj is missing instead of a cryptic load failure.
+- **`src/main_service.py`**: Fixed brain reload failure after background→active transition. Root cause: GPU VRAM not freed after `del deps['brain']` because Python's GC doesn't always reclaim GPU memory immediately. (1) `transition_to_background()` now runs `gc.collect()` + `torch.cuda.empty_cache()` + `torch.cuda.synchronize()` after deleting brain to force VRAM release. (2) `transition_to_active()` now has retry logic (3 attempts with 2s delay + VRAM cleanup between each) in case GPU memory isn't fully available on first try.
+- **`NOTES.md`**: Marked both of Ian's bug reports as addressed with explanations and action items.
+
+## Issues Found (Not Fixed)
+- **Vision mmproj file missing** — Ian needs to download the mmproj GGUF (~752MB) from HuggingFace and save as `models/qwen3-uncensored-vision-8b-mmproj.gguf`. The code fix is in place but vision won't work until the mmproj is downloaded.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+- **Vision watcher needs live testing** — blocked on mmproj download (carried forward)
+- **Speaker verification threshold tuning** — needs live testing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.3, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, tomlkit 0.13.3 -> 0.14.0, uvicorn 0.40.0 -> 0.41.0
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.0, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+- pyarrow 23.0.0 -> 23.0.1, sentry-sdk 2.52.0 -> 2.53.0, regex 2026.1.15 -> 2026.2.19
+- rich 14.3.2 -> 14.3.3, typeguard 4.5.0 -> 4.5.1, werkzeug 3.1.5 -> 3.1.6
+
+**New since last check:**
+- onnxruntime 1.24.1 -> 1.24.2, numexpr 2.13.1 -> 2.14.1
+- kaldialign 0.9.1 -> 0.9.3, lhotse 1.31.1 -> 1.32.2
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), triton-windows 3.3.1 -> 3.6.0 (major)
+- openai 2.16.0 -> 2.21.0, typer 0.21.1 -> 0.24.0, protobuf 5.29.6 -> 6.33.5 (major)
+- lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major), packaging 24.2 -> 26.0 (major)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **c6c97326** "Rapid sample of vision" (Ian, medium) — Fixed vision model loading bug. Updated ticket with mmproj download instructions. Ticket remains **open** pending live testing with mmproj file.
+
+## Test Results
+- **120 passed, 0 failed, 2 deselected** (live tests skipped)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Brain reload robustness — retry logic added but needs live verification
+- Vision mmproj download needed before vision/watcher can work
+- Speaker verification threshold tuning — needs live testing
+- numba 0.64.0 available — check numpy compatibility before upgrading (must stay <2.4)
+
+## Suggested Next Steps
+1. **Download vision mmproj** — Get `Qwen3-VL-8B-Instruct-abliterated-v2.mmproj-Q8_0.gguf` from HuggingFace, save as `models/qwen3-uncensored-vision-8b-mmproj.gguf`
+2. **Live test background→active transition** — Go to background, re-auth, verify brain loads cleanly now
+3. **Live test vision** (after mmproj download) — Try "Amina, watch my screen"
+4. **Safe dependency upgrades** — pillow, fastapi, uvicorn, pandas, pyarrow, regex are safe patch bumps
+5. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-19 (Second Review)
 
 ## Changes Made
