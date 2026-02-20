@@ -1,3 +1,65 @@
+# Review - 2026-02-20
+
+## Changes Made
+- **`src/interface/server.py`**: Added `_clean_display_text()` function that strips `<thinking>...</thinking>` blocks, `[TOOL]`/`[MUSIC]`/`[ATMOSPHERE]`/etc. tags, and `<|im_start|>`/`<|im_end|>` chat template tokens from text before sending to web clients. Applied to `push_chat_event()` and `push_card()`. Preserves paragraph breaks. Terminal debug output remains unchanged.
+- **`src/interface/static/index.html`**: Updated `appendLog()` to convert newlines to `<br>` for paragraph formatting in chat messages. HTML is properly escaped to prevent XSS. Emojis work natively.
+- **`src/memory/memory_manager.py`**: Rewrote `_extract_facts()` prompt — old prompt showed `{{ "Fact Name": "Value" }}` as a template which the LLM parroted literally, creating bogus entries. New prompt gives explicit instructions (use descriptive keys, extract only concrete facts, reuse existing keys). Added bad-key filter that rejects generic template keys ("Fact Name", "Value", "Key", "Status", etc.) even if the LLM still generates them.
+- **`src/tools/vision.py`**: Updated to try `Qwen3VLChatHandler` first (available in JamePeng's fork of llama-cpp-python) with `Qwen25VLChatHandler` fallback. Logs a clear warning with upgrade instructions when the Qwen3VL handler isn't available.
+- **`data/profile_Ian.json`**: Cleaned up bogus entries ("Fact Name" and "Value") that the LLM had created from the template prompt. Kept "Late Night Activity".
+- **`NOTES.md`**: Marked Ian's vision bug report as addressed with upgrade instructions.
+- **`tests/test_display_clean.py` (NEW)**: 9 tests covering tag stripping: thinking tags, multiline thinking, tool tags, all tool variants, chat template tokens, paragraph preservation, whitespace collapsing, empty-after-strip, emoji preservation.
+- **`tests/test_memory.py`**: Added `test_extract_facts_rejects_template_keys` — verifies that generic keys like "Fact Name" are rejected while valid descriptive keys pass through.
+
+## Issues Found (Not Fixed)
+- **Vision model load requires llama-cpp-python upgrade** — llama-cpp-python 0.3.16 (PyPI, Aug 2025) does not support the `qwen3vl` architecture. Ian needs to install JamePeng's fork (has cu130 wheels for RTX 5090). See NOTES.md for step-by-step instructions.
+- **Image generation (627d02f9)** — comfy_image.py is 80-line proof-of-concept, needs async conversion, service manager integration, orchestrator tool registration, and web UI image display. Plan documented in ticket; questions asked for Ian. Next session work.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- pillow 12.1.0 -> 12.1.1, dill 0.4.0 -> 0.4.1, fastapi 0.128.7 -> 0.129.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.3, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, rich 14.3.2 -> 14.3.3, regex 2026.1.15 -> 2026.2.19
+- babel 2.17.0 -> 2.18.0, grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+- pyarrow 23.0.0 -> 23.0.1, sentry-sdk 2.52.0 -> 2.53.0, onnxruntime 1.24.1 -> 1.24.2
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+
+**DO NOT upgrade:** transformers, numpy, torch/torchvision/torchaudio (per CLAUDE.md)
+
+## Tickets Addressed
+- **426b103a** "Tags need to be removed for text communication" (Anonymous, medium) -> **done**. Added server-side tag stripping and client-side paragraph formatting.
+- **3680ddac** "Fix memory profile system" (Anonymous, medium) -> **done**. Fixed fact extraction prompt, added template key filter, cleaned profile data.
+- **c6c97326** "Rapid sample of vision" (Ian, medium) -> **updated**. Diagnosed llama-cpp-python architecture mismatch, added Qwen3VL handler with fallback, documented upgrade path.
+- **627d02f9** "Image generation capability" (Ian, medium) -> **investigated**. Documented integration plan in ticket with questions for Ian.
+
+## Test Results
+- **130 passed, 0 failed, 2 deselected** (live tests skipped)
+- 10 new tests added (9 display clean + 1 memory template key rejection)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- llama-cpp-python upgrade for vision — JamePeng's fork needed for Qwen3-VL support
+- Image generation integration (627d02f9) — next major feature
+- Speaker verification threshold tuning — needs live testing
+- Per-user personality via pinned profile facts — suggested to Ian as approach
+
+## Suggested Next Steps
+1. **Upgrade llama-cpp-python** — Install JamePeng's fork cu130 wheel for Qwen3-VL vision support (see NOTES.md)
+2. **Image generation** (627d02f9) — Answer questions in ticket, then implement async ComfyUI integration
+3. **Per-user personality** — Add pinned "Personality" fact via /memory page describing how Amina should interact with each user
+4. **Safe dependency upgrades** — pillow, fastapi, uvicorn, pandas, pyarrow, regex are safe patch bumps
+5. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-19 (Third Review)
 
 ## Changes Made
