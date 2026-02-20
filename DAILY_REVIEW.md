@@ -1,3 +1,65 @@
+# Review - 2026-02-20 (Second Review)
+
+## Changes Made
+- **`src/tools/comfyui/comfy_image.py`**: Rewrote Ian's proof-of-concept as an async module with full Amina integration. Added `start_service()`/`stop_service()` lifecycle (separate from composer per Ian's request, to save memory). `_run_image_job()` is blocking (runs in thread) — loads `zimage_api.json` workflow, injects prompt into node 85 and random seed into node 81, queues to ComfyUI, polls for result, downloads and saves the generated PNG. `generate_image()` is the async entry point — dispatches the job, announces to the user, broadcasts the image URL via WebSocket.
+- **`src/brain/orchestrator.py`**: Registered `"image"` tool in `TOOL_REGISTRY` (check: `image_gen`). Added execution branch that fire-and-forgets `comfy_image.generate_image()` (same pattern as composer — avoids blocking the main brain cycle).
+- **`src/brain/service_manager.py`**: Added `comfy_image` import. Added start/stop handlers for `"image"` and `"image_gen"` service names in both `_start_service()` and `_stop_service()`. Added keyword detection for "image" in `handle_activation_request()`.
+- **`src/interface/server.py`**: Added `GET /api/images/{filename}` endpoint that serves generated PNGs from `data/generated_images/` with path traversal protection (resolves path and checks prefix).
+- **`src/interface/static/index.html`**: Added CSS for `.msg-image` and `.image-actions`. Added "Image Gen" button to the service bar. Added `image_ready` WebSocket message handler that displays the generated image inline in the chat with click-to-open, download, and open-full-size links.
+- **`src/main_service.py`**: Added `"draw"`, `"make me an image"`, `"make me a picture"` to intent keywords for [TOOL] tag forcing. Updated CHAT_SYSTEM_PROMPT to mention 6 tools (added Image Generation). Added `image_gen` to the system status block.
+- **`.gitignore`**: Changed `src/tools/comfyui/` to `src/tools/comfyui/*` with `!` exceptions for `comfy_image.py` and `comfy_manager.py` so Amina's integration code is tracked while the ComfyUI portable installation remains ignored.
+- **`NOTES.md`**: Marked Ian's llama-cpp-python upgrade and ComfyUI image answers as addressed.
+- **`tests/test_image_gen.py` (NEW)**: 15 tests covering: workflow file existence and structure, output dir path resolution, start/stop service lifecycle, successful image generation with mocked ComfyUI, queue failure handling, async generate_image success/failure, orchestrator tool registration, dynamic prompt inclusion/offline status, and image serving endpoint existence.
+
+## Issues Found (Not Fixed)
+- **Vision needs live testing** — llama-cpp-python 0.3.26 now installed (Qwen3VLChatHandler available), but vision hasn't been tested live yet
+- **numpy changed to 2.3.2** — Ian's llama-cpp-python wheel pulled numpy 2.3.2 (was 2.2.6). Still within <2.4 range for numba, but worth noting.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- fastapi 0.128.7 -> 0.129.0, dill 0.4.0 -> 0.4.1, babel 2.17.0 -> 0.18.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.3, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, rich 14.3.2 -> 14.3.3, regex 2026.1.15 -> 2026.2.19
+- grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0, tomlkit 0.13.3 -> 0.14.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+- pyarrow 23.0.0 -> 23.0.1, sentry-sdk 2.52.0 -> 2.53.0, onnxruntime 1.24.1 -> 1.24.2
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio (per CLAUDE.md)
+**Note:** numpy at 2.3.2 (changed by llama-cpp-python 0.3.26 wheel). Must stay <2.4 for numba.
+
+## Tickets Addressed
+- **627d02f9** "Implement image generation capability" (Ian, medium) -> **done**. Full ComfyUI image generation integration: async module, separate lifecycle, orchestrator tool, service manager controls, web UI image display with WebSocket broadcast, /api/images endpoint. 15 unit tests.
+- **c6c97326** "Rapid sample of vision" (Ian, medium) -> **updated**. Noted llama-cpp-python 0.3.26 installed, Qwen3VLChatHandler now available. Ready for live testing.
+
+## Test Results
+- **145 passed, 0 failed, 2 deselected** (live tests skipped)
+- 15 new tests added for image generation
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Image generation needs live testing: say "Launch Image" then "Generate an image of..."
+- Vision needs live testing: say "Enable Vision" then "What do you see?"
+- numpy at 2.3.2 — must stay <2.4 for numba compatibility
+- Speaker verification threshold tuning — needs live testing
+
+## Suggested Next Steps
+1. **Test image generation live** — Restart Amina, say "Launch Image", then try "Generate an image of a sunset over mountains"
+2. **Test vision live** — Say "Enable Vision" and try camera-based queries with the now-working Qwen3VL handler
+3. **Safe dependency upgrades** — fastapi, pandas, pyarrow, regex, sentry-sdk are all safe patch bumps
+4. **Config centralization** — hardcoded paths/IPs still scattered throughout
+5. **Per-user personality** — Add pinned "Personality" fact via /memory page
+
+---
+
 # Review - 2026-02-20
 
 ## Changes Made
