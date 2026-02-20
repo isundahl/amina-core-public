@@ -525,6 +525,19 @@ def api_delete_fact(user: str, key: str):
 
     return {"ok": True}
 
+@app.get("/api/images/{filename}")
+def api_serve_image(filename: str):
+    """Serve generated images from the data/generated_images directory."""
+    images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
+    # Sanitize filename to prevent path traversal
+    safe_name = Path(filename).name
+    image_path = (images_dir / safe_name).resolve()
+    if not str(image_path).startswith(str(images_dir.resolve())):
+        return {"error": "Access denied"}
+    if not image_path.exists():
+        return {"error": "Image not found"}
+    return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
+
 @app.get("/api/stream_music")
 async def stream_music(path: str):
     # Validate path is within the music library to prevent path traversal

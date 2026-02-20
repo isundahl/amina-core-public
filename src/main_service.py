@@ -84,7 +84,7 @@ CHAT_SYSTEM_PROMPT = """
 You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences).
 
 CRITICAL RULE FOR TOOL USAGE:
-You only have access to 5 external tools: Music, Web Search, Email, Lighting, and Composer.
+You only have access to 6 external tools: Music, Web Search, Email, Lighting, Composer, and Image Generation.
 - If the user asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response. 
 - For ALL other inputs (general conversation, answering questions, or system checks like "can you hear me"), just chat normally. Do NOT use the tag.
 - If you ask the user a clarifying question (e.g., asking for BPM, Key, or Style), you MUST NOT output a [TOOL] call in the same response. You must wait for the user's answer before triggering the tool.
@@ -150,6 +150,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
     if 'music' in deps: active_systems.append("Music Player (Ready)")
     if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
+    if deps.get('image_gen'): active_systems.append("Image Generator (Ready)")
     watcher = deps.get('vision_watcher')
     if watcher and watcher.running: active_systems.append(f"Vision Watcher ({watcher.mode.capitalize()}, {watcher.source})")
 
@@ -235,7 +236,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     # === LOGIC FIX: Force Intent BEFORE Normalization ===
     
     # 1. Explicit Intent Check (The Override)
-    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up", "watch me", "watch my"]
+    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up", "watch me", "watch my", "draw", "make me an image", "make me a picture"]
     if any(k in input_text.lower() for k in intent_keywords):
         # Specific check for Composer
         if "composer" in input_text.lower() or "song" in input_text.lower():

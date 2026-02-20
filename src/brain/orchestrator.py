@@ -80,6 +80,12 @@ TOOL_REGISTRY = {
    Example: {"tool": "watch", "args": {"action": "start", "mode": "active", "source": "screen"}}
    Example: {"tool": "watch", "args": {"action": "stop"}}"""
     },
+    "image": {
+        "check": "image_gen",
+        "prompt": """- "image": Generate an image from a text description.
+   args: "prompt" (detailed visual description of the image to create).
+   Example: {"tool": "image", "args": {"prompt": "A sunset over a mountain lake with pine trees"}}"""
+    },
     "atmosphere": {
         "check": None, # Always available via imports
         "prompt": """- "atmosphere": Control room lighting.
@@ -276,6 +282,17 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
                 tool_result = f"Unknown watch action: {action}"
         else:
             tool_result = "Vision watcher is not available."
+
+    elif tool_name == "image":
+        import src.tools.comfyui.comfy_image as comfy_image
+        prompt_text = tool_args.get('prompt', '')
+        if prompt_text:
+            # Fire-and-forget (same pattern as composer — announces + broadcasts)
+            asyncio.create_task(comfy_image.generate_image(prompt_text, deps, source))
+            asyncio.create_task(deps['memory'].add_turn("System", f"Action: image", f"Generating: {prompt_text}"))
+            return
+        else:
+            tool_result = "No image prompt provided."
 
     elif tool_name == "vision":
         # Double check existence just in case prompt was stale (race condition)

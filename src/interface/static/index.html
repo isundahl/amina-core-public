@@ -151,6 +151,26 @@
     .dwn-btn:hover { background: var(--accent); color: white; }
     audio { width: 100%; height: 32px; margin-top: 4px; }
 
+    /* --- IMAGE DISPLAY --- */
+    .msg-image {
+      max-width: 100%;
+      border-radius: 8px;
+      margin-top: 6px;
+      cursor: pointer;
+      transition: transform 0.2s;
+    }
+    .msg-image:hover { transform: scale(1.02); }
+    .image-actions {
+      display: flex; gap: 8px; margin-top: 6px;
+    }
+    .image-actions a {
+      font-size: 12px; color: var(--text-dim);
+      text-decoration: none; padding: 3px 8px;
+      border-radius: 4px; background: rgba(255,255,255,0.06);
+      transition: all 0.2s;
+    }
+    .image-actions a:hover { background: var(--accent); color: white; }
+
     /* --- INPUT ROW --- */
     .input-row {
       display: flex;
@@ -303,6 +323,7 @@
   <div class="service-bar">
     <div class="svc-btn" onclick="sendCommand('Enable Vision', this)"><span>&#128065;</span> Vision</div>
     <div class="svc-btn" onclick="sendCommand('Launch Composer', this)"><span>&#127929;</span> Composer</div>
+    <div class="svc-btn" onclick="sendCommand('Launch Image', this)"><span>&#127912;</span> Image Gen</div>
     <div class="svc-btn" onclick="sendCommand('Enable Email', this)"><span>&#9993;</span> Email</div>
     <div class="svc-btn" onclick="sendCommand('Enable Scheduler', this)"><span>&#128197;</span> Scheduler</div>
     <div class="svc-btn danger" onclick="sendCommand('Stop All Services', this)"><span>&#9724;</span> Stop All</div>
@@ -461,6 +482,31 @@
         card.style.display = "block";
         player.play().catch(() => {});
         appendLog("Audio Ready", "sys");
+      } else if (data.type === "image_ready") {
+        const box = document.getElementById("chatHistory");
+        const div = document.createElement("div");
+        div.className = "msg bot";
+        const img = document.createElement("img");
+        img.src = data.url;
+        img.className = "msg-image";
+        img.alt = "Generated Image";
+        img.onclick = () => window.open(data.url, '_blank');
+        div.appendChild(img);
+        const actions = document.createElement("div");
+        actions.className = "image-actions";
+        const dlLink = document.createElement("a");
+        dlLink.href = data.url;
+        dlLink.download = data.filename || "amina_image.png";
+        dlLink.textContent = "Download";
+        const openLink = document.createElement("a");
+        openLink.href = data.url;
+        openLink.target = "_blank";
+        openLink.textContent = "Open Full Size";
+        actions.appendChild(dlLink);
+        actions.appendChild(openLink);
+        div.appendChild(actions);
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
       }
     } catch (e) {}
   };

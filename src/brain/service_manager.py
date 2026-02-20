@@ -14,6 +14,7 @@ import src.tools.email_interface
 import src.tools.scheduler
 from src.tools.music_player import MusicPlayer
 import src.tools.comfyui.comfy_manager as comfy_manager
+import src.tools.comfyui.comfy_image as comfy_image
 
 logger = logging.getLogger("Amina.ServiceManager")
 
@@ -78,6 +79,12 @@ class ServiceManager:
             else:
                 await self.router.dispatch("Forced shutdown of Music Studio.", mode=source)
                 
+        elif name in ["image", "image_gen"]:
+            success = await asyncio.to_thread(comfy_image.stop_service, self.deps)
+            if 'image_gen' in self.deps:
+                del self.deps['image_gen']
+            await self.router.dispatch("Image generation service stopped.", mode=source)
+
         elif name == "voice":
             if self.router.tts:
                 self.router.tts.shutdown()
@@ -128,6 +135,17 @@ class ServiceManager:
                     if 'composer' in self.deps: del self.deps['composer']
                     await self.router.dispatch("Failed to launch the Music Studio server.", mode=source)
                     
+            elif name in ["image", "image_gen"]:
+                success = await asyncio.to_thread(comfy_image.start_service, self.deps)
+                if success:
+                    self.deps['image_gen'] = True
+                    logger.info("🎨 IMAGE_GEN FLAG SET: TRUE")
+                    await self.router.dispatch("Image generation service initialized and ready.", mode=source)
+                else:
+                    if 'image_gen' in self.deps:
+                        del self.deps['image_gen']
+                    await self.router.dispatch("Failed to launch image generation service.", mode=source)
+
             elif name == "voice":
                 try:
                     # Direct Python Load
@@ -186,6 +204,10 @@ class ServiceManager:
             # We map all these phrases to the "composer" service
             await self.manage_service("composer", "enable", source)
             activated.append("Composer")
+
+        if "image" in resp_lower and "vision" not in resp_lower:
+            await self.manage_service("image", "enable", source)
+            activated.append("Image Generator")
 
         return activated
 

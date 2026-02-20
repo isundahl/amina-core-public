@@ -1,0 +1,201 @@
+import json
+import urllib.request
+import urllib.parse
+import time
+import random
+import os
+import asyncio
+import logging
+import subprocess
+
+logger = logging.getLogger("Amina.ImageGen")
+
+# --- CONFIGURATION ---
+COMFY_SERVER = "127.0.0.1:8188"
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+WORKFLOW_FILE = os.path.join(CURRENT_DIR, "zimage_api.json")
+COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
+COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
+
+# Where generated images are saved for Amina to serve (project_root/data/generated_images)
+IMAGE_OUTPUT_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data", "generated_images"))
+os.makedirs(IMAGE_OUTPUT_DIR, exist_ok=True)
+
+# Workflow node IDs (from zimage_api.json)
+POS_PROMPT_NODE = "85"
+SAMPLER_NODE = "81"
+
+
+def start_service(deps):
+    """Called by ServiceManager. Ensures ComfyUI is running and enables the image tool."""
+    logger.info("🎨 Initializing Image Generation Service...")
+    if _ensure_server_running():
+        deps['image_gen'] = True
+        return True
+    return False
+
+
+def stop_service(deps):
+    """Called by ServiceManager. Disables the image tool."""
+    logger.info("🔻 Shutting down Image Generation Service...")
+    if 'image_gen' in deps:
+        del deps['image_gen']
+    # Note: We don't kill ComfyUI here since the composer may be using it.
+    # If composer is also off, the user can stop ComfyUI manually.
+    return True
+
+
+def _ensure_server_running():
+    """Checks if ComfyUI is listening. If not, launches it."""
+    url = f"http://{COMFY_SERVER}/system_stats"
+    try:
+        urllib.request.urlopen(url, timeout=2)
+        return True
+    except Exception:
+        logger.info("💤 ComfyUI is not running. Launching...")
+
+    launch_script = os.path.join(COMFY_ROOT, "run_nvidia_gpu.bat")
+    if not os.path.exists(launch_script):
+        logger.error(f"Could not find launch script: {launch_script}")
+        return False
+
+    try:
+        subprocess.Popen(
+            [launch_script],
+            cwd=COMFY_ROOT,
+            creationflags=subprocess.CREATE_NEW_CONSOLE
+        )
+        logger.info("Waiting for ComfyUI to boot...")
+        for _ in range(30):
+            try:
+                urllib.request.urlopen(url, timeout=2)
+                logger.info("ComfyUI is ready.")
+                time.sleep(2)
+                return True
+            except Exception:
+                time.sleep(1)
+        logger.error("ComfyUI launched but failed to respond in time.")
+        return False
+    except Exception as e:
+        logger.error(f"Failed to launch ComfyUI: {e}")
+        return False
+
+
+def _queue_prompt(workflow):
+    """Sends the workflow to ComfyUI for execution."""
+    p = {"prompt": workflow}
+    data = json.dumps(p).encode('utf-8')
+    req = urllib.request.Request(f"http://{COMFY_SERVER}/prompt", data=data)
+    response = urllib.request.urlopen(req)
+    return json.loads(response.read())['prompt_id']
+
+
+def _get_history(prompt_id):
+    """Fetches the execution history."""
+    req = urllib.request.Request(f"http://{COMFY_SERVER}/history/{prompt_id}")
+    response = urllib.request.urlopen(req)
+    return json.loads(response.read())
+
+
+def _get_image(filename, subfolder, folder_type):
+    """Downloads the raw image data from ComfyUI."""
+    data = {"filename": filename, "subfolder": subfolder, "type": folder_type}
+    url_values = urllib.parse.urlencode(data)
+    req = urllib.request.Request(f"http://{COMFY_SERVER}/view?{url_values}")
+    response = urllib.request.urlopen(req)
+    return response.read()
+
+
+def _run_image_job(positive_text, output_name="amina_image"):
+    """Blocking function: loads workflow, queues generation, polls for result, saves image.
+    Returns the saved file path or None on failure."""
+    if not os.path.exists(WORKFLOW_FILE):
+        logger.error(f"Workflow file not found: {WORKFLOW_FILE}")
+        return None
+
+    with open(WORKFLOW_FILE, "r", encoding="utf-8") as f:
+        workflow = json.load(f)
+
+    # Inject prompt and random seed
+    workflow[POS_PROMPT_NODE]["inputs"]["text"] = positive_text
+    workflow[SAMPLER_NODE]["inputs"]["seed"] = random.randint(1, 10000000000)
+
+    # Queue the generation
+    try:
+        prompt_id = _queue_prompt(workflow)
+        logger.info(f"Image generation queued: {prompt_id}")
+    except Exception as e:
+        logger.error(f"Failed to queue image job: {e}")
+        return None
+
+    # Poll until completion (max 120s)
+    for _ in range(120):
+        try:
+            history = _get_history(prompt_id)
+            if prompt_id in history:
+                outputs = history[prompt_id].get("outputs", {})
+                for node_id in outputs:
+                    node_output = outputs[node_id]
+                    if 'images' in node_output:
+                        for image in node_output['images']:
+                            image_data = _get_image(
+                                image['filename'],
+                                image['subfolder'],
+                                image['type']
+                            )
+                            # Save to our output directory
+                            safe_name = "".join(
+                                c for c in output_name
+                                if c.isalnum() or c in (' ', '-', '_', '.')
+                            ).strip()
+                            if not safe_name:
+                                safe_name = "amina_image"
+                            filename = f"{safe_name}_{int(time.time())}.png"
+                            save_path = os.path.join(IMAGE_OUTPUT_DIR, filename)
+                            with open(save_path, "wb") as f:
+                                f.write(image_data)
+                            logger.info(f"Image saved: {save_path}")
+                            return save_path
+        except Exception as e:
+            logger.debug(f"Polling: {e}")
+        time.sleep(1)
+
+    logger.error("Image generation timed out.")
+    return None
+
+
+async def generate_image(prompt_text, deps, source="voice"):
+    """Async entry point for the orchestrator. Generates an image and broadcasts to web UI."""
+    router = deps.get('router')
+
+    # Announce
+    if router:
+        await router.dispatch("Generating your image now...", mode=source)
+
+    # Run blocking ComfyUI job in thread
+    file_path = await asyncio.to_thread(
+        _run_image_job,
+        prompt_text,
+        "amina_image"
+    )
+
+    if file_path and os.path.exists(file_path):
+        filename = os.path.basename(file_path)
+        image_url = f"/api/images/{filename}"
+
+        if router:
+            await router.dispatch("Your image is ready.", mode=source)
+
+        # Broadcast to web clients
+        from src.interface.server import broadcast_event
+        await broadcast_event({
+            "type": "image_ready",
+            "url": image_url,
+            "filename": filename
+        })
+
+        return f"Image generated and saved: {filename}"
+    else:
+        if router:
+            await router.dispatch("Image generation failed.", mode=source)
+        return "Image generation failed."

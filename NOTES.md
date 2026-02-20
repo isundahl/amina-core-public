@@ -9,9 +9,15 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-(DONE) Vision model still failing after mmproj download — investigated 2026-02-20. Root cause: llama-cpp-python 0.3.16 (from PyPI, Aug 2025) doesn't support the 'qwen3vl' architecture. The model GGUF and mmproj files are fine. The fix requires upgrading to JamePeng's fork of llama-cpp-python which has Qwen3-VL support + cu130 wheels. Steps:
-1. Go to https://github.com/JamePeng/llama-cpp-python/releases
-2. Download a cu130 Windows wheel for Python 3.13 (cp313)
-3. Install: pip install --upgrade --force-reinstall <path-to-wheel>
-4. Verify: python -c "from llama_cpp.llama_chat_format import Qwen3VLChatHandler; print('OK')"
-Updated vision.py to try Qwen3VLChatHandler first with Qwen25VL fallback.
+Okay, I ran: (DONE — llama-cpp-python 0.3.26 upgrade acknowledged, vision code already uses Qwen3VLChatHandler first)
+(venv) C:\Users\Ian\Desktop\amina-core>pip install --upgrade --force-reinstall "venv\llama_cpp_python-0.3.26+cu130.basic-cp313-cp313-win_amd64.whl"
+Processing .\venv\llama_cpp_python-0.3.26+cu130.basic-cp313-cp313-win_amd64.whl
+...
+Successfully installed MarkupSafe-3.0.3 Pillow-12.1.1 diskcache-5.6.3 jinja2-3.1.6 llama-cpp-python-0.3.26 numpy-2.3.2 typing-extensions-4.15.0
+and then checked the result:
+(venv) C:\Users\Ian\Desktop\amina-core>python -c "from llama_cpp.llama_chat_format import Qwen3VLChatHandler; print('OK')"
+OK
+I didn't get a chance to check the vision mode yet though. To answer your questions about the comfyui image file: (DONE — image generation fully integrated, ticket 627d02f9 complete)
+a. zimage_api.json is in the comfyui subfolder, right next to the script named comfy_image, comfy_manager is also there including my two json workflows for music generation. Now there is one for images.
+b. I would prefer a seperate lifecycle, only to save memory. I think either mode might add a lot of usage.
+c. The model being used in my comfyui json is z_image_turbo. The safetensors are saved at C:\Users\Ian\Desktop\amina-core\src\tools\comfyui\ComfyUI_windows_portable\ComfyUI\models\diffusion_models\z_image_turbo_b16_u_v2.safetensors. This may be upgraded when a better model becomes available. It also relies on a vae and qwen3 text encoder.
