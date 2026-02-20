@@ -150,3 +150,30 @@ async def test_load_normalizes_legacy_file(mock_brain, temp_data_dir):
 
         assert mgr.profile["Color"] == {"value": "Blue", "pinned": False}
         assert mgr.profile["Pet"] == {"value": "Cat", "pinned": False}
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_rejects_template_keys(mock_brain, temp_data_dir):
+    """Fact extraction should reject generic keys like 'Fact Name' or 'Value'."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        # Mock brain returns template-like keys
+        async def fake_chat(messages):
+            return '{"Fact Name": "Current Status", "Value": "Awake", "Favorite Color": "Blue"}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "My favorite color is blue")
+
+        # Template keys should be rejected
+        assert "Fact Name" not in mgr.profile
+        assert "Value" not in mgr.profile
+        # Valid descriptive key should be kept
+        assert mgr.get_fact_value("Favorite Color") == "Blue"

@@ -11,8 +11,30 @@ import sys
 import asyncio
 import datetime
 import uuid
+import re
 
 logger = logging.getLogger("Amina.Server")
+
+
+def _clean_display_text(text: str) -> str:
+    """Strip internal tags from text before sending to web clients.
+
+    Removes <thinking>...</thinking> blocks, [TOOL]/[MUSIC] etc. tags,
+    and <|im_start|>/<|im_end|> chat template tokens.
+    """
+    # Remove <thinking>...</thinking> blocks (including multiline)
+    text = re.sub(r'<thinking>.*?</thinking>', '', text, flags=re.DOTALL)
+    # Remove any other XML-like internal tags (e.g., <think>, </think>)
+    text = re.sub(r'</?thinking>', '', text)
+    # Remove [TOOL], [MUSIC], [ATMOSPHERE], [SEARCH], [SCHEDULE], [VISION], [LIGHTING], [WATCH] tags
+    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch)\s*\]', '', text)
+    # Remove chat template tokens leaked by LLM
+    text = re.sub(r'<\|im_start\|>.*?(?=<\|im_start\|>|\Z)', '', text, flags=re.DOTALL)
+    text = re.sub(r'<\|im_end\|>', '', text)
+    # Clean up excess whitespace but preserve paragraph breaks
+    text = re.sub(r'[ \t]+', ' ', text)
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    return text.strip()
 
 # Ensure we can import state.py from the same directory
 sys.path.append(os.path.dirname(__file__))
@@ -178,6 +200,7 @@ async def ws_endpoint(ws: WebSocket):
 # --- PUSH FUNCTIONS ---
 async def push_card(title: str, bullets: list[str]):
     global _last_card
+    bullets = [_clean_display_text(b) for b in bullets]
     payload = {"title": title, "bullets": bullets}
     _last_card = payload
     dead = []
@@ -187,7 +210,10 @@ async def push_card(title: str, bullets: list[str]):
     for c in dead: clients.discard(c)
 
 async def push_chat_event(text: str):
-    payload = {"type": "chat", "text": text}
+    clean = _clean_display_text(text)
+    if not clean:
+        return
+    payload = {"type": "chat", "text": clean}
     dead = []
     for c in list(clients):
         try: await c.send_json(payload)

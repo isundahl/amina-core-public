@@ -73,9 +73,20 @@ class VisionSystem:
             return
 
         try:
-            from llama_cpp.llama_chat_format import Qwen25VLChatHandler
-            logger.info(f"👁️ Using Qwen2.5-VL Handler with mmproj: {mmproj_path}")
-            chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
+            # Try Qwen3VL handler first (requires JamePeng's fork of llama-cpp-python >= 0.3.25)
+            # Falls back to Qwen25VL handler (works with stock llama-cpp-python 0.3.16)
+            try:
+                from llama_cpp.llama_chat_format import Qwen3VLChatHandler
+                logger.info(f"👁️ Using Qwen3-VL Handler with mmproj: {mmproj_path}")
+                chat_handler = Qwen3VLChatHandler(clip_model_path=mmproj_path, verbose=False)
+            except ImportError:
+                from llama_cpp.llama_chat_format import Qwen25VLChatHandler
+                logger.warning(
+                    "⚠️ Qwen3VLChatHandler not available — using Qwen25VL fallback. "
+                    "If the model fails to load, upgrade llama-cpp-python to JamePeng's fork "
+                    "(https://github.com/JamePeng/llama-cpp-python/releases) for Qwen3-VL support."
+                )
+                chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
             self.vision_model = Llama(
                 model_path=VISION_MODEL_PATH,

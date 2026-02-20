@@ -326,7 +326,9 @@
     const box = document.getElementById("chatHistory");
     const div = document.createElement("div");
     div.className = `msg ${type}`;
-    div.textContent = text;
+    // Escape HTML to prevent XSS, then convert newlines to <br> for paragraph formatting
+    const escaped = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    div.innerHTML = escaped.replace(/\n/g, '<br>');
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
   }

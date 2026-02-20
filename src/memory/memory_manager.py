@@ -344,20 +344,30 @@ class AsyncMemoryManager:
         if self.guest_mode: return # Guests don't get profiles
         
         existing_keys = list(self.profile.keys())
-        prompt = f"""
-        Analyze this input: "{text}"
-        Task: Update the User Profile with confirmed facts about {user_id}.
-        Existing Keys: {existing_keys}
-        Output JSON ONLY: {{ "Fact Name": "Value" }}
-        If no facts, output {{}}.
-        """
+        prompt = f"""Extract factual information about {user_id} from this message: "{text}"
+
+Rules:
+- Only extract CONCRETE facts (preferences, traits, relationships, skills, location, job, etc.)
+- Use descriptive key names like "Favorite Color", "Job Title", "Pet Name", "Music Preference"
+- Do NOT use generic keys like "Fact Name", "Value", "Current Status"
+- If a fact matches an existing key, reuse that key name to update it
+- Existing keys: {existing_keys}
+- If the message contains no factual information about the user, output empty {{}}
+
+Output valid JSON only: {{ "Descriptive Key": "Actual Value" }}"""
         response = await self.brain.chat_text([{"role": "system", "content": prompt}])
         try:
             clean_json = self._sanitize_json(response)
             new_facts = json.loads(clean_json)
+            # Reject generic/template keys the LLM might parrot from the prompt
+            bad_keys = {"fact name", "value", "key", "descriptive key", "actual value",
+                        "current status", "fact", "name", "status", "user"}
             valid = {}
             for k, v in new_facts.items():
                 if not v: continue
+                if k.lower().strip() in bad_keys:
+                    logger.debug(f"Rejecting template key: {k}")
+                    continue
                 # Skip pinned facts — Amina cannot overwrite them
                 if self.is_fact_pinned(k):
                     logger.debug(f"Skipping pinned fact: {k}")

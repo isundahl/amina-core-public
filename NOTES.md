@@ -9,14 +9,9 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I tried vision mode and it failed to load our model: (DONE — see below)
-
-**Claude Code (2026-02-19):** Root cause identified and fixed. The vision model requires TWO GGUF files: the main LLM weights (qwen3-uncensored-vision-8b.gguf — you have this) and a separate mmproj (multimodal projector) file (~752MB). The old code was trying to use the main model as both, which fails. Fixed vision.py to use Qwen25VLChatHandler and auto-search for mmproj files.
-
-**ACTION NEEDED:** Download the mmproj file. Best match: https://huggingface.co/prithivMLmods/Qwen3-VL-8B-Instruct-abliterated-v2-GGUF — grab the Q8_0 mmproj file (~752MB) and save it as: `models\qwen3-uncensored-vision-8b-mmproj.gguf`
-
----
-
-Transition to background mode was successful, but after I logged in again, the brain failed to load: (DONE — see below)
-
-**Claude Code (2026-02-19):** Root cause: GPU VRAM not freed after `del deps['brain']`. Python's GC doesn't always reclaim GPU memory immediately. Fixed in two places: (1) `transition_to_background()` now runs `gc.collect()` + `torch.cuda.empty_cache()` + `torch.cuda.synchronize()` after deleting brain. (2) `transition_to_active()` now has retry logic (3 attempts with VRAM cleanup between each) in case memory isn't freed on first try. Please test again by going to background and re-authenticating.
+(DONE) Vision model still failing after mmproj download — investigated 2026-02-20. Root cause: llama-cpp-python 0.3.16 (from PyPI, Aug 2025) doesn't support the 'qwen3vl' architecture. The model GGUF and mmproj files are fine. The fix requires upgrading to JamePeng's fork of llama-cpp-python which has Qwen3-VL support + cu130 wheels. Steps:
+1. Go to https://github.com/JamePeng/llama-cpp-python/releases
+2. Download a cu130 Windows wheel for Python 3.13 (cp313)
+3. Install: pip install --upgrade --force-reinstall <path-to-wheel>
+4. Verify: python -c "from llama_cpp.llama_chat_format import Qwen3VLChatHandler; print('OK')"
+Updated vision.py to try Qwen3VLChatHandler first with Qwen25VL fallback.
