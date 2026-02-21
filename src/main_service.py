@@ -85,9 +85,16 @@ You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sen
 
 CRITICAL RULE FOR TOOL USAGE:
 You only have access to 7 external tools: Music, Web Search, Email, Lighting, Composer, Image Generation, and Playlist.
-- If the user asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response. 
+- If the user asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response.
 - For ALL other inputs (general conversation, answering questions, or system checks like "can you hear me"), just chat normally. Do NOT use the tag.
 - If you ask the user a clarifying question (e.g., asking for BPM, Key, or Style), you MUST NOT output a [TOOL] call in the same response. You must wait for the user's answer before triggering the tool.
+
+PLAYLIST MODES:
+When the user asks for a playlist, there are two modes:
+1. "Library playlist" — picks songs from the user's existing music collection.
+2. "Generated playlist" — composes brand new AI-generated songs (requires Composer to be running).
+If the user's intent is clear (e.g., "generate original songs", "make new beats"), proceed with [TOOL].
+If ambiguous (e.g., "make me a playlist"), briefly ask: would they like songs from their library or brand new AI-composed tracks? Do NOT use [TOOL] until they answer.
 
 Example 1 (External Action):
 User: "Play some Armin van Buuren."
@@ -237,12 +244,20 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     
     # 1. Explicit Intent Check (The Override)
     intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up", "watch me", "watch my", "draw", "make me an image", "make me a picture", "generate a playlist", "make me a playlist"]
-    if any(k in input_text.lower() for k in intent_keywords):
-        # Specific check for Composer
-        if "composer" in input_text.lower() or "song" in input_text.lower():
-             if "[tool]" not in full_buffer.lower():
-                 logger.info("🔧 Explicit Intent Detected: Forcing [TOOL] tag.")
-                 full_buffer += " [TOOL]"
+    input_lower = input_text.lower()
+    if any(k in input_lower for k in intent_keywords):
+        if "[tool]" not in full_buffer.lower():
+            # Check if it's a tool-triggering intent (not just general conversation)
+            is_tool_intent = (
+                "composer" in input_lower or "song" in input_lower
+                or "playlist" in input_lower
+                or "image" in input_lower or "picture" in input_lower or "draw" in input_lower
+                or "lights" in input_lower or "look up" in input_lower or "look at" in input_lower
+                or "watch me" in input_lower or "watch my" in input_lower
+            )
+            if is_tool_intent:
+                logger.info("🔧 Explicit Intent Detected: Forcing [TOOL] tag.")
+                full_buffer += " [TOOL]"
     
     # 2. Capture and Normalize (Now it sees the forced tag!)
     raw_content = full_buffer.strip()

@@ -1,3 +1,63 @@
+# Review - 2026-02-21 (Second Review)
+
+## Changes Made
+- **`src/brain/orchestrator.py`**: Rewrote the playlist tool prompt to clearly distinguish `create` vs `generate` actions. Added explicit guidance: `create` = existing library songs, `generate` = new AI-composed songs requiring composer. Listed trigger keywords ("generate", "compose", "make new songs", "create original") so the LLM picks the right action. Added disambiguation instruction for ambiguous requests.
+- **`src/main_service.py`**: (1) Updated `CHAT_SYSTEM_PROMPT` with a new "PLAYLIST MODES" section that tells Amina about the two playlist modes (library vs generated). Instructs her to ask a clarifying question when the user's intent is ambiguous instead of defaulting to one mode. (2) Fixed the Explicit Intent keyword matching — previously only "composer" or "song" in the input would trigger `[TOOL]` forcing, meaning "Generate a playlist of chill lo-fi beats" would NOT get the [TOOL] tag. Now "playlist", "image", "picture", "draw", "lights", "look up", "look at", "watch me", "watch my" all trigger [TOOL] forcing independently.
+- **`tests/test_orchestrator.py`**: Added 4 new tests — `TestBuildDynamicPrompt::test_playlist_prompt_differentiates_create_and_generate` (verifies "existing" and "composer" keywords in prompt), `test_playlist_prompt_mentions_compose_keywords` (verifies "new" or "compose" present), `TestChatSystemPrompt::test_chat_prompt_mentions_playlist_modes` (verifies CHAT_SYSTEM_PROMPT has library/generated references), `test_chat_prompt_instructs_clarification` (verifies clarification guidance).
+- **`NOTES.md`**: Marked Ian's playlist v2 feedback as (DONE).
+- **`data/tickets.json`**: Updated sys00001 recurring test ticket with new test counts.
+
+## Issues Found (Not Fixed)
+- **Playlist "create" returns empty for niche queries** — When Ian asked for "rap songs about coding", the pre-filter found 500 candidates from 861 songs but the brain LLM returned no valid indices. This is expected behavior (the library likely doesn't have rap songs about coding), but the error message "I couldn't find any matching songs" could be more helpful — e.g., suggesting the user try "generate" mode instead.
+- **LLM parrots previous tool results** — When the first playlist creation succeeds, the LLM's next response includes the full tracklist from the previous cycle, then the intent detection fires again and triggers a duplicate tool call. This is a conversation context issue — the streamed response includes memory of the previous turn. Low priority since the clarification logic should reduce this.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- aiofiles 24.1.0 -> 25.1.0, babel 2.17.0 -> 2.18.0, dill 0.4.0 -> 0.4.1
+- fastapi 0.128.7 -> 0.129.1, filelock 3.20.3 -> 3.24.3, fsspec 2024.12.0 -> 2026.2.0
+- greenlet 3.3.1 -> 3.3.2, grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, onnxruntime 1.24.1 -> 1.24.2, pandas 3.0.0 -> 3.0.1
+- platformdirs 4.5.1 -> 4.9.2, pyarrow 23.0.0 -> 23.0.1, rdflib 7.5.0 -> 7.6.0
+- regex 2026.1.15 -> 2026.2.19, rich 14.3.2 -> 14.3.3, sentry-sdk 2.52.0 -> 2.53.0
+- tomlkit 0.13.3 -> 0.14.0, typeguard 4.5.0 -> 4.5.1, uvicorn 0.40.0 -> 0.41.0
+- werkzeug 3.1.5 -> 3.1.6, ctranslate2 4.6.3 -> 4.7.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade — pinned for qwen-tts)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **NOTES.md feedback** — Ian reported playlist v2 not working: LLM picked `create` instead of `generate`, intent keywords didn't force [TOOL] for playlist-specific requests. All three issues fixed.
+- **sys00001** (recurring) — Updated test count to 177 (4 new orchestrator/prompt tests).
+
+## Test Results
+- **177 passed, 0 failed, 2 deselected** (live tests skipped)
+- 4 new tests added (2 orchestrator prompt, 2 chat system prompt)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- **Playlist disambiguation needs live testing** — Restart Amina, say "Make me a playlist" and verify she asks whether you want library songs or AI-generated ones. Then test "Generate a playlist of lo-fi beats" to confirm it routes to the `generate` action.
+- Vision live testing still pending (c6c97326)
+- Speaker verification threshold tuning — needs live testing
+- LLM temperature (1.0 default, 0.6 chat_text) — monitor tool call reliability
+
+## Suggested Next Steps
+1. **Test playlist disambiguation live** — "Make me a playlist" should trigger clarification question; "Generate a playlist of X" should use generate action
+2. **Improve empty-result UX** — When library search finds no matches, suggest trying "generate" mode
+3. **Test vision live** (c6c97326) — "Enable Vision" then "What do you see?"
+4. **Safe dependency upgrades** — fastapi, pandas, pyarrow, regex, sentry-sdk, uvicorn
+5. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-21
 
 ## Changes Made

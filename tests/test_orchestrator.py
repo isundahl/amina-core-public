@@ -67,3 +67,35 @@ class TestBuildDynamicPrompt:
         prompt = build_dynamic_prompt(deps)
         assert '"atmosphere"' in prompt
         assert "atmosphere" in prompt.lower()
+
+    def test_playlist_prompt_differentiates_create_and_generate(self):
+        """Orchestrator prompt should clearly distinguish create vs generate actions."""
+        deps = {"playlist": True}
+        prompt = build_dynamic_prompt(deps)
+        assert '"create"' in prompt.lower() or "'create'" in prompt.lower()
+        assert '"generate"' in prompt.lower() or "'generate'" in prompt.lower()
+        # Should have guidance on when to use which
+        assert "existing" in prompt.lower()  # create = existing library
+        assert "composer" in prompt.lower()  # generate = requires composer
+
+    def test_playlist_prompt_mentions_compose_keywords(self):
+        """Orchestrator prompt should mention keywords that trigger generate action."""
+        deps = {"playlist": True}
+        prompt = build_dynamic_prompt(deps)
+        # The prompt should mention "compose" or "new" to guide LLM
+        assert "new" in prompt.lower() or "compose" in prompt.lower()
+
+
+class TestChatSystemPrompt:
+    def test_chat_prompt_mentions_playlist_modes(self):
+        """CHAT_SYSTEM_PROMPT should describe the two playlist modes."""
+        from src.main_service import CHAT_SYSTEM_PROMPT
+        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        assert "library" in prompt_lower
+        assert "generated" in prompt_lower or "ai-generated" in prompt_lower or "compose" in prompt_lower
+
+    def test_chat_prompt_instructs_clarification(self):
+        """CHAT_SYSTEM_PROMPT should tell Amina to clarify ambiguous playlist requests."""
+        from src.main_service import CHAT_SYSTEM_PROMPT
+        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        assert "ambiguous" in prompt_lower or "clarif" in prompt_lower

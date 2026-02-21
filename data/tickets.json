@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-21: Added 14 playlist v2 tests + 2 orchestrator integration tests (173 total, 0 failed). Previous: 9 display text cleaning + 1 memory template key rejection, 3 TTS, 2 sanitize_json, 10 playlist, test ordering fix.",
+    "claude_note": "2026-02-21 (second): Added 4 new tests (2 orchestrator prompt, 2 chat system prompt) for playlist mode disambiguation (177 total, 0 failed). Previous: 14 playlist v2 + 2 orchestrator integration, 9 display text cleaning + 1 memory template key rejection, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-20T12:00:00"
+    "updated": "2026-02-21T12:00:00"
   },
   {
     "id": "sys00002",

@@ -62,9 +62,10 @@ TOOL_REGISTRY = {
         "check": "playlist",
         "prompt": """- "playlist": Create, list, play, delete, or GENERATE playlists.
    args: "action" (create/list/play/delete/generate), "name" (playlist name), "description" (style/mood), "count" (number of songs, 5-15, default 5).
-   Use "create" to build a playlist from existing library songs.
-   Use "generate" to CREATE NEW AI-generated songs as a playlist (requires composer service).
-   Use "play" to shuffle an existing playlist. Use "list" to see all playlists.
+   IMPORTANT — choosing the right action:
+   - "create": Search the user's EXISTING music library and build a playlist from songs already downloaded. Use when the user wants songs from their collection.
+   - "generate": Compose BRAND NEW AI-generated songs using the composer. Use when the user says "generate", "compose", "make new songs", "create original", or wants songs that don't exist yet. Requires composer service to be running.
+   - If the user's intent is ambiguous (e.g., "make me a playlist"), prefer "create" if they seem to want known songs, or "generate" if they want original/new music.
    Example: {"tool": "playlist", "args": {"action": "create", "name": "", "description": "upbeat EDM bangers"}}
    Example: {"tool": "playlist", "args": {"action": "generate", "description": "lo-fi hip hop chill beats", "count": 8}}
    Example: {"tool": "playlist", "args": {"action": "play", "name": "AllTimeBangers"}}"""
