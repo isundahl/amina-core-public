@@ -101,8 +101,7 @@ class AtmosphereManager:
             
             if os.path.exists(OPENRGB_PATH):
                 logger.info("🚀 OpenRGB not found. Launching server...")
-                # Start minimized with the SDK server active
-                subprocess.Popen([OPENRGB_PATH, "--server", "--minimize"], 
+                subprocess.Popen([OPENRGB_PATH, "--server"],
                                  creationflags=subprocess.DETACHED_PROCESS)
                 time.sleep(5) # Increased wait for the 5090's drivers to initialize
                 return True
@@ -131,11 +130,6 @@ class AtmosphereManager:
 
             for device in self._client.devices:
                 try:
-                    # Force Direct mode to prevent flickering on high-end controllers
-                    if hasattr(device, 'set_mode'):
-                        try: device.set_mode("direct")
-                        except Exception: pass
-                    
                     device.set_color(color)
                 except Exception as dev_err: 
                     logger.error(f"❌ Device {device.name} failure: {dev_err}")

@@ -482,6 +482,45 @@
         card.style.display = "block";
         player.play().catch(() => {});
         appendLog("Audio Ready", "sys");
+      } else if (data.type === "playlist_progress") {
+        const box = document.getElementById("chatHistory");
+        let bar = document.getElementById("playlistProgressBar");
+        if (data.status === "starting" || (!bar && data.status === "generating")) {
+          const div = document.createElement("div");
+          div.className = "msg bot";
+          div.id = "playlistProgressMsg";
+          div.innerHTML = `<strong>Generating Playlist: ${data.playlist}</strong><br>` +
+            `<div style="background:#2a2040;border-radius:6px;overflow:hidden;margin:8px 0;height:22px;">` +
+            `<div id="playlistProgressBar" style="background:var(--accent,#6c5ce7);height:100%;width:0%;transition:width 0.5s;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;">0/${data.total}</div></div>` +
+            `<span id="playlistStatus">Starting...</span>`;
+          box.appendChild(div);
+          box.scrollTop = box.scrollHeight;
+          bar = document.getElementById("playlistProgressBar");
+        }
+        if (bar && data.status === "generating") {
+          const pct = Math.round((data.current / data.total) * 100);
+          bar.style.width = pct + "%";
+          bar.textContent = `${data.current}/${data.total}`;
+          const statusEl = document.getElementById("playlistStatus");
+          if (statusEl) statusEl.textContent = `Generating track ${data.current} of ${data.total}...`;
+        }
+        if (data.status === "complete") {
+          if (bar) { bar.style.width = "100%"; bar.textContent = `${data.track_count}/${data.total}`; }
+          const statusEl = document.getElementById("playlistStatus");
+          if (statusEl) statusEl.textContent = "Complete!";
+          const msg = document.getElementById("playlistProgressMsg");
+          if (msg && data.tracklist) {
+            let html = msg.innerHTML;
+            html += "<br><strong>Tracklist:</strong><ol style='margin:4px 0 4px 20px;'>";
+            data.tracklist.forEach(t => html += `<li>${t}</li>`);
+            html += "</ol>";
+            if (data.download_url) {
+              html += `<a href="${data.download_url}" download style="color:var(--accent,#6c5ce7);font-weight:bold;">Download Full Mix</a>`;
+            }
+            msg.innerHTML = html;
+          }
+          box.scrollTop = box.scrollHeight;
+        }
       } else if (data.type === "image_ready") {
         const box = document.getElementById("chatHistory");
         const div = document.createElement("div");

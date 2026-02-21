@@ -4,12 +4,17 @@ import shutil
 import logging
 import random
 import re
+import asyncio
+import subprocess
+import time
 
 logger = logging.getLogger("Amina.Playlist")
 
 
 class PlaylistManager:
     """Manages playlist creation, listing, and playback from the local music library."""
+
+    _background_tasks = set()  # prevent GC of fire-and-forget tasks
 
     def __init__(self, music_player):
         self.music_player = music_player
@@ -188,7 +193,193 @@ INSTRUCTIONS:
             logger.error(f"Brain playlist selection failed: {e}")
             return []
 
-    async def process_request(self, args, brain, router, source, music_player):
+    def _concatenate_tracks(self, track_paths, output_path):
+        """Concatenate multiple MP3 files into one using ffmpeg concat demuxer.
+
+        Args:
+            track_paths: List of absolute paths to MP3 files (in order)
+            output_path: Absolute path for the output MP3
+
+        Returns:
+            True on success, False on failure
+        """
+        if not track_paths:
+            return False
+
+        # Build ffmpeg concat list file
+        list_path = output_path + ".txt"
+        try:
+            with open(list_path, "w", encoding="utf-8") as f:
+                for p in track_paths:
+                    # ffmpeg concat demuxer: use forward slashes, escape single quotes
+                    safe = p.replace("\\", "/").replace("'", "'\\''")
+                    f.write(f"file '{safe}'\n")
+
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+            cmd = [
+                "ffmpeg", "-f", "concat", "-safe", "0",
+                "-i", list_path, "-c", "copy", "-y", output_path
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, startupinfo=startupinfo)
+            logger.info(f"Concatenated {len(track_paths)} tracks -> {os.path.basename(output_path)}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to concatenate tracks: {e}")
+            return False
+        finally:
+            if os.path.exists(list_path):
+                try:
+                    os.remove(list_path)
+                except Exception:
+                    pass
+
+    async def generate_playlist(self, request, count, name, brain, router, deps, source):
+        """Generate a playlist of AI-created songs using the composer.
+
+        Loops the composer `count` times, saves tracks to a playlist folder,
+        concatenates them into one MP3, and broadcasts progress via WebSocket.
+
+        Args:
+            request: Style/mood description from the user
+            count: Number of songs to generate (5-15)
+            name: Playlist name (will be auto-generated if empty)
+            brain: LLM client
+            router: Output router
+            deps: Dependency dict (must include 'composer')
+            source: 'voice' or 'text'
+
+        Returns:
+            dict with playlist info or error string
+        """
+        import src.tools.comfyui.comfy_manager as comfy_manager
+        from src.interface.server import broadcast_event
+
+        if not deps.get('composer'):
+            return "The composer service is offline. Say 'Launch Composer' first."
+
+        count = max(3, min(count, 15))
+
+        # Generate a name if none provided
+        if not name:
+            name_prompt = [{"role": "system",
+                            "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{request}'. Output ONLY the name, nothing else."}]
+            try:
+                name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
+            except Exception:
+                name = request[:30].title()
+
+        # Sanitize folder name
+        safe_name = re.sub(r'[<>:"/\\|?*]', '', name).strip() or "Generated Playlist"
+
+        # Generate 1-3 artist names for consistency
+        artist_prompt = [{"role": "system",
+                          "content": f"Create 1-3 fictional artist/band names that fit this music style: '{request}'. Output ONLY the names, comma-separated. Nothing else."}]
+        try:
+            artist_raw = (await brain.chat_text(artist_prompt)).strip().strip('"\'')
+            artist_names = [a.strip() for a in artist_raw.split(",") if a.strip()][:3]
+        except Exception:
+            artist_names = ["Amina"]
+
+        playlist_dir = os.path.join(self.playlists_dir, safe_name)
+        os.makedirs(playlist_dir, exist_ok=True)
+
+        await router.dispatch(
+            f"Starting playlist generation: '{safe_name}' — {count} tracks in the style of {request}.",
+            mode=source
+        )
+        await broadcast_event({
+            "type": "playlist_progress",
+            "playlist": safe_name,
+            "current": 0,
+            "total": count,
+            "status": "starting"
+        })
+
+        generated = []
+        for i in range(1, count + 1):
+            track_context = (
+                f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
+                f"Overall style: {request}\n"
+                f"Make each track unique but cohesive with the playlist theme."
+            )
+
+            logger.info(f"🎶 Generating track {i}/{count} for '{safe_name}'...")
+            await broadcast_event({
+                "type": "playlist_progress",
+                "playlist": safe_name,
+                "current": i,
+                "total": count,
+                "status": "generating"
+            })
+
+            result = await comfy_manager.generate_single_track(
+                style_context=track_context,
+                track_number=i,
+                total_tracks=count,
+                artist_names=artist_names,
+                deps=deps
+            )
+
+            if result and result.get("path"):
+                # Move track into playlist folder
+                src_path = result["path"]
+                fname = os.path.basename(src_path)
+                dst_path = os.path.join(playlist_dir, fname)
+                try:
+                    shutil.move(src_path, dst_path)
+                    result["path"] = dst_path
+                    generated.append(result)
+                    logger.info(f"🎶 Track {i}/{count} done: {fname}")
+                except Exception as e:
+                    logger.error(f"Failed to move track {i}: {e}")
+            else:
+                logger.warning(f"Track {i}/{count} failed to generate, skipping.")
+
+            # Brief progress update every 3 tracks
+            if i % 3 == 0 and i < count:
+                await router.dispatch(f"Progress: {i}/{count} tracks complete.", mode=source)
+
+        if not generated:
+            await router.dispatch("Playlist generation failed — no tracks were created.", mode=source)
+            return "Failed to generate any tracks."
+
+        # Concatenate all tracks into one file
+        track_paths = [t["path"] for t in generated]
+        concat_filename = f"{safe_name} (Full Mix).mp3"
+        concat_path = os.path.join(playlist_dir, concat_filename)
+        concat_ok = self._concatenate_tracks(track_paths, concat_path)
+
+        # Build tracklist
+        tracklist = [f"{t['artist']} - {t['title']}" for t in generated]
+
+        await broadcast_event({
+            "type": "playlist_progress",
+            "playlist": safe_name,
+            "current": count,
+            "total": count,
+            "status": "complete",
+            "track_count": len(generated),
+            "tracklist": tracklist,
+            "download_url": f"/api/playlist_download/{safe_name}/{concat_filename}" if concat_ok else None
+        })
+
+        summary = f"Playlist '{safe_name}' complete! {len(generated)}/{count} tracks generated."
+        if concat_ok:
+            summary += f" Full mix available for download."
+        await router.dispatch(summary, mode=source)
+
+        return {
+            "name": safe_name,
+            "path": playlist_dir,
+            "track_count": len(generated),
+            "tracklist": tracklist,
+            "concat_path": concat_path if concat_ok else None
+        }
+
+    async def process_request(self, args, brain, router, source, music_player, deps=None):
         """Main entry point from the orchestrator.
 
         Args:
@@ -291,6 +482,27 @@ INSTRUCTIONS:
 
             result = self.create_playlist(name, selected)
             return f"Created playlist '{result['name']}' with {result['song_count']} songs."
+
+        elif action == 'generate':
+            if not description:
+                return "I need a style description for the generated playlist. Tell me a genre, mood, or vibe."
+            if not deps:
+                return "Generation requires active services. Please try again."
+
+            count = args.get('count', 5)
+            try:
+                count = int(count)
+            except (ValueError, TypeError):
+                count = 5
+
+            # Fire-and-forget: runs in background, reports progress via WebSocket
+            task = asyncio.create_task(self.generate_playlist(
+                request=description, count=count, name=name,
+                brain=brain, router=router, deps=deps, source=source
+            ))
+            PlaylistManager._background_tasks.add(task)
+            task.add_done_callback(PlaylistManager._background_tasks.discard)
+            return None  # Avoid double-talk; generate_playlist announces itself
 
         elif action == 'delete':
             if not name:

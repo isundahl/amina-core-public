@@ -7,7 +7,7 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-20: Added 9 display text cleaning tests + 1 memory template key rejection test (130 total, 0 failed). Previous: 3 TTS tests, 2 sanitize_json tests, 10 playlist tests, test ordering fix.",
+    "claude_note": "2026-02-21: Added 14 playlist v2 tests + 2 orchestrator integration tests (173 total, 0 failed). Previous: 9 display text cleaning + 1 memory template key rejection, 3 TTS, 2 sanitize_json, 10 playlist, test ordering fix.",
     "created": "2026-02-10T15:00:00",
     "updated": "2026-02-20T12:00:00"
   },
@@ -249,12 +249,12 @@
     "title": "Playlist mode v2",
     "description": "I want a mode to create a complete playlist. Instead of a playlist of music that already exists. This mode will ask for a style / input and create 5 - 15 derivations of that in the background. And then play them all in a row. If the request came through the web interface, amina will have to concatenate the songs into one long song and put it for download through the web interface. This task should loop in the background until the playlist is complete. It'd also be nice if the songs could have the same 1-3 \"artists\". So basically it would create a folder with the name of the playlist inside Amina Generations, then loop the composer for a designated amount of songs, and at the end it would concatenate them all together.",
     "priority": "medium",
-    "status": "open",
+    "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "",
+    "claude_note": "Done (2026-02-21): V1 playlist generation implemented. (1) New 'generate' action in playlist_manager.py — asks brain for playlist name + 1-3 fictional artist names, then loops comfy_manager.generate_single_track() for 3-15 songs sequentially. Each track saved to a playlist subfolder in Amina Generations. (2) ffmpeg concat demuxer concatenates all tracks into a single '(Full Mix).mp3' for download. (3) Web UI progress bar via WebSocket — shows generating/complete status, final tracklist, and download link. (4) New /api/playlist_download/{name}/{file} endpoint with path traversal protection. (5) Orchestrator updated with 'generate' action + 'count' arg in playlist tool prompt. (6) generate_single_track() in comfy_manager.py — standalone track generator that waits for ComfyUI result (unlike compose_and_play which fire-and-forgets). (7) Task GC protection added — background tasks stored in class-level set to prevent garbage collection. (8) Ian's tuning changes included: LLM default temp 0.8→1.0, chat_text temp 0.3→0.6, max_tokens 512→1024, OpenRGB --minimize removed. 16 new tests (14 playlist v2 + 2 orchestrator). To use: 'Launch Composer' then 'Generate a playlist of lo-fi beats' or via orchestrator with action='generate'.",
     "user_note": "",
     "created": "2026-02-20T18:15:27.207559",
-    "updated": "2026-02-20T18:15:27.207566"
+    "updated": "2026-02-21T12:00:00.000000"
   }
 ]

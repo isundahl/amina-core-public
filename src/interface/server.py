@@ -601,6 +601,23 @@ def api_serve_image(filename: str):
         return {"error": "Image not found"}
     return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
 
+@app.get("/api/playlist_download/{playlist_name}/{filename}")
+def api_playlist_download(playlist_name: str, filename: str):
+    """Serve generated playlist files (concatenated MP3) for download."""
+    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+    # Sanitize both components to prevent path traversal
+    safe_playlist = Path(playlist_name).name
+    safe_filename = Path(filename).name
+    file_path = (playlists_dir / safe_playlist / safe_filename).resolve()
+    if not str(file_path).startswith(str(playlists_dir.resolve())):
+        return {"error": "Access denied"}
+    if not file_path.exists():
+        return {"error": "File not found"}
+    return FileResponse(
+        str(file_path), media_type="audio/mpeg", filename=safe_filename,
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'}
+    )
+
 @app.get("/api/stream_music")
 async def stream_music(path: str):
     # Validate path is within the music library to prevent path traversal

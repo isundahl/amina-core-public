@@ -17,9 +17,19 @@ from functools import partial
 logger = logging.getLogger("Amina.ComfyManager")
 
 # --- CONFIGURATION ---
+_background_tasks = set()  # prevent GC of fire-and-forget tasks
 COMFY_SERVER = "127.0.0.1:8188"
 CLIENT_ID = str(uuid.uuid4())
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+VALID_KEYS = [
+    "C major", "C minor", "C# major", "C# minor", "Db major", "Db minor",
+    "D major", "D minor", "D# major", "D# minor", "Eb major", "Eb minor",
+    "E major", "E minor", "F major", "F minor", "F# major", "F# minor",
+    "Gb major", "Gb minor", "G major", "G minor", "G# major", "G# minor",
+    "Ab major", "Ab minor", "A major", "A minor", "A# major", "A# minor",
+    "Bb major", "Bb minor", "B major", "B minor"
+    ]
 
 # PATHS
 COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
@@ -291,44 +301,60 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
 
     producer_prompt = [
         {"role": "system", "content": """
-        You are an expert Music Producer.
-        
+        You are an expert Music Producer managing the ACE-Step 1.5 generation model. Your role is to craft highly optimized, coherent parameters for human-centered AI music generation.
+
         ### OUTPUT REQUIREMENTS:
-        1. **STYLE**: 
-           - Must be a comma-separated string optimized for audio generation models (e.g., MusicGen).
-           - Structure: [Main Genre], [Sub-Genre], [BPM] bpm, [Mood/Atmosphere], [Specific Instruments], [Production Keywords].
-           - *Production Keywords to use:* "high fidelity, studio master, clear mix, wide stereo, 4k audio".
-        2. **LYRICS**: Write between 1 and 8 lines of lyrics seperated with up to 4 structure tags [Verse], [Chorus], [Bridge].
-                       Or just write instrumental or none for no lyrics. 
-        3. **DURATION**: Maximum is 120 and 120 is the default.
-        
+        1. **TITLE & ARTIST**: Generate a creative title and artist name fitting the requested vibe.
+        2. **STYLE** (Global Music Profile): 
+           - Focus exclusively on: Style/Genre, Emotion/Atmosphere, Instruments, Timbre/Texture, Era, Production Style, and Vocal Characteristics.
+           - Use comma-separated tags or rich natural language. Emphasize texture words (e.g., warm, punchy, airy).
+           - Do NOT include BPM or Key here.
+        3. **LYRICS** (The Temporal Script):
+           - YOU MUST STRICTLY OBEY THE USER'S STRUCTURAL REQUESTS (e.g., if they say "no intro", do not write an intro).
+           - ABSOLUTE LIMIT: Maximum of 16 lines of lyrics total.
+           - STRICT SYLLABLE DISCIPLINE: You must strictly write 6 to 10 syllables per line. 
+           - TAGS: Use concise, single-word performance tags only (e.g., [Verse 1 - confident]). 
+           - Use UPPERCASE for high intensity, and (parentheses) for background vocals.
+           - Separate every structural section with a blank line.
+        4. **DURATION**: Target length in seconds (maximum and default is 120).
+        5. **BPM**: Beats per minute in seconds. 
+        6. **KEY**: Options: {VALID_KEYS}
+        7. **TIME_SIGNATURE: 
+
         ### FORMAT:
         TITLE: <Title>
         ARTIST: <Artist>
-        STYLE: <Genre/Vibe first, then detailed instrumentation>
+        STYLE: <Detailed style, emotion, texture, instruments>
         LYRICS_START:
-        [Verse]
-        ...
-        [Chorus]
+        [Intro - <vocal hint>]
+        
+        LYRICS_START:
+        [<Section Tag> - <vocal hint>]
+        <Line 1>
+        <Line 2>
         ...
         LYRICS_END
-        DURATION:
-        HYPE: <Short Intro>
+        LYRICS_END
+        DURATION: <Integer>
+        BPM: <Integer>
+        KEY: <String>
+        TIME_SIGNATURE: <String>
         """},
         {"role": "user", "content": full_context_str}
     ]
 
     try:
         raw_text = await deps['brain'].chat_text(producer_prompt)
-        logger.info(f"🎹 RAW PRODUCER RESPONSE: \n{raw_text}") # Add this line
         plan = parse_block_response(raw_text)
         
         title = plan.get("title", "Untitled")
         artist = plan.get("artist", "Amina")
         style = plan.get("style", "")
         lyrics = plan.get("lyrics", "instrumental")
-        hype = plan.get("hype_intro", f"Cooking up {title}.")
         duration = min(int(plan.get("duration", 125)), 125)
+        
+        # Build the dynamic hype line
+        dynamic_hype = f"Cooking up {title} by {artist}."
 
         # Silent Asset Injection (The LLM didn't know about these)
         if locked_assets:
@@ -352,24 +378,19 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
                 _run_comfy_job, 
                 prompt_text=style, 
                 lyrics=lyrics, 
-                duration=float(duration), 
+                duration=int(duration), # Cast strictly to int
                 filename_override=f"{artist} - {title}",
+                bpm=int(plan.get("bpm", 120)), # Cast strictly to int
+                keyscale=plan.get("keyscale", "C Major"),
+                timesignature=str(plan.get("timesignature", "4")), # Ensure string
                 ref_audio_path=ref_path,
                 lora_filename=lora_file,
                 lora_strength=0.75
             ))
             
-            # 2. Prepare Short Hype (Max 1 sentence)
-            final_hype = hype
-            if final_hype and "." in final_hype:
-                final_hype = final_hype.split('.')[0] + "."
+            await deps['router'].dispatch(dynamic_hype, mode=source)
             
-
-            # 3. Speak (While job runs in background)
-            if final_hype:
-                await deps['router'].dispatch(final_hype, mode=source)
-            
-            # 4. Wait for the result
+            # 3. Wait for the result
             file_path = await generation_task
             
             if file_path:
@@ -388,7 +409,9 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
 
 
         # Launch background task and return immediately
-        asyncio.create_task(_production_task())
+        task = asyncio.create_task(_production_task())
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
         return
 
     except Exception as e:
@@ -399,15 +422,13 @@ def parse_block_response(text):
     plan = {
         "title": "Untitled", "artist": "Amina", "style": "",
         "reference_song": None, "reference_artist": None, "lora": None,
-        "duration": 120, "hype_intro": None, "lyrics": None
+        "duration": 120, "hype_intro": None, "lyrics": None,
+        "bpm": 120, "keyscale": None, "timesignature": "4"
     }
     
     try:
-        # --- NEW: Aggressive Cleaner ---
-        # Strips Markdown (*, _, ") to prevent Audio Model confusion
         def clean(val):
             if not val: return ""
-            # Remove * (bold/italic), _ (underscore), and surrounding quotes
             val = val.replace("*", "").replace("_", " ").strip()
             return val.strip('"')
 
@@ -420,30 +441,41 @@ def parse_block_response(text):
         
         dur_match = re.search(r"DURATION:\s*(\d+)", text, re.IGNORECASE)
         if dur_match: plan["duration"] = int(dur_match.group(1))
+
+        bpm_match = re.search(r"BPM:\s*(\d+)", text, re.IGNORECASE)
+        if bpm_match: plan["bpm"] = int(bpm_match.group(1))
         
-        # 2. Parse Style (The Top Box in ComfyUI)
+        key_match = re.search(r"KEY:\s*(.*)", text, re.IGNORECASE)
+        if key_match: 
+            raw_key = clean(key_match.group(1)).lower()
+            # Case-insensitive match against the 34 valid keys
+            matched_key = next((k for k in VALID_KEYS if k.lower() == raw_key), None)
+            
+            plan["keyscale"] = matched_key # Will be None if it hallucinates
+        ts_match = re.search(r"TIME_SIGNATURE:\s*(.*)", text, re.IGNORECASE)
+        if ts_match: 
+            # Safely extract just the numerator if it generates "4/4"
+            ts_raw = clean(ts_match.group(1))
+            plan["timesignature"] = ts_raw.split('/')[0] if '/' in ts_raw else ts_raw
+        
+        # 2. Parse Style & Hype
         style_match = re.search(r"STYLE[:\s\*]+(.*)", text, re.IGNORECASE)
         if style_match: 
             plan["style"] = clean(style_match.group(1))
-            plan["hype_intro"] = clean(style_match.group(1))
         
         hype_match = re.search(r"HYPE:\s*(.*)", text, re.IGNORECASE)
         if hype_match: plan["hype_intro"] = clean(hype_match.group(1))
+        elif style_match: plan["hype_intro"] = plan["style"]
         
-        # 3. Parse Lyrics (The Bottom Box in ComfyUI)
-        # We look for the explicit block tags the LLM generates
+        # 3. Parse Lyrics 
         if "LYRICS_START" in text:
             parts = text.split("LYRICS_START")
             if len(parts) > 1:
-                # Everything after START
                 lyrics_raw = parts[1]
-                # Stop at END tag if present
                 if "LYRICS_END" in lyrics_raw: 
                     lyrics_raw = lyrics_raw.split("LYRICS_END")[0]
                 
-                # Clean up but PRESERVE newlines for structure (Verse/Chorus)
                 clean_lyrics = lyrics_raw.replace("*", "").strip()
-                # Remove leading colon if the LLM did "LYRICS_START: [Verse]"
                 if clean_lyrics.startswith(":"): clean_lyrics = clean_lyrics[1:].strip()
                 
                 plan["lyrics"] = clean_lyrics
@@ -506,12 +538,10 @@ def _sanitize_audio(original_path):
         logger.error(f"Audio sanitation failed: {e}")
         return original_path 
 
-def _run_comfy_job(prompt_text, duration, lyrics, filename_override, ref_audio_path=None, lora_filename=None, lora_strength=0.75):
-    # Ensure lora_filename is just the basename if the workflow expects that
+def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, keyscale="C Major", timesignature="4", ref_audio_path=None, lora_filename=None, lora_strength=0.75):
     if lora_filename:
         lora_filename = os.path.basename(lora_filename)
 
-    # --- NEW: SANITIZE AUDIO ---
     real_ref_path = None
     if ref_audio_path:
         real_ref_path = _sanitize_audio(ref_audio_path)
@@ -550,9 +580,15 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, ref_audio_p
     for node_id, node in workflow.items():
         inputs, class_type = node.get("inputs", {}), node.get("class_type", "")
         
+        # Mapping to the new ACE 1.5 Node
         if "TextEncodeAceStepAudio" in class_type:
             inputs["tags"] = prompt_text
             inputs["lyrics"] = lyrics if lyrics else ""
+            inputs["duration"] = duration
+            inputs["bpm"] = bpm
+            inputs["timesignature"] = timesignature  
+            if keyscale:
+                inputs["keyscale"] = keyscale
             
         if "seed" in inputs: 
             if isinstance(inputs["seed"], list):
@@ -560,6 +596,7 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, ref_audio_p
                 if source_id in workflow: workflow[source_id]["inputs"]["value"] = seed
             else: inputs["seed"] = seed
 
+        # Legacy fallback if using an older node setup
         if "EmptyAceStep" in class_type and "seconds" in inputs:
              inputs["seconds"] = duration
 
@@ -612,7 +649,6 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, ref_audio_p
         dest_path = os.path.join(AMINA_AUDIO_DIR, new_filename)
         try:
             shutil.move(found_file, dest_path)
-            # Clean up temp wav
             if real_ref_path and real_ref_path != ref_audio_path and os.path.exists(real_ref_path):
                 try: os.remove(real_ref_path)
                 except Exception: pass
@@ -623,6 +659,89 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, ref_audio_p
         
     return None
     
+async def generate_single_track(style_context: str, track_number: int, total_tracks: int,
+                                  artist_names: list, deps: dict) -> dict:
+    """Generate a single track for playlist v2. Returns dict with path, title, artist or None on failure.
+
+    Unlike compose_and_play(), this waits for completion and does NOT play the result.
+    """
+    artist_pool = ", ".join(artist_names) if artist_names else "a fictional artist"
+    producer_prompt = [
+        {"role": "system", "content": f"""You are an expert Music Producer creating track {track_number} of {total_tracks} for a cohesive playlist.
+
+        ### CONTEXT
+        The playlist should have 1-3 consistent artists: {artist_pool}
+        Each track should be unique but fit the overall style.
+
+        ### OUTPUT REQUIREMENTS:
+        1. **TITLE & ARTIST**: Generate a creative title and pick an artist from: {artist_pool}.
+        2. **STYLE** (Global Music Profile): 
+           - Focus exclusively on: Style/Genre, Emotion/Atmosphere, Instruments, Timbre/Texture, Era, Production Style, and Vocal Characteristics.
+           - Use comma-separated tags or rich natural language. Emphasize texture words.
+           - Do NOT include BPM or Key here.
+        3. **LYRICS** (The Temporal Script):
+           - Control the timeline using concise, single-word performance tags: e.g., [Verse 1 - calm], [Chorus - powerful].
+           - STRICT LIMIT: Maximum of 16 lines of lyrics total to fit the duration.
+           - Maintain strict syllable discipline (6-10 syllables per line). 
+           - Use UPPERCASE for high intensity/shouting, and (parentheses) for background vocals.
+           - Separate every structural section with a blank line.
+           - Or write "instrumental" for no lyrics.
+        4. **DURATION**: Target length in seconds (maximum 120).
+
+        ### FORMAT:
+        TITLE: <Title>
+        ARTIST: <Artist>
+        STYLE: <Detailed style, emotion, texture, instruments>
+        LYRICS_START:
+        [<Section Tag> - <vocal hint>]
+        <Line 1>
+        <Line 2>
+        ...
+        LYRICS_END
+        DURATION: <Integer>
+        BPM: <Integer>
+        KEY: <String>
+        TIME_SIGNATURE: <String>
+        """},
+        {"role": "user", "content": style_context}
+    ]
+
+    try:
+        raw_text = await deps['brain'].chat_text(producer_prompt)
+        logger.info(f"🎹 PLAYLIST TRACK {track_number}/{total_tracks} RESPONSE:\n{raw_text}")
+        plan = parse_block_response(raw_text)
+
+        title = plan.get("title", f"Track {track_number}")
+        artist = plan.get("artist", artist_names[0] if artist_names else "Amina")
+        style = plan.get("style", "")
+        lyrics = plan.get("lyrics", "instrumental")
+        duration = min(int(plan.get("duration", 120)), 120)
+
+        logger.info(f"🎹 PLAYLIST TRACK {track_number}: {artist} - {title}")
+
+        file_path = await asyncio.to_thread(
+            _run_comfy_job,
+            prompt_text=style,
+            lyrics=lyrics,
+            duration=int(duration), # Cast strictly to int
+            filename_override=f"{artist} - {title}",
+            bpm=int(plan.get("bpm", 120)), # Cast strictly to int
+            keyscale=plan.get("keyscale", "C Major"),
+            timesignature=str(plan.get("timesignature", "4")) # Ensure string
+        )
+
+        if file_path:
+            _apply_fade_out(file_path, duration)
+            return {"path": file_path, "title": title, "artist": artist, "duration": duration}
+
+        logger.error(f"ComfyUI returned no file for track {track_number}")
+        return None
+
+    except Exception as e:
+        logger.error(f"Failed to generate track {track_number}: {e}")
+        return None
+
+
 def _ensure_server_running():
     """Checks if ComfyUI is listening. If not, launches it."""
     url = f"http://{COMFY_SERVER}/system_stats"

@@ -30,7 +30,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=0.8, system_prompt=None, verbose=False):
+    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
         
@@ -124,7 +124,7 @@ class AsyncLlamaCPP:
                 kwargs = {
                     "messages": messages,
                     "temperature": 0.2, # Low temp for tools is correct
-                    "max_tokens": 512,
+                    "max_tokens": 1024,
                     "response_format": {"type": "json_object"} # ✅ UPDATED: Hint to schema
                 }
                 if GRAMMAR is not None:
@@ -142,8 +142,8 @@ class AsyncLlamaCPP:
             def _run():
                 return self.model.create_chat_completion(
                     messages=messages,
-                    temperature=0.3,
-                    max_tokens=512
+                    temperature=0.6,
+                    max_tokens=1024
                 )
             response = await asyncio.to_thread(_run)
             return response['choices'][0]['message']['content']

@@ -60,10 +60,13 @@ TOOL_REGISTRY = {
     },
     "playlist": {
         "check": "playlist",
-        "prompt": """- "playlist": Create, list, play, or delete playlists from the music library.
-   args: "action" (create/list/play/delete), "name" (playlist name), "description" (what kind of music).
-   Use "create" when user wants to build a new playlist. Use "play" to shuffle an existing one.
+        "prompt": """- "playlist": Create, list, play, delete, or GENERATE playlists.
+   args: "action" (create/list/play/delete/generate), "name" (playlist name), "description" (style/mood), "count" (number of songs, 5-15, default 5).
+   Use "create" to build a playlist from existing library songs.
+   Use "generate" to CREATE NEW AI-generated songs as a playlist (requires composer service).
+   Use "play" to shuffle an existing playlist. Use "list" to see all playlists.
    Example: {"tool": "playlist", "args": {"action": "create", "name": "", "description": "upbeat EDM bangers"}}
+   Example: {"tool": "playlist", "args": {"action": "generate", "description": "lo-fi hip hop chill beats", "count": 8}}
    Example: {"tool": "playlist", "args": {"action": "play", "name": "AllTimeBangers"}}"""
     },
     "vision": {
@@ -257,7 +260,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         if 'playlist' in deps:
             tool_result = await deps['playlist'].process_request(
                 args=tool_args, brain=deps['brain'], router=deps['router'],
-                source=source, music_player=deps['music']
+                source=source, music_player=deps['music'], deps=deps
             )
         else:
             tool_result = "Playlist system is not available."

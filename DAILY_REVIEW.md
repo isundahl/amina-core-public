@@ -1,3 +1,125 @@
+# Review - 2026-02-21
+
+## Changes Made
+- **`src/tools/playlist_manager.py`**: Added `_concatenate_tracks()` method (ffmpeg concat demuxer, path traversal-safe escaping for Windows), `generate_playlist()` async method (loops `generate_single_track()` N times, moves tracks to playlist subfolder, concatenates into Full Mix, broadcasts progress via WebSocket), and `action='generate'` branch in `process_request()` (fire-and-forget with task GC protection). Added `_background_tasks` class-level set to prevent garbage collection of fire-and-forget asyncio tasks. Fixed ffmpeg concat list file escaping to use forward slashes for Windows paths. Signature of `process_request()` updated to accept `deps` kwarg.
+- **`src/tools/comfyui/comfy_manager.py`**: Added `generate_single_track()` function — standalone track generator for playlist v2 that calls brain for plan then `_run_comfy_job()`, waits for completion (unlike `compose_and_play()` which fire-and-forgets). Added module-level `_background_tasks` set and applied GC protection to `compose_and_play()` task.
+- **`src/brain/orchestrator.py`**: Updated playlist tool prompt with `generate` action, `count` arg (5-15), and example. Passes `deps` to `playlist.process_request()`.
+- **`src/interface/server.py`**: Added `GET /api/playlist_download/{playlist_name}/{filename}` endpoint — serves concatenated MP3 files with path traversal protection (basename extraction + resolve + prefix check).
+- **`src/interface/static/index.html`**: Added `playlist_progress` WebSocket message handler — renders progress bar during generation, updates track count, shows final tracklist as ordered list, and download link for the Full Mix.
+- **`src/main_service.py`**: Updated tool count to 7 (added Playlist). Added "generate a playlist" and "make me a playlist" to intent keywords.
+- **`src/brain/llm_client.py`**: Ian's tuning changes — default temperature 0.8→1.0, chat_text temperature 0.3→0.6, max_tokens 512→1024 (both tool and chat_text paths).
+- **`src/tools/atmosphere.py`**: Ian's fix — removed `--minimize` flag from OpenRGB launch (wasn't working), removed `set_mode("direct")` call that was causing issues on some controllers.
+- **`tests/test_playlist_v2.py` (NEW)**: 14 tests covering concatenation (happy path, empty list, ffmpeg failure), generate_playlist (composer check, count clamping, success flow, partial failures, total failures), process_request generate action (no description, no deps, fire-and-forget), generate_single_track (brain+comfy mock, failure handling), orchestrator integration (prompt content), download endpoint existence.
+
+## Issues Found (Not Fixed)
+- **Double-move inefficiency** — `_run_comfy_job()` moves files to `AMINA_AUDIO_DIR` root, then `generate_playlist()` moves again to the playlist subfolder. Works but could be optimized by passing destination to `_run_comfy_job()`. Low priority.
+- **LLM parsing fragility** — `parse_block_response()` in comfy_manager.py uses regex-based parsing; edge cases like float durations or decorated key names may silently use defaults. Low priority.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- aiofiles 24.1.0 -> 25.1.0, babel 2.17.0 -> 2.18.0, dill 0.4.0 -> 0.4.1
+- fastapi 0.128.7 -> 0.129.0, filelock 3.20.3 -> 3.24.3, fsspec 2024.12.0 -> 2026.2.0
+- greenlet 3.3.1 -> 3.3.2, grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, onnxruntime 1.24.1 -> 1.24.2, pandas 3.0.0 -> 3.0.1
+- platformdirs 4.5.1 -> 4.9.2, pyarrow 23.0.0 -> 23.0.1, rdflib 7.5.0 -> 7.6.0
+- regex 2026.1.15 -> 2026.2.19, rich 14.3.2 -> 14.3.3, sentry-sdk 2.52.0 -> 2.53.0
+- tomlkit 0.13.3 -> 0.14.0, typeguard 4.5.0 -> 4.5.1, uvicorn 0.40.0 -> 0.41.0
+- werkzeug 3.1.5 -> 3.1.6, ctranslate2 4.6.3 -> 4.7.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade — pinned for qwen-tts)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **fed84877** "Playlist mode v2" (Ian, medium) -> **done**. Full AI-generated playlist system: generate action in playlist tool, `generate_single_track()` in comfy_manager, ffmpeg concatenation, web UI progress bar with tracklist and download, `/api/playlist_download/` endpoint, task GC protection. 16 new tests.
+
+## Test Results
+- **173 passed, 0 failed, 2 deselected** (live tests skipped)
+- 16 new tests added (14 playlist v2 + 2 orchestrator integration)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Playlist v2 needs live testing: Launch Composer, then "Generate a playlist of [style]"
+- Vision live testing still pending (c6c97326)
+- Speaker verification threshold tuning — needs live testing
+- Ian's LLM temperature changes (1.0 default, 0.6 chat_text) may affect tool call reliability — monitor
+
+## Suggested Next Steps
+1. **Test playlist v2 live** — Restart Amina, "Launch Composer", then "Generate a playlist of chill lo-fi beats"
+2. **Test vision live** (c6c97326) — "Enable Vision" then "What do you see?"
+3. **Safe dependency upgrades** — fastapi, pandas, pyarrow, regex, sentry-sdk, uvicorn
+4. **Config centralization** — hardcoded paths/IPs still scattered throughout
+5. **Music player race conditions** — thread-unsafe shared state in music_player.py
+
+---
+
+# Review - 2026-02-20 (Third Review)
+
+## Changes Made
+- **`src/interface/server.py`**: Enhanced `_clean_display_text()` to strip fenced code blocks (`\`\`\`json{...}\`\`\`` and `\`\`\`...\`\`\``). The LLM was streaming tool JSON output that leaked through to the web chat. Added new Personality API: `GET /api/personality/{user}` (load custom or default), `PUT /api/personality/{user}` (save custom prompt), `DELETE /api/personality/{user}` (reset to default). Default personality includes Ian's backstory/appearance description. Personalities stored as `data/personality_{user}.txt`.
+- **`src/main_service.py`**: Changed `execute_brain_cycle()` to dispatch `clean_reply` (tags and JSON stripped) instead of raw `full_buffer` to the web UI and `push_card()`. Changed `transition_to_active()` to load personality from file via `_load_personality()` instead of the hardcoded system prompt. User's name auto-injected if not present in the personality text.
+- **`src/brain/service_manager.py`**: Added guards to `handle_activation_request()` — all services now check if already active before re-initializing (checks `deps['image_gen']`, `deps['composer']`, `deps['vision']`). Also moved `activated.append()` calls inside the guard conditions so the activation summary accurately reflects what was actually started.
+- **`src/interface/static/memory.html`**: Added Personality Prompt section at the top of the memory page — large textarea showing the current system prompt with Save and Reset to Default buttons. Includes hint text explaining that this defines Amina's identity and that changes take effect on re-auth/restart. Added CSS for the personality section (accent header, textarea styling, action buttons).
+- **`tests/test_display_clean.py`**: Added 3 tests — fenced JSON code blocks, code blocks without json label, multiline JSON code blocks.
+- **`tests/test_service_state.py`**: Added 4 tests in new `TestActivationGuards` class — image/composer/vision not restarted when already active, image starts when not active.
+- **`tests/test_memory_api.py`**: Added 5 tests for personality API — get default, set and get custom, reset, empty rejection, auth gating.
+
+## Issues Found (Not Fixed)
+- **Composer auto-enabling root cause unclear** — The logs in ticket ba5dd6da show both composer and image being re-initialized via `handle_activation_request`, but I could not identify the exact code path that caused it. The re-initialization guards should prevent it regardless. If it recurs, more detailed logging around `handle_activation_request` calls would help.
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — keeps reappearing (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- fastapi 0.128.7 -> 0.129.0, dill 0.4.0 -> 0.4.1, babel 2.17.0 -> 2.18.0
+- fsspec 2024.12.0 -> 2026.2.0, filelock 3.20.3 -> 3.24.3, platformdirs 4.5.1 -> 4.9.2
+- rdflib 7.5.0 -> 7.6.0, rich 14.3.2 -> 14.3.3, regex 2026.1.15 -> 2026.2.19
+- grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0, tomlkit 0.13.3 -> 0.14.0
+- multiprocess 0.70.18 -> 0.70.19, ctranslate2 4.6.3 -> 4.7.1, pandas 3.0.0 -> 3.0.1
+- pyarrow 23.0.0 -> 23.0.1, sentry-sdk 2.52.0 -> 2.53.0, onnxruntime 1.24.1 -> 1.24.2
+- greenlet 3.3.1 -> 3.3.2, typeguard 4.5.0 -> 4.5.1, werkzeug 3.1.5 -> 3.1.6
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **ba5dd6da** "Possible bug when enabling image generation, music player was enabled as well" (Anonymous, medium) -> **done**. Fixed JSON leak to web UI by stripping fenced code blocks in `_clean_display_text()` and dispatching `clean_reply` instead of raw buffer. Added service re-initialization guards in `handle_activation_request()`. 7 new tests.
+- **e8818cda** "Personality Layer" (Ian, medium) -> **done**. V1 customizable personality system: editable system prompt on /memory page, stored as `data/personality_{user}.txt`, loaded on auth. Default includes Ian's backstory/appearance. 5 new tests.
+
+## Test Results
+- **157 passed, 0 failed, 2 deselected** (live tests skipped)
+- 12 new tests added (3 display clean, 4 service guards, 5 personality API)
+
+## Watch Items
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Image generation + vision need live testing
+- Personality layer needs live testing: restart Amina, visit /memory, customize personality
+- Speaker verification threshold tuning — needs live testing
+- Playlist v2 (fed84877) — new ticket for generated music playlists, significant feature
+
+## Suggested Next Steps
+1. **Test personality layer live** — Restart Amina, visit http://localhost:8000/memory, try customizing personality
+2. **Test image generation** — Verify the JSON no longer leaks to chat, and composer doesn't auto-start
+3. **Playlist v2** (fed84877) — Generated music playlist feature using composer loop + concatenation
+4. **Vision live testing** (c6c97326) — Try "Enable Vision" then "What do you see?"
+5. **Safe dependency upgrades** — fastapi, pandas, pyarrow, regex, sentry-sdk are all safe patch bumps
+
+---
+
 # Review - 2026-02-20 (Second Review)
 
 ## Changes Made
