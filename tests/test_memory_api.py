@@ -216,3 +216,76 @@ def test_memory_api_blocked_without_login(tmp_path):
     assert res.json()["error"] == "Not logged in"
 
     server_mod._current_user = original_user
+
+
+# --- PERSONALITY API TESTS ---
+
+def test_get_personality_default(memory_client):
+    client, data_dir = memory_client
+    res = client.get("/api/personality/TestUser")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["user"] == "TestUser"
+    assert "Amina" in data["personality"]
+    assert data["is_default"] is True
+
+
+def test_set_and_get_personality(memory_client):
+    client, data_dir = memory_client
+    custom = "You are Amina, a sarcastic robot who loves cats."
+    res = client.put("/api/personality/TestUser", json={"personality": custom})
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+    # Verify file was written
+    path = data_dir / "personality_TestUser.txt"
+    assert path.exists()
+    assert path.read_text(encoding="utf-8") == custom
+
+    # Verify GET returns custom
+    res = client.get("/api/personality/TestUser")
+    data = res.json()
+    assert data["personality"] == custom
+    assert data["is_default"] is False
+
+
+def test_reset_personality(memory_client):
+    client, data_dir = memory_client
+    # First save custom
+    client.put("/api/personality/TestUser", json={"personality": "custom text"})
+    assert (data_dir / "personality_TestUser.txt").exists()
+
+    # Reset
+    res = client.delete("/api/personality/TestUser")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert "Amina" in data["personality"]
+    assert not (data_dir / "personality_TestUser.txt").exists()
+
+
+def test_set_personality_empty_rejected(memory_client):
+    client, _ = memory_client
+    res = client.put("/api/personality/TestUser", json={"personality": ""})
+    assert "error" in res.json()
+
+
+def test_personality_blocked_without_login(tmp_path):
+    import src.interface.server as server_mod
+    original_user = server_mod._current_user
+    server_mod._current_user = None
+
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+
+    res = client.get("/api/personality/TestUser")
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.put("/api/personality/TestUser", json={"personality": "test"})
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.delete("/api/personality/TestUser")
+    assert res.json()["error"] == "Not logged in"
+
+    server_mod._current_user = original_user

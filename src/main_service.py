@@ -273,17 +273,20 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     # 4. Clean Reply & Archive
     tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting)\s*\]"
     clean_reply = re.sub(tag_pattern, "", full_buffer).strip()
-    
+    # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
+    clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
+    clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()
+
     # 5. Output to Chat UI (Double Speak Fix)
     # We already spoke via streaming. Do NOT dispatch as 'voice' again.
     if source == "voice":
         # Manually update the visual card (Connects to 'Amina Cards')
-        await push_card("Amina", [f"🗣️ {full_buffer}"])
+        await push_card("Amina", [f"🗣️ {clean_reply}"])
         # Manually update the chat log (Connects to 'Chat Window')
-        await deps['router'].dispatch(full_buffer, mode="text")
+        await deps['router'].dispatch(clean_reply, mode="text")
     else:
         # For non-voice inputs (text/silent), we DO want dispatch to handle it
-        await deps['router'].dispatch(full_buffer, mode=source)
+        await deps['router'].dispatch(clean_reply, mode=source)
 
     # 6. Archive to Memory
     asyncio.create_task(deps['memory'].add_turn(USER_ID, input_text, clean_reply))
@@ -384,12 +387,15 @@ async def transition_to_active(user: str, source: str = "voice"):
         verifier.set_active_user(user)
         deps['mic'].speaker_verifier = verifier
 
-    # Load brain (with retry — GPU memory may need a moment to free after background transition)
-    amina_system_prompt = (
-        f"You are Amina, an advanced feminine android assistant for {user}. "
-        "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
-        "You are also flirty and affectionate. You do not use filler words. "
-    )
+    # Load personality (custom or default) from data/personality_{user}.txt
+    from src.interface.server import _load_personality
+    personality_text = _load_personality(user)
+    # Inject the current user's name if not already present
+    if user.lower() not in personality_text.lower():
+        amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
+    else:
+        amina_system_prompt = personality_text
+
     model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf"
 
     for attempt in range(3):

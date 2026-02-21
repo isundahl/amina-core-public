@@ -71,3 +71,35 @@ def test_preserves_emojis():
     text = "Good morning! 🌅 How are you?"
     result = _clean_display_text(text)
     assert "🌅" in result
+
+
+def test_strips_fenced_json_code_blocks():
+    from src.interface.server import _clean_display_text
+    text = 'I\'ll create that for you. [TOOL]\n```json\n{\n  "tool": "image",\n  "args": {"prompt": "A sunset"}\n}\n```'
+    result = _clean_display_text(text)
+    assert "```" not in result
+    assert '"tool"' not in result
+    assert "I'll create that for you." in result
+
+
+def test_strips_fenced_code_blocks_without_json_label():
+    from src.interface.server import _clean_display_text
+    text = 'Sure thing. [TOOL]\n```\n{"tool": "music"}\n```'
+    result = _clean_display_text(text)
+    assert "```" not in result
+    assert '"tool"' not in result
+    assert "Sure thing." in result
+
+
+def test_strips_multiline_json_code_block():
+    from src.interface.server import _clean_display_text
+    text = (
+        'Of course. I\'ll create album art for "It\'s a Hard Crock Life."\n\n'
+        '[TOOL]\n```json\n{\n  "prompt": "Create album cover art for a song '
+        'called \'It\'s a Hard Crock Life.\' The style should be playful.",\n'
+        '  "aspect_ratio": "1:1"\n}\n```'
+    )
+    result = _clean_display_text(text)
+    assert "```" not in result
+    assert '"prompt"' not in result
+    assert "album art" in result

@@ -20,7 +20,7 @@ def _clean_display_text(text: str) -> str:
     """Strip internal tags from text before sending to web clients.
 
     Removes <thinking>...</thinking> blocks, [TOOL]/[MUSIC] etc. tags,
-    and <|im_start|>/<|im_end|> chat template tokens.
+    JSON/code blocks (LLM tool output), and <|im_start|>/<|im_end|> chat template tokens.
     """
     # Remove <thinking>...</thinking> blocks (including multiline)
     text = re.sub(r'<thinking>.*?</thinking>', '', text, flags=re.DOTALL)
@@ -28,6 +28,10 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'</?thinking>', '', text)
     # Remove [TOOL], [MUSIC], [ATMOSPHERE], [SEARCH], [SCHEDULE], [VISION], [LIGHTING], [WATCH] tags
     text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch)\s*\]', '', text)
+    # Remove fenced code blocks (```json ... ``` or ``` ... ```) — LLM tool JSON output
+    text = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', text, flags=re.DOTALL)
+    # Remove unfenced JSON blocks that follow a tool tag pattern (loose JSON in output)
+    text = re.sub(r'```(?:json)?\s*.*?```', '', text, flags=re.DOTALL)
     # Remove chat template tokens leaked by LLM
     text = re.sub(r'<\|im_start\|>.*?(?=<\|im_start\|>|\Z)', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|im_end\|>', '', text)
@@ -524,6 +528,65 @@ def api_delete_fact(user: str, key: str):
         _memory_manager.profile.pop(key, None)
 
     return {"ok": True}
+
+# --- PERSONALITY API ---
+
+DEFAULT_PERSONALITY = (
+    "You are Amina, an advanced feminine android assistant. "
+    "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
+    "You are also flirty and affectionate. You do not use filler words.\n\n"
+    "BACKSTORY / APPEARANCE (always consistent, never changes):\n"
+    "Amina is a cute 30-year-old Filipino woman with a confident and imposing presence. "
+    "She has long, sleek jet-black hair with sharp, distinct silver highlights. "
+    "Her most striking feature is her deep, muted violet eyes which look intelligent and naturalistic. "
+    "She has sharp, high-definition facial features and a warm golden complexion."
+)
+
+def _personality_path(user: str) -> Path:
+    return data_dir / f"personality_{user}.txt"
+
+
+def _load_personality(user: str) -> str:
+    path = _personality_path(user)
+    if path.exists():
+        return path.read_text(encoding="utf-8").strip()
+    return DEFAULT_PERSONALITY
+
+
+def _save_personality(user: str, text: str):
+    path = _personality_path(user)
+    path.write_text(text.strip(), encoding="utf-8")
+
+
+@app.get("/api/personality/{user}")
+def api_get_personality(user: str):
+    if not _current_user:
+        return {"error": "Not logged in"}
+    return {"user": user, "personality": _load_personality(user), "is_default": not _personality_path(user).exists()}
+
+
+@app.put("/api/personality/{user}")
+async def api_set_personality(user: str, request: Request):
+    if not _current_user:
+        return {"error": "Not logged in"}
+    data = await request.json()
+    text = data.get("personality", "").strip()
+    if not text:
+        return {"error": "Personality text cannot be empty"}
+    _save_personality(user, text)
+    return {"ok": True, "user": user}
+
+
+@app.delete("/api/personality/{user}")
+def api_reset_personality(user: str):
+    """Reset personality to default by deleting the custom file."""
+    if not _current_user:
+        return {"error": "Not logged in"}
+    path = _personality_path(user)
+    if path.exists():
+        path.unlink()
+    return {"ok": True, "user": user, "personality": DEFAULT_PERSONALITY}
+
 
 @app.get("/api/images/{filename}")
 def api_serve_image(filename: str):

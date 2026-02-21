@@ -229,6 +229,61 @@
       justify-content: flex-end;
     }
 
+    .personality-section {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+    }
+    .personality-section .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .personality-section .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .personality-section .section-hint {
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.5;
+      margin-bottom: 10px;
+    }
+    .personality-textarea {
+      width: 100%;
+      min-height: 160px;
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 13px;
+      font-family: inherit;
+      line-height: 1.6;
+      outline: none;
+      resize: vertical;
+      transition: border-color 0.2s;
+    }
+    .personality-textarea:focus { border-color: var(--accent); }
+    .personality-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      justify-content: flex-end;
+    }
+    .personality-actions .default-badge {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-right: auto;
+      align-self: center;
+    }
+
     .empty-state {
       text-align: center;
       padding: 60px 20px;
@@ -287,6 +342,22 @@
       <label>Profile:</label>
       <select id="userSelect" onchange="loadFacts()"></select>
       <span class="fact-count" id="factCount"></span>
+    </div>
+
+    <div class="personality-section" id="personalitySection">
+      <div class="section-header">
+        <div class="section-title">Personality Prompt</div>
+      </div>
+      <div class="section-hint">
+        This is Amina's system prompt &mdash; it defines how she speaks, her personality traits, and her backstory.
+        Changes take effect on next brain reload (re-auth or restart). Write in second person ("You are Amina...").
+      </div>
+      <textarea class="personality-textarea" id="personalityText" placeholder="Loading..."></textarea>
+      <div class="personality-actions">
+        <span class="default-badge" id="personalityBadge"></span>
+        <button class="btn btn-sm btn-ghost" onclick="resetPersonality()">Reset to Default</button>
+        <button class="btn btn-sm btn-primary" onclick="savePersonality()">Save Personality</button>
+      </div>
     </div>
 
     <div class="new-fact">
@@ -372,6 +443,52 @@
       renderFacts();
     } catch (e) {
       showToast('Failed to load facts');
+    }
+    loadPersonality();
+  }
+
+  async function loadPersonality() {
+    if (!currentUser) return;
+    try {
+      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser));
+      const data = await res.json();
+      if (data.error) return;
+      document.getElementById('personalityText').value = data.personality;
+      document.getElementById('personalityBadge').textContent = data.is_default ? 'Using default' : 'Custom';
+    } catch (e) {
+      // silently fail
+    }
+  }
+
+  async function savePersonality() {
+    const text = document.getElementById('personalityText').value.trim();
+    if (!text) { showToast('Personality cannot be empty'); return; }
+    try {
+      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personality: text })
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      document.getElementById('personalityBadge').textContent = 'Custom';
+      showToast('Personality saved. Re-auth or restart for changes to take effect.');
+    } catch (e) {
+      showToast('Failed to save personality');
+    }
+  }
+
+  async function resetPersonality() {
+    if (!confirm('Reset personality to the default prompt?')) return;
+    try {
+      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), { method: 'DELETE' });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      document.getElementById('personalityText').value = data.personality;
+      document.getElementById('personalityBadge').textContent = 'Using default';
+      showToast('Personality reset to default');
+    } catch (e) {
+      showToast('Failed to reset personality');
     }
   }
 

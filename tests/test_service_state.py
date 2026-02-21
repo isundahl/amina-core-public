@@ -274,3 +274,67 @@ class TestServerEndpoint:
             assert server._service_state == "active"
         finally:
             server._service_state = original
+
+
+class TestActivationGuards:
+    """Test that handle_activation_request skips already-active services."""
+
+    @pytest.mark.asyncio
+    async def test_image_not_restarted_if_already_active(self):
+        """Image service should not reinitialize when deps['image_gen'] is already set."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_deps = {'image_gen': True}
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mgr = ServiceManager(mock_deps, mock_router, {})
+
+        with patch.object(mgr, 'manage_service', new_callable=AsyncMock) as mock_ms:
+            activated = await mgr.handle_activation_request("launch image")
+        mock_ms.assert_not_called()
+        assert "Image Generator" not in activated
+
+    @pytest.mark.asyncio
+    async def test_composer_not_restarted_if_already_active(self):
+        """Composer should not reinitialize when deps['composer'] is already set."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_deps = {'composer': True}
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mgr = ServiceManager(mock_deps, mock_router, {})
+
+        with patch.object(mgr, 'manage_service', new_callable=AsyncMock) as mock_ms:
+            activated = await mgr.handle_activation_request("launch composer")
+        mock_ms.assert_not_called()
+        assert "Composer" not in activated
+
+    @pytest.mark.asyncio
+    async def test_vision_not_restarted_if_already_active(self):
+        """Vision should not reinitialize when deps['vision'] is already set."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_deps = {'vision': MagicMock()}
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mgr = ServiceManager(mock_deps, mock_router, {})
+
+        with patch.object(mgr, 'manage_service', new_callable=AsyncMock) as mock_ms:
+            activated = await mgr.handle_activation_request("launch vision")
+        mock_ms.assert_not_called()
+        assert "Vision" not in activated
+
+    @pytest.mark.asyncio
+    async def test_image_starts_when_not_active(self):
+        """Image service should start when not already active."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_deps = {}
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mgr = ServiceManager(mock_deps, mock_router, {})
+
+        with patch.object(mgr, 'manage_service', new_callable=AsyncMock) as mock_ms:
+            activated = await mgr.handle_activation_request("launch image")
+        mock_ms.assert_called_once_with("image", "enable", None)
+        assert "Image Generator" in activated

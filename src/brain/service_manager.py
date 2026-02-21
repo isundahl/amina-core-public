@@ -181,33 +181,36 @@ class ServiceManager:
                 activated.append(f"Vision Watcher ({mode})")
 
         if "vision" in resp_lower:
-            await self.manage_service("vision", "enable", source)
-            activated.append("Vision")
-        
+            if 'vision' not in self.deps:
+                await self.manage_service("vision", "enable", source)
+                activated.append("Vision")
+
         if "email" in resp_lower:
             if self.flags.get("services", True):
                 # Ensure we don't double-start
                 if 'email' not in self.tasks:
                      self.tasks['email'] = asyncio.create_task(self.email_heartbeat())
-                activated.append("Email")
+                     activated.append("Email")
 
         if "music" in resp_lower or "player" in resp_lower:
-            if 'music' not in self.deps: self.deps['music'] = MusicPlayer()
-            activated.append("Music Player")
+            if 'music' not in self.deps:
+                self.deps['music'] = MusicPlayer()
+                activated.append("Music Player")
 
         if "scheduler" in resp_lower or "calendar" in resp_lower:
             if 'scheduler' not in self.tasks:
                 self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
-            activated.append("Scheduler")
-            
+                activated.append("Scheduler")
+
         if "composer" in resp_lower or "studio" in resp_lower or "make music" in resp_lower:
-            # We map all these phrases to the "composer" service
-            await self.manage_service("composer", "enable", source)
-            activated.append("Composer")
+            if not self.deps.get('composer'):
+                await self.manage_service("composer", "enable", source)
+                activated.append("Composer")
 
         if "image" in resp_lower and "vision" not in resp_lower:
-            await self.manage_service("image", "enable", source)
-            activated.append("Image Generator")
+            if not self.deps.get('image_gen'):
+                await self.manage_service("image", "enable", source)
+                activated.append("Image Generator")
 
         return activated
 
