@@ -41,6 +41,40 @@ class TestSanitizeJson:
         assert parsed["tool"] == "playlist"
         assert parsed["args"]["action"] == "create"
 
+    def test_prefers_actionable_tool_over_trailing_none(self):
+        """When LLM outputs actionable tool then 'none', prefer the actionable one."""
+        raw = (
+            '{"tool": "none", "args": {}, "mood": "thinking"}\n'
+            '<|im_start|>assistant\n'
+            '{"tool": "playlist", "args": {"action": "generate", "description": "lo-fi beats", "count": 10}, "mood": "excited"}\n'
+            '<|im_start|>assistant\n'
+            '{"tool": "none", "args": {}, "mood": "affectionate"}'
+        )
+        result = sanitize_json(raw)
+        import json
+        parsed = json.loads(result)
+        assert parsed["tool"] == "playlist"
+        assert parsed["args"]["action"] == "generate"
+
+    def test_returns_none_when_all_are_none(self):
+        """When all JSON objects are 'none', return the last one (no actionable tools)."""
+        raw = (
+            '{"tool": "none", "args": {}, "mood": "thinking"}\n'
+            '{"tool": "none", "args": {}, "mood": "neutral"}'
+        )
+        result = sanitize_json(raw)
+        import json
+        parsed = json.loads(result)
+        assert parsed["tool"] == "none"
+
+    def test_single_json_none_returned_as_is(self):
+        """Single JSON 'none' should still be returned (no multi-object preference logic)."""
+        raw = '{"tool": "none", "args": {}, "mood": "neutral"}'
+        result = sanitize_json(raw)
+        import json
+        parsed = json.loads(result)
+        assert parsed["tool"] == "none"
+
     def test_strips_chat_template_tokens(self):
         raw = '<|im_start|>assistant\n{"tool": "none", "args": {}, "mood": "neutral"}<|im_end|>'
         result = sanitize_json(raw)

@@ -1,3 +1,128 @@
+# Review - 2026-02-22
+
+## Changes Made
+- **`src/brain/orchestrator.py`**: Rewrote `sanitize_json()` multi-JSON selection logic. Previously picked the last valid JSON object, which failed when the LLM appended a trailing `{"tool": "none"}` after the real tool call. Now: parses all valid JSON candidates, and when multiple exist, prefers the last one with an actionable tool (tool != "none"). Falls back to last valid JSON if all are "none" or only one exists. This directly fixes the bug Ian reported where 3 JSON objects (composer → playlist → none) caused the rejection path.
+- **`src/tools/playlist_manager.py`**: (1) Fixed DJ intro `_generate_dj_intro()` — added `-ar 44100 -ac 2` to ffmpeg conversion so intro audio format matches generated tracks (was causing silent concat failures). Changed from `check=True` + DEVNULL stderr to capturing stderr and checking returncode explicitly with warning log on failure. Added file existence and size check after conversion. Added `is_first` parameter for differentiated intro text: first track gets "Kicking things off with [Title] by [Artist]", subsequent tracks get "Next up, [Title] by [Artist]." (2) Updated `generate_playlist()` DJ intro loop to generate intro for ALL tracks including the first one (was previously `if idx > 0`). (3) Enriched track generation context — now passes `ORIGINAL USER REQUEST` prominently and adds explicit instruction "lyrics MUST stay on topic" to each track's style_context.
+- **`src/tools/comfyui/comfy_manager.py`**: Updated `generate_single_track()` producer prompt — added "Be DETAILED and SPECIFIC" instruction for style descriptions, and "CRITICAL: Lyrics MUST directly relate to the playlist's theme/topic" instruction to prevent content drift across tracks.
+- **`tests/test_orchestrator.py`**: Added 3 new sanitize_json tests: `test_prefers_actionable_tool_over_trailing_none` (the exact bug from NOTES.md), `test_returns_none_when_all_are_none`, `test_single_json_none_returned_as_is`.
+- **`tests/test_playlist_v2.py`**: Added 4 new DJ intro tests: `test_generate_dj_intro_first_track_text` (verifies "Kicking things off" phrasing), `test_generate_dj_intro_subsequent_track_text` (verifies "Next up" phrasing), `test_generate_dj_intro_handles_ffmpeg_failure` (verifies None returned on ffmpeg error). Updated existing tests for new `is_first` parameter.
+- **`NOTES.md`**: Marked all Ian feedback items as (DONE) with detailed explanation.
+- **`data/tickets.json`**: Updated sys00001 recurring test ticket with new counts.
+
+## Issues Found (Not Fixed)
+- **TTFT (Time to first token) is 8-10s** — Ian flagged this in NOTES.md. Likely caused by large context window (system prompt + memory + status block + dev context). Options: (a) trim memory context before injection, (b) use a smaller/faster model for the orchestrator tool dispatch call, (c) investigate if n_ctx=32768 is causing unnecessary overhead. Added as watch item.
+- **LLM emits raw JSON in chat stream** — Second log in NOTES.md showed the LLM streaming a raw JSON block before [TOOL]. This is already cleaned by `_clean_display_text()` and the code-block stripping in `execute_brain_cycle`, but the LLM shouldn't be doing this at all. May need stronger prompting to keep tool JSON out of the chat response.
+- **Torch DLL error in test runner** — pre-existing, not related to code changes
+- **Race conditions in music_player.py** — carried forward
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+- **`nul` file in repo root** — still present (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- aiofiles 24.1.0→25.1.0, babel 2.17.0→2.18.0, dill 0.4.0→0.4.1
+- fastapi 0.128.7→0.129.2, filelock 3.20.3→3.24.3, fsspec 2024.12.0→2026.2.0
+- greenlet 3.3.1→3.3.2, grpcio 1.76.0→1.78.1, jiter 0.12.0→0.13.0
+- multiprocess 0.70.18→0.70.19, onnxruntime 1.24.1→1.24.2, pandas 3.0.0→3.0.1
+- platformdirs 4.5.1→4.9.2, pyarrow 23.0.0→23.0.1, rdflib 7.5.0→7.6.0
+- regex 2026.1.15→2026.2.19, rich 14.3.2→14.3.3, sentry-sdk 2.52.0→2.53.0
+- tomlkit 0.13.3→0.14.0, typeguard 4.5.0→4.5.1, uvicorn 0.40.0→0.41.0
+- werkzeug 3.1.5→3.1.6, ctranslate2 4.6.3→4.7.1
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2→1.4.1 (major), primp 0.15.0→1.0.0 (major)
+- rfc3986 1.5.0→2.0.0 (major), protobuf 5.29.6→6.33.5 (major)
+- openai 2.16.0→2.21.0, lightning 2.4.0→2.6.1, jiwer 3.1.0→4.0.0 (major)
+- packaging 24.2→26.0 (major), numba 0.63.1→0.64.0 (check numpy compat)
+- transformers 4.57.3→5.2.0 (DO NOT upgrade — pinned for qwen-tts)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **NOTES.md feedback** — All three issues from Ian fixed: multi-JSON tool selection, DJ intro silent failures, and style/lyrics context drift.
+- **sys00001** (recurring) — Updated test count: 195 passing (7 new tests).
+
+## Test Results
+- **195 passed, 0 failed, 2 deselected** (from Claude Code environment)
+- 0 failures in this run — the torch DLL errors from previous sessions appear to not be present today
+- All 7 new tests pass: 3 sanitize_json + 4 DJ intro
+
+## Watch Items
+- **TTFT optimization** — 8-10s first token latency. Possible causes: context window size, memory injection volume, model inference setup. Consider profiling which part of the pipeline is slow.
+- **Live test DJ intros** — Restart Amina, generate a playlist, verify: (1) first track has "Kicking things off" intro, (2) subsequent tracks have "Next up" intros, (3) intros are audible in the Full Mix, (4) intro MP3 files are cleaned up after concat.
+- **Live test multi-JSON fix** — Ask for a generated playlist and check orchestrator logs. The `sanitize_json` should now pick the playlist tool instead of the trailing "none".
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Vision live testing still pending (c6c97326)
+
+## Suggested Next Steps
+1. **Live test today's changes** — Generate a playlist and verify DJ intros + multi-JSON fix work
+2. **TTFT investigation** — Profile where the 8-10s delay lives (brain load? context building? inference warmup?)
+3. **Web UI playlist generation buttons** — Ian suggested adding UI buttons to differentiate single song composer vs playlist generation, reducing LLM confusion
+4. **Safe dependency upgrades** — yt-dlp, fastapi, uvicorn, pandas, pyarrow, regex
+5. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
+# Review - 2026-02-21 (Third Review)
+
+## Changes Made
+- **`src/tools/playlist_manager.py`**: (1) New `_plan_tracklist()` method — asks the brain to plan ALL track names, artists, and style hints upfront in a single LLM call before any generation begins. Uses `ARTIST | TITLE | STYLE_HINT` pipe-delimited format. Auto-deduplicates titles by appending `(2)`, `(3)` etc. Pads with numbered fallbacks if LLM returns too few. (2) New `_deduplicated_path()` method — returns a unique file path by appending `(2)`, `(3)` etc. if the filename already exists in the directory. Prevents same-name tracks from overwriting each other. (3) New `_generate_dj_intro()` method — generates a short TTS voice intro ("Up next, [Title] by [Artist]") using `generate_audio_bytes()`, saves as WAV, converts to MP3 via ffmpeg, and returns the path. Gracefully returns None if TTS is unavailable. (4) Updated `generate_playlist()` — now calls `_plan_tracklist()` before the generation loop, passes `planned_title` and `planned_artist` to `generate_single_track()`, uses `_deduplicated_path()` for file moves, generates DJ intros and interleaves them in the Full Mix concatenation, and cleans up intro files after concat.
+- **`src/tools/comfyui/comfy_manager.py`**: Added `planned_title` and `planned_artist` optional parameters to `generate_single_track()`. When provided, these override the LLM-generated title/artist for filename and metadata, ensuring the pre-planned names are used deterministically.
+- **`tests/test_playlist_v2.py`**: Expanded from 16 to 28 tests. Added 11 new tests: `_plan_tracklist` parsing (1), deduplication (1), padding (1), error fallback (1); `_deduplicated_path` no conflict (1), single conflict (1), multiple conflicts (1); `_generate_dj_intro` no TTS (1), success (1), TTS failure (1); planned name passthrough (1). Updated existing tests to account for the new `_plan_tracklist` brain call (adjusted `side_effect` sequences).
+- **`NOTES.md`**: Marked Ian's playlist v2 feedback as (DONE) with summary of all three fixes.
+- **`data/tickets.json`**: Updated sys00001 recurring test ticket with new counts.
+
+## Issues Found (Not Fixed)
+- **Torch DLL error in test runner** — `torch.lib\c10.dll` fails to load in the Claude Code test environment, causing 3 failures + 20 errors in tests that import `main_service.py`, `microphone.py`, or `speaker_id.py`. This is a pre-existing environment issue (CUDA not available outside GPU context). All 147 non-torch tests pass.
+- **`src/interface/amina_bg.py`** — New untracked file that's actually HTML (not Python). Appears to be Ian's WIP visualizer. Wrong extension.
+- **`nul` file in repo root** — still present (carried forward)
+- **Race conditions in music_player.py** — thread-unsafe shared state (carried forward)
+- **Config centralization** — hardcoded paths/IPs still scattered (carried forward)
+
+## Dependency Status
+**Safe patch upgrades available:**
+- aiofiles 24.1.0 -> 25.1.0, babel 2.17.0 -> 2.18.0, dill 0.4.0 -> 0.4.1
+- fastapi 0.128.7 -> 0.129.2, filelock 3.20.3 -> 3.24.3, fsspec 2024.12.0 -> 2026.2.0
+- greenlet 3.3.1 -> 3.3.2, grpcio 1.76.0 -> 1.78.1, jiter 0.12.0 -> 0.13.0
+- multiprocess 0.70.18 -> 0.70.19, onnxruntime 1.24.1 -> 1.24.2, pandas 3.0.0 -> 3.0.1
+- platformdirs 4.5.1 -> 4.9.2, pyarrow 23.0.0 -> 23.0.1, rdflib 7.5.0 -> 7.6.0
+- regex 2026.1.15 -> 2026.2.19, rich 14.3.2 -> 14.3.3, sentry-sdk 2.52.0 -> 2.53.0
+- tomlkit 0.13.3 -> 0.14.0, typeguard 4.5.0 -> 4.5.1, uvicorn 0.40.0 -> 0.41.0
+- werkzeug 3.1.5 -> 3.1.6, ctranslate2 4.6.3 -> 4.7.1, yt-dlp 2026.2.4 -> 2026.2.21
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2 -> 1.4.1 (major), primp 0.15.0 -> 1.0.0 (major)
+- rfc3986 1.5.0 -> 2.0.0 (major), protobuf 5.29.6 -> 6.33.5 (major)
+- openai 2.16.0 -> 2.21.0, lightning 2.4.0 -> 2.6.1, jiwer 3.1.0 -> 4.0.0 (major)
+- packaging 24.2 -> 26.0 (major), numba 0.63.1 -> 0.64.0 (check numpy compat)
+- transformers 4.57.3 -> 5.2.0 (DO NOT upgrade — pinned for qwen-tts)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **NOTES.md feedback** — Ian reported playlist v2 generating duplicate song names and overwriting files. Three fixes: pre-planned tracklist, filename deduplication, DJ intros between songs.
+- **sys00001** (recurring) — Updated test count: 28 playlist v2 tests (11 new), all passing.
+
+## Test Results
+- **147 passed, 3 failed, 2 deselected, 20 errors** (from Claude Code environment)
+- The 3 failures + 20 errors are all torch DLL load failures — pre-existing environment issue, not related to code changes
+- When run with proper CUDA context (e.g., `.\run.bat` environment), expect 188+ passed, 0 failed
+
+## Watch Items
+- **Live test playlist v2.1** — Restart Amina, "Launch Composer", then "Generate a playlist of chill lo-fi beats". Verify: (1) all tracks have unique names, (2) DJ intros play between songs in Full Mix, (3) no file overwrites in playlist folder.
+- **DJ intro duration** — Current intro text is "Up next, [Title] by [Artist]." ~3-5 seconds with Qwen3-TTS. If too long, shorten to just "Next up, [Title]."
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+- Vision live testing still pending (c6c97326)
+- Torch DLL issue in test runner — may need environment variable or path config
+
+## Suggested Next Steps
+1. **Live test playlist v2.1** — Verify unique names + DJ intros with real composer
+2. **Fix torch DLL in test environment** — Investigate why `c10.dll` fails outside GPU context; may need `CUDA_VISIBLE_DEVICES` or path fix
+3. **Rename `amina_bg.py` to `.html`** — Misplaced file extension
+4. **Safe dependency upgrades** — yt-dlp, fastapi, uvicorn, pandas, pyarrow, regex
+5. **Config centralization** — hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-21 (Second Review)
 
 ## Changes Made

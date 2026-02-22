@@ -215,6 +215,48 @@ async def test_generate_dj_intro_generates_mp3(playlist_mgr, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_generate_dj_intro_first_track_text(playlist_mgr, tmp_path):
+    """First track intro should use 'Kicking things off' phrasing."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    with patch("subprocess.run") as mock_ffmpeg:
+        mock_ffmpeg.return_value = MagicMock(returncode=0)
+        mp3_path = os.path.join(str(tmp_path), "_intro_1.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"fake mp3")
+
+        await playlist_mgr._generate_dj_intro("First Song", "Artist", str(tmp_path), 1, deps, is_first=True)
+
+    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
+    assert "Kicking things off" in intro_text
+
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_subsequent_track_text(playlist_mgr, tmp_path):
+    """Subsequent track intros should use 'Next up' phrasing."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    with patch("subprocess.run") as mock_ffmpeg:
+        mock_ffmpeg.return_value = MagicMock(returncode=0)
+        mp3_path = os.path.join(str(tmp_path), "_intro_3.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"fake mp3")
+
+        await playlist_mgr._generate_dj_intro("Song Three", "Artist", str(tmp_path), 3, deps, is_first=False)
+
+    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
+    assert "Next up" in intro_text
+
+
+@pytest.mark.asyncio
 async def test_generate_dj_intro_handles_tts_failure(playlist_mgr, tmp_path):
     """If TTS returns empty bytes, return None."""
     mock_tts = MagicMock()
@@ -224,6 +266,22 @@ async def test_generate_dj_intro_handles_tts_failure(playlist_mgr, tmp_path):
     deps = {"router": mock_router}
 
     result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_handles_ffmpeg_failure(playlist_mgr, tmp_path):
+    """If ffmpeg fails to convert WAV to MP3, return None."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    with patch("subprocess.run") as mock_ffmpeg:
+        mock_ffmpeg.return_value = MagicMock(returncode=1, stderr=b"ffmpeg error")
+        result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
+
     assert result is None
 
 

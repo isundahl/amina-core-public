@@ -681,8 +681,10 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
         2. **STYLE** (Global Music Profile):
            - Focus exclusively on: Style/Genre, Emotion/Atmosphere, Instruments, Timbre/Texture, Era, Production Style, and Vocal Characteristics.
            - Use comma-separated tags or rich natural language. Emphasize texture words.
+           - Be DETAILED and SPECIFIC — describe the exact sound, instruments, production techniques, vocal style, and atmosphere. Generic one-liners like "chill beats" are not enough.
            - Do NOT include BPM or Key here.
         3. **LYRICS** (The Temporal Script):
+           - CRITICAL: Lyrics MUST directly relate to the playlist's theme/topic as described in the user request. Every verse should stay on topic. Do NOT write generic lyrics that ignore the requested subject matter.
            - Control the timeline using concise, single-word performance tags: e.g., [Verse 1 - calm], [Chorus - powerful].
            - STRICT LIMIT: Maximum of 16 lines of lyrics total to fit the duration.
            - Maintain strict syllable discipline (6-10 syllables per line).

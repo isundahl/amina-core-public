@@ -313,20 +313,25 @@ Output ONLY the lines, nothing else."""}]
             counter += 1
         return candidate
 
-    async def _generate_dj_intro(self, track_title, track_artist, playlist_dir, track_number, deps):
+    async def _generate_dj_intro(self, track_title, track_artist, playlist_dir, track_number, deps, is_first=False):
         """Generate a short TTS DJ intro for a track. Returns MP3 path or None."""
         tts = deps.get('router', None)
         if tts:
             tts = getattr(tts, 'tts', None)
         if not tts or not hasattr(tts, 'generate_audio_bytes'):
+            logger.debug(f"DJ intro skipped for track {track_number}: TTS not available")
             return None
 
-        intro_text = f"Up next, {track_title} by {track_artist}."
+        if is_first:
+            intro_text = f"Kicking things off with {track_title} by {track_artist}."
+        else:
+            intro_text = f"Next up, {track_title} by {track_artist}."
         try:
             wav_bytes = await asyncio.to_thread(tts.generate_audio_bytes, intro_text)
             if not wav_bytes:
+                logger.warning(f"DJ intro for track {track_number}: TTS returned empty audio")
                 return None
-            # Save WAV then convert to MP3 via ffmpeg
+            # Save WAV then convert to MP3 via ffmpeg (match 44100Hz stereo to align with tracks)
             wav_path = os.path.join(playlist_dir, f"_intro_{track_number}.wav")
             mp3_path = os.path.join(playlist_dir, f"_intro_{track_number}.mp3")
             with open(wav_path, 'wb') as f:
@@ -334,17 +339,29 @@ Output ONLY the lines, nothing else."""}]
 
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            subprocess.run(
-                ["ffmpeg", "-i", wav_path, "-ab", "192k", "-y", mp3_path],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            result = subprocess.run(
+                ["ffmpeg", "-i", wav_path, "-ar", "44100", "-ac", "2", "-ab", "192k", "-y", mp3_path],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 startupinfo=startupinfo
             )
+            if result.returncode != 0:
+                logger.warning(f"DJ intro ffmpeg failed for track {track_number}: {result.stderr.decode(errors='replace')[:200]}")
+                # Clean up WAV
+                try:
+                    os.remove(wav_path)
+                except Exception:
+                    pass
+                return None
             # Clean up WAV
             try:
                 os.remove(wav_path)
             except Exception:
                 pass
-            return mp3_path
+            if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 0:
+                logger.info(f"🎙️ DJ intro generated for track {track_number}: {os.path.basename(mp3_path)}")
+                return mp3_path
+            logger.warning(f"DJ intro for track {track_number}: output file missing or empty")
+            return None
         except Exception as e:
             logger.warning(f"DJ intro generation failed for track {track_number}: {e}")
             return None
@@ -420,10 +437,12 @@ Output ONLY the lines, nothing else."""}]
             plan = track_plan[i - 1]
             track_context = (
                 f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
-                f"Overall style: {request}\n"
+                f"ORIGINAL USER REQUEST: {request}\n"
                 f"THIS TRACK must be titled '{plan['title']}' by '{plan['artist']}'.\n"
                 f"Style direction for this track: {plan['style_hint']}\n"
-                f"Make this track distinct from the others in the playlist."
+                f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
+                f"Do not drift — every verse should relate to '{request}'.\n"
+                f"Make this track distinct from the others in the playlist while keeping the theme."
             )
 
             logger.info(f"🎶 Generating track {i}/{count}: {plan['artist']} - {plan['title']}...")
@@ -471,14 +490,12 @@ Output ONLY the lines, nothing else."""}]
         # Generate DJ intros and interleave with tracks for the full mix
         mix_parts = []
         for idx, track in enumerate(generated):
-            # Generate DJ intro for tracks after the first
-            if idx > 0:
-                intro_path = await self._generate_dj_intro(
-                    track.get("title", ""), track.get("artist", ""),
-                    playlist_dir, idx + 1, deps
-                )
-                if intro_path:
-                    mix_parts.append(intro_path)
+            intro_path = await self._generate_dj_intro(
+                track.get("title", ""), track.get("artist", ""),
+                playlist_dir, idx + 1, deps, is_first=(idx == 0)
+            )
+            if intro_path:
+                mix_parts.append(intro_path)
             mix_parts.append(track["path"])
 
         # Concatenate all parts (intros + tracks) into one file

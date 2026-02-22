@@ -136,7 +136,8 @@ def sanitize_json(raw_str: str) -> str:
     """Aggressively cleans LLM output to extract valid JSON.
 
     When the LLM outputs multiple JSON objects (e.g. a "none" followed by the
-    real tool call), this extracts the last valid one.
+    real tool call), this prefers actionable tools over "none" rejections.
+    Falls back to the last valid JSON if no actionable tool is found.
     """
     try:
         clean = raw_str.replace('\n', ' ')
@@ -163,17 +164,31 @@ def sanitize_json(raw_str: str) -> str:
         if not candidates:
             return raw_str
 
-        # Use the last valid JSON object (the real tool call)
-        for candidate in reversed(candidates):
+        # Parse all valid candidates
+        valid = []
+        for candidate in candidates:
             candidate = re.sub(r',\s*([}\]])', r'\1', candidate)
             try:
-                json.loads(candidate)
-                return candidate
+                parsed = json.loads(candidate)
+                valid.append((candidate, parsed))
             except json.JSONDecodeError:
                 continue
 
-        # Fallback: return last candidate even if not perfectly valid
-        return re.sub(r',\s*([}\]])', r'\1', candidates[-1])
+        if not valid:
+            # Fallback: return last candidate even if not perfectly valid
+            return re.sub(r',\s*([}\]])', r'\1', candidates[-1])
+
+        # When multiple valid JSONs exist, prefer actionable tools over "none"
+        if len(valid) > 1:
+            actionable = [
+                (s, p) for s, p in valid
+                if p.get("tool") and p["tool"] != "none"
+            ]
+            if actionable:
+                return actionable[-1][0]
+
+        # Single candidate or all are "none" — return last valid
+        return valid[-1][0]
     except Exception:
         return raw_str
 
