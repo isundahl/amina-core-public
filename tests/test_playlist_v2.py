@@ -2,7 +2,7 @@
 """
 Playlist v2 (generated playlist) unit tests.
 Tests AI-generated playlist creation, concatenation, download endpoint,
-and orchestrator integration without needing real ComfyUI or LLM.
+tracklist pre-planning, filename deduplication, DJ intros, and orchestrator integration.
 """
 import pytest
 import os
@@ -97,6 +97,136 @@ def test_concatenate_tracks_ffmpeg_failure(playlist_mgr, fake_mp3_files, temp_li
     assert result is False
 
 
+# --- _plan_tracklist Tests ---
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_parses_pipe_delimited_output(playlist_mgr):
+    """_plan_tracklist should parse ARTIST | TITLE | STYLE lines."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave, driving\n"
+        "Glass Cathedral | Sunlit Frequencies | ambient chillwave\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
+    assert len(result) == 3
+    assert result[0]["title"] == "Midnight Circuit"
+    assert result[0]["artist"] == "Neon Drift"
+    assert result[1]["title"] == "Sunlit Frequencies"
+    assert result[2]["style_hint"] == "upbeat retrowave"
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_deduplicates_titles(playlist_mgr):
+    """Duplicate titles should get a suffix."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Artist A | Same Song | style1\n"
+        "Artist B | Same Song | style2\n"
+        "Artist A | Different | style3\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Artist A", "Artist B"])
+    titles = [t["title"] for t in result]
+    assert titles[0] == "Same Song"
+    assert titles[1] == "Same Song (2)"  # Deduplicated
+    assert titles[2] == "Different"
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_pads_if_too_few(playlist_mgr):
+    """If LLM returns fewer tracks than requested, pad with defaults."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value="Artist | One Song | chill\n")
+    result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Artist"])
+    assert len(result) == 3
+    assert result[0]["title"] == "One Song"
+    assert result[1]["title"] == "Track 2"
+    assert result[2]["title"] == "Track 3"
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_fallback_on_error(playlist_mgr):
+    """On brain error, return numbered fallback tracks."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(side_effect=RuntimeError("brain died"))
+    result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Amina"])
+    assert len(result) == 3
+    assert result[0]["title"] == "Track 1"
+
+
+# --- _deduplicated_path Tests ---
+
+def test_deduplicated_path_no_conflict(playlist_mgr, tmp_path):
+    """If no file exists, return original path."""
+    result = playlist_mgr._deduplicated_path(str(tmp_path), "song.mp3")
+    assert result == os.path.join(str(tmp_path), "song.mp3")
+
+
+def test_deduplicated_path_with_conflict(playlist_mgr, tmp_path):
+    """If file exists, append (2)."""
+    existing = tmp_path / "song.mp3"
+    existing.write_bytes(b"fake")
+    result = playlist_mgr._deduplicated_path(str(tmp_path), "song.mp3")
+    assert result == os.path.join(str(tmp_path), "song (2).mp3")
+
+
+def test_deduplicated_path_multiple_conflicts(playlist_mgr, tmp_path):
+    """If file and (2) both exist, go to (3)."""
+    (tmp_path / "song.mp3").write_bytes(b"fake")
+    (tmp_path / "song (2).mp3").write_bytes(b"fake")
+    result = playlist_mgr._deduplicated_path(str(tmp_path), "song.mp3")
+    assert result == os.path.join(str(tmp_path), "song (3).mp3")
+
+
+# --- _generate_dj_intro Tests ---
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_returns_none_without_tts(playlist_mgr, tmp_path):
+    """If no TTS engine available, return None gracefully."""
+    deps = {"router": MagicMock(spec=[])}
+    result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_generates_mp3(playlist_mgr, tmp_path):
+    """DJ intro should generate WAV via TTS, convert to MP3, and clean up WAV."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40  # Fake WAV
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    with patch("subprocess.run") as mock_ffmpeg:
+        mock_ffmpeg.return_value = MagicMock(returncode=0)
+        # Create the expected output MP3 so the path check works
+        mp3_path = os.path.join(str(tmp_path), "_intro_2.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"fake mp3")
+
+        result = await playlist_mgr._generate_dj_intro("Cool Song", "Artist X", str(tmp_path), 2, deps)
+
+    assert result is not None
+    assert result.endswith("_intro_2.mp3")
+    mock_tts.generate_audio_bytes.assert_called_once()
+    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
+    assert "Cool Song" in intro_text
+    assert "Artist X" in intro_text
+
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_handles_tts_failure(playlist_mgr, tmp_path):
+    """If TTS returns empty bytes, return None."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b""
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
+    assert result is None
+
+
 # --- generate_playlist Tests ---
 
 @pytest.mark.asyncio
@@ -117,7 +247,11 @@ async def test_generate_playlist_clamps_count(playlist_mgr, temp_library):
     """Count should be clamped between 3 and 15."""
     deps = {"composer": True, "brain": AsyncMock()}
     brain = deps["brain"]
-    brain.chat_text = AsyncMock(return_value="Test Name")
+    # Calls: artist names, tracklist plan (returns 3 planned tracks)
+    brain.chat_text = AsyncMock(side_effect=[
+        "Test Artist",
+        "Test Artist | Track A | style1\nTest Artist | Track B | style2\nTest Artist | Track C | style3\n"
+    ])
     router = AsyncMock()
 
     with patch("src.tools.comfyui.comfy_manager.generate_single_track", new_callable=AsyncMock, return_value=None) as mock_gen, \
@@ -132,21 +266,24 @@ async def test_generate_playlist_clamps_count(playlist_mgr, temp_library):
 
 @pytest.mark.asyncio
 async def test_generate_playlist_success_flow(playlist_mgr, temp_library):
-    """Full happy-path: generates tracks, moves them, concatenates."""
+    """Full happy-path: plans tracks, generates them, moves them, concatenates."""
     gen_dir = temp_library / "Amina Generations"
     deps = {"composer": True, "brain": AsyncMock()}
     brain = deps["brain"]
-    # First call: artist names, second+: track details
-    brain.chat_text = AsyncMock(side_effect=["Cool Artist, DJ Test", "Generated Playlist"])
+    # Calls: artist names, tracklist plan
+    brain.chat_text = AsyncMock(side_effect=[
+        "Cool Artist, DJ Test",
+        "Cool Artist | Song Alpha | jazzy smooth\nDJ Test | Song Beta | upbeat swing\nCool Artist | Song Gamma | mellow\n"
+    ])
     router = AsyncMock()
 
     # Create fake output files that generate_single_track will "produce"
     track_results = []
-    for i in range(3):
-        fake_path = str(gen_dir / f"Cool Artist - Song {i+1}.mp3")
+    for i, name in enumerate(["Song Alpha", "Song Beta", "Song Gamma"]):
+        fake_path = str(gen_dir / f"Cool Artist - {name}.mp3")
         with open(fake_path, "wb") as f:
             f.write(b"\xff\xfb\x90\x00" * 100)
-        track_results.append({"path": fake_path, "title": f"Song {i+1}", "artist": "Cool Artist", "duration": 120})
+        track_results.append({"path": fake_path, "title": name, "artist": "Cool Artist", "duration": 120})
 
     call_count = [0]
     async def mock_gen(*args, **kwargs):
@@ -156,7 +293,7 @@ async def test_generate_playlist_success_flow(playlist_mgr, temp_library):
             return track_results[idx]
         return None
 
-    with patch("src.tools.comfyui.comfy_manager.generate_single_track", side_effect=mock_gen), \
+    with patch("src.tools.comfyui.comfy_manager.generate_single_track", side_effect=mock_gen) as mock_gen_fn, \
          patch("src.interface.server.broadcast_event", new_callable=AsyncMock) as mock_broadcast, \
          patch("subprocess.run") as mock_ffmpeg:
         mock_ffmpeg.return_value = MagicMock(returncode=0)
@@ -178,12 +315,45 @@ async def test_generate_playlist_success_flow(playlist_mgr, temp_library):
 
 
 @pytest.mark.asyncio
+async def test_generate_playlist_passes_planned_names(playlist_mgr, temp_library):
+    """generate_playlist should pass planned_title and planned_artist to generate_single_track."""
+    gen_dir = temp_library / "Amina Generations"
+    deps = {"composer": True, "brain": AsyncMock()}
+    brain = deps["brain"]
+    brain.chat_text = AsyncMock(side_effect=[
+        "TestArtist",
+        "TestArtist | Unique Title | chill\nTestArtist | Another Title | upbeat\nTestArtist | Third Title | mellow\n"
+    ])
+    router = AsyncMock()
+
+    captured_kwargs = []
+    async def capture_gen(*args, **kwargs):
+        captured_kwargs.append(kwargs)
+        return None
+
+    with patch("src.tools.comfyui.comfy_manager.generate_single_track", side_effect=capture_gen), \
+         patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+        await playlist_mgr.generate_playlist(
+            request="chill", count=3, name="PlanTest",
+            brain=brain, router=router, deps=deps, source="text"
+        )
+
+    assert len(captured_kwargs) == 3
+    assert captured_kwargs[0]["planned_title"] == "Unique Title"
+    assert captured_kwargs[1]["planned_title"] == "Another Title"
+    assert captured_kwargs[2]["planned_title"] == "Third Title"
+
+
+@pytest.mark.asyncio
 async def test_generate_playlist_handles_track_failures(playlist_mgr, temp_library):
     """If some tracks fail, playlist should still complete with available tracks."""
     gen_dir = temp_library / "Amina Generations"
     deps = {"composer": True, "brain": AsyncMock()}
     brain = deps["brain"]
-    brain.chat_text = AsyncMock(return_value="Test Artist")
+    brain.chat_text = AsyncMock(side_effect=[
+        "Test Artist",
+        "Test Artist | Only Song | rock\nTest Artist | Failed Song | punk\nTest Artist | Another Fail | metal\n"
+    ])
     router = AsyncMock()
 
     # Only first track succeeds
@@ -217,7 +387,10 @@ async def test_generate_playlist_all_failures(playlist_mgr, temp_library):
     """If all tracks fail, return error string."""
     deps = {"composer": True, "brain": AsyncMock()}
     brain = deps["brain"]
-    brain.chat_text = AsyncMock(return_value="Test")
+    brain.chat_text = AsyncMock(side_effect=[
+        "Test",
+        "Test | A | x\nTest | B | y\nTest | C | z\n"
+    ])
     router = AsyncMock()
 
     with patch("src.tools.comfyui.comfy_manager.generate_single_track", new_callable=AsyncMock, return_value=None), \
@@ -303,6 +476,39 @@ async def test_generate_single_track_calls_brain_and_comfy():
     assert result["artist"] == "Cool Band"
     assert result["path"] == "/fake/path.mp3"
     mock_job.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_generate_single_track_uses_planned_names():
+    """When planned_title/planned_artist are provided, they override LLM output."""
+    from src.tools.comfyui.comfy_manager import generate_single_track
+
+    mock_brain = AsyncMock()
+    mock_brain.chat_text = AsyncMock(return_value=(
+        "TITLE: LLM Generated Title\n"
+        "ARTIST: LLM Artist\n"
+        "STYLE: rock\n"
+        "DURATION: 90\n"
+    ))
+    deps = {"brain": mock_brain}
+
+    with patch("src.tools.comfyui.comfy_manager._run_comfy_job", return_value="/fake/path.mp3") as mock_job, \
+         patch("src.tools.comfyui.comfy_manager._apply_fade_out", return_value=True):
+        result = await generate_single_track(
+            style_context="test",
+            track_number=1, total_tracks=3,
+            artist_names=["Planned Band"],
+            deps=deps,
+            planned_title="My Planned Title",
+            planned_artist="Planned Band"
+        )
+
+    assert result is not None
+    assert result["title"] == "My Planned Title"
+    assert result["artist"] == "Planned Band"
+    # Verify filename_override used planned names
+    call_kwargs = mock_job.call_args
+    assert "My Planned Title" in call_kwargs.kwargs.get("filename_override", call_kwargs[1].get("filename_override", ""))
 
 
 @pytest.mark.asyncio

@@ -236,11 +236,124 @@ INSTRUCTIONS:
                 except Exception:
                     pass
 
+    async def _plan_tracklist(self, request, count, brain, artist_names):
+        """Pre-plan all track names and style variations upfront to ensure uniqueness.
+
+        Returns list of dicts: [{"title": str, "artist": str, "style_hint": str}, ...]
+        """
+        artist_pool = ", ".join(artist_names)
+        plan_prompt = [{"role": "system", "content": f"""You are a music producer planning a {count}-track playlist.
+Style/vibe: {request}
+Available artists: {artist_pool}
+
+Create a tracklist with UNIQUE titles, artist assignments, and brief style/mood hints for each track.
+Every title MUST be different. Vary the energy, tempo, and sub-genre across tracks.
+
+Output EXACTLY {count} lines in this format (one per line, no numbering):
+ARTIST | TITLE | STYLE_HINT
+
+Example output:
+Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy
+Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy
+Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric
+
+Output ONLY the lines, nothing else."""}]
+
+        try:
+            raw = await brain.chat_text(plan_prompt)
+            tracks = []
+            seen_titles = set()
+            for line in raw.strip().splitlines():
+                line = line.strip()
+                if not line or '|' not in line:
+                    continue
+                parts = [p.strip() for p in line.split('|')]
+                if len(parts) >= 3:
+                    artist, title, style_hint = parts[0], parts[1], parts[2]
+                elif len(parts) == 2:
+                    artist, title = parts[0], parts[1]
+                    style_hint = request
+                else:
+                    continue
+                # Strip numbering artifacts like "1." or "1)"
+                title = re.sub(r'^\d+[\.\)]\s*', '', title).strip()
+                artist = re.sub(r'^\d+[\.\)]\s*', '', artist).strip()
+                if not title or not artist:
+                    continue
+                # Deduplicate titles
+                if title.lower() in seen_titles:
+                    title = f"{title} ({len(tracks) + 1})"
+                seen_titles.add(title.lower())
+                tracks.append({"title": title, "artist": artist, "style_hint": style_hint})
+                if len(tracks) >= count:
+                    break
+
+            # Pad if LLM returned too few
+            while len(tracks) < count:
+                idx = len(tracks) + 1
+                artist = random.choice(artist_names) if artist_names else "Amina"
+                tracks.append({"title": f"Track {idx}", "artist": artist, "style_hint": request})
+
+            return tracks
+        except Exception as e:
+            logger.error(f"Tracklist planning failed: {e}")
+            # Fallback: generate numbered tracks
+            return [
+                {"title": f"Track {i+1}", "artist": random.choice(artist_names) if artist_names else "Amina", "style_hint": request}
+                for i in range(count)
+            ]
+
+    def _deduplicated_path(self, directory, filename):
+        """Return a unique file path, appending (2), (3), etc. if name already exists."""
+        base, ext = os.path.splitext(filename)
+        candidate = os.path.join(directory, filename)
+        counter = 2
+        while os.path.exists(candidate):
+            candidate = os.path.join(directory, f"{base} ({counter}){ext}")
+            counter += 1
+        return candidate
+
+    async def _generate_dj_intro(self, track_title, track_artist, playlist_dir, track_number, deps):
+        """Generate a short TTS DJ intro for a track. Returns MP3 path or None."""
+        tts = deps.get('router', None)
+        if tts:
+            tts = getattr(tts, 'tts', None)
+        if not tts or not hasattr(tts, 'generate_audio_bytes'):
+            return None
+
+        intro_text = f"Up next, {track_title} by {track_artist}."
+        try:
+            wav_bytes = await asyncio.to_thread(tts.generate_audio_bytes, intro_text)
+            if not wav_bytes:
+                return None
+            # Save WAV then convert to MP3 via ffmpeg
+            wav_path = os.path.join(playlist_dir, f"_intro_{track_number}.wav")
+            mp3_path = os.path.join(playlist_dir, f"_intro_{track_number}.mp3")
+            with open(wav_path, 'wb') as f:
+                f.write(wav_bytes)
+
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            subprocess.run(
+                ["ffmpeg", "-i", wav_path, "-ab", "192k", "-y", mp3_path],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                startupinfo=startupinfo
+            )
+            # Clean up WAV
+            try:
+                os.remove(wav_path)
+            except Exception:
+                pass
+            return mp3_path
+        except Exception as e:
+            logger.warning(f"DJ intro generation failed for track {track_number}: {e}")
+            return None
+
     async def generate_playlist(self, request, count, name, brain, router, deps, source):
         """Generate a playlist of AI-created songs using the composer.
 
-        Loops the composer `count` times, saves tracks to a playlist folder,
-        concatenates them into one MP3, and broadcasts progress via WebSocket.
+        Pre-plans all track names/styles upfront for uniqueness, then generates
+        each track with the composer. Optionally adds TTS DJ intros between songs.
 
         Args:
             request: Style/mood description from the user
@@ -283,6 +396,10 @@ INSTRUCTIONS:
         except Exception:
             artist_names = ["Amina"]
 
+        # Pre-plan all tracks upfront for unique names and varied styles
+        track_plan = await self._plan_tracklist(request, count, brain, artist_names)
+        logger.info(f"📋 Tracklist planned: {[f'{t['artist']} - {t['title']}' for t in track_plan]}")
+
         playlist_dir = os.path.join(self.playlists_dir, safe_name)
         os.makedirs(playlist_dir, exist_ok=True)
 
@@ -300,13 +417,16 @@ INSTRUCTIONS:
 
         generated = []
         for i in range(1, count + 1):
+            plan = track_plan[i - 1]
             track_context = (
                 f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                 f"Overall style: {request}\n"
-                f"Make each track unique but cohesive with the playlist theme."
+                f"THIS TRACK must be titled '{plan['title']}' by '{plan['artist']}'.\n"
+                f"Style direction for this track: {plan['style_hint']}\n"
+                f"Make this track distinct from the others in the playlist."
             )
 
-            logger.info(f"🎶 Generating track {i}/{count} for '{safe_name}'...")
+            logger.info(f"🎶 Generating track {i}/{count}: {plan['artist']} - {plan['title']}...")
             await broadcast_event({
                 "type": "playlist_progress",
                 "playlist": safe_name,
@@ -320,19 +440,21 @@ INSTRUCTIONS:
                 track_number=i,
                 total_tracks=count,
                 artist_names=artist_names,
-                deps=deps
+                deps=deps,
+                planned_title=plan['title'],
+                planned_artist=plan['artist']
             )
 
             if result and result.get("path"):
-                # Move track into playlist folder
+                # Move track into playlist folder with deduplication
                 src_path = result["path"]
                 fname = os.path.basename(src_path)
-                dst_path = os.path.join(playlist_dir, fname)
+                dst_path = self._deduplicated_path(playlist_dir, fname)
                 try:
                     shutil.move(src_path, dst_path)
                     result["path"] = dst_path
                     generated.append(result)
-                    logger.info(f"🎶 Track {i}/{count} done: {fname}")
+                    logger.info(f"🎶 Track {i}/{count} done: {os.path.basename(dst_path)}")
                 except Exception as e:
                     logger.error(f"Failed to move track {i}: {e}")
             else:
@@ -346,11 +468,31 @@ INSTRUCTIONS:
             await router.dispatch("Playlist generation failed — no tracks were created.", mode=source)
             return "Failed to generate any tracks."
 
-        # Concatenate all tracks into one file
-        track_paths = [t["path"] for t in generated]
+        # Generate DJ intros and interleave with tracks for the full mix
+        mix_parts = []
+        for idx, track in enumerate(generated):
+            # Generate DJ intro for tracks after the first
+            if idx > 0:
+                intro_path = await self._generate_dj_intro(
+                    track.get("title", ""), track.get("artist", ""),
+                    playlist_dir, idx + 1, deps
+                )
+                if intro_path:
+                    mix_parts.append(intro_path)
+            mix_parts.append(track["path"])
+
+        # Concatenate all parts (intros + tracks) into one file
         concat_filename = f"{safe_name} (Full Mix).mp3"
         concat_path = os.path.join(playlist_dir, concat_filename)
-        concat_ok = self._concatenate_tracks(track_paths, concat_path)
+        concat_ok = self._concatenate_tracks(mix_parts, concat_path)
+
+        # Clean up intro MP3 files
+        for f in os.listdir(playlist_dir):
+            if f.startswith("_intro_") and f.endswith(".mp3"):
+                try:
+                    os.remove(os.path.join(playlist_dir, f))
+                except Exception:
+                    pass
 
         # Build tracklist
         tracklist = [f"{t['artist']} - {t['title']}" for t in generated]

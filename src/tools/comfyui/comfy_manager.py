@@ -660,10 +660,13 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
     return None
     
 async def generate_single_track(style_context: str, track_number: int, total_tracks: int,
-                                  artist_names: list, deps: dict) -> dict:
+                                  artist_names: list, deps: dict,
+                                  planned_title: str = None, planned_artist: str = None) -> dict:
     """Generate a single track for playlist v2. Returns dict with path, title, artist or None on failure.
 
     Unlike compose_and_play(), this waits for completion and does NOT play the result.
+    If planned_title/planned_artist are provided, those are used for the filename
+    regardless of what the LLM generates (prevents duplicate names).
     """
     artist_pool = ", ".join(artist_names) if artist_names else "a fictional artist"
     producer_prompt = [
@@ -675,14 +678,14 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
 
         ### OUTPUT REQUIREMENTS:
         1. **TITLE & ARTIST**: Generate a creative title and pick an artist from: {artist_pool}.
-        2. **STYLE** (Global Music Profile): 
+        2. **STYLE** (Global Music Profile):
            - Focus exclusively on: Style/Genre, Emotion/Atmosphere, Instruments, Timbre/Texture, Era, Production Style, and Vocal Characteristics.
            - Use comma-separated tags or rich natural language. Emphasize texture words.
            - Do NOT include BPM or Key here.
         3. **LYRICS** (The Temporal Script):
            - Control the timeline using concise, single-word performance tags: e.g., [Verse 1 - calm], [Chorus - powerful].
            - STRICT LIMIT: Maximum of 16 lines of lyrics total to fit the duration.
-           - Maintain strict syllable discipline (6-10 syllables per line). 
+           - Maintain strict syllable discipline (6-10 syllables per line).
            - Use UPPERCASE for high intensity/shouting, and (parentheses) for background vocals.
            - Separate every structural section with a blank line.
            - Or write "instrumental" for no lyrics.
@@ -711,8 +714,9 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
         logger.info(f"🎹 PLAYLIST TRACK {track_number}/{total_tracks} RESPONSE:\n{raw_text}")
         plan = parse_block_response(raw_text)
 
-        title = plan.get("title", f"Track {track_number}")
-        artist = plan.get("artist", artist_names[0] if artist_names else "Amina")
+        # Use planned names for filename/metadata if provided (prevents duplicates)
+        title = planned_title or plan.get("title", f"Track {track_number}")
+        artist = planned_artist or plan.get("artist", artist_names[0] if artist_names else "Amina")
         style = plan.get("style", "")
         lyrics = plan.get("lyrics", "instrumental")
         duration = min(int(plan.get("duration", 120)), 120)
@@ -723,11 +727,11 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
             _run_comfy_job,
             prompt_text=style,
             lyrics=lyrics,
-            duration=int(duration), # Cast strictly to int
+            duration=int(duration),
             filename_override=f"{artist} - {title}",
-            bpm=int(plan.get("bpm", 120)), # Cast strictly to int
+            bpm=int(plan.get("bpm", 120)),
             keyscale=plan.get("keyscale", "C Major"),
-            timesignature=str(plan.get("timesignature", "4")) # Ensure string
+            timesignature=str(plan.get("timesignature", "4"))
         )
 
         if file_path:
