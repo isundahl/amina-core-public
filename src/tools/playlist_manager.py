@@ -220,7 +220,7 @@ INSTRUCTIONS:
 
             cmd = [
                 "ffmpeg", "-f", "concat", "-safe", "0",
-                "-i", list_path, "-c", "copy", "-y", output_path
+                "-i", list_path, "-ar", "44100", "-ac", "2", "-ab", "192k", "-y", output_path
             ]
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, startupinfo=startupinfo)

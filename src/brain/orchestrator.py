@@ -192,19 +192,28 @@ def sanitize_json(raw_str: str) -> str:
     except Exception:
         return raw_str
 
-async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict):
+async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict, tool_hint: str = None):
     # 1. GENERATE DYNAMIC PROMPT
     # We build the prompt fresh every time to catch hot-reloaded services
     dynamic_system_prompt = build_dynamic_prompt(deps)
-    
-    logger.info(f"🛠️ Orchestrator Engaged.\n   ► Trigger Reply: '{raw_reply}'")
-    clean_reply_for_planner = raw_reply.replace("[TOOL]", "").strip()
+
+    logger.info(f"🛠️ Orchestrator Engaged.\n   ► Trigger Reply: '{raw_reply}'\n   ► Tool Hint: {tool_hint or 'auto'}")
+    # Strip ALL tool tags from the reply before passing to planner
+    clean_reply_for_planner = re.sub(
+        r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+        '', raw_reply
+    ).strip()
+
+    # If we have a tool_hint, tell the orchestrator which tool to use
+    hint_instruction = ""
+    if tool_hint:
+        hint_instruction = f"\nThe chat AI has already determined the tool should be '{tool_hint}'. Use that tool and extract the appropriate arguments from the conversation."
 
     planner_messages = [
-        {"role": "system", "content": dynamic_system_prompt},
+        {"role": "system", "content": dynamic_system_prompt + hint_instruction},
         {"role": "user", "content": f"User: {user_input}\nAmina: {clean_reply_for_planner}"}
     ]
-    
+
     # 2. GENERATE & SANITIZE
     raw_str = await deps['brain'].chat_text(planner_messages)
     logger.info(f"👻 RAW TOOL OUTPUT:\n{raw_str}")

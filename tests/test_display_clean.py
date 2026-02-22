@@ -31,7 +31,8 @@ def test_strips_tool_tags():
 
 def test_strips_various_tool_tags():
     from src.interface.server import _clean_display_text
-    for tag in ["[MUSIC]", "[ATMOSPHERE]", "[SEARCH]", "[SCHEDULE]", "[VISION]", "[LIGHTING]", "[WATCH]"]:
+    for tag in ["[MUSIC]", "[ATMOSPHERE]", "[SEARCH]", "[SCHEDULE]", "[VISION]", "[LIGHTING]", "[WATCH]",
+                "[COMPOSER]", "[PLAYLIST]", "[IMAGE]", "[EMAIL]"]:
         text = f"Doing something. {tag}"
         result = _clean_display_text(text)
         assert tag not in result

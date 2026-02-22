@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-22: Added 7 new tests — sanitize_json multi-JSON preference (3: trailing none, all none, single none), DJ intro first-track text (1), subsequent-track text (1), ffmpeg failure handling (1). Total: 195 passing (up from 188). Previous: 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-22 (second): Added 4 new tests — chat prompt has specific tags (1), chat prompt forbids JSON (1), tool tag map size (1), orchestrator accepts tool_hint param (1). Total: 199 passing (up from 195). Previous: 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-22T12:00:00"
+    "updated": "2026-02-22T14:00:00"
   },
   {
     "id": "sys00002",

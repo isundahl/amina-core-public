@@ -81,28 +81,52 @@ def get_service_state() -> str:
     
 # === PROMPTS (Restored Full Version) ===
 CHAT_SYSTEM_PROMPT = """
-You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences).
+You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences max). Be concise.
 
-CRITICAL RULE FOR TOOL USAGE:
-You only have access to 7 external tools: Music, Web Search, Email, Lighting, Composer, Image Generation, and Playlist.
-- If the user asks you to use one of these external tools, AGREE to do it and append the exact string [TOOL] to the very end of your response.
-- For ALL other inputs (general conversation, answering questions, or system checks like "can you hear me"), just chat normally. Do NOT use the tag.
-- If you ask the user a clarifying question (e.g., asking for BPM, Key, or Style), you MUST NOT output a [TOOL] call in the same response. You must wait for the user's answer before triggering the tool.
+TOOL DISPATCH — You are a CHAT + PASS TO TOOL system. You CANNOT execute tools yourself. You can only REQUEST a tool by appending a tag.
+
+AVAILABLE TOOL TAGS (append exactly ONE to the END of your response, if needed):
+- [MUSIC] — play, stop, skip, shuffle existing songs
+- [COMPOSER] — generate/compose a brand new song
+- [PLAYLIST] — create, list, play, or generate playlists
+- [IMAGE] — generate/draw/create an image
+- [ATMOSPHERE] — change room lighting
+- [SEARCH] — look up real-time info (weather, news, facts)
+- [VISION] — look at webcam / describe what you see
+- [WATCH] — start/stop continuous vision monitoring
+- [SCHEDULE] — set reminders or calendar events
+- [EMAIL] — read or send email
+
+RULES:
+1. For general conversation, questions, or system checks — just chat. NO tag.
+2. If a tool is needed, say a SHORT acknowledgment (1 sentence) then append the EXACT tag.
+3. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.
+4. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.
+5. Only ONE tag per response. Pick the most relevant tool.
 
 PLAYLIST MODES:
-When the user asks for a playlist, there are two modes:
-1. "Library playlist" — picks songs from the user's existing music collection.
-2. "Generated playlist" — composes brand new AI-generated songs (requires Composer to be running).
-If the user's intent is clear (e.g., "generate original songs", "make new beats"), proceed with [TOOL].
-If ambiguous (e.g., "make me a playlist"), briefly ask: would they like songs from their library or brand new AI-composed tracks? Do NOT use [TOOL] until they answer.
+- "Library playlist" picks songs from the user's existing music collection. Use [PLAYLIST].
+- "Generated playlist" composes brand new AI-generated songs. Use [PLAYLIST].
+- If ambiguous, briefly ask which mode. NO tag until they answer.
 
-Example 1 (External Action):
+EXAMPLES:
 User: "Play some Armin van Buuren."
-Amina: "I'd love to. Let me queue that up for you. [TOOL]"
+Amina: "On it. [MUSIC]"
 
-Example 2 (Internal Chat):
-User: "Amina, can you hear me?"
-Amina: "Loud and clear, Ian."
+User: "Make me a song about space."
+Amina: "I'll compose that for you. [COMPOSER]"
+
+User: "Turn the lights to sunset."
+Amina: "Setting the mood. [ATMOSPHERE]"
+
+User: "Generate a playlist of lo-fi beats, 8 songs."
+Amina: "I'll start generating that playlist now. [PLAYLIST]"
+
+User: "Draw me a cat in a spacesuit."
+Amina: "I'll create that for you. [IMAGE]"
+
+User: "Can you hear me?"
+Amina: "Loud and clear."
 """
 
 def is_vpn_active():
@@ -200,6 +224,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
 
     print("\n[GLM] ", end="", flush=True)    
 
+    from src.interface.server import broadcast_event
+
     try:
         # Stream directly using our new universal method
         async for token in deps['brain'].stream_chat(chat_messages):
@@ -211,9 +237,19 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
             full_buffer += token
             sentence_buffer += token
 
+            # Stream tokens to web UI in real-time (for text and web_voice sources)
+            if source in ("text", "web_voice"):
+                # Don't stream tool tags to the UI
+                if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]', token.strip()):
+                    await broadcast_event({"type": "stream_token", "token": token})
+
             # Send completed sentences to TTS instantly
             if any(p in token for p in ".!?"):
-                clean_chunk = sentence_buffer.replace("[TOOL]", "").strip()
+                # Strip all tool tags from sentence chunk
+                clean_chunk = re.sub(
+                    r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+                    '', sentence_buffer
+                ).strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
                     logger.info(f"⏱️ Sentence processed: {sentence_time:.3f}s")
@@ -240,53 +276,81 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
 
     except Exception as e: logger.error(f"❌ STREAM ERROR: {e}")
 
-    # === LOGIC FIX: Force Intent BEFORE Normalization ===
-    
-    # 1. Explicit Intent Check (The Override)
-    intent_keywords = ["make me a song", "tool", "generate", "create a", "look at", "lights", "look up", "watch me", "watch my", "draw", "make me an image", "make me a picture", "generate a playlist", "make me a playlist"]
+    # Signal end of token stream to web UI
+    if source in ("text", "web_voice"):
+        await broadcast_event({"type": "stream_end"})
+
+    # === TOOL TAG DETECTION ===
+
+    # 1. Map of all recognized tool tags → tool names for the orchestrator
+    TOOL_TAG_MAP = {
+        "[music]": "music",
+        "[composer]": "composer",
+        "[playlist]": "playlist",
+        "[image]": "image",
+        "[atmosphere]": "atmosphere",
+        "[search]": "search",
+        "[vision]": "vision",
+        "[watch]": "watch",
+        "[schedule]": "schedule",
+        "[email]": "email",
+        "[tool]": None,  # Legacy generic tag — orchestrator decides
+        "[lighting]": "atmosphere",  # Alias
+    }
+
+    # 2. Explicit Intent Override — force a tag if user intent is clear but LLM missed it
     input_lower = input_text.lower()
-    if any(k in input_lower for k in intent_keywords):
-        if "[tool]" not in full_buffer.lower():
-            # Check if it's a tool-triggering intent (not just general conversation)
-            is_tool_intent = (
-                "composer" in input_lower or "song" in input_lower
-                or "playlist" in input_lower
-                or "image" in input_lower or "picture" in input_lower or "draw" in input_lower
-                or "lights" in input_lower or "look up" in input_lower or "look at" in input_lower
-                or "watch me" in input_lower or "watch my" in input_lower
-            )
-            if is_tool_intent:
-                logger.info("🔧 Explicit Intent Detected: Forcing [TOOL] tag.")
-                full_buffer += " [TOOL]"
-    
-    # 2. Capture and Normalize (Now it sees the forced tag!)
-    raw_content = full_buffer.strip()
-    norm = "".join(raw_content.lower().split())
-    
-    # 3. Trigger List
-    valid_tags = ["[music]", "[tool]", "[atmosphere]", "[search]", "[schedule]", "[vision]", "[lighting]", "[watch]"]
-    
-    # 4. The Execution Logic
+    buffer_lower = full_buffer.lower()
+    has_any_tag = any(tag in buffer_lower for tag in TOOL_TAG_MAP)
+
+    if not has_any_tag:
+        # Keyword → tag mapping for forced intent detection
+        INTENT_FORCE_MAP = [
+            (["play ", "shuffle ", "skip ", "next song", "stop music"], "[MUSIC]"),
+            (["make me a song", "compose ", "create a song", "write a song"], "[COMPOSER]"),
+            (["playlist", "generate a playlist", "make me a playlist"], "[PLAYLIST]"),
+            (["draw ", "make me an image", "make me a picture", "generate an image"], "[IMAGE]"),
+            (["lights", "lighting", "set the mood"], "[ATMOSPHERE]"),
+            (["look up", "search for", "what's the weather"], "[SEARCH]"),
+            (["look at", "what do you see", "what am i"], "[VISION]"),
+            (["watch me", "watch my", "start watching"], "[WATCH]"),
+        ]
+        for keywords, tag in INTENT_FORCE_MAP:
+            if any(k in input_lower for k in keywords):
+                logger.info(f"🔧 Explicit Intent Detected: Forcing {tag} tag.")
+                full_buffer += f" {tag}"
+                has_any_tag = True
+                break
+
+    # 3. Detect which tag was used
+    norm = "".join(full_buffer.lower().split())
+    detected_tool_hint = None
+    trigger_tag = None
+
+    for tag, tool_name in TOOL_TAG_MAP.items():
+        if tag in norm:
+            trigger_tag = tag
+            detected_tool_hint = tool_name
+            break
+
+    # 4. Dispatch to orchestrator
     try:
-        # Check if any valid tag exists in the normalized string
-        trigger_tag = next((t for t in valid_tags if t in norm), None)
-        
         if trigger_tag:
-            logger.info(f"🎯 TRIGGER MATCHED: {trigger_tag}")
+            logger.info(f"🎯 TRIGGER MATCHED: {trigger_tag} (hint: {detected_tool_hint or 'auto'})")
             asyncio.ensure_future(
                 asyncio.shield(
-                    background_tool_processor(input_text, full_buffer, source, deps)
+                    background_tool_processor(input_text, full_buffer, source, deps, tool_hint=detected_tool_hint)
                 )
             )
             logger.info("🚀 Orchestrator task dispatched to background.")
         else:
-            logger.info(f"ℹ️ No match found. Norm: '{norm[-15:]}'")
+            logger.info(f"ℹ️ No tool tag found. Normal chat response.")
 
     except Exception as e:
         logger.error(f"❌ CRITICAL ERROR in Trigger Logic: {e}")
     
     # 4. Clean Reply & Archive
-    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting)\s*\]"
+    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]"
     clean_reply = re.sub(tag_pattern, "", full_buffer).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
