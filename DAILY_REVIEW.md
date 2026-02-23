@@ -1,3 +1,120 @@
+# Review - 2026-02-22 (Third Review)
+
+## Changes Made
+- **`src/main_service.py`**: Added 5 no-tag examples to `CHAT_SYSTEM_PROMPT` (greetings: "Good morning", "How are you?", "What time is it?", joke request, hearing check). Previously the prompt had 5 examples with tags and only 1 without, heavily biasing the LLM toward tagging every response — even simple greetings like "Good afternoon, Ian" got `[PLAYLIST]` appended. The rebalanced examples (5 tag, 5 no-tag) teach the model when NOT to use a tag.
+- **`src/brain/orchestrator.py`**: Strengthened tool_hint from a soft suggestion ("The chat AI has already determined...") to a hard constraint ("You MUST use '{tool_hint}'. Do NOT substitute a different tool."). This prevents the orchestrator from ignoring the hint — e.g., when hint said "playlist" but orchestrator picked "composer" because the message mentioned "musical".
+- **`src/tools/playlist_manager.py`**: (1) `_plan_tracklist()` now generates creative DJ intros alongside the tracklist in a single LLM call. Output format expanded from 3-field (ARTIST | TITLE | STYLE_HINT) to 4-field (ARTIST | TITLE | STYLE_HINT | DJ_INTRO). The DJ_INTRO field is 6-14 words with personality, per Ian's request. (2) `_generate_dj_intro()` now accepts an `intro_text` parameter — uses the pre-generated LLM intro directly instead of the static "Next up, Title by Artist" template. Falls back to static text if no intro provided. (3) `generate_playlist()` carries the `dj_intro` field from the track plan through to the intro generator.
+- **`src/interface/static/index.html`**: Added `stream_token` and `stream_end` WebSocket event handlers. Tokens now appear in real-time as a growing bot message div. On `stream_end`, text is reformatted with proper HTML escaping and paragraph breaks. When the final `chat` event arrives, it replaces the streaming content cleanly. Added `escapeHtml()` helper and `streamingDiv` state variable.
+- **`src/outputs/tts_engine.py`**: Speaker changed from "serena" to "Vivian" (by Ian).
+- **`tests/test_orchestrator.py`**: Added 2 new tests: `test_chat_prompt_has_no_tag_examples` (verifies greeting responses don't contain tags), `test_orchestrator_hint_uses_strong_constraint_language` (verifies MUST + "Do NOT substitute" in hint instruction).
+- **`tests/test_playlist_v2.py`**: Added 2 new tests: `test_plan_tracklist_handles_3_field_format` (backward compat), `test_generate_dj_intro_uses_custom_intro_text` (verifies custom intro_text is used). Updated 8 existing tests to use the 4-field pipe format. Renamed fallback tests for clarity.
+- **`NOTES.md`**: Marked all 6 Ian feedback items as (DONE) with explanations.
+- **`data/tickets.json`**: Updated sys00001 recurring test ticket with new counts.
+
+## Issues Found (Not Fixed)
+- **Playlist v3 "workshop" mode** — Ian wants an interactive planning phase where Amina proposes the tracklist and they iterate before generation. This needs a new WebSocket conversation flow + web UI elements. Added note to NOTES.md; should be a future ticket.
+- **Torch DLL error in test runner** — Pre-existing, env-specific.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+
+## Dependency Status
+- Ian installed all safe patch upgrades from the last review. The pip conflict warnings (datasets, gradio, lightning, nemo-toolkit upper bounds) are non-breaking at runtime — safe to ignore.
+- No new upgrades available beyond what was already installed.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **NOTES.md feedback** — All 6 items from Ian addressed: (1) dependency upgrade warnings acknowledged, (2) DJ intro flair via LLM, (3) speaker change to Vivian noted, (4) tool hint authority strengthened, (5) web UI stream_token handler implemented, (6) tag hallucination on greetings fixed.
+- **sys00001** (recurring) — Updated test count: 203 passing (4 new tests).
+
+## Test Results
+- **203 passed, 0 failed, 2 deselected**
+- All 4 new tests pass: 2 orchestrator (no-tag examples, hint strength) + 2 playlist (3-field compat, custom intro text)
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test tag hallucination fix** — Restart Amina, greet her, ask casual questions. Verify she does NOT append [PLAYLIST] or other tags to greetings. Check logs for "No tool tag found" on casual messages.
+- **Live test tool hint authority** — Request a "10-song playlist about space" and verify the orchestrator picks "playlist" (not "composer") when the hint says "playlist".
+- **Live test DJ intro flair** — Generate a playlist and verify intros have creative personality (not just "Next up, Song by Artist").
+- **Live test web streaming** — Open web UI, send a text message, verify tokens appear incrementally before the final message.
+- **Playlist v3 workshop mode** — Ian wants interactive tracklist planning. Needs a new ticket.
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test all today's changes** — Tag hallucination, tool hint, DJ intros, web streaming
+2. **Playlist v3 workshop mode** — Create ticket for interactive tracklist planning before generation
+3. **TTFT investigation** — Profile where the 5-6s delay lives (down from 8-11s with streaming, but still not great)
+4. **UI tool dispatch buttons** — Ian wants contextual buttons when tools are activated
+5. **Config centralization** — Hardcoded paths/IPs still scattered throughout
+
+---
+
+# Review - 2026-02-22 (Second Review)
+
+## Changes Made
+- **`src/tools/playlist_manager.py`**: Fixed `_concatenate_tracks()` — replaced `ffmpeg -c copy` (stream copy) with re-encoding at `-ar 44100 -ac 2 -ab 192k`. This is the root cause of the "intros on repeat, no music" bug: the DJ intro MP3s (re-encoded to 44100Hz/stereo/192k) and ComfyUI-generated tracks had different codec parameters. Stream copy silently produces corrupt output when inputs don't match; re-encoding normalizes everything.
+- **`src/main_service.py`**: (1) Rewrote `CHAT_SYSTEM_PROMPT` — now uses specific tool tags (`[MUSIC]`, `[COMPOSER]`, `[PLAYLIST]`, `[IMAGE]`, `[ATMOSPHERE]`, `[SEARCH]`, `[VISION]`, `[WATCH]`, `[SCHEDULE]`, `[EMAIL]`) instead of a generic `[TOOL]`. Prompt explicitly says "NEVER output JSON. NEVER describe tool parameters." with concise examples ("On it. [MUSIC]"). (2) Replaced the intent detection logic with `TOOL_TAG_MAP` — maps each tag to its tool name, which is passed as `tool_hint` to the orchestrator. (3) Updated `INTENT_FORCE_MAP` with per-tool keyword lists instead of a single catch-all. (4) Added real-time token streaming to web UI — tokens broadcast as `stream_token` WebSocket events for `text` and `web_voice` sources, `stream_end` signals completion. Tool tags filtered from stream.
+- **`src/brain/orchestrator.py`**: `background_tool_processor()` now accepts `tool_hint` parameter. When present, appends an instruction to the system prompt telling the orchestrator LLM which tool to use, making the tool-selection call faster and more accurate. Updated tag stripping regex to handle all new specific tags.
+- **`src/interface/server.py`**: Updated `_clean_display_text()` tag-stripping regex to include new tags: `[COMPOSER]`, `[PLAYLIST]`, `[IMAGE]`, `[EMAIL]`.
+- **`tests/test_display_clean.py`**: Extended `test_strips_various_tool_tags` to include new tags `[COMPOSER]`, `[PLAYLIST]`, `[IMAGE]`, `[EMAIL]`.
+- **`tests/test_orchestrator.py`**: Added 4 new tests: `test_chat_prompt_has_specific_tool_tags`, `test_chat_prompt_forbids_json_output`, `test_tool_tag_map_contains_all_tags`, `test_orchestrator_accepts_tool_hint`.
+- **`NOTES.md`**: Marked all three Ian feedback items as (DONE) with detailed explanations.
+- **`data/tickets.json`**: Updated sys00001 recurring test ticket with new counts.
+
+## Issues Found (Not Fixed)
+- **TTFT (Time to first token) is 8-11s** — Still the biggest UX issue. Token streaming helps (user sees partial response sooner) but doesn't fix the root cause. Likely candidates: (a) context window size (system prompt + memory + status + dev context is very large), (b) model inference startup overhead, (c) n_ctx=32768 being larger than needed. Profiling the exact breakdown would help — is it GPU warmup, KV cache allocation, or prompt processing?
+- **Web UI needs stream_token handler** — The backend now sends `stream_token` and `stream_end` events, but the web UI JavaScript needs to be updated to handle them (render tokens as they arrive, then finalize on stream_end). This is a front-end change Ian or a future review can tackle.
+- **UI buttons for tool dispatch** — Ian mentioned wanting buttons that appear when a tool is activated. Not implemented yet — noted as future work.
+- **Torch DLL error in test runner** — Pre-existing, env-specific.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+
+## Dependency Status
+**Safe patch upgrades available:**
+- aiofiles 24.1.0→25.1.0, babel 2.17.0→2.18.0, ctranslate2 4.6.3→4.7.1
+- dill 0.4.0→0.4.1, fastapi 0.128.7→0.131.0, filelock 3.20.3→3.24.3
+- fsspec 2024.12.0→2026.2.0, greenlet 3.3.1→3.3.2, grpcio 1.76.0→1.78.1
+- jiter 0.12.0→0.13.0, multiprocess 0.70.18→0.70.19, onnxruntime 1.24.1→1.24.2
+- pandas 3.0.0→3.0.1, platformdirs 4.5.1→4.9.2, pyarrow 23.0.0→23.0.1
+- rdflib 7.5.0→7.6.0, regex 2026.1.15→2026.2.19, rich 14.3.2→14.3.3
+- sentry-sdk 2.52.0→2.53.0, tomlkit 0.13.3→0.14.0, typeguard 4.5.0→4.5.1
+- uvicorn 0.40.0→0.41.0, werkzeug 3.1.5→3.1.6, yt-dlp 2026.2.4→2026.2.21
+
+**Review before upgrading:**
+- huggingface_hub 0.36.2→1.4.1 (major), primp 0.15.0→1.0.0 (major)
+- rfc3986 1.5.0→2.0.0 (major), protobuf 5.29.6→6.33.5 (major)
+- openai 2.16.0→2.21.0, lightning 2.4.0→2.6.1, jiwer 3.1.0→4.0.0 (major)
+- packaging 24.2→26.0 (major), numba 0.63.1→0.64.0 (check numpy compat)
+- transformers 4.57.3→5.2.0 (DO NOT upgrade — pinned for qwen-tts)
+
+**DO NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **NOTES.md feedback** — All three issues addressed: (1) DJ intro concat bug fixed, (2) tag-based tool dispatch implemented, (3) web token streaming added.
+- **sys00001** (recurring) — Updated test count: 199 passing (4 new tests).
+
+## Test Results
+- **199 passed, 0 failed, 2 deselected**
+- All 4 new tests pass: 2 chat system prompt tests, 1 tool tag map test, 1 orchestrator signature test
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test tag-based dispatch** — Restart Amina and test a variety of requests: play music → should trigger [MUSIC], compose a song → [COMPOSER], generate playlist → [PLAYLIST], draw an image → [IMAGE], set lights → [ATMOSPHERE]. Verify the chat LLM stays concise (1 sentence + tag) and doesn't output JSON.
+- **Live test DJ intro fix** — Generate a new playlist and verify the Full Mix contains both intros and music segments with correct audio.
+- **Live test web token streaming** — Open web UI, send a text message, verify tokens appear incrementally (requires web JS handler for `stream_token` events).
+- **TTFT investigation** — Profile where the 8-11s delay lives.
+- **Web UI stream_token handler** — Front-end JS needs updating to render streamed tokens.
+- **UI tool dispatch buttons** — Ian wants buttons that appear contextually (e.g., when composer is active).
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test today's changes** — Tag-based dispatch + DJ intro fix + token streaming
+2. **Add stream_token handler to web UI JS** — Render tokens as they arrive in the chat window
+3. **TTFT profiling** — Add timing breakdowns to identify bottleneck (prompt processing vs model startup vs KV cache)
+4. **Tool-specific UI buttons** — Add contextual buttons that appear when tools are activated
+5. **Safe dependency upgrades** — yt-dlp, fastapi, uvicorn, pandas, regex, ctranslate2
+
+---
+
 # Review - 2026-02-22
 
 ## Changes Made
