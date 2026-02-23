@@ -7,14 +7,14 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-22 (second): Added 4 new tests — chat prompt has specific tags (1), chat prompt forbids JSON (1), tool tag map size (1), orchestrator accepts tool_hint param (1). Total: 199 passing (up from 195). Previous: 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-22 (third): Added 4 new tests — no-tag examples in chat prompt (1), orchestrator hint strength (1), 3-field tracklist format (1), custom DJ intro text (1). Total: 203 passing (up from 199). Previous: 4 chat/tag tests, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-22T14:00:00"
+    "updated": "2026-02-22T18:00:00"
   },
   {
     "id": "sys00002",
     "title": "Keep documentation in sync",
-    "description": "Verify CLAUDE.md, README.md, architecture.md, project_context.md match actual codebase. Update any stale references. Check requirements.txt.",
+    "description": "Verify CLAUDE.md, README.md, architecture.md, project_context.md match actual codebase. Update any stale references. Check requirements.txt covers all requirements to run.",
     "priority": "low",
     "status": "open",
     "author": "system",
@@ -26,7 +26,7 @@
   {
     "id": "sys00003",
     "title": "Code quality maintenance",
-    "description": "Scan for bare excepts, unused imports, dead code, blocking calls in async paths. Fix incrementally.",
+    "description": "Scan for bare excepts, unused imports, dead code, blocking calls in async paths. Optimizations to latency. Fix incrementally.",
     "priority": "low",
     "status": "open",
     "author": "system",

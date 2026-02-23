@@ -343,8 +343,18 @@
     statusTimer = setTimeout(() => el.classList.remove("visible"), 3000);
   }
 
+  let streamingDiv = null; // Tracks the in-progress streaming message
+
   function appendLog(text, type) {
     const box = document.getElementById("chatHistory");
+    // If a streaming div exists and this is the final bot message, replace it
+    if (type === "bot" && streamingDiv) {
+      const escaped = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      streamingDiv.innerHTML = escaped.replace(/\n/g, '<br>');
+      streamingDiv = null;
+      box.scrollTop = box.scrollHeight;
+      return;
+    }
     const div = document.createElement("div");
     div.className = `msg ${type}`;
     // Escape HTML to prevent XSS, then convert newlines to <br> for paragraph formatting
@@ -352,6 +362,10 @@
     div.innerHTML = escaped.replace(/\n/g, '<br>');
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
+  }
+
+  function escapeHtml(text) {
+    return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
 
   // --- API: COMMANDS ---
@@ -469,7 +483,26 @@
 
     try {
       const data = JSON.parse(evt.data);
-      if (data.type === "chat") {
+      if (data.type === "stream_token") {
+        const box = document.getElementById("chatHistory");
+        if (!streamingDiv) {
+          streamingDiv = document.createElement("div");
+          streamingDiv.className = "msg bot";
+          box.appendChild(streamingDiv);
+        }
+        // Append token text (escape HTML, preserve newlines)
+        const span = document.createTextNode(data.token);
+        streamingDiv.appendChild(span);
+        box.scrollTop = box.scrollHeight;
+      } else if (data.type === "stream_end") {
+        // Finalize streaming — the next "chat" message will replace content if needed
+        // If no chat message follows (edge case), the streamed text stays as-is
+        if (streamingDiv) {
+          // Convert raw text to properly formatted HTML (newlines to <br>)
+          const raw = streamingDiv.textContent;
+          streamingDiv.innerHTML = escapeHtml(raw).replace(/\n/g, '<br>');
+        }
+      } else if (data.type === "chat") {
         appendLog(data.text, "bot");
       } else if (data.type === "play_url") {
         const card = document.getElementById("audioCard");

@@ -150,6 +150,21 @@ class TestChatSystemPrompt:
         prompt_lower = CHAT_SYSTEM_PROMPT.lower()
         assert "never output json" in prompt_lower or "never describe tool parameters" in prompt_lower
 
+    def test_chat_prompt_has_no_tag_examples(self):
+        """CHAT_SYSTEM_PROMPT should have examples showing NO tag for greetings/questions."""
+        from src.main_service import CHAT_SYSTEM_PROMPT
+        # Should have greeting example without any tag
+        assert "Good morning" in CHAT_SYSTEM_PROMPT or "How are you" in CHAT_SYSTEM_PROMPT
+        # The greeting response should NOT contain any tag brackets
+        lines = CHAT_SYSTEM_PROMPT.split('\n')
+        greeting_responses = []
+        for i, line in enumerate(lines):
+            if 'Amina:' in line and ('Good morning' in line or 'I\'m doing well' in line or 'Loud and clear' in line or 'It\'s 3:15' in line or 'bugs' in line):
+                greeting_responses.append(line)
+        # All greeting responses should have no tags
+        for resp in greeting_responses:
+            assert '[' not in resp.split('Amina:')[1], f"Greeting response should not contain tags: {resp}"
+
 
 class TestToolTagDetection:
     """Tests for the tool tag map and intent detection logic in main_service."""
@@ -170,3 +185,13 @@ class TestToolTagDetection:
         from src.brain.orchestrator import background_tool_processor
         sig = inspect.signature(background_tool_processor)
         assert "tool_hint" in sig.parameters
+
+    def test_orchestrator_hint_uses_strong_constraint_language(self):
+        """The tool_hint instruction should use strong constraint language (MUST, not suggestion)."""
+        # We test the instruction template in the orchestrator code
+        from pathlib import Path
+        orch_path = Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py"
+        code = orch_path.read_text(encoding="utf-8")
+        # Check the raw source for strong constraint language
+        assert "You MUST use" in code, "Hint instruction should use MUST for strong authority"
+        assert "Do NOT substitute" in code, "Hint instruction should forbid substituting a different tool"

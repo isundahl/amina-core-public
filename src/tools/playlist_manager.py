@@ -237,25 +237,31 @@ INSTRUCTIONS:
                     pass
 
     async def _plan_tracklist(self, request, count, brain, artist_names):
-        """Pre-plan all track names and style variations upfront to ensure uniqueness.
+        """Pre-plan all track names, style variations, and DJ intros upfront.
 
-        Returns list of dicts: [{"title": str, "artist": str, "style_hint": str}, ...]
+        Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str}, ...]
         """
         artist_pool = ", ".join(artist_names)
         plan_prompt = [{"role": "system", "content": f"""You are a music producer planning a {count}-track playlist.
 Style/vibe: {request}
 Available artists: {artist_pool}
 
-Create a tracklist with UNIQUE titles, artist assignments, and brief style/mood hints for each track.
+Create a tracklist with UNIQUE titles, artist assignments, brief style/mood hints, and a short DJ intro for each track.
 Every title MUST be different. Vary the energy, tempo, and sub-genre across tracks.
 
+The DJ intro is a short spoken line (6-14 words) with personality and flair. It can mention the song name or artist, or just set the vibe. Be creative — avoid generic phrases like "up next" or "here comes". Examples of good intros:
+- "This one's a little electronic dance with data dreams."
+- "Buckle up, we're going full synthwave with Neon Drift."
+- "Time to slow it down and feel the frequencies."
+- "You asked for heat? Chrome Horizon delivers."
+
 Output EXACTLY {count} lines in this format (one per line, no numbering):
-ARTIST | TITLE | STYLE_HINT
+ARTIST | TITLE | STYLE_HINT | DJ_INTRO
 
 Example output:
-Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy
-Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy
-Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric
+Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy | Buckle up, this one hits different after dark.
+Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy | Let's slow it down and ride the frequencies.
+Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric | You wanted energy? Here it is, turned to eleven.
 
 Output ONLY the lines, nothing else."""}]
 
@@ -268,11 +274,15 @@ Output ONLY the lines, nothing else."""}]
                 if not line or '|' not in line:
                     continue
                 parts = [p.strip() for p in line.split('|')]
-                if len(parts) >= 3:
+                if len(parts) >= 4:
+                    artist, title, style_hint, dj_intro = parts[0], parts[1], parts[2], parts[3]
+                elif len(parts) >= 3:
                     artist, title, style_hint = parts[0], parts[1], parts[2]
+                    dj_intro = ""
                 elif len(parts) == 2:
                     artist, title = parts[0], parts[1]
                     style_hint = request
+                    dj_intro = ""
                 else:
                     continue
                 # Strip numbering artifacts like "1." or "1)"
@@ -284,7 +294,7 @@ Output ONLY the lines, nothing else."""}]
                 if title.lower() in seen_titles:
                     title = f"{title} ({len(tracks) + 1})"
                 seen_titles.add(title.lower())
-                tracks.append({"title": title, "artist": artist, "style_hint": style_hint})
+                tracks.append({"title": title, "artist": artist, "style_hint": style_hint, "dj_intro": dj_intro})
                 if len(tracks) >= count:
                     break
 
@@ -292,14 +302,14 @@ Output ONLY the lines, nothing else."""}]
             while len(tracks) < count:
                 idx = len(tracks) + 1
                 artist = random.choice(artist_names) if artist_names else "Amina"
-                tracks.append({"title": f"Track {idx}", "artist": artist, "style_hint": request})
+                tracks.append({"title": f"Track {idx}", "artist": artist, "style_hint": request, "dj_intro": ""})
 
             return tracks
         except Exception as e:
             logger.error(f"Tracklist planning failed: {e}")
             # Fallback: generate numbered tracks
             return [
-                {"title": f"Track {i+1}", "artist": random.choice(artist_names) if artist_names else "Amina", "style_hint": request}
+                {"title": f"Track {i+1}", "artist": random.choice(artist_names) if artist_names else "Amina", "style_hint": request, "dj_intro": ""}
                 for i in range(count)
             ]
 
@@ -313,8 +323,11 @@ Output ONLY the lines, nothing else."""}]
             counter += 1
         return candidate
 
-    async def _generate_dj_intro(self, track_title, track_artist, playlist_dir, track_number, deps, is_first=False):
-        """Generate a short TTS DJ intro for a track. Returns MP3 path or None."""
+    async def _generate_dj_intro(self, track_title, track_artist, playlist_dir, track_number, deps, is_first=False, intro_text=None):
+        """Generate a short TTS DJ intro for a track. Returns MP3 path or None.
+
+        If intro_text is provided, uses that directly. Otherwise falls back to a default.
+        """
         tts = deps.get('router', None)
         if tts:
             tts = getattr(tts, 'tts', None)
@@ -322,10 +335,12 @@ Output ONLY the lines, nothing else."""}]
             logger.debug(f"DJ intro skipped for track {track_number}: TTS not available")
             return None
 
-        if is_first:
-            intro_text = f"Kicking things off with {track_title} by {track_artist}."
-        else:
-            intro_text = f"Next up, {track_title} by {track_artist}."
+        if not intro_text:
+            # Fallback if no LLM-generated intro was provided
+            if is_first:
+                intro_text = f"Kicking things off with {track_title} by {track_artist}."
+            else:
+                intro_text = f"Next up, {track_title} by {track_artist}."
         try:
             wav_bytes = await asyncio.to_thread(tts.generate_audio_bytes, intro_text)
             if not wav_bytes:
@@ -472,6 +487,8 @@ Output ONLY the lines, nothing else."""}]
                 try:
                     shutil.move(src_path, dst_path)
                     result["path"] = dst_path
+                    # Carry forward the pre-generated DJ intro from the plan
+                    result["dj_intro"] = plan.get("dj_intro", "")
                     generated.append(result)
                     logger.info(f"🎶 Track {i}/{count} done: {os.path.basename(dst_path)}")
                 except Exception as e:
@@ -492,7 +509,8 @@ Output ONLY the lines, nothing else."""}]
         for idx, track in enumerate(generated):
             intro_path = await self._generate_dj_intro(
                 track.get("title", ""), track.get("artist", ""),
-                playlist_dir, idx + 1, deps, is_first=(idx == 0)
+                playlist_dir, idx + 1, deps, is_first=(idx == 0),
+                intro_text=track.get("dj_intro", "")
             )
             if intro_path:
                 mix_parts.append(intro_path)

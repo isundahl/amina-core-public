@@ -101,19 +101,36 @@ def test_concatenate_tracks_ffmpeg_failure(playlist_mgr, fake_mp3_files, temp_li
 
 @pytest.mark.asyncio
 async def test_plan_tracklist_parses_pipe_delimited_output(playlist_mgr):
-    """_plan_tracklist should parse ARTIST | TITLE | STYLE lines."""
+    """_plan_tracklist should parse ARTIST | TITLE | STYLE | DJ_INTRO lines."""
     brain = AsyncMock()
     brain.chat_text = AsyncMock(return_value=(
-        "Neon Drift | Midnight Circuit | dark synthwave, driving\n"
-        "Glass Cathedral | Sunlit Frequencies | ambient chillwave\n"
-        "Neon Drift | Chrome Horizon | upbeat retrowave\n"
+        "Neon Drift | Midnight Circuit | dark synthwave, driving | Buckle up, this one hits different.\n"
+        "Glass Cathedral | Sunlit Frequencies | ambient chillwave | Let's slow it down and vibe.\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | You wanted energy? Here it is.\n"
     ))
     result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
     assert len(result) == 3
     assert result[0]["title"] == "Midnight Circuit"
     assert result[0]["artist"] == "Neon Drift"
+    assert result[0]["dj_intro"] == "Buckle up, this one hits different."
     assert result[1]["title"] == "Sunlit Frequencies"
+    assert result[1]["dj_intro"] == "Let's slow it down and vibe."
     assert result[2]["style_hint"] == "upbeat retrowave"
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_handles_3_field_format(playlist_mgr):
+    """_plan_tracklist should handle old 3-field format (no DJ intro) gracefully."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave\n"
+        "Glass Cathedral | Sunlit Frequencies | ambient chillwave\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
+    assert len(result) == 3
+    assert result[0]["dj_intro"] == ""
+    assert result[1]["dj_intro"] == ""
 
 
 @pytest.mark.asyncio
@@ -121,9 +138,9 @@ async def test_plan_tracklist_deduplicates_titles(playlist_mgr):
     """Duplicate titles should get a suffix."""
     brain = AsyncMock()
     brain.chat_text = AsyncMock(return_value=(
-        "Artist A | Same Song | style1\n"
-        "Artist B | Same Song | style2\n"
-        "Artist A | Different | style3\n"
+        "Artist A | Same Song | style1 | intro one\n"
+        "Artist B | Same Song | style2 | intro two\n"
+        "Artist A | Different | style3 | intro three\n"
     ))
     result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Artist A", "Artist B"])
     titles = [t["title"] for t in result]
@@ -136,11 +153,13 @@ async def test_plan_tracklist_deduplicates_titles(playlist_mgr):
 async def test_plan_tracklist_pads_if_too_few(playlist_mgr):
     """If LLM returns fewer tracks than requested, pad with defaults."""
     brain = AsyncMock()
-    brain.chat_text = AsyncMock(return_value="Artist | One Song | chill\n")
+    brain.chat_text = AsyncMock(return_value="Artist | One Song | chill | opening vibes\n")
     result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Artist"])
     assert len(result) == 3
     assert result[0]["title"] == "One Song"
+    assert result[0]["dj_intro"] == "opening vibes"
     assert result[1]["title"] == "Track 2"
+    assert result[1]["dj_intro"] == ""  # Padded tracks have no intro
     assert result[2]["title"] == "Track 3"
 
 
@@ -152,6 +171,7 @@ async def test_plan_tracklist_fallback_on_error(playlist_mgr):
     result = await playlist_mgr._plan_tracklist("test", 3, brain, ["Amina"])
     assert len(result) == 3
     assert result[0]["title"] == "Track 1"
+    assert result[0]["dj_intro"] == ""  # Fallback tracks have no intro
 
 
 # --- _deduplicated_path Tests ---
@@ -215,8 +235,8 @@ async def test_generate_dj_intro_generates_mp3(playlist_mgr, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_generate_dj_intro_first_track_text(playlist_mgr, tmp_path):
-    """First track intro should use 'Kicking things off' phrasing."""
+async def test_generate_dj_intro_first_track_fallback_text(playlist_mgr, tmp_path):
+    """First track without custom intro should use 'Kicking things off' fallback."""
     mock_tts = MagicMock()
     mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
     mock_router = MagicMock()
@@ -236,8 +256,8 @@ async def test_generate_dj_intro_first_track_text(playlist_mgr, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_generate_dj_intro_subsequent_track_text(playlist_mgr, tmp_path):
-    """Subsequent track intros should use 'Next up' phrasing."""
+async def test_generate_dj_intro_subsequent_track_fallback_text(playlist_mgr, tmp_path):
+    """Subsequent track without custom intro should use 'Next up' fallback."""
     mock_tts = MagicMock()
     mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
     mock_router = MagicMock()
@@ -254,6 +274,30 @@ async def test_generate_dj_intro_subsequent_track_text(playlist_mgr, tmp_path):
 
     intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
     assert "Next up" in intro_text
+
+
+@pytest.mark.asyncio
+async def test_generate_dj_intro_uses_custom_intro_text(playlist_mgr, tmp_path):
+    """When intro_text is provided, it should be used instead of fallback."""
+    mock_tts = MagicMock()
+    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
+    mock_router = MagicMock()
+    mock_router.tts = mock_tts
+    deps = {"router": mock_router}
+
+    with patch("subprocess.run") as mock_ffmpeg:
+        mock_ffmpeg.return_value = MagicMock(returncode=0)
+        mp3_path = os.path.join(str(tmp_path), "_intro_2.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"fake mp3")
+
+        await playlist_mgr._generate_dj_intro(
+            "Cool Song", "Artist", str(tmp_path), 2, deps,
+            intro_text="Buckle up, this one hits different."
+        )
+
+    actual_text = mock_tts.generate_audio_bytes.call_args[0][0]
+    assert actual_text == "Buckle up, this one hits different."
 
 
 @pytest.mark.asyncio
@@ -308,7 +352,7 @@ async def test_generate_playlist_clamps_count(playlist_mgr, temp_library):
     # Calls: artist names, tracklist plan (returns 3 planned tracks)
     brain.chat_text = AsyncMock(side_effect=[
         "Test Artist",
-        "Test Artist | Track A | style1\nTest Artist | Track B | style2\nTest Artist | Track C | style3\n"
+        "Test Artist | Track A | style1 | intro a\nTest Artist | Track B | style2 | intro b\nTest Artist | Track C | style3 | intro c\n"
     ])
     router = AsyncMock()
 
@@ -331,7 +375,7 @@ async def test_generate_playlist_success_flow(playlist_mgr, temp_library):
     # Calls: artist names, tracklist plan
     brain.chat_text = AsyncMock(side_effect=[
         "Cool Artist, DJ Test",
-        "Cool Artist | Song Alpha | jazzy smooth\nDJ Test | Song Beta | upbeat swing\nCool Artist | Song Gamma | mellow\n"
+        "Cool Artist | Song Alpha | jazzy smooth | smooth start to the evening\nDJ Test | Song Beta | upbeat swing | time to get moving\nCool Artist | Song Gamma | mellow | wind it down now\n"
     ])
     router = AsyncMock()
 
@@ -380,7 +424,7 @@ async def test_generate_playlist_passes_planned_names(playlist_mgr, temp_library
     brain = deps["brain"]
     brain.chat_text = AsyncMock(side_effect=[
         "TestArtist",
-        "TestArtist | Unique Title | chill\nTestArtist | Another Title | upbeat\nTestArtist | Third Title | mellow\n"
+        "TestArtist | Unique Title | chill | opening vibes\nTestArtist | Another Title | upbeat | let's go\nTestArtist | Third Title | mellow | take it easy\n"
     ])
     router = AsyncMock()
 
@@ -410,7 +454,7 @@ async def test_generate_playlist_handles_track_failures(playlist_mgr, temp_libra
     brain = deps["brain"]
     brain.chat_text = AsyncMock(side_effect=[
         "Test Artist",
-        "Test Artist | Only Song | rock\nTest Artist | Failed Song | punk\nTest Artist | Another Fail | metal\n"
+        "Test Artist | Only Song | rock | rock and roll baby\nTest Artist | Failed Song | punk | punk it up\nTest Artist | Another Fail | metal | heavy vibes incoming\n"
     ])
     router = AsyncMock()
 
@@ -447,7 +491,7 @@ async def test_generate_playlist_all_failures(playlist_mgr, temp_library):
     brain = deps["brain"]
     brain.chat_text = AsyncMock(side_effect=[
         "Test",
-        "Test | A | x\nTest | B | y\nTest | C | z\n"
+        "Test | A | x | intro a\nTest | B | y | intro b\nTest | C | z | intro c\n"
     ])
     router = AsyncMock()
 

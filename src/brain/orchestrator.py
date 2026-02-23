@@ -204,10 +204,10 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         '', raw_reply
     ).strip()
 
-    # If we have a tool_hint, tell the orchestrator which tool to use
+    # If we have a tool_hint, constrain the orchestrator to that tool or "none"
     hint_instruction = ""
     if tool_hint:
-        hint_instruction = f"\nThe chat AI has already determined the tool should be '{tool_hint}'. Use that tool and extract the appropriate arguments from the conversation."
+        hint_instruction = f"\nIMPORTANT: The chat AI determined the tool is '{tool_hint}'. You MUST use '{tool_hint}' as the tool. Only output \"none\" if the user's message truly has nothing to do with {tool_hint}. Do NOT substitute a different tool."
 
     planner_messages = [
         {"role": "system", "content": dynamic_system_prompt + hint_instruction},

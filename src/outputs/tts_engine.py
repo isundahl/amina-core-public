@@ -22,7 +22,7 @@ class TTSEngine:
         logger.info("Loading Qwen3-TTS (Local Native)...")
 
         self.model_id = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
-        self.speaker = "serena"
+        self.speaker = "Vivian"
 
         # 1. Load Model with SDPA and bfloat16
         try:
