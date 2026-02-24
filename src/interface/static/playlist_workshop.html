@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Playlist Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* --- NAV HEADER --- */
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+    }
+    .nav-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .nav-title span { color: var(--accent); }
+    .nav-right { display: flex; align-items: center; gap: 12px; }
+    .nav-link {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      border: 1px solid var(--border);
+    }
+    .nav-link:hover { background: var(--surface-hover); color: var(--text-main); }
+
+    /* --- MAIN CONTENT --- */
+    .main {
+      flex: 1;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 20px;
+    }
+
+    h2 { font-size: 20px; margin-bottom: 16px; }
+
+    /* --- DESIGN FORM --- */
+    .design-form {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+    .form-row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+      align-items: flex-end;
+    }
+    .form-group { flex: 1; }
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .form-group input, .form-group textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+      font-family: inherit;
+    }
+    .form-group input:focus, .form-group textarea:focus {
+      border-color: var(--accent);
+    }
+    .form-group input::placeholder, .form-group textarea::placeholder {
+      color: var(--text-dim);
+    }
+    .count-input { max-width: 80px; text-align: center; }
+
+    .btn {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid rgba(255,107,107,0.3);
+    }
+    .btn-danger:hover { background: rgba(255,107,107,0.08); }
+    .btn-success {
+      background: var(--success);
+      color: #0f0f13;
+    }
+    .btn-success:hover { opacity: 0.9; }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+    /* --- PLAN HEADER (name + artists) --- */
+    .plan-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .plan-header .editable-name {
+      font-size: 18px;
+      font-weight: 600;
+      background: transparent;
+      border: none;
+      border-bottom: 1px dashed var(--border);
+      color: var(--text-main);
+      outline: none;
+      width: 100%;
+      padding: 2px 0;
+    }
+    .plan-header .editable-name:focus { border-color: var(--accent); }
+    .plan-artists {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-top: 6px;
+    }
+    .plan-artists input {
+      background: transparent;
+      border: none;
+      border-bottom: 1px dashed var(--border);
+      color: var(--text-dim);
+      outline: none;
+      font-size: 13px;
+      width: 300px;
+      padding: 2px 0;
+    }
+    .plan-artists input:focus { border-color: var(--accent); }
+
+    /* --- TRACKLIST --- */
+    .tracklist {
+      display: none;
+    }
+    .track-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 8px;
+      transition: border-color 0.2s;
+    }
+    .track-card:hover { border-color: rgba(255,255,255,0.12); }
+    .track-card.editing { border-color: var(--accent); }
+
+    .track-num {
+      font-size: 11px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+    .track-main {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .track-info-col { flex: 1; }
+    .track-title-row {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .track-artist {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+    .track-style {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 4px;
+      font-style: italic;
+    }
+    .track-dj {
+      font-size: 12px;
+      color: var(--accent);
+      margin-top: 4px;
+    }
+    .track-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* --- TRACK EDIT MODE --- */
+    .track-edit {
+      display: none;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .track-edit .form-row { margin-bottom: 8px; }
+    .track-edit input, .track-edit textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+      font-family: inherit;
+    }
+    .track-edit input:focus, .track-edit textarea:focus { border-color: var(--accent); }
+    .track-edit label {
+      font-size: 11px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      display: block;
+      margin-bottom: 3px;
+    }
+    .edit-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    /* --- REWORK WITH AMINA --- */
+    .rework-row {
+      display: none;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .rework-row textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+      font-family: inherit;
+      margin-bottom: 8px;
+    }
+    .rework-row textarea:focus { border-color: var(--accent); }
+
+    /* --- BOTTOM ACTION BAR --- */
+    .action-bar {
+      display: none;
+      position: sticky;
+      bottom: 0;
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .action-bar-info {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+
+    /* --- PROGRESS OVERLAY --- */
+    .progress-section {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-top: 16px;
+    }
+    .progress-bar-bg {
+      background: #2a2040;
+      border-radius: 6px;
+      overflow: hidden;
+      height: 28px;
+      margin: 12px 0;
+    }
+    .progress-bar-fill {
+      background: var(--accent);
+      height: 100%;
+      width: 0%;
+      transition: width 0.5s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: white;
+      font-weight: 600;
+    }
+    .progress-status { font-size: 13px; color: var(--text-dim); }
+    .progress-tracklist {
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-tracklist ol {
+      margin: 4px 0 4px 20px;
+      color: var(--text-dim);
+      font-size: 13px;
+    }
+    .download-link {
+      display: inline-block;
+      margin-top: 10px;
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .download-link:hover { text-decoration: underline; }
+
+    /* --- LOADING SPINNER --- */
+    .spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* --- TOAST --- */
+    .toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      color: var(--text-dim);
+      background: var(--surface);
+      padding: 8px 18px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 100;
+    }
+    .toast.visible { opacity: 1; }
+
+    @media (max-width: 600px) {
+      .main { padding: 16px 12px; }
+      .form-row { flex-direction: column; }
+      .track-main { flex-direction: column; align-items: flex-start; }
+      .track-actions { margin-top: 8px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <div class="nav-title"><span>Amina</span> Playlist Studio</div>
+    <div class="nav-right">
+      <a href="/" class="nav-link">&larr; Mission Control</a>
+      <a href="/memory" class="nav-link">Memory</a>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- STEP 1: DESIGN FORM -->
+    <div id="designSection">
+      <h2>Design Your Playlist</h2>
+      <div class="design-form">
+        <div class="form-row">
+          <div class="form-group" style="flex:3">
+            <label>Style / Description</label>
+            <textarea id="descInput" rows="3" placeholder="e.g. K-Pop concept album about a teacher in Baltimore, or lo-fi hip hop chill beats for studying..."></textarea>
+          </div>
+          <div class="form-group" style="flex:0 0 80px">
+            <label>Tracks</label>
+            <input id="countInput" class="count-input" type="number" min="3" max="15" value="8">
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button id="planBtn" class="btn btn-primary" onclick="generatePlan()">Plan Tracklist</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 2: EDITABLE PLAN -->
+    <div id="planHeader" class="plan-header">
+      <input id="planName" class="editable-name" value="" placeholder="Playlist Name">
+      <div class="plan-artists">
+        Artists: <input id="planArtists" value="" placeholder="Artist 1, Artist 2">
+      </div>
+    </div>
+
+    <div id="tracklist" class="tracklist"></div>
+
+    <!-- STEP 3: GENERATION PROGRESS -->
+    <div id="progressSection" class="progress-section">
+      <strong id="progressTitle">Generating...</strong>
+      <div class="progress-bar-bg">
+        <div id="progressBar" class="progress-bar-fill">0/0</div>
+      </div>
+      <div id="progressStatus" class="progress-status">Preparing...</div>
+      <div id="progressTracklist" class="progress-tracklist">
+        <strong>Tracklist:</strong>
+        <ol id="progressTracklistOl"></ol>
+        <a id="downloadLink" class="download-link" href="#" download style="display:none;">Download Full Mix</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- STICKY BOTTOM BAR -->
+  <div id="actionBar" class="action-bar" style="display:none;">
+    <div class="action-bar-info" id="actionBarInfo">0 tracks planned</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary" onclick="resetPlan()">Start Over</button>
+      <button id="generateBtn" class="btn btn-success" onclick="startGeneration()">Generate Playlist</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+  // --- STATE ---
+  let planData = null; // {name, description, artist_names, tracks}
+  let isGenerating = false;
+
+  // --- TOAST ---
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("visible"), 3000);
+  }
+
+  // --- STEP 1: GENERATE PLAN ---
+  async function generatePlan() {
+    const desc = document.getElementById("descInput").value.trim();
+    const count = parseInt(document.getElementById("countInput").value) || 8;
+    if (!desc) { showToast("Enter a style description first."); return; }
+
+    const btn = document.getElementById("planBtn");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Planning...';
+
+    try {
+      const resp = await fetch("/api/playlist/workshop/plan", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ description: desc, count: count })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showToast("Error: " + data.error);
+        return;
+      }
+      planData = data;
+      renderPlan();
+    } catch (e) {
+      showToast("Connection error.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Plan Tracklist";
+    }
+  }
+
+  // --- RENDER PLAN ---
+  function renderPlan() {
+    const header = document.getElementById("planHeader");
+    header.style.display = "block";
+    document.getElementById("planName").value = planData.name || "";
+    document.getElementById("planArtists").value = (planData.artist_names || []).join(", ");
+
+    const list = document.getElementById("tracklist");
+    list.style.display = "block";
+    list.innerHTML = "";
+
+    planData.tracks.forEach((track, idx) => {
+      list.appendChild(createTrackCard(track, idx));
+    });
+
+    document.getElementById("actionBar").style.display = "flex";
+    updateActionBar();
+  }
+
+  function createTrackCard(track, idx) {
+    const card = document.createElement("div");
+    card.className = "track-card";
+    card.id = `track-${idx}`;
+    card.innerHTML = `
+      <div class="track-num">Track ${idx + 1}</div>
+      <div class="track-main">
+        <div class="track-info-col">
+          <div class="track-title-row" id="t-title-${idx}">${esc(track.title)}</div>
+          <div class="track-artist" id="t-artist-${idx}">${esc(track.artist)}</div>
+          <div class="track-style" id="t-style-${idx}">${esc(track.style_hint)}</div>
+          <div class="track-dj" id="t-dj-${idx}">${track.dj_intro ? '"' + esc(track.dj_intro) + '"' : ''}</div>
+        </div>
+        <div class="track-actions">
+          <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Rework</button>
+          <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>
+        </div>
+      </div>
+      <div class="track-edit" id="edit-${idx}">
+        <div class="form-row">
+          <div class="form-group"><label>Title</label><input id="ei-title-${idx}" value="${esc(track.title)}"></div>
+          <div class="form-group"><label>Artist</label><input id="ei-artist-${idx}" value="${esc(track.artist)}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Style Hint</label><input id="ei-style-${idx}" value="${esc(track.style_hint)}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>DJ Intro</label><input id="ei-dj-${idx}" value="${esc(track.dj_intro || '')}"></div>
+        </div>
+        <div class="edit-actions">
+          <button class="btn btn-primary btn-sm" onclick="saveEdit(${idx})">Save</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Cancel</button>
+        </div>
+      </div>
+      <div class="rework-row" id="rework-${idx}">
+        <textarea id="rw-feedback-${idx}" rows="2" placeholder="Tell Amina what to change about this track..."></textarea>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary btn-sm" id="rw-btn-${idx}" onclick="reworkTrack(${idx})">Ask Amina</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Cancel</button>
+        </div>
+      </div>
+    `;
+    return card;
+  }
+
+  function esc(s) {
+    if (!s) return '';
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function updateActionBar() {
+    const info = document.getElementById("actionBarInfo");
+    const count = planData ? planData.tracks.length : 0;
+    info.textContent = `${count} track${count !== 1 ? 's' : ''} planned`;
+  }
+
+  // --- EDIT MODE ---
+  function toggleEdit(idx) {
+    const card = document.getElementById(`track-${idx}`);
+    const edit = document.getElementById(`edit-${idx}`);
+    const rework = document.getElementById(`rework-${idx}`);
+    rework.style.display = "none";
+    if (edit.style.display === "block") {
+      edit.style.display = "none";
+      card.classList.remove("editing");
+    } else {
+      edit.style.display = "block";
+      card.classList.add("editing");
+    }
+  }
+
+  function saveEdit(idx) {
+    const track = planData.tracks[idx];
+    track.title = document.getElementById(`ei-title-${idx}`).value.trim() || track.title;
+    track.artist = document.getElementById(`ei-artist-${idx}`).value.trim() || track.artist;
+    track.style_hint = document.getElementById(`ei-style-${idx}`).value.trim() || track.style_hint;
+    track.dj_intro = document.getElementById(`ei-dj-${idx}`).value.trim();
+
+    document.getElementById(`t-title-${idx}`).textContent = track.title;
+    document.getElementById(`t-artist-${idx}`).textContent = track.artist;
+    document.getElementById(`t-style-${idx}`).textContent = track.style_hint;
+    document.getElementById(`t-dj-${idx}`).textContent = track.dj_intro ? '"' + track.dj_intro + '"' : '';
+
+    toggleEdit(idx);
+    showToast("Track updated.");
+  }
+
+  // --- REMOVE TRACK ---
+  function removeTrack(idx) {
+    planData.tracks.splice(idx, 1);
+    renderPlan();
+    showToast("Track removed.");
+  }
+
+  // --- REWORK WITH AMINA ---
+  function toggleRework(idx) {
+    const card = document.getElementById(`track-${idx}`);
+    const rework = document.getElementById(`rework-${idx}`);
+    const edit = document.getElementById(`edit-${idx}`);
+    edit.style.display = "none";
+    card.classList.remove("editing");
+    if (rework.style.display === "block") {
+      rework.style.display = "none";
+    } else {
+      rework.style.display = "block";
+    }
+  }
+
+  async function reworkTrack(idx) {
+    const feedback = document.getElementById(`rw-feedback-${idx}`).value.trim();
+    if (!feedback) { showToast("Tell Amina what to change."); return; }
+
+    const btn = document.getElementById(`rw-btn-${idx}`);
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Thinking...';
+
+    try {
+      const resp = await fetch("/api/playlist/workshop/replan-track", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          track: planData.tracks[idx],
+          feedback: feedback,
+          playlist_context: planData.description || ""
+        })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showToast("Error: " + data.error);
+        return;
+      }
+      // Apply reworked track
+      planData.tracks[idx] = data.track;
+      renderPlan();
+      showToast("Track reworked by Amina.");
+    } catch (e) {
+      showToast("Connection error.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Ask Amina";
+    }
+  }
+
+  // --- RESET ---
+  function resetPlan() {
+    planData = null;
+    document.getElementById("planHeader").style.display = "none";
+    document.getElementById("tracklist").style.display = "none";
+    document.getElementById("tracklist").innerHTML = "";
+    document.getElementById("actionBar").style.display = "none";
+    document.getElementById("progressSection").style.display = "none";
+    document.getElementById("descInput").value = "";
+    document.getElementById("countInput").value = "8";
+    isGenerating = false;
+  }
+
+  // --- START GENERATION ---
+  async function startGeneration() {
+    if (!planData || !planData.tracks.length) {
+      showToast("No tracks to generate.");
+      return;
+    }
+
+    // Read edited name/artists from inputs
+    planData.name = document.getElementById("planName").value.trim() || planData.name;
+    const artistsStr = document.getElementById("planArtists").value.trim();
+    if (artistsStr) {
+      planData.artist_names = artistsStr.split(",").map(s => s.trim()).filter(Boolean);
+    }
+
+    const genBtn = document.getElementById("generateBtn");
+    genBtn.disabled = true;
+    genBtn.textContent = "Starting...";
+    isGenerating = true;
+
+    try {
+      const resp = await fetch("/api/playlist/workshop/generate", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          name: planData.name,
+          request: planData.description,
+          artist_names: planData.artist_names,
+          tracks: planData.tracks
+        })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showToast("Error: " + data.error);
+        genBtn.disabled = false;
+        genBtn.textContent = "Generate Playlist";
+        isGenerating = false;
+        return;
+      }
+
+      // Show progress section
+      document.getElementById("progressSection").style.display = "block";
+      document.getElementById("progressTitle").textContent = `Generating: ${data.name}`;
+      document.getElementById("progressBar").style.width = "0%";
+      document.getElementById("progressBar").textContent = `0/${data.track_count}`;
+      document.getElementById("progressStatus").textContent = "Starting generation...";
+
+      // Hide editable sections
+      document.getElementById("designSection").style.display = "none";
+      document.getElementById("planHeader").style.display = "none";
+      document.getElementById("tracklist").style.display = "none";
+      document.getElementById("actionBar").style.display = "none";
+
+      showToast("Generation started! Watch progress below.");
+    } catch (e) {
+      showToast("Connection error.");
+      genBtn.disabled = false;
+      genBtn.textContent = "Generate Playlist";
+      isGenerating = false;
+    }
+  }
+
+  // --- WEBSOCKET FOR PROGRESS ---
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+  ws.onmessage = (evt) => {
+    if (evt.data instanceof Blob) return;
+    try {
+      const data = JSON.parse(evt.data);
+      if (data.type !== "playlist_progress") return;
+      if (!isGenerating) return;
+
+      const bar = document.getElementById("progressBar");
+      const status = document.getElementById("progressStatus");
+
+      if (data.status === "generating") {
+        const pct = Math.round((data.current / data.total) * 100);
+        bar.style.width = pct + "%";
+        bar.textContent = `${data.current}/${data.total}`;
+        status.textContent = `Generating track ${data.current} of ${data.total}...`;
+      }
+
+      if (data.status === "complete") {
+        bar.style.width = "100%";
+        bar.textContent = `${data.track_count}/${data.total}`;
+        status.textContent = "Complete!";
+        isGenerating = false;
+
+        if (data.tracklist) {
+          const ol = document.getElementById("progressTracklistOl");
+          ol.innerHTML = "";
+          data.tracklist.forEach(t => {
+            const li = document.createElement("li");
+            li.textContent = t;
+            ol.appendChild(li);
+          });
+          document.getElementById("progressTracklist").style.display = "block";
+        }
+
+        if (data.download_url) {
+          const dl = document.getElementById("downloadLink");
+          dl.href = data.download_url;
+          dl.style.display = "inline-block";
+        }
+      }
+    } catch (e) {}
+  };
+</script>
+</body>
+</html>

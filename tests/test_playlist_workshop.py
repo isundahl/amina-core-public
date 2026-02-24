@@ -1,0 +1,186 @@
+# tests/test_playlist_workshop.py
+"""
+Tests for the Playlist Studio (v3 workshop) API endpoints.
+Uses FastAPI TestClient — no running server needed.
+"""
+import pytest
+import json
+import sys
+from unittest.mock import patch, MagicMock, AsyncMock
+
+# Mock modules that server.py imports transitively
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
+
+@pytest.fixture
+def workshop_client(tmp_path):
+    """Create a test client with mocked deps for workshop endpoints."""
+    import src.interface.server as server_mod
+    from src.interface.server import app
+
+    original_user = server_mod._current_user
+    original_deps = server_mod._deps
+
+    server_mod._current_user = "TestUser"
+
+    # Mock brain
+    mock_brain = MagicMock()
+    mock_brain.chat_text = AsyncMock(return_value="Test Playlist Name")
+
+    # Mock playlist manager
+    mock_playlist = MagicMock()
+    mock_playlist._plan_tracklist = AsyncMock(return_value=[
+        {"title": "Track One", "artist": "Artist A", "style_hint": "chill lo-fi", "dj_intro": "Let's start with a chill one."},
+        {"title": "Track Two", "artist": "Artist B", "style_hint": "upbeat pop", "dj_intro": "Here comes the energy."},
+    ])
+    mock_playlist.generate_playlist_from_plan = AsyncMock(return_value={"name": "Test", "track_count": 2})
+
+    mock_router = MagicMock()
+    mock_router.dispatch = AsyncMock()
+
+    server_mod._deps = {
+        "brain": mock_brain,
+        "playlist": mock_playlist,
+        "router": mock_router,
+        "composer": True,
+    }
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, server_mod._deps
+
+    server_mod._current_user = original_user
+    server_mod._deps = original_deps
+
+
+def test_workshop_plan_returns_tracklist(workshop_client):
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "chill lo-fi beats", "count": 2
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert "name" in data
+    assert "tracks" in data
+    assert len(data["tracks"]) == 2
+    assert data["tracks"][0]["title"] == "Track One"
+    assert data["tracks"][1]["artist"] == "Artist B"
+
+
+def test_workshop_plan_requires_login(workshop_client):
+    client, deps = workshop_client
+    import src.interface.server as server_mod
+    server_mod._current_user = None
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "test", "count": 5
+    })
+    assert res.status_code == 200
+    assert res.json()["error"] == "Not logged in"
+    server_mod._current_user = "TestUser"
+
+
+def test_workshop_plan_requires_description(workshop_client):
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "", "count": 5
+    })
+    assert res.status_code == 200
+    assert "error" in res.json()
+
+
+def test_workshop_plan_clamps_count(workshop_client):
+    client, deps = workshop_client
+    # Count should be clamped to 3-15
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "test beats", "count": 1
+    })
+    assert res.status_code == 200
+    # _plan_tracklist was called with clamped count
+    deps["playlist"]._plan_tracklist.assert_called_once()
+    call_args = deps["playlist"]._plan_tracklist.call_args
+    assert call_args[0][1] == 3  # count clamped from 1 to 3
+
+
+def test_workshop_replan_track(workshop_client):
+    client, deps = workshop_client
+    deps["brain"].chat_text = AsyncMock(
+        return_value="New Artist | New Title | dark synthwave, heavy bass | Buckle up for this one."
+    )
+    res = client.post("/api/playlist/workshop/replan-track", json={
+        "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": ""},
+        "feedback": "Make it darker and heavier",
+        "playlist_context": "synthwave playlist"
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert "track" in data
+    assert data["track"]["title"] == "New Title"
+    assert data["track"]["artist"] == "New Artist"
+    assert "dark synthwave" in data["track"]["style_hint"]
+
+
+def test_workshop_replan_requires_login(workshop_client):
+    client, deps = workshop_client
+    import src.interface.server as server_mod
+    server_mod._current_user = None
+    res = client.post("/api/playlist/workshop/replan-track", json={
+        "track": {}, "feedback": "test"
+    })
+    assert res.json()["error"] == "Not logged in"
+    server_mod._current_user = "TestUser"
+
+
+def test_workshop_generate_starts_task(workshop_client):
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Test Playlist",
+        "request": "chill vibes",
+        "artist_names": ["Artist A"],
+        "tracks": [
+            {"title": "Song 1", "artist": "Artist A", "style_hint": "chill", "dj_intro": "Here we go."},
+        ]
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "generating"
+    assert data["name"] == "Test Playlist"
+    assert data["track_count"] == 1
+
+
+def test_workshop_generate_requires_composer(workshop_client):
+    client, deps = workshop_client
+    import src.interface.server as server_mod
+    del server_mod._deps["composer"]
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Test", "request": "test", "artist_names": ["A"],
+        "tracks": [{"title": "T", "artist": "A", "style_hint": "s", "dj_intro": ""}]
+    })
+    assert "error" in res.json()
+    assert "offline" in res.json()["error"].lower() or "composer" in res.json()["error"].lower()
+    server_mod._deps["composer"] = True
+
+
+def test_workshop_generate_requires_tracks(workshop_client):
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Test", "request": "test", "artist_names": ["A"],
+        "tracks": []
+    })
+    assert "error" in res.json()
+
+
+def test_workshop_page_served(workshop_client):
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert res.status_code == 200
+    assert "Playlist Studio" in res.text
+
+
+def test_generate_playlist_from_plan_exists():
+    """Verify the generate_playlist_from_plan method exists on PlaylistManager."""
+    from src.tools.playlist_manager import PlaylistManager
+    assert hasattr(PlaylistManager, "generate_playlist_from_plan")
+    import inspect
+    assert inspect.iscoroutinefunction(PlaylistManager.generate_playlist_from_plan)

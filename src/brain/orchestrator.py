@@ -53,14 +53,15 @@ TOOL_REGISTRY = {
     },
 "composer": {
         "check": "composer",
-        "prompt": """- "composer": GENERATE NEW AUDIO/SONGS.
+        "prompt": """- "composer": Generate a SINGLE new song. NEVER use for multiple songs or albums.
+   If the user asks for more than one song, an album, or a playlist, use "playlist" with action "generate" instead.
    args: "prompt" (style description), "use_menu" (boolean).
    RULE: Set "use_menu": true if the user references a specific Artist, Song, or "Like [Song]".
    RULE: Set "use_menu": false for generic requests like "make a beat"."""
     },
     "playlist": {
         "check": "playlist",
-        "prompt": """- "playlist": Create, list, play, delete, or GENERATE playlists.
+        "prompt": """- "playlist": Create, list, play, delete, or GENERATE playlists. Use this for ANY multi-song request.
    args: "action" (create/list/play/delete/generate), "name" (playlist name), "description" (style/mood), "count" (number of songs, 5-15, default 5).
    IMPORTANT — choosing the right action:
    - "create": Search the user's EXISTING music library and build a playlist from songs already downloaded. Use when the user wants songs from their collection.
@@ -207,7 +208,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     # If we have a tool_hint, constrain the orchestrator to that tool or "none"
     hint_instruction = ""
     if tool_hint:
-        hint_instruction = f"\nIMPORTANT: The chat AI determined the tool is '{tool_hint}'. You MUST use '{tool_hint}' as the tool. Only output \"none\" if the user's message truly has nothing to do with {tool_hint}. Do NOT substitute a different tool."
+        hint_instruction = f"\nIMPORTANT: You MUST use '{tool_hint}' as the tool. Do NOT substitute a different tool. Only output \"none\" if the user's message truly has nothing to do with {tool_hint}."
 
     planner_messages = [
         {"role": "system", "content": dynamic_system_prompt + hint_instruction},

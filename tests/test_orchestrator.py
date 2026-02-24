@@ -119,6 +119,15 @@ class TestBuildDynamicPrompt:
         # The prompt should mention "compose" or "new" to guide LLM
         assert "new" in prompt.lower() or "compose" in prompt.lower()
 
+    def test_composer_prompt_says_single_song_only(self):
+        """Composer tool prompt should explicitly say it's for single songs, not playlists."""
+        deps = {"composer": True}
+        prompt = build_dynamic_prompt(deps)
+        # Should mention "single" to distinguish from playlist
+        assert "single" in prompt.lower()
+        # Should redirect multi-song requests to playlist
+        assert "playlist" in prompt.lower()
+
 
 class TestChatSystemPrompt:
     def test_chat_prompt_mentions_playlist_modes(self):

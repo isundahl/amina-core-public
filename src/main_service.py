@@ -625,8 +625,9 @@ async def run_amina():
     deps['service_manager'] = service_mgr
 
     # 4. Link web server hooks
-    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user, set_service_state_hook
+    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user, set_service_state_hook, set_deps
     set_input_queue(INPUT_QUEUE)
+    set_deps(deps)
 
     async def bridge_web_audio(filename):
         text = await asyncio.to_thread(deps['mic'].transcribe_file, filename)

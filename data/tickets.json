@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-22 (third): Added 4 new tests — no-tag examples in chat prompt (1), orchestrator hint strength (1), 3-field tracklist format (1), custom DJ intro text (1). Total: 203 passing (up from 199). Previous: 4 chat/tag tests, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-24: Added 12 new tests — 11 playlist workshop (plan API, replan, generate, auth, page serve, method existence) + 1 orchestrator (composer single-song prompt). Total: 215 passing (up from 203). Previous: 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-22T18:00:00"
+    "updated": "2026-02-24T12:00:00"
   },
   {
     "id": "sys00002",
@@ -184,5 +184,18 @@
     "user_note": "",
     "created": "2026-02-20T18:15:27.207559",
     "updated": "2026-02-21T12:00:00.000000"
+  },
+  {
+    "id": "2589f552",
+    "title": "Generate playlist V3",
+    "description": "I copied this comment from our NOTES.md, my suggestion and your response:\n\nI think when making a 10 song playlist, there probably should be a back and forth after we get to the playlist mode. The chat and the tool just get us to tool mode with arguments (or the buttons on the webui). Then the chat proposes a plan for the number of songs, style of each, and name, and we can worshop it until I say go. So it would present plans of the little style pushes and names + artists of each song. Whatever it's going to hand off to the loop.\n\nNOTE: This is a great idea for playlist v3 — an interactive \"workshop\" mode where Amina presents the planned tracklist and you iterate on it before generation starts. This would need: (1) a new WebSocket-based conversation flow within the playlist tool, (2) web UI elements to display and edit the proposed tracklist, (3) a \"Go\" button to trigger generation. Leaving this as a future ticket.\n\nThat's good, but if we make it interactive. I think we should be able to enter that generate playlist mode with a web ui button (or manually through the normal path). And then the gets you to the designer playlist v3 \"menu\". Where you can see the interactive playlist including the style, lyric, and title suggestions for each song. Then you can edit the total songs or style, lyric, title suggestion manually or pick a song you want to rework with Amina. You select it and ask her to edit it. Once the structure is finalized, it is inputted to our loop and a new ui appears showing the progress and maybe updating the title with the lyrics the LLM suggested inside the loop as the progress continues.",
+    "priority": "high",
+    "status": "in-progress",
+    "author": "Anonymous",
+    "recurring": false,
+    "claude_note": "2026-02-24 (v3 Phase 1): Implemented Playlist Studio — interactive workshop for playlist creation. (1) New page at /playlist-studio (playlist_workshop.html) — full design UI matching Amina's dark theme. User enters style description + track count, clicks 'Plan Tracklist' to get an LLM-generated plan. (2) Editable tracklist cards: each track shows title, artist, style hint, and DJ intro. User can Edit (manual fields), Rework (ask Amina to revise), or Remove tracks. Playlist name and artists also editable. (3) 'Generate Playlist' button starts the generation loop with the user-edited plan, shows real-time progress bar via WebSocket. (4) Backend: 3 new API endpoints in server.py — POST /api/playlist/workshop/plan (generates plan), POST /api/playlist/workshop/replan-track (Amina reworks one track), POST /api/playlist/workshop/generate (starts generation from plan). (5) New generate_playlist_from_plan() in playlist_manager.py — accepts pre-edited plan, skips all LLM planning. (6) set_deps() hook wires deps to server.py for workshop endpoints. (7) Nav link + 'Playlist Studio' in Mission Control header. (8) 11 new tests + 1 orchestrator test = 215 total. REMAINING for v3.1: (a) lyrics field per track (currently style_hint only), (b) progress UI showing lyrics as they generate in the loop, (c) ability to add new tracks to existing plan, (d) save/load plans to resume later.",
+    "user_note": "",
+    "created": "2026-02-22T20:30:10.136559",
+    "updated": "2026-02-24T12:00:00.000000"
   }
 ]

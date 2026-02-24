@@ -64,6 +64,7 @@ _transcriber_func = None
 _memory_manager = None
 _current_user = None
 _service_state = "background"
+_deps = None
 
 def _write_bytes(path: str, data: bytes):
     with open(path, "wb") as f:
@@ -88,6 +89,10 @@ def set_current_user(user: str | None):
 def set_service_state_hook(state: str):
     global _service_state
     _service_state = state
+
+def set_deps(deps: dict):
+    global _deps
+    _deps = deps
 
 # --- STATIC FILES SETUP ---
 base_path = Path(__file__).parent
@@ -586,6 +591,159 @@ def api_reset_personality(user: str):
     if path.exists():
         path.unlink()
     return {"ok": True, "user": user, "personality": DEFAULT_PERSONALITY}
+
+
+# --- PLAYLIST WORKSHOP (v3) ---
+@app.get("/playlist-studio")
+async def playlist_studio_page():
+    """Serve the Playlist Studio workshop page."""
+    html = static_path / "playlist_workshop.html"
+    if html.exists():
+        return HTMLResponse(html.read_text(encoding="utf-8"))
+    return HTMLResponse("<h1>Playlist Studio not found</h1>", status_code=404)
+
+@app.post("/api/playlist/workshop/plan")
+async def api_workshop_plan(request: Request):
+    """Generate a tracklist plan for the workshop UI.
+
+    Body: {"description": "...", "count": 8}
+    Returns: {"name": "...", "artist_names": [...], "tracks": [{title, artist, style_hint, dj_intro}, ...]}
+    """
+    if not _current_user:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    playlist_mgr = _deps.get('playlist')
+    if not brain or not playlist_mgr:
+        return {"error": "Brain or playlist service not available"}
+
+    data = await request.json()
+    description = data.get("description", "").strip()
+    count = data.get("count", 8)
+    try:
+        count = max(3, min(int(count), 15))
+    except (ValueError, TypeError):
+        count = 8
+
+    if not description:
+        return {"error": "A style description is required"}
+
+    # Generate playlist name
+    name_prompt = [{"role": "system",
+                    "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{description}'. Output ONLY the name, nothing else."}]
+    try:
+        name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
+    except Exception:
+        name = description[:30].title()
+
+    # Generate artist names
+    artist_prompt = [{"role": "system",
+                      "content": f"Create 1-3 fictional artist/band names that fit this music style: '{description}'. Output ONLY the names, comma-separated. Nothing else."}]
+    try:
+        artist_raw = (await brain.chat_text(artist_prompt)).strip().strip('"\'')
+        artist_names = [a.strip() for a in artist_raw.split(",") if a.strip()][:3]
+    except Exception:
+        artist_names = ["Amina"]
+
+    # Generate tracklist plan
+    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names)
+
+    return {
+        "name": name,
+        "description": description,
+        "artist_names": artist_names,
+        "tracks": tracks
+    }
+
+@app.post("/api/playlist/workshop/replan-track")
+async def api_workshop_replan_track(request: Request):
+    """Ask Amina to rework a single track's metadata.
+
+    Body: {"track": {title, artist, style_hint, dj_intro}, "feedback": "...", "playlist_context": "..."}
+    Returns: {"track": {title, artist, style_hint, dj_intro}}
+    """
+    if not _current_user:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    track = data.get("track", {})
+    feedback = data.get("feedback", "").strip()
+    context = data.get("playlist_context", "")
+
+    prompt = [{"role": "system", "content": f"""You are a music producer. Rework this track based on the user's feedback.
+
+Current track:
+- Title: {track.get('title', '')}
+- Artist: {track.get('artist', '')}
+- Style: {track.get('style_hint', '')}
+- DJ Intro: {track.get('dj_intro', '')}
+
+Playlist context: {context}
+User feedback: {feedback}
+
+Output EXACTLY one line in this format:
+ARTIST | TITLE | STYLE_HINT | DJ_INTRO
+
+Keep the format strict — pipe-separated, one line only."""}]
+
+    try:
+        raw = await brain.chat_text(prompt)
+        line = raw.strip().splitlines()[0].strip()
+        parts = [p.strip() for p in line.split('|')]
+        if len(parts) >= 4:
+            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": parts[3]}}
+        elif len(parts) >= 3:
+            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": ""}}
+        else:
+            return {"error": "Could not parse Amina's response", "raw": raw}
+    except Exception as e:
+        return {"error": str(e)}
+
+@app.post("/api/playlist/workshop/generate")
+async def api_workshop_generate(request: Request):
+    """Start playlist generation from a finalized workshop plan.
+
+    Body: {"name": "...", "request": "...", "artist_names": [...], "tracks": [...]}
+    Returns: {"status": "generating", "name": "..."}
+    """
+    if not _current_user:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    if not _deps.get('composer'):
+        return {"error": "Composer service is offline. Launch it first."}
+
+    playlist_mgr = _deps.get('playlist')
+    brain = _deps.get('brain')
+    router = _deps.get('router')
+    if not playlist_mgr or not brain or not router:
+        return {"error": "Required services not available"}
+
+    data = await request.json()
+    plan = {
+        "name": data.get("name", "Workshop Playlist"),
+        "request": data.get("request", ""),
+        "artist_names": data.get("artist_names", ["Amina"]),
+        "tracks": data.get("tracks", [])
+    }
+
+    if not plan["tracks"]:
+        return {"error": "No tracks in plan"}
+
+    import src.tools.playlist_manager as pm
+    task = asyncio.create_task(
+        playlist_mgr.generate_playlist_from_plan(plan, brain, router, _deps, "text")
+    )
+    pm.PlaylistManager._background_tasks.add(task)
+    task.add_done_callback(pm.PlaylistManager._background_tasks.discard)
+
+    return {"status": "generating", "name": plan["name"], "track_count": len(plan["tracks"])}
 
 
 @app.get("/api/images/{filename}")

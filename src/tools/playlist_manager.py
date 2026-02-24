@@ -556,6 +556,154 @@ Output ONLY the lines, nothing else."""}]
             "concat_path": concat_path if concat_ok else None
         }
 
+    async def generate_playlist_from_plan(self, plan, brain, router, deps, source):
+        """Generate a playlist from an already-edited track plan (v3 workshop).
+
+        This is the workshop flow: the user has already seen and edited the
+        tracklist via the web UI. We skip the LLM planning phase entirely.
+
+        Args:
+            plan: dict with 'name', 'request', 'artist_names', 'tracks'
+                  where tracks is a list of {title, artist, style_hint, dj_intro}
+            brain: LLM client
+            router: Output router
+            deps: Dependency dict
+            source: 'text' (workshop is always web-initiated)
+        """
+        import src.tools.comfyui.comfy_manager as comfy_manager
+        from src.interface.server import broadcast_event
+
+        if not deps.get('composer'):
+            return "The composer service is offline. Say 'Launch Composer' first."
+
+        name = plan.get('name', 'Workshop Playlist')
+        request = plan.get('request', '')
+        artist_names = plan.get('artist_names', ['Amina'])
+        track_plan = plan.get('tracks', [])
+        count = len(track_plan)
+
+        if count < 1:
+            return "No tracks in the plan."
+
+        safe_name = re.sub(r'[<>:"/\\|?*]', '', name).strip() or "Workshop Playlist"
+        playlist_dir = os.path.join(self.playlists_dir, safe_name)
+        os.makedirs(playlist_dir, exist_ok=True)
+
+        await router.dispatch(
+            f"Starting playlist generation: '{safe_name}' — {count} tracks.",
+            mode=source
+        )
+        await broadcast_event({
+            "type": "playlist_progress",
+            "playlist": safe_name,
+            "current": 0,
+            "total": count,
+            "status": "starting"
+        })
+
+        generated = []
+        for i in range(1, count + 1):
+            plan_track = track_plan[i - 1]
+            track_context = (
+                f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
+                f"ORIGINAL USER REQUEST: {request}\n"
+                f"THIS TRACK must be titled '{plan_track['title']}' by '{plan_track['artist']}'.\n"
+                f"Style direction for this track: {plan_track.get('style_hint', request)}\n"
+                f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
+                f"Do not drift — every verse should relate to '{request}'.\n"
+                f"Make this track distinct from the others in the playlist while keeping the theme."
+            )
+
+            logger.info(f"🎶 [Workshop] Generating track {i}/{count}: {plan_track['artist']} - {plan_track['title']}...")
+            await broadcast_event({
+                "type": "playlist_progress",
+                "playlist": safe_name,
+                "current": i,
+                "total": count,
+                "status": "generating"
+            })
+
+            result = await comfy_manager.generate_single_track(
+                style_context=track_context,
+                track_number=i,
+                total_tracks=count,
+                artist_names=artist_names,
+                deps=deps,
+                planned_title=plan_track['title'],
+                planned_artist=plan_track['artist']
+            )
+
+            if result and result.get("path"):
+                src_path = result["path"]
+                fname = os.path.basename(src_path)
+                dst_path = self._deduplicated_path(playlist_dir, fname)
+                try:
+                    shutil.move(src_path, dst_path)
+                    result["path"] = dst_path
+                    result["dj_intro"] = plan_track.get("dj_intro", "")
+                    generated.append(result)
+                    logger.info(f"🎶 [Workshop] Track {i}/{count} done: {os.path.basename(dst_path)}")
+                except Exception as e:
+                    logger.error(f"Failed to move track {i}: {e}")
+            else:
+                logger.warning(f"Track {i}/{count} failed to generate, skipping.")
+
+            if i % 3 == 0 and i < count:
+                await router.dispatch(f"Progress: {i}/{count} tracks complete.", mode=source)
+
+        if not generated:
+            await router.dispatch("Playlist generation failed — no tracks were created.", mode=source)
+            return "Failed to generate any tracks."
+
+        # DJ intros + concatenation
+        mix_parts = []
+        for idx, track in enumerate(generated):
+            intro_path = await self._generate_dj_intro(
+                track.get("title", ""), track.get("artist", ""),
+                playlist_dir, idx + 1, deps, is_first=(idx == 0),
+                intro_text=track.get("dj_intro", "")
+            )
+            if intro_path:
+                mix_parts.append(intro_path)
+            mix_parts.append(track["path"])
+
+        concat_filename = f"{safe_name} (Full Mix).mp3"
+        concat_path = os.path.join(playlist_dir, concat_filename)
+        concat_ok = self._concatenate_tracks(mix_parts, concat_path)
+
+        for f in os.listdir(playlist_dir):
+            if f.startswith("_intro_") and f.endswith(".mp3"):
+                try:
+                    os.remove(os.path.join(playlist_dir, f))
+                except Exception:
+                    pass
+
+        tracklist = [f"{t['artist']} - {t['title']}" for t in generated]
+
+        await broadcast_event({
+            "type": "playlist_progress",
+            "playlist": safe_name,
+            "current": count,
+            "total": count,
+            "status": "complete",
+            "track_count": len(generated),
+            "tracklist": tracklist,
+            "download_url": f"/api/playlist_download/{safe_name}/{concat_filename}" if concat_ok else None
+        })
+
+        summary = f"Playlist '{safe_name}' complete! {len(generated)}/{count} tracks generated."
+        if concat_ok:
+            summary += f" Full mix available for download."
+        await router.dispatch(summary, mode=source)
+
+        return {
+            "name": safe_name,
+            "path": playlist_dir,
+            "track_count": len(generated),
+            "tracklist": tracklist,
+            "concat_path": concat_path if concat_ok else None
+        }
+
     async def process_request(self, args, brain, router, source, music_player, deps=None):
         """Main entry point from the orchestrator.
 
