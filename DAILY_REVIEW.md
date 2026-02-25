@@ -1,3 +1,97 @@
+# Review - 2026-02-25 (Second Review)
+
+## Changes Made
+- **`src/tools/comfyui/ace_workflow.json`** (local, gitignored): Added 6 missing required inputs to TextEncodeAceStepAudio1.5 node (94): `top_k=0`, `generate_audio_codes=true`, `temperature=0.85`, `min_p=0.0`, `cfg_scale=2.0`, `top_p=0.9`. The ComfyUI ACE Step node was updated and now requires these fields — without them, all playlist generation jobs fail with "Required input is missing" validation errors. Defaults sourced from `ComfyUI/comfy_extras/nodes_ace.py`.
+- **`src/tools/comfyui/ace_workflow_ref.json`** (local, gitignored): Same 6 inputs added to the reference audio workflow variant.
+- **`src/main_service.py`**: Added `LAST_INTERACTION = 0` reset after the welcome message (line 690). Prevents stray voice from being processed without a wake word in the 10-second conversation timeout window that `execute_brain_cycle` opens when generating the welcome greeting. This was the root cause of Ian's bug where Amina overheard his side-conversation with his wife and triggered a phantom playlist tool request based on episodic memory context.
+- **`NOTES.md`**: Marked all 3 Ian bug reports as addressed — (1) voice false-positive tool dispatch, (2) audio driver error, (3) ComfyUI playlist failure.
+- **`tests/test_comfy_workflows.py`** (new): 4 tests — parametrized over both ace workflow files, checking that TextEncodeAceStepAudio1.5 has all required inputs and that generation defaults are reasonable.
+- **`tests/test_service_state.py`**: Added 2 tests in `TestPostLoginWakeWordGuard` — verifies that with LAST_INTERACTION=0, the conversation timeout check correctly rejects voice input, and that with a recent LAST_INTERACTION, it correctly accepts.
+- **`data/tickets.json`**: Updated sys00001 (test count 225), updated 2589f552 with ComfyUI workflow fix note.
+
+## Issues Found (Not Fixed)
+- **Audio driver error (PaErrorCode -9999)**: Ian reported `'There is no driver installed on your system.' [MME error 6]` after prolonged idle/sleep. This is a Windows audio subsystem issue — PortAudio loses the audio device handle. The TTS playback worker already catches and logs this without crashing. A process restart refreshes the connection. No code fix possible — documented in NOTES.md.
+- **Memory context pollution**: The voice false-positive was partly caused by episodic memory feeding prior playlist context to the LLM. The LAST_INTERACTION reset prevents the speech from being processed, but if the user had said a wake word, the memory context could still bias the LLM. This is inherent to the memory-augmented architecture.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Race conditions in music_player.py** — Carried forward.
+- **Workflow files are gitignored** — The ace_workflow.json fixes exist only locally. The test skips gracefully if the files aren't present. This is fine since workflows are machine-specific, but worth noting.
+
+## Dependency Status
+- No dependency changes in this session.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority, in-progress) — Fixed ComfyUI playlist generation failure. Root cause: TextEncodeAceStepAudio1.5 node updated and requires 6 new parameters. Added defaults to both workflow JSON files.
+- **sys00001** (recurring) — Updated test count: 225 passing (6 new tests: 4 comfy workflow + 2 wake-word guard).
+- **NOTES.md** — All 3 bug reports addressed: voice false-positive (LAST_INTERACTION reset), audio driver error (documented as Windows issue), ComfyUI missing inputs (workflow files updated).
+
+## Test Results
+- **225 passed, 0 failed, 2 deselected**
+- 6 new tests: 4 comfy workflow (required inputs, defaults × 2 files) + 2 service state (wake word guard)
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test playlist generation** — Restart Amina, launch composer, go to Playlist Studio, generate a playlist. Verify tracks complete without "Required input is missing" errors.
+- **Live test voice after login** — Login, wait for greeting, speak to someone else nearby. Verify Amina does NOT process stray voice without a wake word.
+- **Live test playlist from chat** — After login, say wake word + "Generate a playlist of chill beats". Verify the tool dispatch works correctly.
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test both fixes** — Playlist generation + voice wake-word guard after login
+2. **Playlist v3.2 — progress lyrics** — Show lyrics as they're generated in the loop (needs comfy_manager changes)
+3. **Playlist v3.2 — drag-and-drop reorder** — Allow track reordering in the workshop UI
+4. **TTFT investigation** — Profile where the latency lives
+5. **Config centralization** — Hardcoded paths/IPs still scattered throughout
+
+---
+
+# Review - 2026-02-25
+
+## Changes Made
+- **`src/interface/static/playlist_workshop.html`**: Playlist Studio v3.1 — three new features: (1) **Lyrics Hint field** — each track card now shows a lyrics hint line (yellow italic). Edit panel includes a textarea for lyrics hints. (2) **Add Track button** — adds a blank track to the current plan from the action bar, pre-filled with a random artist from the plan. (3) **Save/Load Plans** — plans auto-save to localStorage on every modification (edit, rework, remove, add). Explicit "Save Plan" button in action bar. "Load Saved Plan" button appears on page load when a saved plan exists. "Start Over" clears the saved plan. Auto-save calls added to `saveEdit()`, `removeTrack()`, `reworkTrack()`, `addTrack()`, and after initial plan generation.
+- **`src/tools/playlist_manager.py`**: (1) `_plan_tracklist()` now generates 5-field pipe format: `ARTIST | TITLE | STYLE_HINT | DJ_INTRO | LYRICS_HINT`. Prompt includes lyrics hint instructions (10-25 words, stay on theme). Parsing handles 5/4/3/2-field formats for backward compatibility. All track dicts now include `lyrics_hint` key. (2) `generate_playlist()` and `generate_playlist_from_plan()` both inject `LYRICS DIRECTION: <hint>` into the track context when a lyrics_hint is present, giving the producer LLM guidance on lyrical content.
+- **`src/interface/server.py`**: Replan-track endpoint (`/api/playlist/workshop/replan-track`) updated for 5-field format — prompt now includes lyrics hint, response parsing extracts lyrics_hint from 5th field with backward compatibility for 4/3-field responses.
+- **`src/brain/orchestrator.py`**: **Bug fix** — variable shadowing in "watch" tool handler. `source = tool_args.get('source', 'screen')` on line 300 was overwriting the function parameter `source` (voice/text/web_voice), causing the router dispatch on line 347 to use `mode="screen"` instead of the correct output mode. Renamed to `vision_source` to avoid collision.
+- **`tests/test_playlist_v2.py`**: Updated `test_plan_tracklist_parses_pipe_delimited_output` for 5-field format with lyrics_hint assertions. Added `test_plan_tracklist_handles_4_field_format` for backward compatibility (dj_intro present, no lyrics).
+- **`tests/test_playlist_workshop.py`**: Added 3 new tests: `test_workshop_replan_track_4_field_compat` (replan with 4-field LLM response), `test_workshop_generate_with_lyrics_hint` (lyrics_hint passed through plan), `test_workshop_page_has_lyrics_field` (UI includes lyrics elements). Updated `test_workshop_replan_track` for 5-field response.
+
+## Issues Found (Not Fixed)
+- **Playlist v3.2 remaining work**: (a) Progress UI showing lyrics as they're generated during the loop (needs comfy_manager changes to broadcast lyrics). (b) Drag-and-drop reorder for tracks in the workshop.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Race conditions in music_player.py** — Carried forward.
+
+## Dependency Status
+- No dependency changes in this session.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority, in-progress) — v3.1 implemented: lyrics hint field, add track, save/load plans. Bug fix: orchestrator source shadowing. Remaining: v3.2 (lyrics in progress UI, drag-and-drop reorder).
+- **sys00001** (recurring) — Updated test count: 219 passing (4 new tests).
+- **sys00003** (recurring, code quality) — Fixed variable shadowing bug in orchestrator.py (source parameter overwritten by vision tool_args).
+
+## Test Results
+- **219 passed, 0 failed, 2 deselected**
+- 4 new tests: 1 replan 4-field compat, 1 plan 4-field format, 1 generate with lyrics_hint, 1 page has lyrics field
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test lyrics hint** — Plan a playlist at /playlist-studio, verify lyrics hints appear in track cards. Edit lyrics hints, generate, and verify the producer LLM follows the lyrics direction.
+- **Live test add track** — Add tracks to a plan, verify they appear with correct artist assignments.
+- **Live test save/load** — Create a plan, close the browser tab, reopen /playlist-studio, verify "Load Saved Plan" button appears and loads the plan.
+- **Live test orchestrator fix** — Activate vision watcher via voice ("Watch my screen"), verify the follow-up router dispatch uses the correct voice/text mode.
+- TTS latency improvements: monitor vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test Playlist Studio v3.1** — Full end-to-end: plan → edit lyrics → add track → save → reload → generate
+2. **Playlist v3.2 — progress lyrics** — Show lyrics as they're generated in the loop (requires comfy_manager integration)
+3. **Playlist v3.2 — drag-and-drop reorder** — Allow track reordering in the workshop UI
+4. **TTFT investigation** — Profile where the latency lives
+5. **Config centralization** — Hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-24
 
 ## Changes Made

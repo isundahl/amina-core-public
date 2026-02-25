@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-24: Added 12 new tests — 11 playlist workshop (plan API, replan, generate, auth, page serve, method existence) + 1 orchestrator (composer single-song prompt). Total: 215 passing (up from 203). Previous: 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-25 (second): Added 6 new tests — 4 comfy workflow (required inputs, defaults), 2 wake-word guard (LAST_INTERACTION reset). Total: 225 passing (up from 219). Previous: 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-24T12:00:00"
+    "updated": "2026-02-25T12:00:00"
   },
   {
     "id": "sys00002",
@@ -193,9 +193,9 @@
     "status": "in-progress",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-24 (v3 Phase 1): Implemented Playlist Studio — interactive workshop for playlist creation. (1) New page at /playlist-studio (playlist_workshop.html) — full design UI matching Amina's dark theme. User enters style description + track count, clicks 'Plan Tracklist' to get an LLM-generated plan. (2) Editable tracklist cards: each track shows title, artist, style hint, and DJ intro. User can Edit (manual fields), Rework (ask Amina to revise), or Remove tracks. Playlist name and artists also editable. (3) 'Generate Playlist' button starts the generation loop with the user-edited plan, shows real-time progress bar via WebSocket. (4) Backend: 3 new API endpoints in server.py — POST /api/playlist/workshop/plan (generates plan), POST /api/playlist/workshop/replan-track (Amina reworks one track), POST /api/playlist/workshop/generate (starts generation from plan). (5) New generate_playlist_from_plan() in playlist_manager.py — accepts pre-edited plan, skips all LLM planning. (6) set_deps() hook wires deps to server.py for workshop endpoints. (7) Nav link + 'Playlist Studio' in Mission Control header. (8) 11 new tests + 1 orchestrator test = 215 total. REMAINING for v3.1: (a) lyrics field per track (currently style_hint only), (b) progress UI showing lyrics as they generate in the loop, (c) ability to add new tracks to existing plan, (d) save/load plans to resume later.",
+    "claude_note": "2026-02-25 (v3.1 + ComfyUI fix): v3.1 features as before. NEW: Fixed ComfyUI playlist generation failure — TextEncodeAceStepAudio1.5 node updated and now requires 6 new parameters (top_k, generate_audio_codes, temperature, min_p, cfg_scale, top_p). Updated ace_workflow.json and ace_workflow_ref.json with defaults from nodes_ace.py. This was the root cause of Ian's '5 songs all failed' bug in NOTES.md. REMAINING for v3.2: (a) progress UI showing lyrics as they generate, (b) reorder tracks via drag-and-drop.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
-    "updated": "2026-02-24T12:00:00.000000"
+    "updated": "2026-02-25T12:00:00.000000"
   }
 ]

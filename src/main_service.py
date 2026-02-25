@@ -687,6 +687,8 @@ async def run_amina():
             # Welcome message
             welcome_prompt = get_welcome_message(authenticated_user)
             await execute_brain_cycle(welcome_prompt, source=source)
+            # Reset conversation timer so stray voice after login requires a wake word
+            LAST_INTERACTION = 0
             logger.info("🟢 Main Loop Active (Voice + Text)")
             continue
 

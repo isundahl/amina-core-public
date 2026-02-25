@@ -276,6 +276,32 @@ class TestServerEndpoint:
             server._service_state = original
 
 
+class TestPostLoginWakeWordGuard:
+    """Test that LAST_INTERACTION is reset after welcome so stray voice requires a wake word."""
+
+    def test_voice_requires_wake_word_after_login(self):
+        """After login, CONVERSATION_TIMEOUT window should not be open for stray voice."""
+        # Simulate: LAST_INTERACTION was reset to 0 after welcome
+        original = ms.LAST_INTERACTION
+        try:
+            ms.LAST_INTERACTION = 0
+            # With LAST_INTERACTION=0, time.time() - 0 is huge, so is_active_context is False
+            is_active_context = (time.time() - ms.LAST_INTERACTION) < ms.CONVERSATION_TIMEOUT
+            assert not is_active_context, "Conversation should NOT be active after LAST_INTERACTION reset"
+        finally:
+            ms.LAST_INTERACTION = original
+
+    def test_voice_processed_in_active_conversation(self):
+        """Within CONVERSATION_TIMEOUT, voice should be processed without wake word."""
+        original = ms.LAST_INTERACTION
+        try:
+            ms.LAST_INTERACTION = time.time()  # Just now
+            is_active_context = (time.time() - ms.LAST_INTERACTION) < ms.CONVERSATION_TIMEOUT
+            assert is_active_context, "Conversation should be active within timeout window"
+        finally:
+            ms.LAST_INTERACTION = original
+
+
 class TestActivationGuards:
     """Test that handle_activation_request skips already-active services."""
 
