@@ -297,9 +297,9 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             action = tool_args.get('action', 'start')
             if action == 'start':
                 mode = tool_args.get('mode', 'passive')
-                source = tool_args.get('source', 'screen')
-                await watcher.start(deps, mode=mode, source=source)
-                tool_result = f"Vision watcher started in {mode} mode, watching {source}."
+                vision_source = tool_args.get('source', 'screen')
+                await watcher.start(deps, mode=mode, source=vision_source)
+                tool_result = f"Vision watcher started in {mode} mode, watching {vision_source}."
             elif action == 'stop':
                 await watcher.stop()
                 tool_result = "Vision watcher stopped."

@@ -246,7 +246,7 @@ INSTRUCTIONS:
 Style/vibe: {request}
 Available artists: {artist_pool}
 
-Create a tracklist with UNIQUE titles, artist assignments, brief style/mood hints, and a short DJ intro for each track.
+Create a tracklist with UNIQUE titles, artist assignments, brief style/mood hints, a short DJ intro, and a lyrics hint for each track.
 Every title MUST be different. Vary the energy, tempo, and sub-genre across tracks.
 
 The DJ intro is a short spoken line (6-14 words) with personality and flair. It can mention the song name or artist, or just set the vibe. Be creative — avoid generic phrases like "up next" or "here comes". Examples of good intros:
@@ -255,13 +255,15 @@ The DJ intro is a short spoken line (6-14 words) with personality and flair. It 
 - "Time to slow it down and feel the frequencies."
 - "You asked for heat? Chrome Horizon delivers."
 
+The lyrics hint is a brief description of what the song's lyrics should be about (10-25 words). Stay on theme with the original request.
+
 Output EXACTLY {count} lines in this format (one per line, no numbering):
-ARTIST | TITLE | STYLE_HINT | DJ_INTRO
+ARTIST | TITLE | STYLE_HINT | DJ_INTRO | LYRICS_HINT
 
 Example output:
-Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy | Buckle up, this one hits different after dark.
-Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy | Let's slow it down and ride the frequencies.
-Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric | You wanted energy? Here it is, turned to eleven.
+Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy | Buckle up, this one hits different after dark. | A hacker navigating neon-lit virtual reality, searching for freedom in the code.
+Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy | Let's slow it down and ride the frequencies. | Peaceful morning reflections on a quiet beach, letting go of yesterday.
+Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric | You wanted energy? Here it is, turned to eleven. | Racing through a futuristic city at night, chasing dreams of electric glory.
 
 Output ONLY the lines, nothing else."""}]
 
@@ -274,15 +276,20 @@ Output ONLY the lines, nothing else."""}]
                 if not line or '|' not in line:
                     continue
                 parts = [p.strip() for p in line.split('|')]
-                if len(parts) >= 4:
+                if len(parts) >= 5:
+                    artist, title, style_hint, dj_intro, lyrics_hint = parts[0], parts[1], parts[2], parts[3], parts[4]
+                elif len(parts) >= 4:
                     artist, title, style_hint, dj_intro = parts[0], parts[1], parts[2], parts[3]
+                    lyrics_hint = ""
                 elif len(parts) >= 3:
                     artist, title, style_hint = parts[0], parts[1], parts[2]
                     dj_intro = ""
+                    lyrics_hint = ""
                 elif len(parts) == 2:
                     artist, title = parts[0], parts[1]
                     style_hint = request
                     dj_intro = ""
+                    lyrics_hint = ""
                 else:
                     continue
                 # Strip numbering artifacts like "1." or "1)"
@@ -294,7 +301,7 @@ Output ONLY the lines, nothing else."""}]
                 if title.lower() in seen_titles:
                     title = f"{title} ({len(tracks) + 1})"
                 seen_titles.add(title.lower())
-                tracks.append({"title": title, "artist": artist, "style_hint": style_hint, "dj_intro": dj_intro})
+                tracks.append({"title": title, "artist": artist, "style_hint": style_hint, "dj_intro": dj_intro, "lyrics_hint": lyrics_hint})
                 if len(tracks) >= count:
                     break
 
@@ -302,14 +309,14 @@ Output ONLY the lines, nothing else."""}]
             while len(tracks) < count:
                 idx = len(tracks) + 1
                 artist = random.choice(artist_names) if artist_names else "Amina"
-                tracks.append({"title": f"Track {idx}", "artist": artist, "style_hint": request, "dj_intro": ""})
+                tracks.append({"title": f"Track {idx}", "artist": artist, "style_hint": request, "dj_intro": "", "lyrics_hint": ""})
 
             return tracks
         except Exception as e:
             logger.error(f"Tracklist planning failed: {e}")
             # Fallback: generate numbered tracks
             return [
-                {"title": f"Track {i+1}", "artist": random.choice(artist_names) if artist_names else "Amina", "style_hint": request, "dj_intro": ""}
+                {"title": f"Track {i+1}", "artist": random.choice(artist_names) if artist_names else "Amina", "style_hint": request, "dj_intro": "", "lyrics_hint": ""}
                 for i in range(count)
             ]
 
@@ -450,11 +457,14 @@ Output ONLY the lines, nothing else."""}]
         generated = []
         for i in range(1, count + 1):
             plan = track_plan[i - 1]
+            lyrics_line = ""
+            if plan.get('lyrics_hint'):
+                lyrics_line = f"\nLYRICS DIRECTION: {plan['lyrics_hint']}"
             track_context = (
                 f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                 f"ORIGINAL USER REQUEST: {request}\n"
                 f"THIS TRACK must be titled '{plan['title']}' by '{plan['artist']}'.\n"
-                f"Style direction for this track: {plan['style_hint']}\n"
+                f"Style direction for this track: {plan['style_hint']}{lyrics_line}\n"
                 f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
                 f"Do not drift — every verse should relate to '{request}'.\n"
                 f"Make this track distinct from the others in the playlist while keeping the theme."
@@ -604,11 +614,14 @@ Output ONLY the lines, nothing else."""}]
         generated = []
         for i in range(1, count + 1):
             plan_track = track_plan[i - 1]
+            lyrics_line = ""
+            if plan_track.get('lyrics_hint'):
+                lyrics_line = f"\nLYRICS DIRECTION: {plan_track['lyrics_hint']}"
             track_context = (
                 f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                 f"ORIGINAL USER REQUEST: {request}\n"
                 f"THIS TRACK must be titled '{plan_track['title']}' by '{plan_track['artist']}'.\n"
-                f"Style direction for this track: {plan_track.get('style_hint', request)}\n"
+                f"Style direction for this track: {plan_track.get('style_hint', request)}{lyrics_line}\n"
                 f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
                 f"Do not drift — every verse should relate to '{request}'.\n"
                 f"Make this track distinct from the others in the playlist while keeping the theme."

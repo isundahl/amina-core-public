@@ -101,26 +101,45 @@ def test_concatenate_tracks_ffmpeg_failure(playlist_mgr, fake_mp3_files, temp_li
 
 @pytest.mark.asyncio
 async def test_plan_tracklist_parses_pipe_delimited_output(playlist_mgr):
-    """_plan_tracklist should parse ARTIST | TITLE | STYLE | DJ_INTRO lines."""
+    """_plan_tracklist should parse ARTIST | TITLE | STYLE | DJ_INTRO | LYRICS_HINT lines."""
     brain = AsyncMock()
     brain.chat_text = AsyncMock(return_value=(
-        "Neon Drift | Midnight Circuit | dark synthwave, driving | Buckle up, this one hits different.\n"
-        "Glass Cathedral | Sunlit Frequencies | ambient chillwave | Let's slow it down and vibe.\n"
-        "Neon Drift | Chrome Horizon | upbeat retrowave | You wanted energy? Here it is.\n"
+        "Neon Drift | Midnight Circuit | dark synthwave, driving | Buckle up, this one hits different. | A hacker navigating neon-lit virtual reality.\n"
+        "Glass Cathedral | Sunlit Frequencies | ambient chillwave | Let's slow it down and vibe. | Peaceful morning reflections on a quiet beach.\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | You wanted energy? Here it is. | Racing through a futuristic city at night.\n"
     ))
     result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
     assert len(result) == 3
     assert result[0]["title"] == "Midnight Circuit"
     assert result[0]["artist"] == "Neon Drift"
     assert result[0]["dj_intro"] == "Buckle up, this one hits different."
+    assert result[0]["lyrics_hint"] == "A hacker navigating neon-lit virtual reality."
     assert result[1]["title"] == "Sunlit Frequencies"
     assert result[1]["dj_intro"] == "Let's slow it down and vibe."
+    assert result[1]["lyrics_hint"] == "Peaceful morning reflections on a quiet beach."
     assert result[2]["style_hint"] == "upbeat retrowave"
+    assert result[2]["lyrics_hint"] == "Racing through a futuristic city at night."
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_handles_4_field_format(playlist_mgr):
+    """_plan_tracklist should handle 4-field format (no lyrics hint) gracefully."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave | Buckle up.\n"
+        "Glass Cathedral | Sunlit Frequencies | ambient chillwave | Slow it down.\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | Energy incoming.\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
+    assert len(result) == 3
+    assert result[0]["dj_intro"] == "Buckle up."
+    assert result[0]["lyrics_hint"] == ""
+    assert result[1]["lyrics_hint"] == ""
 
 
 @pytest.mark.asyncio
 async def test_plan_tracklist_handles_3_field_format(playlist_mgr):
-    """_plan_tracklist should handle old 3-field format (no DJ intro) gracefully."""
+    """_plan_tracklist should handle old 3-field format (no DJ intro or lyrics) gracefully."""
     brain = AsyncMock()
     brain.chat_text = AsyncMock(return_value=(
         "Neon Drift | Midnight Circuit | dark synthwave\n"
@@ -130,6 +149,7 @@ async def test_plan_tracklist_handles_3_field_format(playlist_mgr):
     result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift", "Glass Cathedral"])
     assert len(result) == 3
     assert result[0]["dj_intro"] == ""
+    assert result[0]["lyrics_hint"] == ""
     assert result[1]["dj_intro"] == ""
 
 

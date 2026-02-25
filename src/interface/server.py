@@ -683,12 +683,13 @@ Current track:
 - Artist: {track.get('artist', '')}
 - Style: {track.get('style_hint', '')}
 - DJ Intro: {track.get('dj_intro', '')}
+- Lyrics Hint: {track.get('lyrics_hint', '')}
 
 Playlist context: {context}
 User feedback: {feedback}
 
 Output EXACTLY one line in this format:
-ARTIST | TITLE | STYLE_HINT | DJ_INTRO
+ARTIST | TITLE | STYLE_HINT | DJ_INTRO | LYRICS_HINT
 
 Keep the format strict — pipe-separated, one line only."""}]
 
@@ -696,10 +697,12 @@ Keep the format strict — pipe-separated, one line only."""}]
         raw = await brain.chat_text(prompt)
         line = raw.strip().splitlines()[0].strip()
         parts = [p.strip() for p in line.split('|')]
-        if len(parts) >= 4:
-            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": parts[3]}}
+        if len(parts) >= 5:
+            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": parts[3], "lyrics_hint": parts[4]}}
+        elif len(parts) >= 4:
+            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": parts[3], "lyrics_hint": ""}}
         elif len(parts) >= 3:
-            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": ""}}
+            return {"track": {"title": parts[1], "artist": parts[0], "style_hint": parts[2], "dj_intro": "", "lyrics_hint": ""}}
         else:
             return {"error": "Could not parse Amina's response", "raw": raw}
     except Exception as e:

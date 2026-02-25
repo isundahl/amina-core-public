@@ -106,10 +106,10 @@ def test_workshop_plan_clamps_count(workshop_client):
 def test_workshop_replan_track(workshop_client):
     client, deps = workshop_client
     deps["brain"].chat_text = AsyncMock(
-        return_value="New Artist | New Title | dark synthwave, heavy bass | Buckle up for this one."
+        return_value="New Artist | New Title | dark synthwave, heavy bass | Buckle up for this one. | A journey through the dark side of the city."
     )
     res = client.post("/api/playlist/workshop/replan-track", json={
-        "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": ""},
+        "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": "", "lyrics_hint": ""},
         "feedback": "Make it darker and heavier",
         "playlist_context": "synthwave playlist"
     })
@@ -119,6 +119,23 @@ def test_workshop_replan_track(workshop_client):
     assert data["track"]["title"] == "New Title"
     assert data["track"]["artist"] == "New Artist"
     assert "dark synthwave" in data["track"]["style_hint"]
+    assert data["track"]["lyrics_hint"] == "A journey through the dark side of the city."
+
+
+def test_workshop_replan_track_4_field_compat(workshop_client):
+    """Replan should handle 4-field LLM response (no lyrics_hint) gracefully."""
+    client, deps = workshop_client
+    deps["brain"].chat_text = AsyncMock(
+        return_value="New Artist | New Title | dark synthwave | Buckle up."
+    )
+    res = client.post("/api/playlist/workshop/replan-track", json={
+        "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": ""},
+        "feedback": "Make it darker",
+        "playlist_context": "test"
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["track"]["lyrics_hint"] == ""
 
 
 def test_workshop_replan_requires_login(workshop_client):
@@ -184,3 +201,31 @@ def test_generate_playlist_from_plan_exists():
     assert hasattr(PlaylistManager, "generate_playlist_from_plan")
     import inspect
     assert inspect.iscoroutinefunction(PlaylistManager.generate_playlist_from_plan)
+
+
+def test_workshop_generate_with_lyrics_hint(workshop_client):
+    """Generate endpoint should accept tracks with lyrics_hint field."""
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Lyrics Test",
+        "request": "synthwave",
+        "artist_names": ["Artist A"],
+        "tracks": [
+            {"title": "Song 1", "artist": "Artist A", "style_hint": "chill",
+             "dj_intro": "Here we go.", "lyrics_hint": "About stargazing on a rooftop."},
+        ]
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "generating"
+    # Verify the plan was passed through with lyrics_hint
+    call_args = deps["playlist"].generate_playlist_from_plan.call_args
+    plan = call_args[0][0]
+    assert plan["tracks"][0]["lyrics_hint"] == "About stargazing on a rooftop."
+
+
+def test_workshop_page_has_lyrics_field(workshop_client):
+    """Workshop page should include the lyrics hint UI elements."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "lyrics_hint" in res.text.lower() or "lyrics-hint" in res.text.lower() or "Lyrics Hint" in res.text

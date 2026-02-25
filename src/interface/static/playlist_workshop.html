@@ -241,6 +241,12 @@
       color: var(--accent);
       margin-top: 4px;
     }
+    .track-lyrics {
+      font-size: 12px;
+      color: var(--warning);
+      margin-top: 4px;
+      font-style: italic;
+    }
     .track-actions {
       display: flex;
       gap: 6px;
@@ -433,6 +439,7 @@
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button id="loadBtn" class="btn btn-secondary" onclick="loadPlanFromStorage()" style="display:none;">Load Saved Plan</button>
           <button id="planBtn" class="btn btn-primary" onclick="generatePlan()">Plan Tracklist</button>
         </div>
       </div>
@@ -467,6 +474,8 @@
   <div id="actionBar" class="action-bar" style="display:none;">
     <div class="action-bar-info" id="actionBarInfo">0 tracks planned</div>
     <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary" onclick="addTrack()">+ Add Track</button>
+      <button class="btn btn-secondary" onclick="savePlanToStorage()">Save Plan</button>
       <button class="btn btn-secondary" onclick="resetPlan()">Start Over</button>
       <button id="generateBtn" class="btn btn-success" onclick="startGeneration()">Generate Playlist</button>
     </div>
@@ -512,6 +521,7 @@
       }
       planData = data;
       renderPlan();
+      autoSavePlan();
     } catch (e) {
       showToast("Connection error.");
     } finally {
@@ -551,6 +561,7 @@
           <div class="track-artist" id="t-artist-${idx}">${esc(track.artist)}</div>
           <div class="track-style" id="t-style-${idx}">${esc(track.style_hint)}</div>
           <div class="track-dj" id="t-dj-${idx}">${track.dj_intro ? '"' + esc(track.dj_intro) + '"' : ''}</div>
+          <div class="track-lyrics" id="t-lyrics-${idx}">${track.lyrics_hint ? 'Lyrics: ' + esc(track.lyrics_hint) : ''}</div>
         </div>
         <div class="track-actions">
           <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
@@ -568,6 +579,9 @@
         </div>
         <div class="form-row">
           <div class="form-group"><label>DJ Intro</label><input id="ei-dj-${idx}" value="${esc(track.dj_intro || '')}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Lyrics Hint</label><textarea id="ei-lyrics-${idx}" rows="2" placeholder="Optional: describe what the lyrics should be about...">${esc(track.lyrics_hint || '')}</textarea></div>
         </div>
         <div class="edit-actions">
           <button class="btn btn-primary btn-sm" onclick="saveEdit(${idx})">Save</button>
@@ -617,14 +631,17 @@
     track.artist = document.getElementById(`ei-artist-${idx}`).value.trim() || track.artist;
     track.style_hint = document.getElementById(`ei-style-${idx}`).value.trim() || track.style_hint;
     track.dj_intro = document.getElementById(`ei-dj-${idx}`).value.trim();
+    track.lyrics_hint = document.getElementById(`ei-lyrics-${idx}`).value.trim();
 
     document.getElementById(`t-title-${idx}`).textContent = track.title;
     document.getElementById(`t-artist-${idx}`).textContent = track.artist;
     document.getElementById(`t-style-${idx}`).textContent = track.style_hint;
     document.getElementById(`t-dj-${idx}`).textContent = track.dj_intro ? '"' + track.dj_intro + '"' : '';
+    document.getElementById(`t-lyrics-${idx}`).textContent = track.lyrics_hint ? 'Lyrics: ' + track.lyrics_hint : '';
 
     toggleEdit(idx);
     showToast("Track updated.");
+    autoSavePlan();
   }
 
   // --- REMOVE TRACK ---
@@ -632,6 +649,7 @@
     planData.tracks.splice(idx, 1);
     renderPlan();
     showToast("Track removed.");
+    autoSavePlan();
   }
 
   // --- REWORK WITH AMINA ---
@@ -675,6 +693,7 @@
       planData.tracks[idx] = data.track;
       renderPlan();
       showToast("Track reworked by Amina.");
+      autoSavePlan();
     } catch (e) {
       showToast("Connection error.");
     } finally {
@@ -682,6 +701,69 @@
       btn.textContent = "Ask Amina";
     }
   }
+
+  // --- ADD TRACK ---
+  function addTrack() {
+    if (!planData) return;
+    const artists = planData.artist_names || ["Amina"];
+    const newTrack = {
+      title: `New Track ${planData.tracks.length + 1}`,
+      artist: artists[Math.floor(Math.random() * artists.length)],
+      style_hint: planData.description || "",
+      dj_intro: "",
+      lyrics_hint: ""
+    };
+    planData.tracks.push(newTrack);
+    renderPlan();
+    showToast("Track added. Click Edit to customize it.");
+    autoSavePlan();
+  }
+
+  // --- SAVE / LOAD PLANS ---
+  const PLAN_STORAGE_KEY = "amina_playlist_plan";
+
+  function savePlanToStorage() {
+    if (!planData) { showToast("No plan to save."); return; }
+    // Read current edits from inputs
+    planData.name = document.getElementById("planName").value.trim() || planData.name;
+    const artistsStr = document.getElementById("planArtists").value.trim();
+    if (artistsStr) {
+      planData.artist_names = artistsStr.split(",").map(s => s.trim()).filter(Boolean);
+    }
+    localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(planData));
+    showToast("Plan saved. You can close and come back later.");
+  }
+
+  function loadPlanFromStorage() {
+    try {
+      const saved = localStorage.getItem(PLAN_STORAGE_KEY);
+      if (!saved) { showToast("No saved plan found."); return; }
+      planData = JSON.parse(saved);
+      if (planData.description) {
+        document.getElementById("descInput").value = planData.description;
+      }
+      renderPlan();
+      showToast("Saved plan loaded.");
+    } catch (e) {
+      showToast("Failed to load saved plan.");
+    }
+  }
+
+  function autoSavePlan() {
+    if (!planData) return;
+    try {
+      localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(planData));
+    } catch (e) {}
+  }
+
+  // Check for saved plan on page load
+  (function checkSavedPlan() {
+    try {
+      if (localStorage.getItem(PLAN_STORAGE_KEY)) {
+        document.getElementById("loadBtn").style.display = "inline-block";
+      }
+    } catch (e) {}
+  })();
 
   // --- RESET ---
   function resetPlan() {
@@ -694,6 +776,8 @@
     document.getElementById("descInput").value = "";
     document.getElementById("countInput").value = "8";
     isGenerating = false;
+    try { localStorage.removeItem(PLAN_STORAGE_KEY); } catch (e) {}
+    document.getElementById("loadBtn").style.display = "none";
   }
 
   // --- START GENERATION ---
