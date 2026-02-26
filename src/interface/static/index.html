@@ -503,23 +503,54 @@
     } catch (e) { appendLog("Connection Error", "sys"); }
   }
 
-  // --- WEBSOCKET ---
+  // --- WEBSOCKET WITH AUTO-RECONNECT ---
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${protocol}//${location.host}/ws`);
   const dot = document.getElementById("statusDot");
+  let ws = null;
+  let wsReconnectTimer = null;
+  let wsReconnectDelay = 1000; // Start at 1s, back off to 10s max
 
-  ws.onopen = () => {
-    if (dot) { dot.classList.remove("offline"); dot.title = "Connected"; }
-    logStatus("Connected to Brain.");
-  };
-  ws.onclose = () => {
-    if (dot) { dot.classList.add("offline"); dot.title = "Disconnected"; }
-    logStatus("Disconnected.");
-  };
-  ws.onerror = () => {
-    if (dot) { dot.classList.add("offline"); dot.title = "Connection Failed"; }
-    logStatus("Connection Failed.");
-  };
+  function connectWebSocket() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+    ws.onopen = () => {
+      if (dot) { dot.classList.remove("offline"); dot.title = "Connected"; }
+      logStatus("Connected to Brain.");
+      wsReconnectDelay = 1000; // Reset backoff on successful connect
+    };
+    ws.onclose = () => {
+      if (dot) { dot.classList.add("offline"); dot.title = "Disconnected"; }
+      logStatus("Disconnected.");
+      scheduleReconnect();
+    };
+    ws.onerror = () => {
+      if (dot) { dot.classList.add("offline"); dot.title = "Connection Failed"; }
+    };
+
+    ws.onmessage = handleWsMessage;
+  }
+
+  function scheduleReconnect() {
+    if (wsReconnectTimer) return;
+    wsReconnectTimer = setTimeout(() => {
+      wsReconnectTimer = null;
+      connectWebSocket();
+      wsReconnectDelay = Math.min(wsReconnectDelay * 1.5, 10000);
+    }, wsReconnectDelay);
+  }
+
+  // Reconnect when page becomes visible again (phone wake, tab switch)
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && (!ws || ws.readyState !== WebSocket.OPEN)) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+      wsReconnectDelay = 1000;
+      connectWebSocket();
+    }
+  });
+
+  connectWebSocket();
 
   // --- AUDIO / MIC ---
   let mediaRecorder = null;
@@ -568,7 +599,7 @@
   }
 
   // --- INCOMING MESSAGES ---
-  ws.onmessage = async (evt) => {
+  async function handleWsMessage(evt) {
     if (evt.data instanceof Blob) {
       const arrayBuffer = await evt.data.arrayBuffer();
       const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -683,7 +714,7 @@
         saveChatHistory();
       }
     } catch (e) {}
-  };
+  }
 </script>
 </body>
 </html>

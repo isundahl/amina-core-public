@@ -493,11 +493,26 @@
     .copy-all-btn:hover { background: var(--accent); color: white; border-color: var(--accent); }
 
     @media (max-width: 600px) {
-      .main { padding: 16px 12px; }
+      .main { padding: 16px 10px; }
+      .nav { padding: 10px 12px; }
+      .nav-title { font-size: 13px; }
+      .nav-right { gap: 6px; }
+      .nav-link { font-size: 11px; padding: 5px 8px; }
       .form-row { flex-direction: column; }
+      .form-row .form-group { flex: 1 1 auto !important; }
+      .count-input { max-width: 100%; }
+      .plan-artists input { width: 100%; }
       .track-main { flex-direction: column; align-items: flex-start; }
-      .track-actions { margin-top: 8px; }
-      .composer-bar { flex-direction: column; align-items: flex-start; }
+      .track-actions { margin-top: 8px; width: 100%; }
+      .track-actions .btn { flex: 1; text-align: center; }
+      .composer-bar { flex-direction: column; align-items: flex-start; gap: 8px; }
+      .composer-bar .btn { width: 100%; }
+      .action-bar { flex-direction: column; gap: 10px; padding: 12px; }
+      .action-bar > div { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+      .action-bar .btn { flex: 1; min-width: 0; text-align: center; font-size: 12px; padding: 8px 8px; }
+      .design-form { padding: 14px; }
+      .lyrics-track { padding: 10px; }
+      h2 { font-size: 18px; }
     }
   </style>
 </head>
@@ -1046,11 +1061,43 @@
     }
   }
 
-  // --- WEBSOCKET FOR PROGRESS ---
+  // --- WEBSOCKET WITH AUTO-RECONNECT ---
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+  let ws = null;
+  let wsReconnectTimer = null;
+  let wsReconnectDelay = 1000;
 
-  ws.onmessage = (evt) => {
+  function connectWebSocket() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+    ws.onopen = () => { wsReconnectDelay = 1000; };
+    ws.onclose = () => { scheduleReconnect(); };
+    ws.onerror = () => {};
+    ws.onmessage = handleWsMessage;
+  }
+
+  function scheduleReconnect() {
+    if (wsReconnectTimer) return;
+    wsReconnectTimer = setTimeout(() => {
+      wsReconnectTimer = null;
+      connectWebSocket();
+      wsReconnectDelay = Math.min(wsReconnectDelay * 1.5, 10000);
+    }, wsReconnectDelay);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && (!ws || ws.readyState !== WebSocket.OPEN)) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+      wsReconnectDelay = 1000;
+      connectWebSocket();
+    }
+  });
+
+  connectWebSocket();
+
+  function handleWsMessage(evt) {
     if (evt.data instanceof Blob) return;
     try {
       const data = JSON.parse(evt.data);
@@ -1096,7 +1143,7 @@
         }
       }
     } catch (e) {}
-  };
+  }
 
   // --- LYRICS / STYLE GUIDE ---
   function renderLyricsPanel(playlistName, tracks) {

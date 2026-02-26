@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-26: Added 4 new tests — composer status endpoint, composer controls in workshop page, lyrics panel in workshop page, chat persistence in main page. Total: 237 passing (up from 233). Previous: 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-26 (2nd): Added 3 new tests — WebSocket auto-reconnect in chat and workshop pages, mobile styles in workshop page. Total: 240 passing (up from 237). Previous: 4 composer/lyrics/persistence, 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-26T12:00:00"
+    "updated": "2026-02-26T18:00:00"
   },
   {
     "id": "sys00002",
@@ -193,10 +193,10 @@
     "status": "in-progress",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-26: v3.3 — (1) Composer status bar at top of Playlist Studio with launch/shutdown button + live polling. (2) Lyrics/Style Guide panel appears after generation completes — shows title, artist, style, and lyrics hint per track with 'Copy All' button. (3) beforeunload confirmation if generation in-progress. (4) Completion broadcast now includes track_details for lyrics/style data. Previous: v3.2 Style Variation slider, v3.1 lyrics hints/add track/save-load. REMAINING: (a) progress UI showing lyrics as they generate, (b) drag-and-drop track reorder.",
+    "claude_note": "2026-02-26 (2nd): v3.4 — (1) Fixed mobile/phone layout: form inputs stack vertically, action bar buttons wrap, nav/composer bar responsive, plan-artists input fills width. (2) WebSocket auto-reconnect with exponential backoff (1s→10s) + visibilitychange listener for instant reconnect when phone wakes up. Previous: v3.3 composer bar + lyrics panel + beforeunload, v3.2 Style Variation slider, v3.1 lyrics hints/add track/save-load. REMAINING: (a) progress UI showing lyrics as they generate, (b) drag-and-drop track reorder.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
-    "updated": "2026-02-26T12:00:00.000000"
+    "updated": "2026-02-26T18:00:00.000000"
   },
   {
     "id": "a7c3e210",

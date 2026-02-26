@@ -308,3 +308,32 @@ def test_chat_page_has_persistence(workshop_client):
     assert "saveChatHistory" in res.text
     assert "loadChatHistory" in res.text
     assert "amina_chat_history" in res.text
+
+
+def test_chat_page_has_auto_reconnect(workshop_client):
+    """Main chat page should include WebSocket auto-reconnect with visibility change."""
+    client, _ = workshop_client
+    res = client.get("/")
+    assert "connectWebSocket" in res.text
+    assert "scheduleReconnect" in res.text
+    assert "visibilitychange" in res.text
+    assert "wsReconnectDelay" in res.text
+
+
+def test_workshop_page_has_auto_reconnect(workshop_client):
+    """Playlist Studio should include WebSocket auto-reconnect."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "connectWebSocket" in res.text
+    assert "scheduleReconnect" in res.text
+    assert "visibilitychange" in res.text
+
+
+def test_workshop_page_has_mobile_styles(workshop_client):
+    """Playlist Studio should have responsive mobile styles for phone layout."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    # Check the mobile media query covers key elements
+    assert "max-width: 600px" in res.text
+    assert "flex-wrap: wrap" in res.text
+    assert "plan-artists input" in res.text  # Fixed-width input override
