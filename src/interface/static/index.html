@@ -346,6 +346,102 @@
 
   let streamingDiv = null; // Tracks the in-progress streaming message
 
+  // --- CHAT PERSISTENCE ---
+  const CHAT_STORAGE_KEY = "amina_chat_history";
+  const CHAT_MAX_MESSAGES = 100;
+
+  function saveChatHistory() {
+    try {
+      const box = document.getElementById("chatHistory");
+      const msgs = [];
+      box.querySelectorAll(".msg").forEach(el => {
+        const type = el.classList.contains("user") ? "user"
+                   : el.classList.contains("bot") ? "bot" : "sys";
+        // Store raw text content (not HTML) to avoid XSS on restore
+        msgs.push({ text: el.textContent, type: type });
+      });
+      // Keep only last N messages
+      const trimmed = msgs.slice(-CHAT_MAX_MESSAGES);
+      localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
+        messages: trimmed,
+        lastAudio: lastAudioState,
+        lastImage: lastImageState,
+        timestamp: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  let lastAudioState = null;  // {url, title}
+  let lastImageState = null;  // {url, filename}
+
+  function loadChatHistory() {
+    try {
+      const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      // Only restore if less than 24 hours old
+      if (Date.now() - (saved.timestamp || 0) > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(CHAT_STORAGE_KEY);
+        return;
+      }
+      const box = document.getElementById("chatHistory");
+      if (saved.messages && saved.messages.length > 0) {
+        // Clear default "Secure Tunnel" message
+        box.innerHTML = "";
+        saved.messages.forEach(m => {
+          const div = document.createElement("div");
+          div.className = `msg ${m.type}`;
+          const escaped = m.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          div.innerHTML = escaped.replace(/\n/g, '<br>');
+          box.appendChild(div);
+        });
+        box.scrollTop = box.scrollHeight;
+      }
+      // Restore audio card
+      if (saved.lastAudio && saved.lastAudio.url) {
+        lastAudioState = saved.lastAudio;
+        const card = document.getElementById("audioCard");
+        const player = document.getElementById("musicPlayer");
+        const title = document.getElementById("trackTitle");
+        const dwn = document.getElementById("downloadLink");
+        title.textContent = saved.lastAudio.title || "Incoming Audio Stream";
+        player.src = saved.lastAudio.url;
+        dwn.href = saved.lastAudio.url;
+        card.style.display = "block";
+      }
+      // Restore last image
+      if (saved.lastImage && saved.lastImage.url) {
+        lastImageState = saved.lastImage;
+        const div = document.createElement("div");
+        div.className = "msg bot";
+        const img = document.createElement("img");
+        img.src = saved.lastImage.url;
+        img.className = "msg-image";
+        img.alt = "Generated Image";
+        img.onclick = () => window.open(saved.lastImage.url, '_blank');
+        div.appendChild(img);
+        const actions = document.createElement("div");
+        actions.className = "image-actions";
+        const dlLink = document.createElement("a");
+        dlLink.href = saved.lastImage.url;
+        dlLink.download = saved.lastImage.filename || "amina_image.png";
+        dlLink.textContent = "Download";
+        const openLink = document.createElement("a");
+        openLink.href = saved.lastImage.url;
+        openLink.target = "_blank";
+        openLink.textContent = "Open Full Size";
+        actions.appendChild(dlLink);
+        actions.appendChild(openLink);
+        div.appendChild(actions);
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      }
+    } catch (e) {}
+  }
+
+  // Restore chat on page load
+  loadChatHistory();
+
   function appendLog(text, type) {
     const box = document.getElementById("chatHistory");
     // If a streaming div exists and this is the final bot message, replace it
@@ -354,6 +450,7 @@
       streamingDiv.innerHTML = escaped.replace(/\n/g, '<br>');
       streamingDiv = null;
       box.scrollTop = box.scrollHeight;
+      saveChatHistory();
       return;
     }
     const div = document.createElement("div");
@@ -363,6 +460,7 @@
     div.innerHTML = escaped.replace(/\n/g, '<br>');
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
+    saveChatHistory();
   }
 
   function escapeHtml(text) {
@@ -515,6 +613,7 @@
         dwn.href = data.url;
         card.style.display = "block";
         player.play().catch(() => {});
+        lastAudioState = { url: data.url, title: "Incoming Audio Stream" };
         appendLog("Audio Ready", "sys");
       } else if (data.type === "playlist_progress") {
         const box = document.getElementById("chatHistory");
@@ -580,6 +679,8 @@
         div.appendChild(actions);
         box.appendChild(div);
         box.scrollTop = box.scrollHeight;
+        lastImageState = { url: data.url, filename: data.filename || "amina_image.png" };
+        saveChatHistory();
       }
     } catch (e) {}
   };

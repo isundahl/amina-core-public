@@ -263,3 +263,48 @@ def test_workshop_page_has_variation_slider(workshop_client):
     assert "variationInput" in res.text
     assert "Style Variation" in res.text
     assert "Faithful" in res.text
+
+
+def test_workshop_page_has_composer_controls(workshop_client):
+    """Workshop page should include composer status bar and toggle button."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "composerBar" in res.text
+    assert "composerDot" in res.text
+    assert "toggleComposer" in res.text
+    assert "Launch Composer" in res.text
+
+
+def test_composer_status_endpoint(workshop_client):
+    """GET /api/service/composer should report composer state."""
+    client, deps = workshop_client
+    res = client.get("/api/service/composer")
+    assert res.status_code == 200
+    assert res.json()["active"] is True
+
+    # Remove composer flag
+    import src.interface.server as server_mod
+    del server_mod._deps["composer"]
+    res = client.get("/api/service/composer")
+    assert res.json()["active"] is False
+    server_mod._deps["composer"] = True
+
+
+def test_workshop_page_has_lyrics_panel(workshop_client):
+    """Workshop page should include the lyrics/style guide panel with copy button."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "lyricsPanel" in res.text
+    assert "copyStyleGuide" in res.text
+    assert "Style Guide" in res.text
+    assert "Copy All" in res.text
+
+
+def test_chat_page_has_persistence(workshop_client):
+    """Main chat page should include localStorage chat persistence code."""
+    client, _ = workshop_client
+    res = client.get("/")
+    assert "CHAT_STORAGE_KEY" in res.text
+    assert "saveChatHistory" in res.text
+    assert "loadChatHistory" in res.text
+    assert "amina_chat_history" in res.text

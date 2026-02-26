@@ -146,6 +146,31 @@ def api_auth_status():
 def api_service_state():
     return {"state": _service_state, "user": _current_user}
 
+@app.get("/api/service/composer")
+def api_composer_status():
+    """Check if the composer (music generation) service is running."""
+    if not _deps:
+        return {"active": False}
+    return {"active": bool(_deps.get('composer'))}
+
+@app.post("/api/service/composer")
+async def api_composer_toggle(request: Request):
+    """Launch or stop the composer service.
+
+    Body: {"action": "launch"} or {"action": "stop"}
+    """
+    if not _input_queue:
+        return {"error": "Queue not linked"}
+    data = await request.json()
+    action = data.get("action", "launch").lower()
+    if action in ("launch", "start", "enable"):
+        await _input_queue.put(("System Override: Launch Composer", "text"))
+        return {"status": "launching"}
+    elif action in ("stop", "disable", "shutdown"):
+        await _input_queue.put(("System Override: Stop Composer", "text"))
+        return {"status": "stopping"}
+    return {"error": "Invalid action. Use 'launch' or 'stop'."}
+
 # --- STATE API ---
 @app.get("/api/state")
 def api_get_state():

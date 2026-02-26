@@ -1,3 +1,62 @@
+# Review - 2026-02-26
+
+## Changes Made
+- **`src/interface/static/playlist_workshop.html`**: Three major additions:
+  1. **Composer Status Bar** — New bar at top of Playlist Studio shows composer online/offline status with green/red dot. "Launch Composer" / "Shutdown Composer" toggle button with live polling every 15s. Shutdown asks for confirmation.
+  2. **Style Guide / Lyrics Panel** — After playlist generation completes, a "Style Guide" panel appears showing each track's title, artist, style hint, and lyrics hint. "Copy All" button copies a formatted plain-text style guide to clipboard.
+  3. **`beforeunload` confirmation** — If a playlist is generating and user tries to leave/refresh the page, browser asks for confirmation.
+- **`src/interface/static/index.html`**: Chat message persistence via localStorage:
+  1. Messages (last 100) saved to `amina_chat_history` in localStorage on every new message.
+  2. On page load, previous messages are restored from localStorage (expires after 24 hours).
+  3. Last audio card (song URL + title) and last generated image are also restored.
+  4. Phone going to sleep no longer loses chat history or the current song.
+- **`src/interface/server.py`**: New `/api/service/composer` endpoints:
+  - `GET /api/service/composer` — Returns `{"active": true/false}` for composer status.
+  - `POST /api/service/composer` — Accepts `{"action": "launch"}` or `{"action": "stop"}` to toggle composer via the input queue.
+- **`src/tools/playlist_manager.py`**: Both `generate_playlist()` and `generate_playlist_from_plan()` now include `track_details` (title, artist, style_hint, lyrics_hint per track) in the completion broadcast event.
+- **`tests/test_playlist_workshop.py`**: 4 new tests — composer controls in page, composer status API, lyrics panel in page, chat persistence in main page.
+- **`data/tickets.json`**: Updated 2589f552 (v3.3 progress), sys00001 (test count 237). Created new ticket a7c3e210 for composer/player decoupling.
+- **`NOTES.md`**: All 4 items from Ian addressed — composer launch/shutdown (DONE), decoupling (TICKET CREATED), lyrics window (DONE), chat persistence (DONE).
+
+## Issues Found (Not Fixed)
+- **Composer/player decoupling** — Created ticket a7c3e210. Analysis complete: coupling is one-way (composer calls deps['music'].play() after generation). Music player has zero knowledge of composer. Plan: add auto_play flag, separate orchestrator tool, restructure deps dict. Medium effort, backward compatible approach ready.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Race conditions in music_player.py** — Carried forward.
+- **Playlist v3 remaining work** — (a) Progress UI showing lyrics during generation, (b) drag-and-drop track reorder.
+
+## Dependency Status
+- No dependency changes in this session.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority, in-progress) — v3.3: composer status bar, lyrics/style guide panel, beforeunload confirmation.
+- **a7c3e210** (NEW, medium priority, open) — Created for composer/player decoupling per Ian's NOTES.md request.
+- **sys00001** (recurring) — Updated test count: 237 passing (4 new tests).
+- **NOTES.md** — All 4 items addressed: composer controls (DONE), decoupling (TICKET), lyrics window (DONE), chat persistence (DONE).
+
+## Test Results
+- **237 passed, 0 failed, 2 deselected**
+- 4 new tests: composer controls, composer API, lyrics panel, chat persistence
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test composer status bar** — Open Playlist Studio, verify the status shows "Online" when composer is running, "Offline" when not. Test launch/shutdown toggle.
+- **Live test lyrics/style guide** — Generate a playlist from the workshop. After completion, verify the Style Guide panel appears. Click "Copy All" and paste — verify formatted text.
+- **Live test chat persistence** — Send a few messages, receive responses, navigate away (or refresh page on phone). Come back — verify messages are restored. Generate an image or play a song, then refresh — verify the audio card and image are also restored.
+- **24-hour expiry** — Chat history auto-expires after 24 hours. This prevents stale context from accumulating.
+- **Live test beforeunload** — Start a playlist generation, try refreshing the page. Should get a browser confirmation dialog.
+- TTS latency improvements: monitor Orpheus-TTS-GGUF, vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test all NOTES.md features** — Composer controls, lyrics panel, chat persistence on phone
+2. **Composer/player decoupling** (ticket a7c3e210) — Add auto_play flag, separate tools
+3. **Playlist v3 remaining** — Progress UI with lyrics during generation, drag-and-drop reorder
+4. **Try n_ctx=8192** — Still the most impactful TTFT optimization (from last review)
+5. **Config centralization** — Hardcoded paths/IPs still scattered
+
+---
+
 # Review - 2026-02-25 (Third Review)
 
 ## Changes Made

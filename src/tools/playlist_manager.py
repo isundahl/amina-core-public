@@ -561,8 +561,17 @@ Output ONLY the lines, nothing else."""}]
                 except Exception:
                     pass
 
-        # Build tracklist
+        # Build tracklist and track details for lyrics/style guide
         tracklist = [f"{t['artist']} - {t['title']}" for t in generated]
+        track_details = []
+        for idx, gen_track in enumerate(generated):
+            plan_t = track_plan[idx] if idx < len(track_plan) else {}
+            track_details.append({
+                "title": gen_track.get("title", ""),
+                "artist": gen_track.get("artist", ""),
+                "style_hint": plan_t.get("style_hint", ""),
+                "lyrics_hint": plan_t.get("lyrics_hint", ""),
+            })
 
         await broadcast_event({
             "type": "playlist_progress",
@@ -572,6 +581,7 @@ Output ONLY the lines, nothing else."""}]
             "status": "complete",
             "track_count": len(generated),
             "tracklist": tracklist,
+            "track_details": track_details,
             "download_url": f"/api/playlist_download/{safe_name}/{concat_filename}" if concat_ok else None
         })
 
@@ -715,6 +725,17 @@ Output ONLY the lines, nothing else."""}]
 
         tracklist = [f"{t['artist']} - {t['title']}" for t in generated]
 
+        # Build track details for lyrics/style guide window
+        track_details = []
+        for idx, gen_track in enumerate(generated):
+            plan_t = track_plan[idx] if idx < len(track_plan) else {}
+            track_details.append({
+                "title": gen_track.get("title", ""),
+                "artist": gen_track.get("artist", ""),
+                "style_hint": plan_t.get("style_hint", ""),
+                "lyrics_hint": plan_t.get("lyrics_hint", ""),
+            })
+
         await broadcast_event({
             "type": "playlist_progress",
             "playlist": safe_name,
@@ -723,6 +744,7 @@ Output ONLY the lines, nothing else."""}]
             "status": "complete",
             "track_count": len(generated),
             "tracklist": tracklist,
+            "track_details": track_details,
             "download_url": f"/api/playlist_download/{safe_name}/{concat_filename}" if concat_ok else None
         })
 

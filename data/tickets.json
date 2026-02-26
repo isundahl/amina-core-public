@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-25 (third): Added 8 new tests — 4 memory (session boundary, continuous convo, stop-word filter, recency decay), 3 workshop (variation param, default variation, slider UI), 1 brain construction (flash_attn param). Total: 233 passing (up from 225). Previous: 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-26: Added 4 new tests — composer status endpoint, composer controls in workshop page, lyrics panel in workshop page, chat persistence in main page. Total: 237 passing (up from 233). Previous: 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-25T18:00:00"
+    "updated": "2026-02-26T12:00:00"
   },
   {
     "id": "sys00002",
@@ -193,9 +193,22 @@
     "status": "in-progress",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-25 (v3.2 partial): NEW: Style Variation slider (Faithful/Medium/Creative) — Faithful mode tells LLM to match exact genre/instrumentation/tempo of reference, with 3-4 specific keywords per style hint. Also added instruction for all modes to be SPECIFIC in style hints rather than generic. Addresses Ian's complaint that 'Under the Sea' style wasn't captured. REMAINING for v3.2: (a) progress UI showing lyrics as they generate, (b) reorder tracks via drag-and-drop.",
+    "claude_note": "2026-02-26: v3.3 — (1) Composer status bar at top of Playlist Studio with launch/shutdown button + live polling. (2) Lyrics/Style Guide panel appears after generation completes — shows title, artist, style, and lyrics hint per track with 'Copy All' button. (3) beforeunload confirmation if generation in-progress. (4) Completion broadcast now includes track_details for lyrics/style data. Previous: v3.2 Style Variation slider, v3.1 lyrics hints/add track/save-load. REMAINING: (a) progress UI showing lyrics as they generate, (b) drag-and-drop track reorder.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
-    "updated": "2026-02-25T12:00:00.000000"
+    "updated": "2026-02-26T12:00:00.000000"
+  },
+  {
+    "id": "a7c3e210",
+    "title": "Decouple composer (music generation) from music player (playback)",
+    "description": "From NOTES.md: Composer mode and music player should be separate microservices with separate prompt add-ons to the tool orchestrator. Currently compose_and_play() in comfy_manager.py directly calls deps['music'].play() after generation — tightly coupling generation and playback. The music player itself is already independent (zero knowledge of composer). Changes needed: (1) Add auto_play parameter to compose functions (default True for backward compat). (2) Create separate 'generate' tool in orchestrator alongside existing 'composer'. (3) Make playlist manager generation-agnostic. (4) Potentially restructure deps dict with 'generator' and 'player' keys.",
+    "priority": "medium",
+    "status": "open",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "2026-02-26: Ticket created from NOTES.md guidance. Analysis complete — coupling is one-way (composer → player). Music player has zero imports from composer. Main work is adding auto_play flag to compose_and_play(), separate orchestrator tool, and making playlist generation decoupled from playback. Low risk, backward compatible approach available.",
+    "user_note": "",
+    "created": "2026-02-26T12:00:00.000000",
+    "updated": "2026-02-26T12:00:00.000000"
   }
 ]

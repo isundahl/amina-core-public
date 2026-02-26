@@ -405,11 +405,99 @@
     }
     .toast.visible { opacity: 1; }
 
+    /* --- COMPOSER STATUS BAR --- */
+    .composer-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .composer-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .composer-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+    }
+    .composer-dot.active {
+      background: var(--success);
+      box-shadow: 0 0 6px rgba(0, 206, 201, 0.4);
+    }
+    .composer-label { color: var(--text-dim); }
+    .composer-label .state { color: var(--text-main); font-weight: 600; }
+
+    /* --- LYRICS / STYLE GUIDE PANEL --- */
+    .lyrics-panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-top: 16px;
+    }
+    .lyrics-panel h3 {
+      font-size: 16px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lyrics-track {
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+    }
+    .lyrics-track-title {
+      font-weight: 600;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+    .lyrics-track-artist {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+    .lyrics-track-style {
+      font-size: 12px;
+      color: var(--accent);
+      font-style: italic;
+      margin-bottom: 4px;
+    }
+    .lyrics-track-lyrics {
+      font-size: 12px;
+      color: var(--warning);
+      font-style: italic;
+    }
+    .copy-all-btn {
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-hover);
+      color: var(--text-dim);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 0.2s;
+    }
+    .copy-all-btn:hover { background: var(--accent); color: white; border-color: var(--accent); }
+
     @media (max-width: 600px) {
       .main { padding: 16px 12px; }
       .form-row { flex-direction: column; }
       .track-main { flex-direction: column; align-items: flex-start; }
       .track-actions { margin-top: 8px; }
+      .composer-bar { flex-direction: column; align-items: flex-start; }
     }
   </style>
 </head>
@@ -424,6 +512,15 @@
   </div>
 
   <div class="main">
+    <!-- COMPOSER STATUS BAR -->
+    <div id="composerBar" class="composer-bar">
+      <div class="composer-status">
+        <div id="composerDot" class="composer-dot"></div>
+        <div class="composer-label">Composer: <span id="composerState" class="state">Checking...</span></div>
+      </div>
+      <button id="composerBtn" class="btn btn-primary btn-sm" onclick="toggleComposer()">Launch Composer</button>
+    </div>
+
     <!-- STEP 1: DESIGN FORM -->
     <div id="designSection">
       <h2>Design Your Playlist</h2>
@@ -473,6 +570,15 @@
         <a id="downloadLink" class="download-link" href="#" download style="display:none;">Download Full Mix</a>
       </div>
     </div>
+
+    <!-- LYRICS / STYLE GUIDE PANEL -->
+    <div id="lyricsPanel" class="lyrics-panel">
+      <h3>
+        <span>Style Guide</span>
+        <button class="copy-all-btn" onclick="copyStyleGuide()">Copy All</button>
+      </h3>
+      <div id="lyricsContent"></div>
+    </div>
   </div>
 
   <!-- STICKY BOTTOM BAR -->
@@ -492,6 +598,7 @@
   // --- STATE ---
   let planData = null; // {name, description, artist_names, tracks}
   let isGenerating = false;
+  let composerActive = false;
 
   // --- TOAST ---
   let toastTimer = null;
@@ -502,6 +609,98 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("visible"), 3000);
   }
+
+  // --- COMPOSER STATUS ---
+  async function checkComposerStatus() {
+    try {
+      const resp = await fetch("/api/service/composer");
+      const data = await resp.json();
+      composerActive = data.active;
+      updateComposerUI();
+    } catch (e) {
+      composerActive = false;
+      updateComposerUI();
+    }
+  }
+
+  function updateComposerUI() {
+    const dot = document.getElementById("composerDot");
+    const state = document.getElementById("composerState");
+    const btn = document.getElementById("composerBtn");
+    if (composerActive) {
+      dot.classList.add("active");
+      state.textContent = "Online";
+      btn.textContent = "Shutdown Composer";
+      btn.className = "btn btn-danger btn-sm";
+    } else {
+      dot.classList.remove("active");
+      state.textContent = "Offline";
+      btn.textContent = "Launch Composer";
+      btn.className = "btn btn-primary btn-sm";
+    }
+  }
+
+  async function toggleComposer() {
+    const btn = document.getElementById("composerBtn");
+    if (composerActive) {
+      if (!confirm("Shut down the Composer? You won't be able to generate music until it's relaunched.")) return;
+      btn.disabled = true;
+      btn.textContent = "Stopping...";
+      try {
+        await fetch("/api/service/composer", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ action: "stop" })
+        });
+        showToast("Composer shutting down...");
+        // Poll for status change
+        setTimeout(async () => { await checkComposerStatus(); btn.disabled = false; }, 3000);
+      } catch (e) {
+        showToast("Error stopping composer.");
+        btn.disabled = false;
+        updateComposerUI();
+      }
+    } else {
+      btn.disabled = true;
+      btn.textContent = "Launching...";
+      try {
+        await fetch("/api/service/composer", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ action: "launch" })
+        });
+        showToast("Composer launching... This may take a moment.");
+        // Poll for status change (ComfyUI can take 10-30s)
+        let polls = 0;
+        const pollInterval = setInterval(async () => {
+          polls++;
+          await checkComposerStatus();
+          if (composerActive || polls > 20) {
+            clearInterval(pollInterval);
+            btn.disabled = false;
+            if (composerActive) showToast("Composer is online!");
+            else showToast("Composer still starting... check back in a moment.");
+          }
+        }, 3000);
+      } catch (e) {
+        showToast("Error launching composer.");
+        btn.disabled = false;
+        updateComposerUI();
+      }
+    }
+  }
+
+  // Check composer status on page load and periodically
+  checkComposerStatus();
+  setInterval(checkComposerStatus, 15000);
+
+  // --- SHUTDOWN CONFIRMATION ON LEAVE ---
+  window.addEventListener("beforeunload", (e) => {
+    if (isGenerating) {
+      e.preventDefault();
+      e.returnValue = "A playlist is currently generating. Are you sure you want to leave?";
+    }
+  });
 
   // --- STEP 1: GENERATE PLAN ---
   async function generatePlan() {
@@ -890,9 +1089,59 @@
           dl.href = data.download_url;
           dl.style.display = "inline-block";
         }
+
+        // Show lyrics/style guide panel if track details are available
+        if (data.track_details && data.track_details.length > 0) {
+          renderLyricsPanel(data.playlist, data.track_details);
+        }
       }
     } catch (e) {}
   };
+
+  // --- LYRICS / STYLE GUIDE ---
+  function renderLyricsPanel(playlistName, tracks) {
+    const panel = document.getElementById("lyricsPanel");
+    const content = document.getElementById("lyricsContent");
+    content.innerHTML = "";
+
+    tracks.forEach((t, idx) => {
+      const div = document.createElement("div");
+      div.className = "lyrics-track";
+      div.innerHTML = `
+        <div class="lyrics-track-title">${idx + 1}. ${esc(t.title)}</div>
+        <div class="lyrics-track-artist">${esc(t.artist)}</div>
+        ${t.style_hint ? `<div class="lyrics-track-style">Style: ${esc(t.style_hint)}</div>` : ''}
+        ${t.lyrics_hint ? `<div class="lyrics-track-lyrics">Lyrics: ${esc(t.lyrics_hint)}</div>` : ''}
+      `;
+      content.appendChild(div);
+    });
+
+    // Store for copy
+    panel.dataset.playlistName = playlistName || "";
+    panel.dataset.tracks = JSON.stringify(tracks);
+    panel.style.display = "block";
+  }
+
+  function copyStyleGuide() {
+    const panel = document.getElementById("lyricsPanel");
+    let tracks;
+    try { tracks = JSON.parse(panel.dataset.tracks || "[]"); } catch (e) { tracks = []; }
+    const name = panel.dataset.playlistName || "Playlist";
+
+    let text = `STYLE GUIDE: ${name}\n${'='.repeat(40)}\n\n`;
+    tracks.forEach((t, idx) => {
+      text += `Track ${idx + 1}: ${t.title}\n`;
+      text += `  Artist: ${t.artist}\n`;
+      if (t.style_hint) text += `  Style: ${t.style_hint}\n`;
+      if (t.lyrics_hint) text += `  Lyrics: ${t.lyrics_hint}\n`;
+      text += '\n';
+    });
+
+    navigator.clipboard.writeText(text).then(
+      () => showToast("Style guide copied to clipboard!"),
+      () => showToast("Failed to copy. Try selecting text manually.")
+    );
+  }
 </script>
 </body>
 </html>
