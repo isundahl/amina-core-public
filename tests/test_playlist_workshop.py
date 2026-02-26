@@ -229,3 +229,37 @@ def test_workshop_page_has_lyrics_field(workshop_client):
     client, _ = workshop_client
     res = client.get("/playlist-studio")
     assert "lyrics_hint" in res.text.lower() or "lyrics-hint" in res.text.lower() or "Lyrics Hint" in res.text
+
+
+def test_workshop_plan_passes_variation(workshop_client):
+    """Plan endpoint should pass the variation parameter to _plan_tracklist."""
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "Caribbean calypso like Under the Sea",
+        "count": 5,
+        "variation": 1  # Faithful mode
+    })
+    assert res.status_code == 200
+    call_args = deps["playlist"]._plan_tracklist.call_args
+    assert call_args[1].get("variation") == 1 or (len(call_args[0]) >= 5 and call_args[0][4] == 1)
+
+
+def test_workshop_plan_defaults_variation_to_medium(workshop_client):
+    """Plan endpoint should default to variation=2 (Medium) if not provided."""
+    client, deps = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "rock songs", "count": 3
+    })
+    assert res.status_code == 200
+    call_args = deps["playlist"]._plan_tracklist.call_args
+    # variation should be 2 (medium) by default
+    assert call_args[1].get("variation") == 2 or (len(call_args[0]) >= 5 and call_args[0][4] == 2)
+
+
+def test_workshop_page_has_variation_slider(workshop_client):
+    """Workshop page should include the style variation slider."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "variationInput" in res.text
+    assert "Style Variation" in res.text
+    assert "Faithful" in res.text

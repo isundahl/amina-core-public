@@ -437,6 +437,11 @@
             <label>Tracks</label>
             <input id="countInput" class="count-input" type="number" min="3" max="15" value="8">
           </div>
+          <div class="form-group" style="flex:0 0 180px">
+            <label>Style Variation: <span id="variationLabel">Medium</span></label>
+            <input id="variationInput" type="range" min="1" max="3" value="2" style="width:100%;accent-color:#a855f7;"
+              oninput="document.getElementById('variationLabel').textContent=['Faithful','Medium','Creative'][this.value-1]">
+          </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button id="loadBtn" class="btn btn-secondary" onclick="loadPlanFromStorage()" style="display:none;">Load Saved Plan</button>
@@ -502,6 +507,7 @@
   async function generatePlan() {
     const desc = document.getElementById("descInput").value.trim();
     const count = parseInt(document.getElementById("countInput").value) || 8;
+    const variation = parseInt(document.getElementById("variationInput").value) || 2;
     if (!desc) { showToast("Enter a style description first."); return; }
 
     const btn = document.getElementById("planBtn");
@@ -512,7 +518,7 @@
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ description: desc, count: count })
+        body: JSON.stringify({ description: desc, count: count, variation: variation })
       });
       const data = await resp.json();
       if (data.error) {

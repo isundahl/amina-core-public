@@ -621,10 +621,15 @@ async def api_workshop_plan(request: Request):
     data = await request.json()
     description = data.get("description", "").strip()
     count = data.get("count", 8)
+    variation = data.get("variation", 2)  # 1=Faithful, 2=Medium, 3=Creative
     try:
         count = max(3, min(int(count), 15))
     except (ValueError, TypeError):
         count = 8
+    try:
+        variation = max(1, min(int(variation), 3))
+    except (ValueError, TypeError):
+        variation = 2
 
     if not description:
         return {"error": "A style description is required"}
@@ -647,7 +652,7 @@ async def api_workshop_plan(request: Request):
         artist_names = ["Amina"]
 
     # Generate tracklist plan
-    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names)
+    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation)
 
     return {
         "name": name,

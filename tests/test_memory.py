@@ -177,3 +177,119 @@ async def test_extract_facts_rejects_template_keys(mock_brain, temp_data_dir):
         assert "Value" not in mgr.profile
         # Valid descriptive key should be kept
         assert mgr.get_fact_value("Favorite Color") == "Blue"
+
+
+# --- SESSION BOUNDARY TESTS ---
+
+@pytest.mark.asyncio
+async def test_session_boundary_separates_old_turns(mock_brain, temp_data_dir):
+    """Turns separated by >2 hours should be in [PRIOR SESSION] section."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {}
+
+        # Create turns with a 3-hour gap
+        old_time = datetime.datetime(2026, 2, 25, 10, 0, tzinfo=datetime.timezone.utc)
+        new_time = datetime.datetime(2026, 2, 25, 14, 0, tzinfo=datetime.timezone.utc)
+
+        mgr.recent = [
+            {"timestamp": old_time.isoformat(), "user": "Play a playlist", "ai": "Sure, generating anime playlist."},
+            {"timestamp": (old_time + datetime.timedelta(minutes=5)).isoformat(), "user": "Thanks", "ai": "You're welcome!"},
+            {"timestamp": new_time.isoformat(), "user": "Hey Amina", "ai": "Hello Ian!"},
+            {"timestamp": (new_time + datetime.timedelta(minutes=1)).isoformat(), "user": "How are you?", "ai": "I'm good!"},
+        ]
+
+        context = await mgr.get_context("Ian")
+        assert "PRIOR SESSION" in context
+        assert "CURRENT SESSION" in context
+        assert "do NOT continue topics" in context
+
+
+@pytest.mark.asyncio
+async def test_no_session_boundary_for_continuous_conversation(mock_brain, temp_data_dir):
+    """Turns within 2 hours should all be in current session (no boundary marker)."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {}
+
+        now = datetime.datetime(2026, 2, 25, 14, 0, tzinfo=datetime.timezone.utc)
+        mgr.recent = [
+            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi!"},
+            {"timestamp": (now + datetime.timedelta(minutes=5)).isoformat(), "user": "What time is it?", "ai": "2pm."},
+        ]
+
+        context = await mgr.get_context("Ian")
+        assert "PRIOR SESSION" not in context
+
+
+@pytest.mark.asyncio
+async def test_journal_search_filters_stop_words(mock_brain, temp_data_dir):
+    """Journal search should ignore common stop words to prevent false matches."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+
+        # Write a journal entry
+        with open(mgr.journal_file, "w") as f:
+            f.write(json.dumps({
+                "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "summary": "Generated an anime playlist for Ian",
+                "tags": ["playlist", "anime"]
+            }) + "\n")
+
+        # "I am just checking in" — after stop-word removal, meaningful words are "checking"
+        # This should NOT match the playlist journal entry
+        result = await mgr._search_journal("I am just checking in")
+        assert "playlist" not in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_journal_search_recency_decay(mock_brain, temp_data_dir):
+    """Recent journal entries should score higher than old ones with same relevance."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        old_date = (now - datetime.timedelta(days=10)).isoformat()
+        new_date = now.isoformat()
+
+        with open(mgr.journal_file, "w") as f:
+            f.write(json.dumps({
+                "date": old_date,
+                "summary": "Created a rock playlist with guitar solos",
+                "tags": ["rock", "playlist"]
+            }) + "\n")
+            f.write(json.dumps({
+                "date": new_date,
+                "summary": "Created a chill rock playlist for relaxing",
+                "tags": ["rock", "playlist", "chill"]
+            }) + "\n")
+
+        result = await mgr._search_journal("rock playlist chill relaxing vibes")
+        lines = [l for l in result.strip().splitlines() if l.strip()]
+        # Recent entry should appear first (higher score due to recency)
+        if len(lines) >= 2:
+            assert "chill" in lines[0]

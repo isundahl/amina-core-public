@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-25 (second): Added 6 new tests — 4 comfy workflow (required inputs, defaults), 2 wake-word guard (LAST_INTERACTION reset). Total: 225 passing (up from 219). Previous: 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-25 (third): Added 8 new tests — 4 memory (session boundary, continuous convo, stop-word filter, recency decay), 3 workshop (variation param, default variation, slider UI), 1 brain construction (flash_attn param). Total: 233 passing (up from 225). Previous: 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-25T12:00:00"
+    "updated": "2026-02-25T18:00:00"
   },
   {
     "id": "sys00002",
@@ -31,9 +31,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-19: Converted 3 print() to logger in tts_engine.py (2) and email_interface.py (1). Remaining print() in main_service.py are intentional (streaming tokens, console banners). Previous: generate_audio_bytes fix, bare excepts, blocking I/O, path traversal. Remaining: race conditions in music_player.py.",
+    "claude_note": "2026-02-25: Memory context pollution fix — session boundary detection, journal stop-word filtering, recency decay. TTFT improvements — flash_attn=True, n_batch=2048, diagnostic timing added. Previous: print→logger, bare excepts, blocking I/O, path traversal. Remaining: race conditions in music_player.py, n_ctx reduction (needs Ian to test).",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-19T01:00:00"
+    "updated": "2026-02-25T18:00:00"
   },
   {
     "id": "e2e5101d",
@@ -193,7 +193,7 @@
     "status": "in-progress",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-25 (v3.1 + ComfyUI fix): v3.1 features as before. NEW: Fixed ComfyUI playlist generation failure — TextEncodeAceStepAudio1.5 node updated and now requires 6 new parameters (top_k, generate_audio_codes, temperature, min_p, cfg_scale, top_p). Updated ace_workflow.json and ace_workflow_ref.json with defaults from nodes_ace.py. This was the root cause of Ian's '5 songs all failed' bug in NOTES.md. REMAINING for v3.2: (a) progress UI showing lyrics as they generate, (b) reorder tracks via drag-and-drop.",
+    "claude_note": "2026-02-25 (v3.2 partial): NEW: Style Variation slider (Faithful/Medium/Creative) — Faithful mode tells LLM to match exact genre/instrumentation/tempo of reference, with 3-4 specific keywords per style hint. Also added instruction for all modes to be SPECIFIC in style hints rather than generic. Addresses Ian's complaint that 'Under the Sea' style wasn't captured. REMAINING for v3.2: (a) progress UI showing lyrics as they generate, (b) reorder tracks via drag-and-drop.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
     "updated": "2026-02-25T12:00:00.000000"

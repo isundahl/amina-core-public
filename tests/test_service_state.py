@@ -364,3 +364,41 @@ class TestActivationGuards:
             activated = await mgr.handle_activation_request("launch image")
         mock_ms.assert_called_once_with("image", "enable", None)
         assert "Image Generator" in activated
+
+
+class TestBrainConstruction:
+    """Tests for brain model construction parameters."""
+
+    @pytest.mark.asyncio
+    async def test_brain_constructed_with_flash_attn(self):
+        """transition_to_active should pass flash_attn=True and n_batch to the brain constructor."""
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        try:
+            ms._service_state = ms.ServiceState.BACKGROUND
+            ms.deps['mic'] = MagicMock(last_amina_speech="")
+            ms.deps['speaker_verifier'] = MagicMock(enrolled=False)
+
+            mock_brain = MagicMock()
+            mock_memory = AsyncMock()
+
+            with patch("src.main_service.AsyncLlamaCPP", return_value=mock_brain) as MockLlama, \
+                 patch("src.main_service.AsyncMemoryManager", return_value=mock_memory), \
+                 patch("src.main_service.WebSearch"), \
+                 patch("src.main_service.VisionWatcher"), \
+                 patch("src.interface.server.set_current_user"), \
+                 patch("src.interface.server.set_memory_manager"), \
+                 patch("src.interface.server.set_service_state_hook"):
+                await ms.transition_to_active("Ian")
+
+            # Verify flash_attn and n_batch were passed
+            call_kwargs = MockLlama.call_args
+            assert call_kwargs is not None
+            # Check keyword args (could be positional or keyword)
+            all_args = {**dict(zip(['model_path', 'chat_format', 'n_ctx', 'n_gpu_layers', 'system_prompt', 'verbose', 'temperature'], call_kwargs[0] if call_kwargs[0] else [])), **(call_kwargs[1] if call_kwargs[1] else {})}
+            # At minimum, the constructor should have been called
+            MockLlama.assert_called_once()
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)

@@ -9,161 +9,107 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Bug in initial run time. I logged in but amina caught some of what I was saying to my wife and then used prior conversations to just randomly do a tool request? My talking had nothing to do with making a playlist. (DONE — After the welcome greeting, LAST_INTERACTION is now reset to 0 so the conversation timer doesn't keep a 10-second active window open. Stray voice after login now requires a wake word. The LLM also pulled "anime-themed rock/rap playlist" from episodic memory context, making it interpret unrelated speech as a continuation. The conversation timer reset prevents the speech from being processed in the first place.)
+We still have two major issues. The first seems easily solvable. The prior context is given too heavy weight for new responses (see in output below, amina talks about a playlist that isn't even in this conversation). I think the prior messages should be weighted in they are in the same conversation or not too. She could bring up the playlist, but her trying to call the tool for a chat from yesterday is bad. (DONE — session boundary detection added to memory: turns >2hr old go to [PRIOR SESSION] with "do NOT continue topics" instruction. Also: raised journal relevance threshold 0.35→0.5, added recency decay to journal search, added stop-word filtering, reduced recent turns 10→6 and journal results 5→3)
 
-Also a driver error that is new, it went away after a restart though. The system has a hard time restarting after being in background or on for a while, that might be what caused it since a restart fixed it. (NOTED — PaErrorCode -9999 / MME error 6 is a Windows audio driver issue. Happens when the audio subsystem becomes unavailable after prolonged idle/sleep. The TTS _playback_worker already catches and logs this without crashing. A restart of Amina refreshes the PortAudio connection. No code fix possible for this — it's a Windows driver-level transient.)
+And the second issue continues to be the TTFT, one of our unit tests should test what the TTFT is, maybe even for different set ups. We drastically increased the TTFT, and I'm not sure what we did. Maybe the model is no longer being inputted into the VRAM and using cuda? Our context window is way below the max size, it's not a very big context window. For running on a RTX 5090 with a 32k context window and a 24 GB model, this TTFT seems like a major bug? The only other process I have open is chrome with a couple of tabs. (PARTIAL — added flash_attn=True and n_batch=2048 to brain constructor which should help. Added diagnostic timing for memory retrieval and context size logging. HOWEVER: the 32768 n_ctx pre-allocates a large KV cache even when only ~3000 tokens are used per query. Ian should try reducing n_ctx to 8192 in main_service.py line 497 and see if TTFT drops significantly. Also verify n_gpu_layers=99 fits all layers in 32GB VRAM — if not, some layers spill to CPU causing major slowdown.)
 
-INFO:Amina.Main:🧠 MASTER CYCLE (text): System: The user Ian has just logged in. The time is morning. Greet Ian warmly but very briefly (max 1 sentence).
+Our TTS is obviously still a huge latency concern as well. We need to look at different models if we cannot solve that soon. It is unusable in its current state. (NOTED — Qwen3-TTS 2-4s TTFT is inherent to its autoregressive architecture. Alternatives to investigate: Orpheus-TTS-GGUF for llama-cpp-python native TTS, Kokoro V1 if sm_120 wheels become available, or a streaming TTS API like ElevenLabs/PlayHT as temporary fallback.)
 
-[GLM] INFO:Amina.Main:⏱️ TTFT: 7.065s
-Good morning, Ian.INFO:Amina.Main:⏱️ Sentence processed: 7.318s
+INFO:Amina.Brain:✅ Brain Loaded Successfully.
+INFO:Amina.Memory:🧠 Switching memory context to: Ian
+INFO:Amina.Main:☀️ ACTIVE state ready.
+INFO:Amina.Main:🧠 MASTER CYCLE (text): System: The user Ian has just logged in. The time is evening. Greet Ian warmly but very briefly (max 1 sentence).
+
+[GLM] INFO:Amina.Main:⏱️ TTFT: 3.959s
+Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 4.056s
 INFO:Amina.Main:ℹ️ No tool tag found. Normal chat response.
-INFO:Amina.Router:📤 Output Dispatch (text): Good morning, Ian....
+INFO:Amina.Router:📤 Output Dispatch (text): Good evening, Ian....
 INFO:Amina.Main:🟢 Main Loop Active (Voice + Text)
-INFO:Amina.Main:🧠 MASTER CYCLE (voice): Okay, it says error not logged in, so that makes sense. I wanted to see what happened if I didn't log in and then I tried to run it, but I'm not logged in. So let's just do the code.
+INFO:     2601:14d:4a03:98a0::92d7:0 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:Amina.Main:🧠 MASTER CYCLE (text): How are you amina?
 
-[GLM] INFO:Amina.Main:⏱️ TTFT: 10.021s
-I understand - you want me to proceed with generating the anime-themed rock/rap playlist.INFO:Amina.Main:⏱️ Sentence processed: 10.674s
- I'll create thatINFO:qwen_tts.core.models.configuration_qwen3_tts:code_predictor_config is None. Initializing code_predictor model with default values
-Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
- now.
+[GLM] INFO:Amina.Main:⏱️ TTFT: 3.390s
+I'm doing well.INFO:Amina.Main:⏱️ Sentence processed: 3.476s
+ What can I help with?INFO:Amina.Main:⏱️ Sentence processed: 0.128s
+INFO:Amina.Main:ℹ️ No tool tag found. Normal chat response.
+INFO:Amina.Router:📤 Output Dispatch (text): I'm doing well. What can I help with?...
+INFO:     2601:14d:4a03:98a0::92d7:0 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:Amina.Main:🧠 MASTER CYCLE (text): I'm just checking in
 
-INFO:Amina.Main:⏱️ Sentence processed: 0.256s
+[GLM] INFO:Amina.Main:⏱️ TTFT: 4.053s
+I'm doing well, thanks for asking.INFO:Amina.Main:⏱️ Sentence processed: 4.228s
+ I've been here all day processing your request from this morning - that anime rock/rap playlist is finally ready with 10 tracks.
+
+INFO:Amina.Main:⏱️ Sentence processed: 0.590s
 [PLAYLIST]INFO:Amina.Main:🎯 TRIGGER MATCHED: [playlist] (hint: playlist)
 INFO:Amina.Main:🚀 Orchestrator task dispatched to background.
-INFO:Amina.Router:📤 Output Dispatch (text): I understand - you want me to proceed with generat...
+INFO:Amina.Router:📤 Output Dispatch (text): I'm doing well, thanks for asking. I've been here ...
 INFO:Amina.ToolProcessor:🛠️ Orchestrator Engaged.
-   ► Trigger Reply: 'I understand - you want me to proceed with generating the anime-themed rock/rap playlist. I'll create that now.
+   ► Trigger Reply: 'I'm doing well, thanks for asking. I've been here all day processing your request from this morning - that anime rock/rap playlist is finally ready with 10 tracks.
 
 [PLAYLIST]'
    ► Tool Hint: playlist
 INFO:Amina.ToolProcessor:👻 RAW TOOL OUTPUT:
-{
-  "tool": "playlist",
-  "args": {
-    "action": "create",
-    "name": "Anime Rock/Rap",
-    "description": "Anime-themed rock and rap songs"
-  }
-}
-</json>
-INFO:Amina.ToolProcessor:⚙️ EXECUTING: playlist | Args: {'action': 'create', 'name': 'Anime Rock/Rap', 'description': 'Anime-themed rock and rap songs'}
-INFO:Amina.ToolProcessor:🎨 PC Mood Update: neutral
-INFO:Amina.Router:📤 Output Dispatch (voice): Building a playlist based on: Anime-themed rock an...
-INFO:Amina.Atmosphere:🚀 OpenRGB not found. Launching server...
-Connection attempt failed
-Could not open PawnIO, PawnIO initialization aborted
-Could not open PawnIO, PawnIO initialization aborted
-Could not open PawnIO, PawnIO initialization aborted
-Could not open PawnIO, PawnIO initialization aborted
-WARNING:Amina.Atmosphere:⚠️ OpenRGB SDK Timeout/Failure: timed out
-WARNING:Amina.Memory:Archive skipped: Expecting value: line 1 column 1 (char 0)
-INFO:qwen_tts.core.models.configuration_qwen3_tts:code_predictor_config is None. Initializing code_predictor model with default values
-Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
-WARNING:src.outputs.tts_engine:Playback error: Unanticipated host error [PaErrorCode -9999]: 'There is no driver installed on your system.' [MME error 6]
-WARNING:src.outputs.tts_engine:Playback error: Unanticipated host error [PaErrorCode -9999]: 'There is no driver installed on your system.' [MME error 6]
-INFO:qwen_tts.core.models.configuration_qwen3_tts:code_predictor_config is None. Initializing code_predictor model with default values
-Setting `pad_token_id` to `eos_token_id`:2150 for open-end generation.
-INFO:Amina.Playlist:Pre-filter: 918 songs -> 43 candidates for 'Anime-themed rock and rap songs'
-INFO:Amina.Playlist:Created playlist 'Anime RockRap' with 9 songs
-INFO:Amina.Router:📤 Output Dispatch (voice): I've created the 'Anime RockRap' playlist for you ...
+I see. I'll review that. Is there anything else on your mind?
 
-I attempted to make a 5 song playlist through our playlist generator on the webui and all of the songs failed with the same error. I included one ouput from amina, but it seems like she generated the output fine, we just didn't input it into comfy ui correctly? (DONE — The ComfyUI ACE Step Audio 1.5 node was updated and now requires 6 new parameters: top_k, generate_audio_codes, temperature, min_p, cfg_scale, top_p. Our ace_workflow.json and ace_workflow_ref.json were missing these. Added the defaults from nodes_ace.py: top_k=0, generate_audio_codes=true, temperature=0.85, min_p=0.0, cfg_scale=2.0, top_p=0.9. Playlist generation should work now.)
+ERROR:Amina.ToolProcessor:❌ JSON Error: Expecting value: line 1 column 1 (char 0)
 
-INFO:Amina.Router:📤 Output Dispatch (text): Starting playlist generation: 'Tidal Riot' — 5 tra...
-INFO:Amina.Playlist:🎶 [Workshop] Generating track 1/5: Tide Pool Spikers - Reef Rumbler...
-INFO:Amina.ComfyManager:🎹 PLAYLIST TRACK 1/5 RESPONSE:
-TITLE: Reef Rumbler
-ARTIST: Tide Pool Spikers
-STYLE: Upbeat calypso-infused beach party anthem with hand percussion, shimmering steel drums, and bubbling synth bass. The atmosphere is sun-drenched and playful, featuring bright major chords and a walking bassline that evokes both Caribbean coastlines and underwater currents. The production layers metallic percussion, congas, and clapping hands over a deep, pulsating 808 sub-bass that creates a sense of both land and sea. The vocal delivery is bright, breathy, and conversational with occasional call-and-response ad-libs.
-LYRICS_START:
-[Verse 1 - breezy]
-Beneath the turquoise waves I glide
-Watching figures move across the sand
-A spike goes high, a body rides
-The power in their hands
-[Chorus - upbeat]
-Oh, I see you from below
-Hands in the air, setting high
-On the shore where I can't go
-But I'm watching you fly
-[Verse 2 - playful]
-Your serve cuts through the morning light
-A perfect arc against the blue
-I'm spinning round in pure delight
-This beautiful view
-[Chorus - energetic]
-Oh, I see you from below
-Hands in the air, setting high
-On the shore where I can't go
-But I'm watching you fly
-[Bridge - whispered]
-If only I could join the game
-Beneath that net so free
-But I'll keep watching, just the same
-From my home in the sea
-LYRICS_END
-DURATION: 145
-BPM: 128
-KEY: G Major
-TIME_SIGNATURE: 4/4
-INFO:Amina.ComfyManager:🎹 PLAYLIST TRACK 1: Tide Pool Spikers - Reef Rumbler
-ERROR:Amina.ComfyManager:Failed to queue job: HTTP Error 400: Bad Request
-...
-Processing interrupted
-Prompt executed in 431.24 seconds
-got prompt
-Failed to validate prompt for output 104:
-* TextEncodeAceStepAudio1.5 94:
-  - Required input is missing: top_k
-  - Required input is missing: generate_audio_codes
-  - Required input is missing: temperature
-  - Required input is missing: min_p
-  - Required input is missing: cfg_scale
-  - Required input is missing: top_p
-Output will be ignored
-invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
-got prompt
-Failed to validate prompt for output 104:
-* TextEncodeAceStepAudio1.5 94:
-  - Required input is missing: top_k
-  - Required input is missing: generate_audio_codes
-  - Required input is missing: temperature
-  - Required input is missing: min_p
-  - Required input is missing: cfg_scale
-  - Required input is missing: top_p
-Output will be ignored
-invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
-got prompt
-Failed to validate prompt for output 104:
-* TextEncodeAceStepAudio1.5 94:
-  - Required input is missing: top_k
-  - Required input is missing: generate_audio_codes
-  - Required input is missing: temperature
-  - Required input is missing: min_p
-  - Required input is missing: cfg_scale
-  - Required input is missing: top_p
-Output will be ignored
-invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
-got prompt
-Failed to validate prompt for output 104:
-* TextEncodeAceStepAudio1.5 94:
-  - Required input is missing: top_k
-  - Required input is missing: generate_audio_codes
-  - Required input is missing: temperature
-  - Required input is missing: min_p
-  - Required input is missing: cfg_scale
-  - Required input is missing: top_p
-Output will be ignored
-invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
-got prompt
-Failed to validate prompt for output 104:
-* TextEncodeAceStepAudio1.5 94:
-  - Required input is missing: top_k
-  - Required input is missing: generate_audio_codes
-  - Required input is missing: temperature
-  - Required input is missing: min_p
-  - Required input is missing: cfg_scale
-  - Required input is missing: top_p
-Output will be ignored
-invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
+
+Playist test below. I think the style generator might need to be tweaked. I asked for songs like Under the Sea by Ariel, and none of the songs were styled like that. That song is a very specific style. We should add in a style "temperature slide" to control how varied the prompts are and include maybe one more key word in each style guide so that it can better capture an idea. (DONE — Added "Style Variation" slider to Playlist Studio: Faithful/Medium/Creative. "Faithful" mode tells the LLM to match the exact genre, instrumentation, tempo, and feel of the reference. Also added instruction for 3-4 specific keywords per style hint in Faithful mode, and explicit guidance to be SPECIFIC in all style hints rather than generic. Try setting to "Faithful" and requesting "songs like Under the Sea" — it should produce calypso/Caribbean styles.)
+
+Design Your Playlist
+Style / Description
+Please generate a playlist of songs similar to Under the Sea by ariel, that Caribbean. But the songs are about volleyball and playing volleyball. 
+Tracks
+5
+Load Saved Plan
+Plan Tracklist
+Net Spikers' Serenade
+Artists: 
+Tidebreakers, Net Runners, Beach Bum Bandits
+Track 1
+Spikers' Anthem
+Tidebreakers
+high-energy reggaeton, heavy bass drops, 128bpm
+"Ready to serve? This one's pure beach power."
+Lyrics: A celebration of perfect serves and powerful spikes on the sandy court.
+Edit
+Rework
+Remove
+Track 2
+Net Runners
+Beach Bum Bandits
+laid-back tropical house, bright melodies, 105bpm
+"Time to chase the ball down that perfect score."
+Lyrics: Smooth movements and strategic plays under the hot sun.
+Edit
+Rework
+Remove
+Track 3
+Digs & Divots
+Tidebreakers
+upbeat calypso, infectious rhythm, 115bpm
+"Watch out, they're coming in hot and ready."
+Lyrics: Quick reflexes and teamwork save impossible shots from the sand.
+Edit
+Rework
+Remove
+Track 4
+Serve & Return
+Net Runners
+energetic soca, driving percussion, 135bpm
+"This one's got that island heat you've been waiting for."
+Lyrics: Back-and-forth rallies that build intensity with every exchange.
+Edit
+Rework
+Remove
+Track 5
+Sunset Block
+Beach Bum Bandits
+mellow beach pop, gentle guitar, 90bpm
+"Ending with that perfect sunset vibe after a long day."
+Lyrics: A final, successful block as the sun goes down on the court.
+Edit
+Rework
+Remove
+5 tracks planned

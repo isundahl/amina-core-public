@@ -1,3 +1,59 @@
+# Review - 2026-02-25 (Third Review)
+
+## Changes Made
+- **`src/memory/memory_manager.py`**: Three fixes for prior-context pollution:
+  1. **Session boundary detection** — `get_context()` now splits recent history into [PRIOR SESSION] and [CURRENT SESSION] based on a 2-hour gap between turns. Prior session turns get a header instruction: "do NOT continue topics from here unless the user asks". Only the last 2 prior-session turns are included (for minimal reference).
+  2. **Journal search improvements** — Raised `relevance_threshold` from 0.35 → 0.5, reduced `retrieval_limit` from 5 → 3, added stop-word filtering (removes "I", "am", "just", "the", etc. from query words to prevent spurious matches), and added recency decay (-5% per day, min 30% weight) so old journal entries are deprioritized.
+  3. **Reduced recent turns** — `max_recent_turns` lowered from 10 → 6 to reduce token bloat from stale conversation history.
+- **`src/brain/llm_client.py`**: TTFT improvements — added `flash_attn=True` and `n_batch=2048` parameters to the `Llama()` constructor. Flash attention should improve prompt evaluation speed on RTX 5090. Larger batch size amortizes overhead for prompt processing.
+- **`src/main_service.py`**: Added diagnostic timing for TTFT investigation — memory retrieval duration logged when >100ms, approximate context size (chars/tokens) logged before each brain call. This helps identify where latency lives.
+- **`src/tools/playlist_manager.py`**: Added `variation` parameter to `_plan_tracklist()` — supports 3 modes (1=Faithful, 2=Medium, 3=Creative). Faithful mode instructs the LLM to match the exact genre, instrumentation, tempo, and feel of the reference with 3-4 specific keywords per style hint. All modes now include explicit instruction to write SPECIFIC style hints rather than generic ones.
+- **`src/interface/server.py`**: Workshop plan endpoint now accepts and passes `variation` parameter (1-3, clamped) to `_plan_tracklist()`.
+- **`src/interface/static/playlist_workshop.html`**: Added "Style Variation" slider (Faithful/Medium/Creative) to the design form. Range input with dynamic label. Value sent to API on plan generation.
+- **`NOTES.md`**: Marked all 3 Ian concerns as addressed with detailed explanations of what was done and what still needs manual testing.
+- **`tests/test_memory.py`**: 4 new tests — session boundary with gap, no boundary for continuous convo, stop-word filtering in journal search, recency decay ordering.
+- **`tests/test_playlist_workshop.py`**: 3 new tests — variation parameter passed through, defaults to medium, UI has slider elements.
+- **`tests/test_service_state.py`**: 1 new test — brain construction passes flash_attn parameter.
+- **`data/tickets.json`**: Updated sys00001 (test count 233), sys00003 (context/TTFT fixes), 2589f552 (v3.2 style variation).
+
+## Issues Found (Not Fixed)
+- **n_ctx=32768 may be too large** — Pre-allocates KV cache for 32k tokens but only ~3000 are used per query. Ian should try reducing to 8192 in `main_service.py:497` and see if TTFT drops. This is the single most impactful TTFT change but requires live testing.
+- **TTS latency** — Qwen3-TTS 2-4s TTFT is inherent to autoregressive architecture. Alternatives: Orpheus-TTS-GGUF, Kokoro V1 (needs sm_120 wheels), or streaming API (ElevenLabs/PlayHT).
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Race conditions in music_player.py** — Carried forward.
+
+## Dependency Status
+- No dependency changes in this session.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **sys00001** (recurring) — Updated test count: 233 passing (8 new tests).
+- **sys00003** (recurring, code quality) — Memory context pollution fix, TTFT improvements with flash_attn and diagnostic timing.
+- **2589f552** (Playlist v3, high priority, in-progress) — v3.2 partial: style variation slider for playlist workshop.
+- **NOTES.md** — All 3 items from Ian addressed: prior context weight (session boundaries + journal improvements), TTFT (flash_attn + n_batch + diagnostics + n_ctx recommendation), playlist style (variation slider + specific hints instruction).
+
+## Test Results
+- **233 passed, 0 failed, 2 deselected**
+- 8 new tests: 4 memory (session boundary, continuous convo, stop-word filter, recency decay), 3 workshop (variation slider), 1 brain construction
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test session boundaries** — Login, chat, wait >2 hours (or manually set recent turns with old timestamps), chat again. Verify Amina does NOT reference prior session topics unprompted.
+- **Live test TTFT** — Restart Amina after the flash_attn/n_batch changes and note the TTFT in logs. If still >2s, try reducing n_ctx from 32768 → 8192.
+- **Live test style variation** — Go to Playlist Studio, set slider to "Faithful", request "songs like Under the Sea by Ariel". Verify the generated style hints reference Caribbean/calypso/steel drums.
+- **Context size logging** — Check the new "Context size: ~X chars (~Y tokens est.)" log to see how much context is being sent per query.
+- TTS latency improvements: monitor Orpheus-TTS-GGUF, vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test all three NOTES.md fixes** — Session boundaries, TTFT with flash_attn, style variation slider
+2. **Try n_ctx=8192** — Change line 497 in main_service.py, restart, compare TTFT. This is the most impactful potential fix.
+3. **Investigate TTS alternatives** — Orpheus-TTS-GGUF for native llama-cpp-python TTS, or streaming API for immediate improvement
+4. **Playlist v3.2 remaining** — Progress UI showing lyrics during generation, drag-and-drop track reorder
+5. **Config centralization** — Hardcoded paths/IPs still scattered throughout
+
+---
+
 # Review - 2026-02-25 (Second Review)
 
 ## Changes Made

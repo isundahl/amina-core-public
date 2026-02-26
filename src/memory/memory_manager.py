@@ -18,10 +18,11 @@ class AsyncMemoryManager:
         self.hardware = HardwareMonitor()
         
         # --- CONFIGURATION ---
-        self.max_recent_turns = 10 
+        self.max_recent_turns = 6
         self.archive_batch_size = 5
-        self.retrieval_limit = 5       
-        self.relevance_threshold = 0.35 
+        self.retrieval_limit = 3
+        self.relevance_threshold = 0.5
+        self.session_gap_hours = 2  # Hours of inactivity before marking a new session
 
         self.current_user = "Ian" # Default
         self.guest_mode = False
@@ -188,15 +189,57 @@ class AsyncMemoryManager:
         if self.visual_context:
             vision_block = f"=== 👁️ LIVE SCREEN CONTEXT ===\n{self.visual_context}\n=============================="
         
-        # --- 3. RECENT HISTORY ---
+        # --- 3. RECENT HISTORY (with session boundaries) ---
         recent_text = ""
         active_window = self.recent[-self.max_recent_turns:]
-        for turn in active_window:
-            try:
-                ts = datetime.datetime.fromisoformat(turn['timestamp'])
-                time_tag = ts.astimezone().strftime("%H:%M")
-            except (ValueError, TypeError): time_tag = "Unknown"
-            recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
+        if active_window:
+            # Split into current session vs prior session based on time gaps
+            current_session = []
+            prior_session = []
+            gap_threshold = datetime.timedelta(hours=self.session_gap_hours)
+
+            for i, turn in enumerate(active_window):
+                try:
+                    ts = datetime.datetime.fromisoformat(turn['timestamp'])
+                except (ValueError, TypeError):
+                    ts = None
+
+                if i < len(active_window) - 1:
+                    # Check if there's a gap between this turn and the next
+                    try:
+                        next_ts = datetime.datetime.fromisoformat(active_window[i + 1]['timestamp'])
+                        if ts and next_ts and (next_ts - ts) > gap_threshold:
+                            # Everything up to and including this turn is prior session
+                            prior_session = active_window[:i + 1]
+                            current_session = active_window[i + 1:]
+                            break
+                    except (ValueError, TypeError):
+                        pass
+
+            # If no gap found, all turns are current session
+            if not current_session and not prior_session:
+                current_session = active_window
+
+            # Include max 2 prior-session turns as brief context
+            if prior_session:
+                brief_prior = prior_session[-2:]
+                recent_text += "[PRIOR SESSION — for reference only, do NOT continue topics from here unless the user asks]\n"
+                for turn in brief_prior:
+                    try:
+                        ts = datetime.datetime.fromisoformat(turn['timestamp'])
+                        time_tag = ts.astimezone().strftime("%H:%M")
+                    except (ValueError, TypeError):
+                        time_tag = "?"
+                    recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
+                recent_text += "[CURRENT SESSION]\n"
+
+            for turn in current_session:
+                try:
+                    ts = datetime.datetime.fromisoformat(turn['timestamp'])
+                    time_tag = ts.astimezone().strftime("%H:%M")
+                except (ValueError, TypeError):
+                    time_tag = "?"
+                recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
 
         # --- 4. JOURNAL SEARCH ---
         recalled_memories = ""
@@ -313,27 +356,44 @@ class AsyncMemoryManager:
             try:
                 with open(target_file, "r") as f:
                     entries = [json.loads(line) for line in f]
-                
+
                 q_words = set(query.lower().split())
+                # Filter out very common words that cause false matches
+                stop_words = {"i", "a", "the", "is", "it", "to", "and", "in", "on", "of",
+                              "for", "my", "me", "do", "just", "how", "what", "you", "am",
+                              "are", "was", "that", "this", "with"}
+                q_words = q_words - stop_words
                 if not q_words: return ""
 
+                now = datetime.datetime.now(datetime.timezone.utc)
                 scored = []
                 for entry in entries:
                     content = (entry.get("summary", "") + " " + " ".join(entry.get("tags", []))).lower()
                     matches = sum(1 for w in q_words if w in content)
-                    score = matches / len(q_words)
-                    
-                    if score > self.relevance_threshold: 
-                        scored.append((score, entry))
-                
+                    relevance = matches / len(q_words)
+
+                    if relevance <= self.relevance_threshold:
+                        continue
+
+                    # Apply recency decay: -5% per day old
+                    try:
+                        entry_date = datetime.datetime.fromisoformat(entry['date'])
+                        days_old = (now - entry_date).total_seconds() / 86400
+                        recency_factor = max(0.3, 1.0 - (days_old * 0.05))
+                    except (ValueError, TypeError, KeyError):
+                        recency_factor = 0.5
+
+                    score = relevance * recency_factor
+                    scored.append((score, entry))
+
                 scored.sort(key=lambda x: x[0], reverse=True)
-                
+
                 # Tag results with the user name if we are in Admin mode
                 prefix = f"[{override_user}] " if override_user else ""
-                
+
                 for score, entry in scored[:self.retrieval_limit]:
-                    hits.append(f"- {prefix}[{entry['date'][:10]}] {entry['summary']}") 
-                    
+                    hits.append(f"- {prefix}[{entry['date'][:10]}] {entry['summary']}")
+
             except Exception as e:
                 logger.error(f"Search Error: {e}")
             return "\n".join(hits)

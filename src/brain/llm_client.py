@@ -30,20 +30,24 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False):
+    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
-        
+
         logger.info(f"🧠 Initializing Llama Engine...")
         logger.info(f"   ► Path: {model_path}")
         logger.info(f"   ► Context: {n_ctx}")
-        
+        logger.info(f"   ► Flash Attention: {flash_attn}")
+        logger.info(f"   ► Batch Size: {n_batch}")
+
         try:
             self.model = Llama(
                 model_path=model_path,
                 n_gpu_layers=n_gpu_layers,
                 n_ctx=n_ctx,
+                n_batch=n_batch,
                 chat_format=chat_format,
+                flash_attn=flash_attn,
                 verbose=verbose
             )
             self.temperature = temperature

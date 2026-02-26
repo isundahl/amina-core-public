@@ -236,18 +236,40 @@ INSTRUCTIONS:
                 except Exception:
                     pass
 
-    async def _plan_tracklist(self, request, count, brain, artist_names):
+    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2):
         """Pre-plan all track names, style variations, and DJ intros upfront.
 
-        Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str}, ...]
+        Args:
+            variation: 1=Faithful (stay very close to reference style), 2=Medium, 3=Creative (wide variety)
+        Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str, "lyrics_hint": str}, ...]
         """
+        # Style variation guidance based on slider
+        variation_guidance = {
+            1: ("FAITHFUL mode: Stay VERY close to the original reference style. "
+                "Each track should sound like it belongs on the same album as the reference. "
+                "Match the exact genre, instrumentation, tempo range, and feel. "
+                "Include 3-4 specific keywords per style hint that capture the reference's signature sound."),
+            2: ("MEDIUM variation: Keep the core genre and feel but explore different tempos, "
+                "energy levels, and sub-genres within that space. "
+                "Include 2-3 specific keywords per style hint."),
+            3: ("CREATIVE mode: Use the reference as a starting point but explore widely. "
+                "Vary genres, tempos, and moods significantly across tracks. "
+                "Some tracks can push into adjacent or fusion genres. "
+                "Include 2-3 specific keywords per style hint.")
+        }
+        style_note = variation_guidance.get(variation, variation_guidance[2])
+
         artist_pool = ", ".join(artist_names)
         plan_prompt = [{"role": "system", "content": f"""You are a music producer planning a {count}-track playlist.
 Style/vibe: {request}
 Available artists: {artist_pool}
 
+{style_note}
+
 Create a tracklist with UNIQUE titles, artist assignments, brief style/mood hints, a short DJ intro, and a lyrics hint for each track.
-Every title MUST be different. Vary the energy, tempo, and sub-genre across tracks.
+Every title MUST be different. Vary the energy and tempo across tracks while respecting the variation mode above.
+
+IMPORTANT for style hints: Be SPECIFIC. Instead of just "pop" write "bubbly calypso pop, steel drums, 110bpm, major key". Instead of "rock" write "driving garage rock, fuzzy guitars, 140bpm, raw energy". The style hint directly controls the music generator — vague hints produce generic music.
 
 The DJ intro is a short spoken line (6-14 words) with personality and flair. It can mention the song name or artist, or just set the vibe. Be creative — avoid generic phrases like "up next" or "here comes". Examples of good intros:
 - "This one's a little electronic dance with data dreams."

@@ -173,10 +173,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
         return
 
     # 2. RETRIEVE MEMORY CONTEXT
+    mem_start = time.time()
     try:
         # Timeout after 2 seconds. If memory hangs, we skip it and keep talking.
         context_str = await asyncio.wait_for(
-            deps['memory'].get_context(USER_ID, current_input=input_text), 
+            deps['memory'].get_context(USER_ID, current_input=input_text),
             timeout=2.0
         )
     except asyncio.TimeoutError:
@@ -185,6 +186,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     except Exception as e:
         logger.error(f"⚠️ Memory Error: {e}")
         context_str = ""
+    mem_elapsed = time.time() - mem_start
+    if mem_elapsed > 0.1:
+        logger.info(f"⏱️ Memory retrieval: {mem_elapsed:.3f}s")
     
     # --- DYNAMIC SYSTEM STATUS ---
     active_systems = []
@@ -228,6 +232,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     ]
 
     # 3. STREAM THE RESPONSE (The "Fast Lane" Logic)
+    # Log approximate context size for TTFT diagnostics
+    approx_chars = len(CHAT_SYSTEM_PROMPT) + len(user_block)
+    logger.info(f"⏱️ Context size: ~{approx_chars} chars (~{approx_chars // 4} tokens est.)")
     start_time = time.time()
     chunk_start_time = time.time()
     first_token_time = None 
