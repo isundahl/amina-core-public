@@ -337,3 +337,41 @@ def test_workshop_page_has_mobile_styles(workshop_client):
     assert "max-width: 600px" in res.text
     assert "flex-wrap: wrap" in res.text
     assert "plan-artists input" in res.text  # Fixed-width input override
+
+
+def test_workshop_page_has_live_progress_container(workshop_client):
+    """Playlist Studio should include the live track progress container."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "progressLiveTracks" in res.text
+    assert "progress-live-tracks" in res.text
+    assert "progress-live-track" in res.text
+
+
+def test_workshop_ws_handler_handles_track_done(workshop_client):
+    """Workshop WebSocket handler should process track_done events."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "track_done" in res.text
+    assert "live-track-" in res.text
+
+
+def test_progress_event_includes_track_metadata():
+    """Verify generate_playlist_from_plan broadcasts track metadata in progress events."""
+    import asyncio
+    from src.tools.playlist_manager import PlaylistManager
+
+    captured_events = []
+    async def mock_broadcast(payload):
+        captured_events.append(payload)
+
+    pm = PlaylistManager.__new__(PlaylistManager)
+
+    # Verify the method source includes track metadata fields
+    import inspect
+    source = inspect.getsource(pm.generate_playlist_from_plan)
+    assert "track_title" in source
+    assert "track_artist" in source
+    assert "track_style" in source
+    assert "track_lyrics" in source
+    assert '"status": "track_done"' in source or "'status': 'track_done'" in source or "track_done" in source

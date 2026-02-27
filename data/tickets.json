@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-26 (2nd): Added 3 new tests — WebSocket auto-reconnect in chat and workshop pages, mobile styles in workshop page. Total: 240 passing (up from 237). Previous: 4 composer/lyrics/persistence, 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-26 (3rd): Added 3 new tests — live progress container, track_done WS handling, progress event track metadata. Total: 243 passing (up from 240). Previous: 3 auto-reconnect/mobile, 4 composer/lyrics/persistence, 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-26T18:00:00"
+    "updated": "2026-02-26T19:00:00"
   },
   {
     "id": "sys00002",
@@ -58,42 +58,6 @@
     "claude_note": "Fixed (2026-02-12): The LLM was outputting two JSON objects — first {\"tool\":\"none\"} then {\"tool\":\"playlist\"} — with <|im_start|> chat template tokens between them. The old sanitize_json used rfind('}') which grabbed everything as one invalid blob. Rewrote sanitize_json to: (1) strip chat template tokens, (2) find all top-level JSON objects by tracking brace depth, (3) return the last valid one (which is the real tool call). Added 2 regression tests.",
     "created": "2026-02-12T14:31:30.847842",
     "updated": "2026-02-12T19:05:00.000000"
-  },
-  {
-    "id": "c162af8f",
-    "title": "Cloudflare agent",
-    "description": "With our current implementation we need the cloudflare agent to be running in order to connect. We should put a check or a possibly an automatic launch of cloudflare to enable the external connection (i.e. Start-Service cloudflared and Get-Service cloudflared). Also we decide on a v2 for our external connection. Should we make an app, we need to figure out how to connect vision and TTS/STT externally.",
-    "priority": "high",
-    "status": "done",
-    "author": "Ian",
-    "recurring": false,
-    "claude_note": "Done (2026-02-14): Created src/tools/cloudflare.py — auto-checks cloudflared Windows service on startup (Get-Service), starts it if stopped (Start-Service). Integrated into main_service.py run_amina() boot sequence. Tunnel status stored in deps['tunnel_active'] and shown in system status block so Amina knows if external access is available. 6 unit tests added. V2 NOTES: For external vision/TTS/STT, options include: (1) WebRTC for low-latency audio/video streaming, (2) a mobile app (React Native/Flutter) with direct WebSocket to Amina, (3) Cloudflare Workers for edge processing. TTS already has generate_audio_bytes() for web streaming. STT works via WebSocket audio upload. Vision would need screenshot/camera capture on client side, sent via WebSocket. Main bottleneck is bandwidth for video frames — consider JPEG compression or WebRTC.",
-    "created": "2026-02-13T19:12:16.707951",
-    "updated": "2026-02-14T12:00:00.000000"
-  },
-  {
-    "id": "c6c97326",
-    "title": "Rapid sample of vision",
-    "description": "I want a mode where amina core can rapidly sample vision either by screenshots or a connected camera. So multiple capabilities for vision, a standard mode that just watches the active vision (camera or screen) for changes passively, maybe like every 30 seconds or so and a active watching mode that samples much more frequently, maybe like every 4 seconds. We might need to rethink our vision model, currently we have the qwen VL 8B uncensored model utilized, but maybe we need a smaller model for that much sampling? I want her to be able to watch me play video games live and talk to me.",
-    "priority": "medium",
-    "status": "open",
-    "author": "Ian",
-    "recurring": false,
-    "claude_note": "2026-02-20 (update): Ian installed llama-cpp-python 0.3.26 from JamePeng's fork (cu130 wheel). Qwen3VLChatHandler is now importable and working. Vision code in vision.py already tries Qwen3VL first with Qwen25VL fallback — no code changes needed. Vision should now work with the 8B uncensored model. Ready for live testing: try 'Enable Vision' then ask 'What do you see?' or use the vision watcher with 'Watch my screen'. Previous: V1 VisionWatcher committed, 15 tests, mmproj files present.",
-    "created": "2026-02-13T19:15:29.336407",
-    "updated": "2026-02-20T18:00:00.000000"
-  },
-  {
-    "id": "a52b4cb8",
-    "title": "Editable Facts in the memory system",
-    "description": "We have three layers of memory with our memory manager in V1. I'd like to make one of them editable if you have a profile. I'm thinking the \"profile memory\" should probably be the editable one? I'd like a button that either appears once you log in or is greyed out that brings you to the memory page. This one displays specifically the profile memories that already exist and allows you to delete them, add new ones, or edit them. The memories are saved right now in data/<user>_profile.json. I'd also like one more feature, along with those manipulation functions, you can choose to make certain ones persistent, meaning Amina cannot edit them and they are a high priority, like they will always be added to a context window demanding memory or at least they will be slightly more likely to be grabbed when searching. This will be like V1.1 of our memory system.",
-    "priority": "medium",
-    "status": "done",
-    "author": "Ian",
-    "recurring": false,
-    "claude_note": "Done (2026-02-18): V1.1 memory system with editable profile facts. (1) New /memory web page — displays all profile facts for the selected user, with add/edit/delete/pin controls. Matches existing UI design (midnight blue/purple). (2) Profile format evolved from flat {key: value} to {key: {value, pinned}} with backward compatibility — legacy string values auto-normalize on load. (3) Pinned facts: cannot be overwritten by Amina's LLM fact extraction, appear first in context with [PINNED] prefix for higher priority. (4) REST API: GET/POST/PATCH/DELETE on /api/memory/{user}, plus /api/memory/users list. (5) In-memory sync — web edits update both file and live memory manager state. (6) Nav links added to Mission Control and Task Board. (7) 14 new tests (4 memory manager + 10 API). Visit http://localhost:8000/memory to manage profile facts.",
-    "created": "2026-02-14T00:25:58.278576",
-    "updated": "2026-02-18T12:00:00.000000"
   },
   {
     "id": "1908e6ee",
@@ -193,10 +157,10 @@
     "status": "in-progress",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-26 (2nd): v3.4 — (1) Fixed mobile/phone layout: form inputs stack vertically, action bar buttons wrap, nav/composer bar responsive, plan-artists input fills width. (2) WebSocket auto-reconnect with exponential backoff (1s→10s) + visibilitychange listener for instant reconnect when phone wakes up. Previous: v3.3 composer bar + lyrics panel + beforeunload, v3.2 Style Variation slider, v3.1 lyrics hints/add track/save-load. REMAINING: (a) progress UI showing lyrics as they generate, (b) drag-and-drop track reorder.",
+    "claude_note": "2026-02-26 (3rd): v3.5 — Live progress UI with lyrics during generation. Backend: per-track 'generating' events now include track_title, track_artist, track_style, track_lyrics metadata. New 'track_done' event fires after each track completes. Frontend: live track cards appear during generation with spinner (active) → checkmark (done), showing artist/title, style hint, and lyrics hint per track. Cards auto-scroll into view. Previous: v3.4 mobile layout + auto-reconnect, v3.3 composer bar + lyrics panel, v3.2 style variation, v3.1 lyrics hints/add track/save-load. REMAINING: drag-and-drop track reorder.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
-    "updated": "2026-02-26T18:00:00.000000"
+    "updated": "2026-02-26T19:00:00.000000"
   },
   {
     "id": "a7c3e210",
@@ -210,5 +174,18 @@
     "user_note": "",
     "created": "2026-02-26T12:00:00.000000",
     "updated": "2026-02-26T12:00:00.000000"
+  },
+  {
+    "id": "b4e2f901",
+    "title": "Support multiple active and/or passive users, specifically Ian, Maia, and default.",
+    "description": "I wrote more about this in the notes, but the system should support me, maia, and a default user logging in at the same time and using the applications. But we have seperate memories, interactions and usages. The microservices would have mutexes and the context would be user dependent. Only one microservice can run at a time (aka one brain, image, composer, etc.), but requests can be queued and the respective user only sees their data on their webui portal",
+    "priority": "medium",
+    "status": "open",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "2026-02-26: Architecture analysis complete. Current system is fundamentally single-user: global _current_user, single brain instance, broadcast WebSockets (no user routing), global tool state (music player, atmosphere), global ServiceState enum. Memory manager already has switch_user() hot-swap, and per-user data files exist (profile_{user}.json, journal_{user}.json, personality_{user}.txt). PROPOSED APPROACH (3 phases): Phase 1 — Session layer: add session tokens to WebSocket connections and HTTP requests, route broadcasts per-user, per-user API guards (replace global _current_user with session dict). Phase 2 — Brain mutex: asyncio.Lock on brain calls, queue requests per-user, swap memory context before each call, user-specific system prompt injection. Phase 3 — Tool isolation: per-user music player state (or shared player with user ownership tracking), per-user playlist/image generation queues, per-user atmosphere preferences. KEY CONSTRAINT (per Ian): only one brain/composer/image at a time with mutex + queue. This is actually simpler than full parallelism — just need proper context switching and request queuing. Waiting for Ian's confirmation on approach before starting implementation.",
+    "user_note": "",
+    "created": "2026-02-26T7:00:00.000000",
+    "updated": "2026-02-26T18:30:00.000000"
   }
 ]

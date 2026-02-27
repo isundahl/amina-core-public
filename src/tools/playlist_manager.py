@@ -498,7 +498,11 @@ Output ONLY the lines, nothing else."""}]
                 "playlist": safe_name,
                 "current": i,
                 "total": count,
-                "status": "generating"
+                "status": "generating",
+                "track_title": plan.get("title", ""),
+                "track_artist": plan.get("artist", ""),
+                "track_style": plan.get("style_hint", ""),
+                "track_lyrics": plan.get("lyrics_hint", "")
             })
 
             result = await comfy_manager.generate_single_track(
@@ -523,6 +527,15 @@ Output ONLY the lines, nothing else."""}]
                     result["dj_intro"] = plan.get("dj_intro", "")
                     generated.append(result)
                     logger.info(f"🎶 Track {i}/{count} done: {os.path.basename(dst_path)}")
+                    await broadcast_event({
+                        "type": "playlist_progress",
+                        "playlist": safe_name,
+                        "current": i,
+                        "total": count,
+                        "status": "track_done",
+                        "track_title": plan.get("title", ""),
+                        "track_artist": plan.get("artist", "")
+                    })
                 except Exception as e:
                     logger.error(f"Failed to move track {i}: {e}")
             else:
@@ -665,7 +678,11 @@ Output ONLY the lines, nothing else."""}]
                 "playlist": safe_name,
                 "current": i,
                 "total": count,
-                "status": "generating"
+                "status": "generating",
+                "track_title": plan_track.get("title", ""),
+                "track_artist": plan_track.get("artist", ""),
+                "track_style": plan_track.get("style_hint", ""),
+                "track_lyrics": plan_track.get("lyrics_hint", "")
             })
 
             result = await comfy_manager.generate_single_track(
@@ -688,6 +705,15 @@ Output ONLY the lines, nothing else."""}]
                     result["dj_intro"] = plan_track.get("dj_intro", "")
                     generated.append(result)
                     logger.info(f"🎶 [Workshop] Track {i}/{count} done: {os.path.basename(dst_path)}")
+                    await broadcast_event({
+                        "type": "playlist_progress",
+                        "playlist": safe_name,
+                        "current": i,
+                        "total": count,
+                        "status": "track_done",
+                        "track_title": plan_track.get("title", ""),
+                        "track_artist": plan_track.get("artist", "")
+                    })
                 except Exception as e:
                     logger.error(f"Failed to move track {i}: {e}")
             else:

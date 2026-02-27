@@ -354,6 +354,46 @@
       font-weight: 600;
     }
     .progress-status { font-size: 13px; color: var(--text-dim); }
+    .progress-live-tracks { margin-top: 12px; }
+    .progress-live-track {
+      background: rgba(138,92,246,0.08);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+      transition: border-color 0.3s;
+    }
+    .progress-live-track.active {
+      border-color: var(--accent);
+    }
+    .progress-live-track.done {
+      border-color: #22c55e;
+      opacity: 0.85;
+    }
+    .progress-live-track-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .progress-live-track-header .track-status-icon {
+      font-size: 16px;
+    }
+    .progress-live-track-meta {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+    .progress-live-track-lyrics {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 6px;
+      font-style: italic;
+      line-height: 1.4;
+      max-height: 60px;
+      overflow: hidden;
+    }
     .progress-tracklist {
       margin-top: 12px;
       display: none;
@@ -512,6 +552,8 @@
       .action-bar .btn { flex: 1; min-width: 0; text-align: center; font-size: 12px; padding: 8px 8px; }
       .design-form { padding: 14px; }
       .lyrics-track { padding: 10px; }
+      .progress-live-track { padding: 10px; }
+      .progress-live-track-lyrics { max-height: 40px; }
       h2 { font-size: 18px; }
     }
   </style>
@@ -579,6 +621,7 @@
         <div id="progressBar" class="progress-bar-fill">0/0</div>
       </div>
       <div id="progressStatus" class="progress-status">Preparing...</div>
+      <div id="progressLiveTracks" class="progress-live-tracks"></div>
       <div id="progressTracklist" class="progress-tracklist">
         <strong>Tracklist:</strong>
         <ol id="progressTracklistOl"></ol>
@@ -1045,6 +1088,7 @@
       document.getElementById("progressBar").style.width = "0%";
       document.getElementById("progressBar").textContent = `0/${data.track_count}`;
       document.getElementById("progressStatus").textContent = "Starting generation...";
+      document.getElementById("progressLiveTracks").innerHTML = "";
 
       // Hide editable sections
       document.getElementById("designSection").style.display = "none";
@@ -1111,7 +1155,39 @@
         const pct = Math.round((data.current / data.total) * 100);
         bar.style.width = pct + "%";
         bar.textContent = `${data.current}/${data.total}`;
-        status.textContent = `Generating track ${data.current} of ${data.total}...`;
+        const trackLabel = data.track_title
+          ? `Generating track ${data.current} of ${data.total}: ${data.track_artist} - ${data.track_title}`
+          : `Generating track ${data.current} of ${data.total}...`;
+        status.textContent = trackLabel;
+
+        // Add live track card
+        const container = document.getElementById("progressLiveTracks");
+        // Mark previous active card as waiting
+        const prev = container.querySelector(".progress-live-track.active");
+        if (prev) { prev.classList.remove("active"); }
+        const card = document.createElement("div");
+        card.className = "progress-live-track active";
+        card.id = `live-track-${data.current}`;
+        card.innerHTML = `
+          <div class="progress-live-track-header">
+            <span class="track-status-icon"><span class="spinner"></span></span>
+            <span>${data.current}. ${esc(data.track_artist || '')} - ${esc(data.track_title || 'Track ' + data.current)}</span>
+          </div>
+          ${data.track_style ? `<div class="progress-live-track-meta">Style: ${esc(data.track_style)}</div>` : ''}
+          ${data.track_lyrics ? `<div class="progress-live-track-lyrics">${esc(data.track_lyrics)}</div>` : ''}
+        `;
+        container.appendChild(card);
+        card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+
+      if (data.status === "track_done") {
+        const card = document.getElementById(`live-track-${data.current}`);
+        if (card) {
+          card.classList.remove("active");
+          card.classList.add("done");
+          const icon = card.querySelector(".track-status-icon");
+          if (icon) icon.innerHTML = "&#10003;";
+        }
       }
 
       if (data.status === "complete") {
