@@ -162,7 +162,7 @@ def _scan_style_options(query):
     return sorted(unique.values(), key=lambda x: x['score'], reverse=True)
 
 async def _handle_menu_selection(user_text, deps, original_context, source, options_map):
-    logger.info(f"🎹 Interceptor recieved: '{user_text}'")
+    logger.info(f"🎹 Interceptor received: '{user_text}'")
     user_lower = user_text.lower()
 
     # 1. Check for Cancellation
@@ -209,7 +209,7 @@ async def _handle_menu_selection(user_text, deps, original_context, source, opti
         if 'set_interceptor' in deps: deps['set_interceptor'](handler)
         return retry_msg
 
-async def compose_and_play(full_context_str: str, deps: dict, source: str = "voice", locked_assets: dict = None, force_menu: bool = False):
+async def compose_and_play(full_context_str: str, deps: dict, source: str = "voice", locked_assets: dict = None, force_menu: bool = False, auto_play: bool = True):
     
     # =========================================================================
     # 🔗 CHAIN A: THE ASSET MANAGER (Curator)
@@ -395,14 +395,18 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
             
             if file_path:
                 _apply_fade_out(file_path, duration)
-                await deps['router'].dispatch(f"Track ready. Playing '{title}'.", mode=source)
                 track_name = os.path.basename(file_path)
-                url = await asyncio.to_thread(deps['music'].play, f"local:Amina Generations/{track_name}", source)
-                
-                if url:
-                    # Send the "Show Player & Download" signal to the browser
+
+                if auto_play:
+                    await deps['router'].dispatch(f"Track ready. Playing '{title}'.", mode=source)
+                    url = await asyncio.to_thread(deps['music'].play, f"local:Amina Generations/{track_name}", source)
+                    if url:
+                        from src.interface.server import broadcast_event
+                        await broadcast_event({"type": "play_url", "url": url})
+                else:
+                    await deps['router'].dispatch(f"Track ready: '{title}'.", mode=source)
                     from src.interface.server import broadcast_event
-                    await broadcast_event({"type": "play_url", "url": url})
+                    await broadcast_event({"type": "track_ready", "title": title, "artist": artist, "path": file_path})
                 # ==============================================
             else:
                 await deps['router'].dispatch("Studio error.", mode=source)

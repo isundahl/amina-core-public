@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-27: Added 22 new tests — 7 gallery (endpoint structure, playlist listing, image listing, empty dirs, no full mix, chat button, workshop section) + 15 sessions (login success/failure, maia login, empty passphrase, token lookup, session replace, max eviction, auth status with token, auth fallback, logout, create_session, no deps, login overlay, ws url, push params). Total: 265 passing (up from 243).",
+    "claude_note": "2026-02-27 (2nd): Added 5 new tests — 3 drag-and-drop/reorder (drag handle, move buttons, DnD handlers) + 2 composer decoupling (auto_play param exists, default True). Total: 270 passing (up from 265).",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-27T12:00:00"
+    "updated": "2026-02-27T18:00:00"
   },
   {
     "id": "sys00002",
@@ -154,26 +154,26 @@
     "title": "Generate playlist V3",
     "description": "I copied this comment from our NOTES.md, my suggestion and your response:\n\nI think when making a 10 song playlist, there probably should be a back and forth after we get to the playlist mode. The chat and the tool just get us to tool mode with arguments (or the buttons on the webui). Then the chat proposes a plan for the number of songs, style of each, and name, and we can worshop it until I say go. So it would present plans of the little style pushes and names + artists of each song. Whatever it's going to hand off to the loop.\n\nNOTE: This is a great idea for playlist v3 — an interactive \"workshop\" mode where Amina presents the planned tracklist and you iterate on it before generation starts. This would need: (1) a new WebSocket-based conversation flow within the playlist tool, (2) web UI elements to display and edit the proposed tracklist, (3) a \"Go\" button to trigger generation. Leaving this as a future ticket.\n\nThat's good, but if we make it interactive. I think we should be able to enter that generate playlist mode with a web ui button (or manually through the normal path). And then the gets you to the designer playlist v3 \"menu\". Where you can see the interactive playlist including the style, lyric, and title suggestions for each song. Then you can edit the total songs or style, lyric, title suggestion manually or pick a song you want to rework with Amina. You select it and ask her to edit it. Once the structure is finalized, it is inputted to our loop and a new ui appears showing the progress and maybe updating the title with the lyrics the LLM suggested inside the loop as the progress continues.",
     "priority": "high",
-    "status": "in-progress",
+    "status": "done",
     "author": "Anonymous",
     "recurring": false,
-    "claude_note": "2026-02-26 (3rd): v3.5 — Live progress UI with lyrics during generation. Backend: per-track 'generating' events now include track_title, track_artist, track_style, track_lyrics metadata. New 'track_done' event fires after each track completes. Frontend: live track cards appear during generation with spinner (active) → checkmark (done), showing artist/title, style hint, and lyrics hint per track. Cards auto-scroll into view. Previous: v3.4 mobile layout + auto-reconnect, v3.3 composer bar + lyrics panel, v3.2 style variation, v3.1 lyrics hints/add track/save-load. REMAINING: drag-and-drop track reorder.",
+    "claude_note": "2026-02-27 (4th): v3.6 — Track reorder complete. Added drag-and-drop reorder (HTML5 DnD with drag handle + visual indicators) plus move up/down arrow buttons for all devices. Both methods splice the planData.tracks array and re-render. Auto-save on reorder. 3 new tests. ALL playlist v3 features now complete: workshop plan, edit, rework, add/remove tracks, lyrics hints, style variation, live progress with lyrics, drag-and-drop reorder, save/load plans, past playlists gallery. Previous: v3.5 live progress, v3.4 mobile, v3.3 composer bar, v3.2 variation, v3.1 lyrics/add/save.",
     "user_note": "",
     "created": "2026-02-22T20:30:10.136559",
-    "updated": "2026-02-26T19:00:00.000000"
+    "updated": "2026-02-27T18:00:00.000000"
   },
   {
     "id": "a7c3e210",
     "title": "Decouple composer (music generation) from music player (playback)",
     "description": "From NOTES.md: Composer mode and music player should be separate microservices with separate prompt add-ons to the tool orchestrator. Currently compose_and_play() in comfy_manager.py directly calls deps['music'].play() after generation — tightly coupling generation and playback. The music player itself is already independent (zero knowledge of composer). Changes needed: (1) Add auto_play parameter to compose functions (default True for backward compat). (2) Create separate 'generate' tool in orchestrator alongside existing 'composer'. (3) Make playlist manager generation-agnostic. (4) Potentially restructure deps dict with 'generator' and 'player' keys.",
     "priority": "medium",
-    "status": "open",
+    "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-02-26: Ticket created from NOTES.md guidance. Analysis complete — coupling is one-way (composer → player). Music player has zero imports from composer. Main work is adding auto_play flag to compose_and_play(), separate orchestrator tool, and making playlist generation decoupled from playback. Low risk, backward compatible approach available.",
+    "claude_note": "2026-02-27: Phase 1 done — added auto_play parameter to compose_and_play() (default True for backward compat). When auto_play=False, generation completes but skips deps['music'].play() — instead broadcasts 'track_ready' event with title/artist/path metadata. Orchestrator call unchanged (uses default True). 2 new tests. REMAINING: (1) Add separate 'generate' tool in TOOL_REGISTRY (generate-only, always auto_play=False), (2) Update playlist manager to use auto_play=False when generating from plans.",
     "user_note": "",
     "created": "2026-02-26T12:00:00.000000",
-    "updated": "2026-02-26T12:00:00.000000"
+    "updated": "2026-02-27T18:00:00.000000"
   },
   {
     "id": "b4e2f901",

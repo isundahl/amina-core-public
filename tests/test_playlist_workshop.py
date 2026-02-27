@@ -356,6 +356,33 @@ def test_workshop_ws_handler_handles_track_done(workshop_client):
     assert "live-track-" in res.text
 
 
+def test_workshop_page_has_drag_handle(workshop_client):
+    """Workshop page should include drag handles for track reorder."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "drag-handle" in res.text
+    assert "draggable" in res.text or "onDragStart" in res.text
+
+
+def test_workshop_page_has_move_buttons(workshop_client):
+    """Workshop page should include move up/down buttons for track reorder."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "moveTrack" in res.text
+    assert "Move up" in res.text or "move up" in res.text.lower()
+    assert "Move down" in res.text or "move down" in res.text.lower()
+
+
+def test_workshop_page_has_drag_and_drop_handlers(workshop_client):
+    """Workshop page should include drag-and-drop JS handler functions."""
+    client, _ = workshop_client
+    res = client.get("/playlist-studio")
+    assert "onDragStart" in res.text
+    assert "onDragEnd" in res.text
+    assert "onDrop" in res.text
+    assert "drag-over" in res.text
+
+
 def test_progress_event_includes_track_metadata():
     """Verify generate_playlist_from_plan broadcasts track metadata in progress events."""
     import asyncio

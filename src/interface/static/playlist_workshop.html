@@ -206,6 +206,8 @@
     }
     .track-card:hover { border-color: rgba(255,255,255,0.12); }
     .track-card.editing { border-color: var(--accent); }
+    .track-card.dragging { opacity: 0.4; border-color: var(--accent); }
+    .track-card.drag-over { border-top: 2px solid var(--accent); margin-top: -2px; }
 
     .track-num {
       font-size: 11px;
@@ -213,7 +215,21 @@
       text-transform: uppercase;
       letter-spacing: 0.5px;
       margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
+    .drag-handle {
+      cursor: grab;
+      color: var(--text-dim);
+      font-size: 14px;
+      user-select: none;
+      padding: 2px 4px;
+      opacity: 0.5;
+      transition: opacity 0.2s;
+    }
+    .drag-handle:hover { opacity: 1; }
+    .drag-handle:active { cursor: grabbing; }
     .track-main {
       display: flex;
       justify-content: space-between;
@@ -900,8 +916,16 @@
     const card = document.createElement("div");
     card.className = "track-card";
     card.id = `track-${idx}`;
+    card.draggable = true;
+    card.dataset.idx = idx;
+    card.addEventListener("dragstart", onDragStart);
+    card.addEventListener("dragend", onDragEnd);
+    card.addEventListener("dragover", onDragOver);
+    card.addEventListener("dragenter", onDragEnter);
+    card.addEventListener("dragleave", onDragLeave);
+    card.addEventListener("drop", onDrop);
     card.innerHTML = `
-      <div class="track-num">Track ${idx + 1}</div>
+      <div class="track-num"><span class="drag-handle" title="Drag to reorder">&#9776;</span> Track ${idx + 1}</div>
       <div class="track-main">
         <div class="track-info-col">
           <div class="track-title-row" id="t-title-${idx}">${esc(track.title)}</div>
@@ -911,6 +935,8 @@
           <div class="track-lyrics" id="t-lyrics-${idx}">${track.lyrics_hint ? 'Lyrics: ' + esc(track.lyrics_hint) : ''}</div>
         </div>
         <div class="track-actions">
+          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},-1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
+          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},1)" ${idx === planData.tracks.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
           <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
           <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Rework</button>
           <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>
@@ -1063,6 +1089,66 @@
     planData.tracks.push(newTrack);
     renderPlan();
     showToast("Track added. Click Edit to customize it.");
+    autoSavePlan();
+  }
+
+  // --- TRACK REORDER ---
+  function moveTrack(idx, dir) {
+    const newIdx = idx + dir;
+    if (newIdx < 0 || newIdx >= planData.tracks.length) return;
+    const [moved] = planData.tracks.splice(idx, 1);
+    planData.tracks.splice(newIdx, 0, moved);
+    renderPlan();
+    showToast("Track moved.");
+    autoSavePlan();
+  }
+
+  // --- DRAG AND DROP REORDER ---
+  let dragSrcIdx = null;
+
+  function onDragStart(e) {
+    dragSrcIdx = parseInt(this.dataset.idx);
+    this.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragSrcIdx);
+  }
+
+  function onDragEnd(e) {
+    this.classList.remove("dragging");
+    // Clean up all drag-over indicators
+    document.querySelectorAll(".track-card.drag-over").forEach(c => c.classList.remove("drag-over"));
+    dragSrcIdx = null;
+  }
+
+  function onDragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+  }
+
+  function onDragEnter(e) {
+    e.preventDefault();
+    const targetIdx = parseInt(this.dataset.idx);
+    if (targetIdx !== dragSrcIdx) {
+      this.classList.add("drag-over");
+    }
+  }
+
+  function onDragLeave(e) {
+    this.classList.remove("drag-over");
+  }
+
+  function onDrop(e) {
+    e.preventDefault();
+    this.classList.remove("drag-over");
+    const targetIdx = parseInt(this.dataset.idx);
+    if (dragSrcIdx === null || dragSrcIdx === targetIdx) return;
+
+    // Reorder tracks array
+    const [moved] = planData.tracks.splice(dragSrcIdx, 1);
+    planData.tracks.splice(targetIdx, 0, moved);
+
+    renderPlan();
+    showToast("Track moved.");
     autoSavePlan();
   }
 

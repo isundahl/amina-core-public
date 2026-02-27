@@ -204,3 +204,23 @@ class TestToolTagDetection:
         # Check the raw source for strong constraint language
         assert "You MUST use" in code, "Hint instruction should use MUST for strong authority"
         assert "Do NOT substitute" in code, "Hint instruction should forbid substituting a different tool"
+
+
+class TestComposerDecoupling:
+    """Tests for composer/player decoupling (auto_play parameter)."""
+
+    def test_compose_and_play_has_auto_play_param(self):
+        """compose_and_play should accept an auto_play parameter."""
+        import inspect
+        from src.tools.comfyui.comfy_manager import compose_and_play
+        sig = inspect.signature(compose_and_play)
+        assert "auto_play" in sig.parameters
+        # Default should be True for backward compat
+        assert sig.parameters["auto_play"].default is True
+
+    def test_compose_and_play_auto_play_default_true(self):
+        """auto_play should default to True to maintain backward compatibility."""
+        import inspect
+        from src.tools.comfyui.comfy_manager import compose_and_play
+        sig = inspect.signature(compose_and_play)
+        assert sig.parameters["auto_play"].default is True

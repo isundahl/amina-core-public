@@ -1,3 +1,62 @@
+# Review - 2026-02-27 (Second Review)
+
+## Changes Made
+
+### Ticket 2589f552: Playlist v3 Track Reorder (HIGH PRIORITY — DONE)
+- **`src/interface/static/playlist_workshop.html`**: Drag-and-drop track reorder:
+  1. HTML5 Drag and Drop API — each track card is `draggable`, with drag handle icon (&#9776;).
+  2. Visual feedback: `.dragging` class (opacity 0.4) on source, `.drag-over` (purple border-top) on target.
+  3. `onDragStart/onDragEnd/onDragOver/onDragEnter/onDragLeave/onDrop` handlers splice `planData.tracks` array.
+  4. Move up/down arrow buttons (&#8593;/&#8595;) added to track actions — works on all devices including mobile.
+  5. `moveTrack(idx, dir)` function for button-based reorder.
+  6. Both methods auto-save plan after reorder.
+- **`tests/test_playlist_workshop.py`**: 3 new tests — drag handle presence, move buttons, DnD handler functions.
+
+### Ticket a7c3e210: Composer/Player Decoupling Phase 1 (IN PROGRESS)
+- **`src/tools/comfyui/comfy_manager.py`**: Added `auto_play` parameter to `compose_and_play()`:
+  1. Default `True` for full backward compatibility — existing orchestrator call unchanged.
+  2. When `auto_play=False`: skips `deps['music'].play()`, instead broadcasts `track_ready` event with title/artist/path.
+  3. When `auto_play=True`: existing behavior preserved — plays track and sends `play_url` event.
+- **`tests/test_orchestrator.py`**: 2 new tests — `TestComposerDecoupling` class verifying `auto_play` param exists and defaults to `True`.
+
+### Code Quality
+- **`src/tools/comfyui/comfy_manager.py:165`**: Fixed typo in log message ("recieved" → "received").
+
+## Issues Found (Not Fixed)
+- **TTS swap still pending**: Ian approved nano-qwen3tts-vllm in NOTES.md ("I'd like to move forward with the update"). Plan is documented, awaiting test install. This requires `git clone` + `pip install -e .` which is better done manually by Ian or in a dedicated session.
+- **Multi-user Phase 2 still pending**: Brain mutex + per-user memory context switching.
+- **Composer decoupling Phase 2**: Need to add separate 'generate' tool in TOOL_REGISTRY and update playlist manager to use `auto_play=False`.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (2.6.3 doesn't match supported version for requests) — non-breaking.
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority) — **DONE**. All features complete: workshop, edit, rework, reorder (drag-and-drop + buttons), lyrics, variation, live progress, save/load, gallery.
+- **a7c3e210** (Composer/player decoupling, medium priority) — **IN PROGRESS**. Phase 1 done (auto_play parameter). Phase 2 (separate orchestrator tool) next.
+- **sys00001** (recurring) — Updated test count: 270 passing (up from 265, +5 new tests).
+- **sys00003** (recurring) — Fixed typo in comfy_manager.py log message.
+
+## Test Results
+- **270 passed, 0 failed, 2 deselected**
+- 5 new tests: 3 playlist reorder + 2 composer decoupling
+- No torch DLL errors
+
+## Watch Items
+- **nano-qwen3tts-vllm**: Ian approved in NOTES.md — ready for test install whenever Ian confirms.
+- **Multi-user Phase 2**: Brain mutex + per-user memory context switching. Session tokens and WebSocket routing in place from Phase 1.
+- **Playlist v3 COMPLETE**: All features from ticket 2589f552 delivered across 6 iterations (v3.1–v3.6).
+- **Composer decoupling**: Phase 1 foundation in place. Phase 2 can add a separate "generate-only" orchestrator tool.
+
+## Suggested Next Steps
+1. **Test nano-qwen3tts-vllm install** — `git clone` + `pip install -e .` + quick test with Vivian speaker
+2. **Multi-user Phase 2** — Brain mutex, per-user memory context swap on each request
+3. **Composer decoupling Phase 2** — Add 'generate' tool to TOOL_REGISTRY, update playlist manager
+4. **Live test track reorder** — Open Playlist Studio, plan a tracklist, drag tracks to verify reorder
+5. **Live test gallery** — Verify download links and image thumbnails
+
+---
+
 # Review - 2026-02-27
 
 ## Changes Made
