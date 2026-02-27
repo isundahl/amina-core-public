@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-26 (3rd): Added 3 new tests — live progress container, track_done WS handling, progress event track metadata. Total: 243 passing (up from 240). Previous: 3 auto-reconnect/mobile, 4 composer/lyrics/persistence, 8 memory+brain, 6 comfy workflow + wake-word guard, 4 playlist v3.1, 12 workshop+orchestrator, 4 no-tag/hint, 7 sanitize_json/DJ intro, 11 playlist v2.1, 4 orchestrator, 14 playlist v2, 9 display, 3 TTS, 2 sanitize_json, 10 playlist.",
+    "claude_note": "2026-02-27: Added 22 new tests — 7 gallery (endpoint structure, playlist listing, image listing, empty dirs, no full mix, chat button, workshop section) + 15 sessions (login success/failure, maia login, empty passphrase, token lookup, session replace, max eviction, auth status with token, auth fallback, logout, create_session, no deps, login overlay, ws url, push params). Total: 265 passing (up from 243).",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-26T19:00:00"
+    "updated": "2026-02-27T12:00:00"
   },
   {
     "id": "sys00002",
@@ -180,12 +180,25 @@
     "title": "Support multiple active and/or passive users, specifically Ian, Maia, and default.",
     "description": "I wrote more about this in the notes, but the system should support me, maia, and a default user logging in at the same time and using the applications. But we have seperate memories, interactions and usages. The microservices would have mutexes and the context would be user dependent. Only one microservice can run at a time (aka one brain, image, composer, etc.), but requests can be queued and the respective user only sees their data on their webui portal",
     "priority": "medium",
-    "status": "open",
+    "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-02-26: Architecture analysis complete. Current system is fundamentally single-user: global _current_user, single brain instance, broadcast WebSockets (no user routing), global tool state (music player, atmosphere), global ServiceState enum. Memory manager already has switch_user() hot-swap, and per-user data files exist (profile_{user}.json, journal_{user}.json, personality_{user}.txt). PROPOSED APPROACH (3 phases): Phase 1 — Session layer: add session tokens to WebSocket connections and HTTP requests, route broadcasts per-user, per-user API guards (replace global _current_user with session dict). Phase 2 — Brain mutex: asyncio.Lock on brain calls, queue requests per-user, swap memory context before each call, user-specific system prompt injection. Phase 3 — Tool isolation: per-user music player state (or shared player with user ownership tracking), per-user playlist/image generation queues, per-user atmosphere preferences. KEY CONSTRAINT (per Ian): only one brain/composer/image at a time with mutex + queue. This is actually simpler than full parallelism — just need proper context switching and request queuing. Waiting for Ian's confirmation on approach before starting implementation.",
+    "claude_note": "2026-02-27: Phase 1 (Session Layer) STARTED. Implemented: (1) Session management — _sessions dict stores {token: {user, created}}, MAX_SESSIONS=3, one session per user, oldest eviction. (2) POST /api/auth/login — web login with passphrase, returns session_token + user. Uses same user_registry keyword matching as voice auth. (3) POST /api/auth/logout — invalidates session token. (4) GET /api/auth/status now extracts user from X-Session-Token header or session_token query param, falls back to global _current_user for backward compat. (5) WebSocket routing — /ws?session_token=abc extracts user, _user_clients maps {user: set(ws)}, _ws_user maps {ws: user}. (6) Push functions (push_card, push_chat_event, push_audio_chunk, broadcast_event) now accept optional user= param for scoped routing; None = broadcast to all (backward compat). (7) Web UI login overlay — passphrase prompt on page load, stores session in localStorage, reconnects WebSocket with token. User label shown in nav. 15 new tests. NEXT (Phase 2): Brain mutex + per-user memory context switching on each request.",
     "user_note": "",
     "created": "2026-02-26T7:00:00.000000",
-    "updated": "2026-02-26T18:30:00.000000"
+    "updated": "2026-02-27T12:00:00.000000"
+  },
+  {
+    "id": "8af77ab8",
+    "title": "Fix cached multimedia",
+    "description": "When using the web ui, if your screen isn't active when the playlist isn't finished. You miss the download link. I assume this is similar for single songs or images, I haven't tested if images are president yet though. For playlists, we should have an option to query download links. Like search the available playlists in our Amina generations folder and give us a list of the download links for each folder. Single songs or images should be cached so that their links reappear when you refresh the page.",
+    "priority": "high",
+    "status": "done",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "Done (2026-02-27): Added /api/gallery endpoint + Gallery UI. (1) New GET /api/gallery endpoint in server.py — scans Amina Generations folder and data/generated_images, returns all playlists (with track list, download URL if Full Mix exists) and images (up to 50 most recent, sorted by recency). (2) Gallery slide-out panel on Mission Control page — button in nav opens a panel listing all playlists with download links and track lists (expandable), plus image thumbnail grid. Images click to open full size. (3) Playlist Studio 'Past Playlists' section — collapsible list below main content showing all generated playlists with download links, loaded on demand from /api/gallery. (4) All data is fetched fresh from the filesystem on each Gallery open — no stale cache, always current. 7 new tests.",
+    "user_note": "",
+    "created": "2026-02-26T23:26:13.980179",
+    "updated": "2026-02-27T12:00:00.000000"
   }
 ]

@@ -1,0 +1,206 @@
+# tests/test_sessions.py
+"""
+Tests for the multi-user session layer (Phase 1).
+"""
+import pytest
+import sys
+from unittest.mock import MagicMock
+
+# Mock modules that server.py imports transitively
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
+
+@pytest.fixture
+def session_client():
+    """Create a test client with mocked deps for session testing."""
+    import src.interface.server as server_mod
+    from src.interface.server import app
+
+    original_user = server_mod._current_user
+    original_deps = server_mod._deps
+    original_sessions = server_mod._sessions.copy()
+
+    server_mod._current_user = None
+    server_mod._deps = {
+        "user_registry": {
+            "Ian": ["code", "821"],
+            "Maia": ["silly", "bunny"],
+            "Default": ["default", "1"],
+        }
+    }
+    server_mod._sessions.clear()
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, server_mod
+
+    server_mod._current_user = original_user
+    server_mod._deps = original_deps
+    server_mod._sessions.clear()
+    server_mod._sessions.update(original_sessions)
+
+
+def test_login_success(session_client):
+    """Valid passphrase returns session token and user."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    data = res.json()
+    assert data["ok"] is True
+    assert data["user"] == "Ian"
+    assert "session_token" in data
+    assert len(data["session_token"]) == 32  # UUID hex
+
+
+def test_login_maia(session_client):
+    """Maia can log in with her passphrase."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "silly bunny"})
+    data = res.json()
+    assert data["ok"] is True
+    assert data["user"] == "Maia"
+
+
+def test_login_failure(session_client):
+    """Invalid passphrase returns error."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "wrong words"})
+    data = res.json()
+    assert data["ok"] is False
+    assert "error" in data
+
+
+def test_login_empty_passphrase(session_client):
+    """Empty passphrase returns error."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": ""})
+    data = res.json()
+    assert data["ok"] is False
+
+
+def test_session_token_lookup(session_client):
+    """Session token resolves to correct user."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token = res.json()["session_token"]
+
+    user = mod.get_session_user(token)
+    assert user == "Ian"
+
+
+def test_session_replaces_same_user(session_client):
+    """Logging in again as the same user replaces the old session."""
+    client, mod = session_client
+    res1 = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token1 = res1.json()["session_token"]
+
+    res2 = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token2 = res2.json()["session_token"]
+
+    assert token1 != token2
+    assert mod.get_session_user(token1) is None  # Old token invalidated
+    assert mod.get_session_user(token2) == "Ian"
+
+
+def test_max_sessions_evicts_oldest(session_client):
+    """Creating more than MAX_SESSIONS evicts the oldest."""
+    client, mod = session_client
+    # Log in 3 different users
+    res1 = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token1 = res1.json()["session_token"]
+    res2 = client.post("/api/auth/login", json={"passphrase": "silly bunny"})
+    token2 = res2.json()["session_token"]
+    res3 = client.post("/api/auth/login", json={"passphrase": "default 1"})
+    token3 = res3.json()["session_token"]
+
+    assert len(mod._sessions) == 3
+    assert mod.get_session_user(token1) == "Ian"
+    assert mod.get_session_user(token2) == "Maia"
+    assert mod.get_session_user(token3) == "Default"
+
+
+def test_auth_status_with_session_token(session_client):
+    """Auth status endpoint respects session token header."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token = res.json()["session_token"]
+
+    # With session token
+    res2 = client.get("/api/auth/status", headers={"x-session-token": token})
+    data = res2.json()
+    assert data["logged_in"] is True
+    assert data["user"] == "Ian"
+
+    # Without session token and no _current_user
+    res3 = client.get("/api/auth/status")
+    data3 = res3.json()
+    assert data3["logged_in"] is False
+
+
+def test_auth_status_fallback_to_global(session_client):
+    """Auth status falls back to _current_user when no session token."""
+    client, mod = session_client
+    mod._current_user = "Ian"
+    res = client.get("/api/auth/status")
+    data = res.json()
+    assert data["logged_in"] is True
+    assert data["user"] == "Ian"
+    mod._current_user = None
+
+
+def test_logout(session_client):
+    """Logout invalidates the session token."""
+    client, mod = session_client
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    token = res.json()["session_token"]
+    assert mod.get_session_user(token) == "Ian"
+
+    client.post("/api/auth/logout", headers={"x-session-token": token})
+    assert mod.get_session_user(token) is None
+
+
+def test_create_session_function(session_client):
+    """create_session generates a unique token per user."""
+    _, mod = session_client
+    token = mod.create_session("TestUser")
+    assert len(token) == 32
+    assert mod.get_session_user(token) == "TestUser"
+
+
+def test_login_no_deps(session_client):
+    """Login fails gracefully when deps not initialized."""
+    client, mod = session_client
+    mod._deps = None
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    assert res.json()["ok"] is False
+    assert "not ready" in res.json()["error"]
+
+
+def test_chat_page_has_login_overlay():
+    """Chat page HTML includes the login overlay."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert "loginOverlay" in content
+    assert "doLogin" in content
+    assert "amina_session" in content
+    assert "session_token" in content
+
+
+def test_ws_url_includes_session_token():
+    """WebSocket URL is constructed with session token when available."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert "session_token=${sessionToken}" in content
+
+
+def test_push_functions_accept_user_param():
+    """Push functions have user parameter for scoped routing."""
+    import inspect
+    import src.interface.server as server_mod
+    for fn_name in ("push_card", "push_chat_event", "push_audio_chunk", "broadcast_event"):
+        fn = getattr(server_mod, fn_name)
+        sig = inspect.signature(fn)
+        assert "user" in sig.parameters, f"{fn_name} missing 'user' parameter"

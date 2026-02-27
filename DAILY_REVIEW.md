@@ -1,3 +1,199 @@
+# Review - 2026-02-27
+
+## Changes Made
+
+### Ticket 8af77ab8: Fix Cached Multimedia (HIGH PRIORITY — DONE)
+- **`src/interface/server.py`**: New `/api/gallery` endpoint — scans `Amina Generations/` folder and `data/generated_images/` directory. Returns JSON with all playlists (name, track count, track list, download URL if Full Mix exists) and images (filename, serve URL), sorted by most recent first (images capped at 50).
+- **`src/interface/static/index.html`**: Gallery slide-out panel:
+  1. "Gallery" button added to nav bar.
+  2. Slide-out panel with overlay shows playlists (with expandable track lists + download links) and image thumbnail grid (clickable to full size).
+  3. CSS for gallery panel, overlay, image grid, cards — responsive on mobile (full-width panel).
+  4. `loadGallery()` fetches from `/api/gallery` on open, renders HTML dynamically.
+- **`src/interface/static/playlist_workshop.html`**: "Past Playlists" collapsible section:
+  1. Section between progress area and action bar with toggle arrow.
+  2. On expand, fetches `/api/gallery` and renders playlist cards with download links.
+  3. CSS for past-playlist cards and responsive layout.
+- **`tests/test_gallery.py`**: 7 new tests — endpoint structure, playlist listing with download URL, image listing, empty dirs, playlist without full mix, chat page gallery button, workshop past playlists.
+
+### Ticket b4e2f901: Multi-User Phase 1 — Session Layer (IN PROGRESS)
+- **`src/interface/server.py`**: Session management infrastructure:
+  1. `_sessions` dict: `{token: {user, created}}`, `MAX_SESSIONS=3`, one session per user with oldest eviction.
+  2. `_user_clients` dict: `{user: set(ws)}` — maps users to their WebSocket connections.
+  3. `_ws_user` dict: `{ws: user}` — reverse lookup for cleanup.
+  4. `create_session(user)` — generates UUID token, evicts same-user duplicates and oldest if at capacity.
+  5. `get_session_user(token)` — looks up user from token.
+  6. `_get_request_user(request)` — extracts user from `X-Session-Token` header or `session_token` query param, falls back to global `_current_user`.
+  7. `POST /api/auth/login` — web login with passphrase, uses same `user_registry` keyword matching as voice auth, returns session token.
+  8. `POST /api/auth/logout` — invalidates session token.
+  9. `GET /api/auth/status` — now uses `_get_request_user()` for session-aware auth check.
+  10. WebSocket `/ws` endpoint — extracts `session_token` from query params, registers connection in `_user_clients` and `_ws_user`, cleans up all tracking structures on disconnect.
+  11. Push functions (`push_card`, `push_chat_event`, `push_audio_chunk`, `broadcast_event`) — all accept optional `user=` param. When set, sends only to that user's connections. When None, broadcasts to all (backward compatible).
+  12. `_cleanup_dead()` helper — removes dead connections from all tracking structures.
+- **`src/interface/static/index.html`**: Web login UI:
+  1. Login overlay — full-screen overlay with passphrase input, login button, error display.
+  2. Session storage — `amina_session` localStorage key, stores `{token, user}`.
+  3. `doLogin()` — calls `/api/auth/login`, stores session, hides overlay, reconnects WebSocket.
+  4. `initSession()` — on page load, checks localStorage for existing session, skips login if valid.
+  5. WebSocket URL includes `?session_token=...` when authenticated.
+  6. User label displayed in nav bar.
+  7. CSS for login overlay, box, error state — mobile responsive.
+- **`tests/test_sessions.py`**: 15 new tests — login success/failure/empty, Maia login, session token lookup, session replacement, max eviction, auth status with/without token, fallback to global user, logout, create_session, no deps, login overlay HTML, WS URL, push function signatures.
+
+### NOTES.md Updates
+- **nano-qwen3tts-vllm implementation plan**: Detailed research findings — library supports our exact model (Qwen3-TTS-12Hz-0.6B-CustomVoice), speaker (Vivian), and dependencies. Documented potential Flash Attention blockers on Windows/RTX 5090 and fallback (`enforce_eager=True`). Next steps outlined pending Ian's go-ahead for test install.
+
+## Issues Found (Not Fixed)
+- **Flash Attention on Windows + RTX 5090 (sm_120)**: Known issues with flash-attention and Blackwell architecture. nano-qwen3tts-vllm says FA is "recommended" not required — can fall back to eager mode. Need to test.
+- **TTS swap not yet done**: Research complete, plan documented in NOTES.md. Awaiting Ian confirmation to test install.
+- **Multi-user Phase 2 pending**: Brain mutex + per-user memory context switching. Push functions are ready for user-scoped routing but callers in main_service.py don't pass user yet.
+- **Multi-user Phase 3 pending**: Per-user tool isolation (music player, atmosphere, etc.)
+- **Playlist v3 remaining**: Drag-and-drop track reorder only feature left.
+- **`nul` file in repo root**: Still present (carried forward).
+
+## Dependency Status
+- No dependency changes this session.
+- **nano-qwen3tts-vllm** researched but NOT installed — needs `git clone` + `pip install -e .`. Dependencies overlap with existing (qwen-tts, transformers, torch).
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md).
+
+## Tickets Addressed
+- **8af77ab8** (Fix cached multimedia, high priority) — **DONE**. Gallery endpoint + UI panel + Past Playlists section.
+- **b4e2f901** (Multi-user support, medium priority) — **IN PROGRESS**. Phase 1 session layer complete. Phase 2 (brain mutex) next.
+- **sys00001** (recurring) — Updated test count: 265 passing (up from 243, +22 new tests).
+
+## Test Results
+- **265 passed, 0 failed, 2 deselected**
+- 22 new tests: 7 gallery + 15 sessions
+- No torch DLL errors
+
+## Watch Items
+- **nano-qwen3tts-vllm**: Ian approved — awaiting confirmation to test install. Same model/voice, potential 3x speedup. Flash Attention may need `enforce_eager=True` workaround on Windows.
+- **Multi-user Phase 2**: Brain mutex + memory context switching. Session tokens and WebSocket routing are in place — next step is making brain calls user-aware.
+- **Ian's "family member" vision**: Architecture designed for 3 users max (Ian, Maia, Default). Privacy: separate memories, separate WebSocket streams, separate personalities. Amina as a third family member.
+
+## Suggested Next Steps
+1. **Test nano-qwen3tts-vllm install** — `git clone` + `pip install -e .` + quick test with Vivian
+2. **Multi-user Phase 2** — Brain mutex, per-user memory context swap on each request
+3. **Live test Gallery** — Open Gallery panel, verify playlists and images appear with working download links
+4. **Live test login** — Open Mission Control, verify login overlay, passphrase auth, WebSocket reconnect with token
+5. **Playlist v3 drag-and-drop** — Last remaining feature (ticket 2589f552)
+6. **Composer/player decoupling** (ticket a7c3e210) — Add auto_play flag, separate tools
+
+---
+
+# Review - 2026-02-26 (Third Review)
+
+## Changes Made
+- **`src/tools/playlist_manager.py`**: Enhanced per-track progress events in both `generate_playlist()` and `generate_playlist_from_plan()`:
+  1. **Generating event** now includes `track_title`, `track_artist`, `track_style`, `track_lyrics` metadata (previously only sent track number and total).
+  2. **New `track_done` event** fires after each track successfully completes, allowing the UI to update individual track status.
+- **`src/interface/static/playlist_workshop.html`**: Live progress UI during playlist generation:
+  1. **Live track cards** — Each track gets a card as generation starts, showing artist/title, style hint, and lyrics hint. Active track has a purple border + spinner; completed tracks show green border + checkmark.
+  2. **Auto-scroll** — New cards scroll into view as they appear.
+  3. **CSS** — New `.progress-live-track*` styles with active/done states, mobile-responsive layout.
+  4. **WebSocket handler** — Updated to process `generating` events with metadata and new `track_done` events.
+  5. **Reset on new generation** — Live tracks container clears when a new generation starts.
+- **`NOTES.md`**: Responded to Ian's two items:
+  1. **TTS latency research** — Detailed analysis of 4 options: nano-qwen3tts-vllm (3x speedup, same model/voice), Chatterbox-Turbo (sub-200ms, emotion control), vLLM-Omni (97ms first-packet, needs WSL), CosyVoice2-0.5B (150ms streaming). Recommendation: try nano-qwen3tts-vllm first.
+  2. **Multi-user support** — Acknowledged ticket, fixed duplicate ID issue.
+- **`data/tickets.json`**: Fixed malformed JSON (missing comma between last two objects), fixed duplicate ticket ID (`a7c3e210` → `b4e2f901` for multi-user ticket). Added architecture analysis to multi-user ticket. Updated playlist v3 and test suite tickets.
+- **`tests/test_playlist_workshop.py`**: 3 new tests — live progress container in HTML, track_done WS handling, progress event metadata in source code.
+
+## Issues Found (Not Fixed)
+- **Multi-user architecture** — Analysis complete on ticket b4e2f901. Major refactoring needed: session layer, brain mutex, per-user tool state, WebSocket routing. Waiting for Ian's confirmation on phased approach before starting.
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Playlist v3 remaining** — Drag-and-drop track reorder (only remaining feature).
+- **Composer/player decoupling** — Ticket a7c3e210 open, analysis complete.
+
+## Dependency Status
+- No dependency changes in this session.
+- **TTS alternatives researched** (not installed):
+  - nano-qwen3tts-vllm: 3x faster Qwen3-TTS inference, compatible with current model
+  - Chatterbox-Turbo (Resemble AI): 350M params, sub-200ms, emotion control, English-only
+  - vLLM-Omni v0.14.0: Official Qwen3-TTS support, 97ms first-packet (needs WSL on Windows)
+  - CosyVoice2-0.5B: 150ms streaming, multilingual
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority, in-progress) — v3.5: live progress UI with lyrics during generation. Only drag-and-drop reorder remains.
+- **b4e2f901** (Multi-user support, medium priority, open) — Architecture analysis added. 3-phase approach proposed. Waiting for Ian's confirmation.
+- **sys00001** (recurring) — Updated test count: 243 passing (3 new tests).
+
+## Test Results
+- **243 passed, 0 failed, 2 deselected**
+- 3 new tests: live progress container, track_done handling, progress event metadata
+- No torch DLL errors
+
+## Watch Items
+- **TTS latency** — Ian asked about alternatives. Top recommendation: nano-qwen3tts-vllm (same model, 3x faster). Chatterbox-Turbo if willing to change voice. See NOTES.md for full analysis.
+- **vLLM-Omni Windows support** — Currently requires WSL/Docker. Monitor for native Windows builds.
+- **Multi-user implementation** — Awaiting Ian's confirmation on phased approach (session layer → brain mutex → tool isolation).
+- **Live test progress UI** — Generate a playlist from Playlist Studio and verify live track cards appear with lyrics during generation, spinner→checkmark transitions work.
+
+## Suggested Next Steps
+1. **Try nano-qwen3tts-vllm** — Potential 3x TTS speedup with zero voice/model changes
+2. **Live test playlist v3.5** — Generate a playlist, verify live progress cards with lyrics
+3. **Confirm multi-user approach** — Review ticket b4e2f901 analysis, greenlight phase 1 (session layer)
+4. **Drag-and-drop track reorder** — Last remaining Playlist v3 feature
+5. **Composer/player decoupling** (ticket a7c3e210) — Add auto_play flag, separate tools
+
+---
+
+# Review - 2026-02-26 (Second Review)
+
+## Changes Made
+- **`src/interface/static/playlist_workshop.html`**: Two fixes from Ian's NOTES.md:
+  1. **Mobile layout fix** — Expanded `@media (max-width: 600px)` rules: form groups now use `flex: 1 1 auto !important` to override inline `flex:0 0 Xpx` styles, count input fills width, plan-artists input changes from fixed `300px` to `100%`, track action buttons stretch to fill row, composer bar stacks vertically with full-width button, action bar wraps buttons into rows, nav links shrink for small screens, design form and lyrics track cards have reduced padding.
+  2. **WebSocket auto-reconnect** — Replaced static `new WebSocket()` with `connectWebSocket()` function + `scheduleReconnect()` with exponential backoff (1s → 10s max). Added `visibilitychange` listener for instant reconnect when phone wakes up or tab becomes active.
+- **`src/interface/static/index.html`**: WebSocket auto-reconnect:
+  1. Refactored WebSocket creation into `connectWebSocket()` function with onclose → `scheduleReconnect()` backoff.
+  2. Added `visibilitychange` event listener — immediately reconnects when page becomes visible (phone wake, tab switch back).
+  3. Extracted `ws.onmessage` arrow function into named `handleWsMessage()` for reuse across reconnections.
+  4. Status dot (green/red) updates correctly on reconnect.
+- **`NOTES.md`**: Answered all 4 of Ian's items:
+  1. TTFT improvement explanation (flash_attn + n_batch changes)
+  2. Token size clarification (~1031 is INPUT context, not output limit; max_tokens=1024 for output)
+  3. Playlist mobile layout (DONE)
+  4. Auto-reconnect (DONE)
+- **`tests/test_playlist_workshop.py`**: 3 new tests — WebSocket auto-reconnect in chat page, auto-reconnect in workshop page, mobile responsive styles in workshop page.
+- **`data/tickets.json`**: Updated sys00001 (test count 240), 2589f552 (v3.4 mobile + reconnect).
+
+## Issues Found (Not Fixed)
+- **`nul` file in repo root** — Still present (carried forward).
+- **Config centralization** — Hardcoded paths/IPs still scattered (carried forward).
+- **Race conditions in music_player.py** — Carried forward.
+- **Playlist v3 remaining work** — (a) Progress UI showing lyrics during generation, (b) drag-and-drop track reorder.
+- **Composer/player decoupling** — Ticket a7c3e210 open, ready for implementation.
+
+## Dependency Status
+- No dependency changes in this session.
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio, numpy (per CLAUDE.md)
+
+## Tickets Addressed
+- **2589f552** (Playlist v3, high priority, in-progress) — v3.4: mobile layout fix + WebSocket auto-reconnect.
+- **sys00001** (recurring) — Updated test count: 240 passing (3 new tests).
+- **NOTES.md** — All 4 items addressed: TTFT explanation, token size clarification, mobile layout fix, auto-reconnect.
+
+## Test Results
+- **240 passed, 0 failed, 2 deselected**
+- 3 new tests: auto-reconnect in chat page, auto-reconnect in workshop page, mobile styles
+- No torch DLL errors in this run
+
+## Watch Items
+- **Live test mobile layout** — Open Playlist Studio on phone. Verify: form inputs stack vertically, action bar buttons wrap nicely, composer bar is usable, track cards have accessible Edit/Rework/Remove buttons.
+- **Live test auto-reconnect** — Open Mission Control on phone. Send a message, lock the phone for 30s, unlock. The status dot should go red briefly then green. Chat history should still be visible. WebSocket should reconnect automatically.
+- **Live test reconnect on tab switch** — Open Amina in a browser tab, switch away for a while, come back. Should reconnect silently.
+- TTS latency improvements: monitor Orpheus-TTS-GGUF, vLLM-Omni, flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test mobile layout + auto-reconnect** — These are direct NOTES.md requests from Ian
+2. **Try n_ctx=8192** — Still the most impactful TTFT optimization (from earlier review)
+3. **Composer/player decoupling** (ticket a7c3e210) — Add auto_play flag, separate tools
+4. **Playlist v3 remaining** — Progress UI with lyrics during generation, drag-and-drop reorder
+5. **Config centralization** — Hardcoded paths/IPs still scattered
+
+---
+
 # Review - 2026-02-26
 
 ## Changes Made

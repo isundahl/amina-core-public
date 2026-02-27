@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
-from typing import Set
+from typing import Set, Dict
 import json
 import logging
 import os
@@ -57,6 +57,44 @@ app.add_middleware(
 
 clients: Set[WebSocket] = set()
 _last_card: dict | None = None
+
+# --- SESSION MANAGEMENT (Multi-User Phase 1) ---
+# Sessions: {token: {"user": str, "created": float}}
+_sessions: Dict[str, dict] = {}
+# Per-user WebSocket routing: {user: set(ws)}  — None key = unauthenticated
+_user_clients: Dict[str | None, Set[WebSocket]] = {None: set()}
+# Reverse lookup: {ws: user}
+_ws_user: Dict[WebSocket, str | None] = {}
+MAX_SESSIONS = 3
+
+def create_session(user: str) -> str:
+    """Create a session token for a user. Evicts oldest if at capacity."""
+    # Evict existing sessions for same user (one session per user)
+    for token, info in list(_sessions.items()):
+        if info["user"] == user:
+            del _sessions[token]
+    # Evict oldest if at max capacity
+    while len(_sessions) >= MAX_SESSIONS:
+        oldest_token = min(_sessions, key=lambda t: _sessions[t]["created"])
+        del _sessions[oldest_token]
+    import time as _time
+    token = uuid.uuid4().hex
+    _sessions[token] = {"user": user, "created": _time.time()}
+    return token
+
+def get_session_user(token: str | None) -> str | None:
+    """Look up which user a session token belongs to."""
+    if not token:
+        return None
+    info = _sessions.get(token)
+    return info["user"] if info else None
+
+def _get_request_user(request: Request) -> str | None:
+    """Extract user from session token in request header or query param."""
+    token = request.headers.get("x-session-token") or request.query_params.get("session_token")
+    session_user = get_session_user(token)
+    # Fall back to global _current_user for backward compatibility
+    return session_user or _current_user
 
 # Global Hooks (Linked by main_service.py)
 _input_queue = None
@@ -139,8 +177,44 @@ def memory_page():
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/api/auth/status")
-def api_auth_status():
-    return {"logged_in": _current_user is not None, "user": _current_user}
+def api_auth_status(request: Request):
+    user = _get_request_user(request)
+    return {"logged_in": user is not None, "user": user}
+
+@app.post("/api/auth/login")
+async def api_auth_login(request: Request):
+    """Web login: authenticate with passphrase, get session token.
+
+    Body: {"passphrase": "code 821"}
+    Returns: {"ok": true, "user": "Ian", "session_token": "abc..."}
+    """
+    body = await request.json()
+    passphrase = (body.get("passphrase") or "").lower().strip()
+    if not passphrase:
+        return {"ok": False, "error": "Passphrase required"}
+
+    if not _deps or "user_registry" not in _deps:
+        return {"ok": False, "error": "Auth system not ready"}
+
+    matched_user = None
+    for user, keywords in _deps["user_registry"].items():
+        if all(k in passphrase for k in keywords):
+            matched_user = user
+            break
+
+    if not matched_user:
+        return {"ok": False, "error": "Invalid passphrase"}
+
+    token = create_session(matched_user)
+    return {"ok": True, "user": matched_user, "session_token": token}
+
+@app.post("/api/auth/logout")
+async def api_auth_logout(request: Request):
+    """Invalidate a session token."""
+    token = request.headers.get("x-session-token")
+    if token and token in _sessions:
+        del _sessions[token]
+    return {"ok": True}
 
 @app.get("/api/service/state")
 def api_service_state():
@@ -200,13 +274,23 @@ def api_update_state(payload: dict):
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     clients.add(ws)
+
+    # Extract session from query param: /ws?session_token=abc
+    token = ws.query_params.get("session_token")
+    ws_user = get_session_user(token)
+    _ws_user[ws] = ws_user
+    # Register in per-user client set
+    if ws_user not in _user_clients:
+        _user_clients[ws_user] = set()
+    _user_clients[ws_user].add(ws)
+
     try:
         if _last_card:
             await ws.send_json(_last_card)
-            
+
         while True:
             data = await ws.receive()
-            
+
             # A. HANDLE AUDIO (Web Mic)
             if "bytes" in data:
                 audio_bytes = data["bytes"]
@@ -214,13 +298,13 @@ async def ws_endpoint(ws: WebSocket):
                     # Save to temp file for Whisper (run sync I/O off event loop)
                     temp_filename = "temp_web_audio.webm"
                     await asyncio.to_thread(_write_bytes, temp_filename, audio_bytes)
-                        
+
                     # Call the bridge function (Runs on RTX 5090)
                     text = await _transcriber_func(temp_filename)
-                    
+
                     if text:
                         await _input_queue.put((text, "voice"))
-                        await push_chat_event(f"You: {text}")
+                        await push_chat_event(f"You: {text}", user=ws_user)
 
             # B. HANDLE TEXT
             if "text" in data:
@@ -230,43 +314,63 @@ async def ws_endpoint(ws: WebSocket):
         logger.error(f"WebSocket error: {e}")
     finally:
         clients.discard(ws)
+        user_set = _user_clients.get(ws_user)
+        if user_set:
+            user_set.discard(ws)
+        _ws_user.pop(ws, None)
 
 # --- PUSH FUNCTIONS ---
-async def push_card(title: str, bullets: list[str]):
+def _get_target_clients(user: str | None = None) -> list:
+    """Get WebSocket clients to send to. If user is specified, only that user's
+    connections. Otherwise, broadcast to all connected clients."""
+    if user is not None:
+        return list(_user_clients.get(user, set()))
+    return list(clients)
+
+def _cleanup_dead(dead: list):
+    """Remove dead WebSocket connections from all tracking structures."""
+    for c in dead:
+        clients.discard(c)
+        ws_u = _ws_user.pop(c, None)
+        user_set = _user_clients.get(ws_u)
+        if user_set:
+            user_set.discard(c)
+
+async def push_card(title: str, bullets: list[str], user: str | None = None):
     global _last_card
     bullets = [_clean_display_text(b) for b in bullets]
     payload = {"title": title, "bullets": bullets}
     _last_card = payload
     dead = []
-    for c in list(clients):
+    for c in _get_target_clients(user):
         try: await c.send_json(payload)
         except Exception: dead.append(c)
-    for c in dead: clients.discard(c)
+    _cleanup_dead(dead)
 
-async def push_chat_event(text: str):
+async def push_chat_event(text: str, user: str | None = None):
     clean = _clean_display_text(text)
     if not clean:
         return
     payload = {"type": "chat", "text": clean}
     dead = []
-    for c in list(clients):
+    for c in _get_target_clients(user):
         try: await c.send_json(payload)
         except Exception: dead.append(c)
-    for c in dead: clients.discard(c)
-        
-async def push_audio_chunk(audio_bytes: bytes):
+    _cleanup_dead(dead)
+
+async def push_audio_chunk(audio_bytes: bytes, user: str | None = None):
     dead = []
-    for c in list(clients):
+    for c in _get_target_clients(user):
         try: await c.send_bytes(audio_bytes)
         except Exception: dead.append(c)
-    for c in dead: clients.discard(c)
-        
-async def broadcast_event(payload: dict):
+    _cleanup_dead(dead)
+
+async def broadcast_event(payload: dict, user: str | None = None):
     dead = []
-    for c in list(clients):
+    for c in _get_target_clients(user):
         try: await c.send_json(payload)
         except Exception: dead.append(c)
-    for c in dead: clients.discard(c)
+    _cleanup_dead(dead)
 
 # --- TICKETS API ---
 @app.get("/api/tickets")
@@ -777,6 +881,42 @@ async def api_workshop_generate(request: Request):
     task.add_done_callback(pm.PlaylistManager._background_tasks.discard)
 
     return {"status": "generating", "name": plan["name"], "track_count": len(plan["tracks"])}
+
+
+@app.get("/api/gallery")
+def api_gallery():
+    """List all generated playlists and images for the gallery/download page."""
+    result = {"playlists": [], "images": []}
+
+    # --- Playlists ---
+    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+    if playlists_dir.is_dir():
+        for entry in sorted(playlists_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not entry.is_dir():
+                continue
+            tracks = [f.name for f in entry.iterdir() if f.suffix.lower() == ".mp3" and "(Full Mix)" not in f.name]
+            full_mix = next((f for f in entry.iterdir() if "(Full Mix)" in f.name and f.suffix.lower() == ".mp3"), None)
+            playlist_info = {
+                "name": entry.name,
+                "track_count": len(tracks),
+                "tracks": tracks,
+            }
+            if full_mix:
+                playlist_info["download_url"] = f"/api/playlist_download/{entry.name}/{full_mix.name}"
+            result["playlists"].append(playlist_info)
+
+    # --- Images ---
+    images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
+    if images_dir.is_dir():
+        image_files = sorted(images_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+        for img_file in image_files[:50]:  # cap at 50 most recent
+            if img_file.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                result["images"].append({
+                    "filename": img_file.name,
+                    "url": f"/api/images/{img_file.name}",
+                })
+
+    return result
 
 
 @app.get("/api/images/{filename}")

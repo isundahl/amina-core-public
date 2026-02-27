@@ -556,6 +556,36 @@
       .progress-live-track-lyrics { max-height: 40px; }
       h2 { font-size: 18px; }
     }
+
+    /* --- PAST PLAYLISTS --- */
+    .past-playlists {
+      max-width: 720px;
+      margin: 24px auto 30px;
+      padding: 0 20px;
+    }
+    .past-playlists-header {
+      display: flex; align-items: center; gap: 8px; cursor: pointer;
+      padding: 10px 0; color: var(--text-dim); font-size: 14px; user-select: none;
+    }
+    .past-playlists-header:hover { color: var(--text-main); }
+    .past-playlists-header .arrow { transition: transform 0.2s; display: inline-block; }
+    .past-playlists-header .arrow.open { transform: rotate(90deg); }
+    .past-playlists-list { display: none; flex-direction: column; gap: 8px; padding-top: 6px; }
+    .past-playlists-list.open { display: flex; }
+    .past-playlist-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px;
+    }
+    .past-playlist-name { font-weight: 600; font-size: 13px; }
+    .past-playlist-meta { font-size: 11px; color: var(--text-dim); }
+    .past-playlist-card a {
+      color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 600;
+    }
+    .past-playlist-card a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -639,6 +669,15 @@
     </div>
   </div>
 
+  <!-- PAST PLAYLISTS -->
+  <div class="past-playlists">
+    <div class="past-playlists-header" onclick="togglePastPlaylists()">
+      <span class="arrow" id="pastArrow">&#9654;</span>
+      <span>Past Playlists</span>
+    </div>
+    <div class="past-playlists-list" id="pastPlaylistsList"></div>
+  </div>
+
   <!-- STICKY BOTTOM BAR -->
   <div id="actionBar" class="action-bar" style="display:none;">
     <div class="action-bar-info" id="actionBarInfo">0 tracks planned</div>
@@ -657,6 +696,51 @@
   let planData = null; // {name, description, artist_names, tracks}
   let isGenerating = false;
   let composerActive = false;
+
+  // --- PAST PLAYLISTS ---
+  let pastPlaylistsLoaded = false;
+  function togglePastPlaylists() {
+    const list = document.getElementById("pastPlaylistsList");
+    const arrow = document.getElementById("pastArrow");
+    const isOpen = list.classList.contains("open");
+    if (isOpen) {
+      list.classList.remove("open");
+      arrow.classList.remove("open");
+    } else {
+      list.classList.add("open");
+      arrow.classList.add("open");
+      if (!pastPlaylistsLoaded) loadPastPlaylists();
+    }
+  }
+
+  async function loadPastPlaylists() {
+    const list = document.getElementById("pastPlaylistsList");
+    list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">Loading...</div>';
+    try {
+      const resp = await fetch("/api/gallery");
+      const data = await resp.json();
+      if (!data.playlists || data.playlists.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">No playlists generated yet.</div>';
+        pastPlaylistsLoaded = true;
+        return;
+      }
+      const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      let html = "";
+      data.playlists.forEach(pl => {
+        html += '<div class="past-playlist-card">';
+        html += '<div><div class="past-playlist-name">' + esc(pl.name) + '</div>';
+        html += '<div class="past-playlist-meta">' + pl.track_count + ' tracks</div></div>';
+        if (pl.download_url) {
+          html += '<a href="' + pl.download_url + '" download>Download Full Mix</a>';
+        }
+        html += '</div>';
+      });
+      list.innerHTML = html;
+      pastPlaylistsLoaded = true;
+    } catch (e) {
+      list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">Could not load playlists.</div>';
+    }
+  }
 
   // --- TOAST ---
   let toastTimer = null;
