@@ -87,7 +87,8 @@ TOOL DISPATCH — You are a CHAT + PASS TO TOOL system. You CANNOT execute tools
 
 AVAILABLE TOOL TAGS (append exactly ONE to the END of your response, if needed):
 - [MUSIC] — play, stop, skip, shuffle existing songs
-- [COMPOSER] — generate/compose a brand new song
+- [COMPOSER] — generate/compose a brand new song AND play it
+- [GENERATE] — generate/compose a new song but do NOT play it (save for later)
 - [PLAYLIST] — create, list, play, or generate playlists
 - [IMAGE] — generate/draw/create an image
 - [ATMOSPHERE] — change room lighting
@@ -305,6 +306,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     TOOL_TAG_MAP = {
         "[music]": "music",
         "[composer]": "composer",
+        "[generate]": "generate",
         "[playlist]": "playlist",
         "[image]": "image",
         "[atmosphere]": "atmosphere",

@@ -85,6 +85,14 @@ TOOL_REGISTRY = {
    Example: {"tool": "watch", "args": {"action": "start", "mode": "active", "source": "screen"}}
    Example: {"tool": "watch", "args": {"action": "stop"}}"""
     },
+    "generate": {
+        "check": "composer",
+        "prompt": """- "generate": Generate a SINGLE new song WITHOUT playing it. The track is saved and a 'track_ready' event is broadcast.
+   Use this when the user wants to create/compose a song but NOT immediately play it (e.g., "make me a song but don't play it", "generate a track for later").
+   For normal "compose and play" requests, use "composer" instead.
+   args: "prompt" (style description), "use_menu" (boolean, same rules as composer).
+   Example: {"tool": "generate", "args": {"prompt": "chill lo-fi beat", "use_menu": false}}"""
+    },
     "image": {
         "check": "image_gen",
         "prompt": """- "image": Generate an image from a text description.
@@ -201,7 +209,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     logger.info(f"🛠️ Orchestrator Engaged.\n   ► Trigger Reply: '{raw_reply}'\n   ► Tool Hint: {tool_hint or 'auto'}")
     # Strip ALL tool tags from the reply before passing to planner
     clean_reply_for_planner = re.sub(
-        r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+        r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|watch|email)\s*\]',
         '', raw_reply
     ).strip()
 
@@ -268,11 +276,18 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     elif tool_name == "composer":
         # Extract the menu flag from the LLM's plan
         force_menu = tool_args.get("use_menu", False)
-        
+
         full_context = f"User Request: {user_input}\nAmina's Intent: {clean_reply_for_planner}"
-        
+
         # Pass the flag to the manager
         result = await comfy_manager.compose_and_play(full_context, deps, source, force_menu=force_menu)
+        tool_result = result
+
+    elif tool_name == "generate":
+        # Generate-only mode: compose but do NOT play
+        force_menu = tool_args.get("use_menu", False)
+        full_context = f"User Request: {user_input}\nAmina's Intent: {clean_reply_for_planner}"
+        result = await comfy_manager.compose_and_play(full_context, deps, source, force_menu=force_menu, auto_play=False)
         tool_result = result
         
     elif tool_name == "schedule":

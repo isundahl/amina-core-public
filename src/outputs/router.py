@@ -68,8 +68,8 @@ class OutputRouter:
             await push_chat_event(text)
 
         elif target_mode == "email":
-            recipient = metadata.get("sender_email")
-            subject = metadata.get("subject", "Re: Update")
+            recipient = metadata.get("sender_email") if metadata else None
+            subject = metadata.get("subject", "Re: Update") if metadata else "Re: Update"
             
             if recipient:
                 await push_card("Emailing", [f"To: {recipient}", "Sending reply..."])

@@ -26,8 +26,8 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'<thinking>.*?</thinking>', '', text, flags=re.DOTALL)
     # Remove any other XML-like internal tags (e.g., <think>, </think>)
     text = re.sub(r'</?thinking>', '', text)
-    # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
-    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|playlist|image|email)\s*\]', '', text)
+    # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
+    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|email)\s*\]', '', text)
     # Remove fenced code blocks (```json ... ``` or ``` ... ```) — LLM tool JSON output
     text = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', text, flags=re.DOTALL)
     # Remove unfenced JSON blocks that follow a tool tag pattern (loose JSON in output)

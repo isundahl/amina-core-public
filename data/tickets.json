@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-27 (2nd): Added 5 new tests — 3 drag-and-drop/reorder (drag handle, move buttons, DnD handlers) + 2 composer decoupling (auto_play param exists, default True). Total: 270 passing (up from 265).",
+    "claude_note": "2026-02-27 (3rd): Added 5 new tests for composer decoupling Phase 2 (generate tool in registry, prompt, dynamic prompt, chat prompt tag, tag map). Total: 275 passing (up from 270). Previous: 5 tests for reorder + auto_play.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-27T18:00:00"
+    "updated": "2026-02-27T20:00:00"
   },
   {
     "id": "sys00002",
@@ -167,13 +167,13 @@
     "title": "Decouple composer (music generation) from music player (playback)",
     "description": "From NOTES.md: Composer mode and music player should be separate microservices with separate prompt add-ons to the tool orchestrator. Currently compose_and_play() in comfy_manager.py directly calls deps['music'].play() after generation — tightly coupling generation and playback. The music player itself is already independent (zero knowledge of composer). Changes needed: (1) Add auto_play parameter to compose functions (default True for backward compat). (2) Create separate 'generate' tool in orchestrator alongside existing 'composer'. (3) Make playlist manager generation-agnostic. (4) Potentially restructure deps dict with 'generator' and 'player' keys.",
     "priority": "medium",
-    "status": "in-progress",
+    "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-02-27: Phase 1 done — added auto_play parameter to compose_and_play() (default True for backward compat). When auto_play=False, generation completes but skips deps['music'].play() — instead broadcasts 'track_ready' event with title/artist/path metadata. Orchestrator call unchanged (uses default True). 2 new tests. REMAINING: (1) Add separate 'generate' tool in TOOL_REGISTRY (generate-only, always auto_play=False), (2) Update playlist manager to use auto_play=False when generating from plans.",
+    "claude_note": "2026-02-27 (3rd): Phase 2 DONE. (1) Added 'generate' tool in TOOL_REGISTRY — same as 'composer' but always calls compose_and_play(auto_play=False). Uses same 'composer' dep check. (2) Added 'generate' handler in orchestrator tool switch. (3) Added [GENERATE] tag to CHAT_SYSTEM_PROMPT, TOOL_TAG_MAP, and _clean_display_text regex. (4) Playlist manager already uses generate_single_track() which never auto-plays — no changes needed. 5 new tests. Phase 1 (auto_play param) was done earlier. Composer and player are now fully decoupled: [COMPOSER] = generate + play, [GENERATE] = generate only.",
     "user_note": "",
     "created": "2026-02-26T12:00:00.000000",
-    "updated": "2026-02-27T18:00:00.000000"
+    "updated": "2026-02-27T20:00:00.000000"
   },
   {
     "id": "b4e2f901",

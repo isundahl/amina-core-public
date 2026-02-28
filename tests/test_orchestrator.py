@@ -182,11 +182,11 @@ class TestToolTagDetection:
         """All specific tool tags should be in the TOOL_TAG_MAP."""
         # This tests the constant defined inside execute_brain_cycle
         # We test the expected mapping as a contract
-        expected_tags = ["[music]", "[composer]", "[playlist]", "[image]",
+        expected_tags = ["[music]", "[composer]", "[generate]", "[playlist]", "[image]",
                          "[atmosphere]", "[search]", "[vision]", "[watch]",
                          "[schedule]", "[email]", "[tool]", "[lighting]"]
         # Just verify they're all strings (the actual map is inline, tested via integration)
-        assert len(expected_tags) == 12
+        assert len(expected_tags) == 13
 
     def test_orchestrator_accepts_tool_hint(self):
         """background_tool_processor should accept tool_hint parameter."""
@@ -224,3 +224,33 @@ class TestComposerDecoupling:
         from src.tools.comfyui.comfy_manager import compose_and_play
         sig = inspect.signature(compose_and_play)
         assert sig.parameters["auto_play"].default is True
+
+    def test_generate_tool_in_registry(self):
+        """TOOL_REGISTRY should have a 'generate' tool entry."""
+        from src.brain.orchestrator import TOOL_REGISTRY
+        assert "generate" in TOOL_REGISTRY
+        assert TOOL_REGISTRY["generate"]["check"] == "composer"
+
+    def test_generate_tool_prompt_says_no_play(self):
+        """Generate tool prompt should mention NOT playing the track."""
+        from src.brain.orchestrator import TOOL_REGISTRY
+        prompt = TOOL_REGISTRY["generate"]["prompt"].lower()
+        assert "not" in prompt and "play" in prompt
+
+    def test_generate_tool_in_dynamic_prompt(self):
+        """build_dynamic_prompt should include generate tool when composer is available."""
+        deps = {"composer": True}
+        prompt = build_dynamic_prompt(deps)
+        assert '"generate"' in prompt
+
+    def test_generate_tag_in_chat_prompt(self):
+        """CHAT_SYSTEM_PROMPT should list [GENERATE] as an available tag."""
+        from src.main_service import CHAT_SYSTEM_PROMPT
+        assert "[GENERATE]" in CHAT_SYSTEM_PROMPT
+
+    def test_generate_tag_in_tool_tag_map(self):
+        """The TOOL_TAG_MAP source should include [generate] mapping."""
+        from pathlib import Path
+        main_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = main_path.read_text(encoding="utf-8")
+        assert '"[generate]": "generate"' in code

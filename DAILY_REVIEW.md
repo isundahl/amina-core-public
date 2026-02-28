@@ -1,3 +1,61 @@
+# Review - 2026-02-27 (Third Review)
+
+## Changes Made
+
+### NOTES.md: User Data Privacy Instruction (Ian's Request)
+- **`CLAUDE.md`**: Added "User Data Privacy" section under "Things NOT to Touch":
+  - Explicitly lists files Claude Code must NOT read: `journal_*.json`, `profile_*.json`, `recent_*.json`, `personality_*.txt`
+  - Only `data/tickets.json` remains read/write accessible
+  - System config files (`security.json`, `profiles/*.npy`) are OK for debugging
+- **`NOTES.md`**: Marked Ian's data privacy request as (DONE)
+
+### Ticket a7c3e210: Composer/Player Decoupling Phase 2 (DONE)
+- **`src/brain/orchestrator.py`**:
+  1. Added `"generate"` tool to `TOOL_REGISTRY` — same dep check as `"composer"` but prompt specifies no playback.
+  2. Added `"generate"` handler in tool switch — calls `compose_and_play(auto_play=False)`.
+  3. Added `generate` to tag-stripping regex in `clean_reply_for_planner`.
+- **`src/main_service.py`**:
+  1. Added `[GENERATE]` tag to `CHAT_SYSTEM_PROMPT` available tools list.
+  2. Added `"[generate]": "generate"` to `TOOL_TAG_MAP`.
+- **`src/interface/server.py`**: Added `generate` to `_clean_display_text()` tag-stripping regex.
+- **`tests/test_orchestrator.py`**: 5 new tests — generate tool in registry, prompt content, dynamic prompt inclusion, chat prompt tag, tool tag map source.
+
+### Code Quality
+- **`src/outputs/router.py:71-72`**: Fixed potential `AttributeError` — `metadata.get()` was called when `metadata` could be `None`. Added null checks: `metadata.get(...) if metadata else ...`.
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 2 pending**: Brain mutex + per-user memory context switching — too large for a review session, needs dedicated work.
+- **TTS swap still pending**: Ian cloned nano-qwen3tts-vllm but hasn't gotten a successful test yet (per NOTES.md).
+- **`nul` file in repo root**: Still present (carried forward).
+- **`print()` statements in main_service.py**: 6 instances (lines 47, 245, 256, 644, 670, 779) — intentional terminal debug output, left as-is.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (non-breaking).
+
+## Tickets Addressed
+- **a7c3e210** (Composer/player decoupling, medium priority) — **DONE**. Phase 2 complete: generate tool in TOOL_REGISTRY, handler in orchestrator, [GENERATE] tag throughout. Combined with Phase 1 (auto_play param), composer and player are fully decoupled.
+- **sys00001** (recurring) — Updated test count: 275 passing (up from 270, +5 new tests).
+- **sys00003** (recurring) — Fixed router.py metadata null check bug.
+
+## Test Results
+- **275 passed, 0 failed, 2 deselected**
+- 5 new tests for composer decoupling Phase 2
+- No torch DLL errors
+
+## Watch Items
+- **nano-qwen3tts-vllm**: Ian cloned repo, test install not yet successful. Monitor for progress.
+- **Multi-user Phase 2**: Brain mutex + per-user memory context switching. Session layer (Phase 1) complete.
+- **Composer decoupling COMPLETE**: Both phases done. [COMPOSER] = generate + play, [GENERATE] = generate only.
+
+## Suggested Next Steps
+1. **Multi-user Phase 2** — Brain mutex, per-user memory context swap on each request
+2. **Test nano-qwen3tts-vllm** — Debug test install issues, try `enforce_eager=True` if Flash Attention fails
+3. **Live test [GENERATE] tag** — Ask Amina to "make me a song but don't play it" and verify track_ready event
+4. **Clean up `nul` file** in repo root (safe to delete)
+
+---
+
 # Review - 2026-02-27 (Second Review)
 
 ## Changes Made

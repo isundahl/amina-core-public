@@ -87,6 +87,13 @@ python -m pytest tests/ -m "not live" -v --tb=short
 - user_registry.json is auth/security config
 - Do not upgrade transformers, torch, or numpy without checking compatibility notes above
 
+## User Data Privacy (IMPORTANT)
+- **Do NOT read** user memory files: `data/journal_*.json`, `data/profile_*.json`, `data/recent_*.json`, `data/personality_*.txt`
+- These files contain private user memories, profile facts, conversation history, and personality prompts
+- You may reference these files by path in code (e.g., fixing bugs in memory_manager.py) but NEVER open/read their contents
+- `data/tickets.json` is the ONLY data file you should read/write directly
+- `data/security.json` and `data/profiles/*.npy` are system config, not user data — read OK if needed for debugging
+
 ## Task Board
 - Users submit tickets via http://localhost:8000/tickets
 - Tickets stored in data/tickets.json
