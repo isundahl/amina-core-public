@@ -6,6 +6,7 @@ import io
 import logging
 import asyncio
 import os
+import subprocess
 from PIL import Image
 
 # ✅ Import Llama-CPP-Python components
@@ -13,8 +14,8 @@ from llama_cpp import Llama
 
 logger = logging.getLogger("Amina.Vision")
 
-VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\qwen3-uncensored-vision-8b.gguf"
-VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\qwen3-uncensored-vision-8b-mmproj.gguf"
+VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf"
+VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf"
 
 
 def _find_mmproj(model_path: str) -> str | None:
@@ -88,21 +89,39 @@ class VisionSystem:
                 )
                 chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
-            # Check available VRAM — vision needs ~7GB, fall back to CPU if insufficient
+            # Check available VRAM — 4B vision model needs ~5GB, fall back to CPU if insufficient
             gpu_layers = -1  # default: all layers on GPU
+            free_gb = None
+            # Method 1: nvidia-smi (most reliable — driver-level, not PyTorch-level)
             try:
-                import torch
-                if torch.cuda.is_available():
-                    free_vram, _ = torch.cuda.mem_get_info(0)
-                    free_gb = free_vram / (1024**3)
-                    if free_gb < 7:
-                        gpu_layers = 0
-                        logger.warning(
-                            f"⚠️ Only {free_gb:.1f}GB VRAM free (need ~7GB). "
-                            "Loading vision model on CPU (slower but functional)."
-                        )
+                result = subprocess.run(
+                    ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=5
+                )
+                if result.returncode == 0:
+                    free_mb = float(result.stdout.strip().split("\n")[0])
+                    free_gb = free_mb / 1024
             except Exception:
-                pass  # torch not available or CUDA query failed — try GPU anyway
+                pass
+            # Method 2: PyTorch CUDA (fallback)
+            if free_gb is None:
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        free_vram, _ = torch.cuda.mem_get_info(0)
+                        free_gb = free_vram / (1024**3)
+                except Exception:
+                    pass
+            if free_gb is not None:
+                logger.info(f"VRAM check: {free_gb:.1f}GB free")
+                if free_gb < 5:
+                    gpu_layers = 0
+                    logger.warning(
+                        f"Only {free_gb:.1f}GB VRAM free (need ~5GB for 4B model). "
+                        "Loading vision model on CPU (slower but functional)."
+                    )
+            else:
+                logger.info("VRAM check unavailable — attempting GPU load")
 
             self.vision_model = Llama(
                 model_path=VISION_MODEL_PATH,

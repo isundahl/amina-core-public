@@ -100,16 +100,16 @@ class AtmosphereManager:
                 return True
             
             if os.path.exists(OPENRGB_PATH):
-                logger.info("🚀 OpenRGB not found. Launching server...")
+                logger.info("OpenRGB not found. Launching server...")
                 subprocess.Popen([OPENRGB_PATH, "--server"],
                                  creationflags=subprocess.DETACHED_PROCESS)
                 time.sleep(5) # Increased wait for the 5090's drivers to initialize
                 return True
             else:
-                logger.error(f"❌ Executable missing: {OPENRGB_PATH}")
+                logger.error(f"Executable missing: {OPENRGB_PATH}")
                 return False
         except Exception as e:
-            logger.error(f"⚠️ Process management error: {e}")
+            logger.error(f"Process management error: {e}")
             return False
 
     def _send_pc(self, rgb):
@@ -132,10 +132,10 @@ class AtmosphereManager:
                 try:
                     device.set_color(color)
                 except Exception as dev_err: 
-                    logger.error(f"❌ Device {device.name} failure: {dev_err}")
+                    logger.error(f"Device {device.name} failure: {dev_err}")
                     
         except Exception as e:
-            logger.warning(f"⚠️ OpenRGB SDK Timeout/Failure: {e}")
+            logger.warning(f"OpenRGB SDK Timeout/Failure: {e}")
             self._client = None # Reset client for next attempt
 
     # --- HELPERS ---

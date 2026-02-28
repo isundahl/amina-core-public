@@ -31,9 +31,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-25: Memory context pollution fix — session boundary detection, journal stop-word filtering, recency decay. TTFT improvements — flash_attn=True, n_batch=2048, diagnostic timing added. Previous: print→logger, bare excepts, blocking I/O, path traversal. Remaining: race conditions in music_player.py, n_ctx reduction (needs Ian to test).",
+    "claude_note": "2026-02-28: Fixed UnicodeEncodeError in atmosphere.py — emoji in log messages crashed Windows cp1252 stderr when OpenRGB times out. Removed emoji from _send_pc() and _ensure_openrgb_running() log messages. Previous: Memory context pollution fix, TTFT improvements, bare excepts, blocking I/O, path traversal. Remaining: race conditions in music_player.py.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-25T18:00:00"
+    "updated": "2026-02-28T17:00:00"
   },
   {
     "id": "e2e5101d",
@@ -183,10 +183,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-02-28: Phase 2 (Brain Mutex + Per-User Context) DONE. (1) INPUT_QUEUE format changed from 2-tuple (text, source) to 3-tuple (text, source, user) — all producers updated: /api/chat, /api/command, /api/service/composer, WebSocket audio, mic_producer_thread. (2) execute_brain_cycle() now accepts 'user' parameter — resolves from queue → deps global → fallback. (3) Per-cycle memory context switch: calls memory.switch_user(user) before each brain cycle if user differs from current. (4) Per-cycle personality injection: loads user's personality_*.txt and prepends to system prompt in each cycle (not just at brain init). (5) User-scoped WebSocket events: stream_token, stream_end, push_card, push_audio_chunk all pass user= for scoped routing. (6) background_tool_processor() accepts 'user' parameter — orchestrator memory archives use actual user instead of hardcoded 'System'. (7) Brain mutex already exists (asyncio.Lock in llm_client.py) — concurrent requests from different users serialize correctly through the shared lock. 20 new tests. Previous (Phase 1): session tokens, web login, per-user WebSocket routing, scoped push functions. NEXT (Phase 3): Per-user tool isolation — music player, atmosphere per-user state.",
+    "claude_note": "Phase 1 DONE (session tokens, web login, per-user WebSocket routing). Phase 2 DONE (brain mutex, per-user memory context switching, personality injection, user-scoped events, 3-tuple INPUT_QUEUE). Phase 3 NEXT: per-user tool isolation (music queue, atmosphere per-user). Phases 1+2 should be tested live before Phase 3.",
     "user_note": "",
     "created": "2026-02-26T7:00:00.000000",
-    "updated": "2026-02-28T12:00:00.000000"
+    "updated": "2026-02-28T17:00:00.000000"
   },
   {
     "id": "8af77ab8",

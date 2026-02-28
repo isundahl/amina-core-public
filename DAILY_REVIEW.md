@@ -1,3 +1,122 @@
+# Review - 2026-02-28 (Second Review)
+
+## Changes Made
+
+### NOTES.md: Vision System Fixes (DONE)
+- **`src/tools/vision.py`**: Switched to Ian's new 4B vision model (`Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf` + matching mmproj). Needs ~5GB VRAM vs ~7GB for the old 8B model.
+- **`src/tools/vision.py`**: Replaced VRAM detection — now uses `nvidia-smi --query-gpu=memory.free` as primary check (driver-level, most reliable on Windows) with `torch.cuda.mem_get_info` as fallback. Threshold lowered from 7GB to 5GB. Added info-level log showing actual free VRAM for easier debugging.
+- **Root cause of 0.0GB report**: `torch.cuda.mem_get_info()` can return incorrect free values on Windows when llama-cpp-python allocates VRAM outside PyTorch's allocator. nvidia-smi reports driver-level stats directly.
+
+### NOTES.md: Atmosphere UnicodeEncodeError Fix (DONE)
+- **`src/tools/atmosphere.py`**: Removed emoji characters from 5 log messages in `_send_pc()` and `_ensure_openrgb_running()`. Windows cp1252 codec can't encode emoji (⚠️, ❌, 🚀), causing cascading UnicodeEncodeError when OpenRGB times out. The crash happened because the logger writes to stderr (cp1252), and when the emoji encoding fails, Python's error handler also tries to print a traceback containing emoji lines — double failure.
+
+### NOTES.md: nano-qwen3tts-vllm TTS Research (CANNOT DO)
+- **Investigated thoroughly** — the library has a hard `from flash_attn import ...` in `layers/attention.py`. Also requires `triton`. Neither has Windows + sm_120 support.
+- **`enforce_eager=True` does NOT bypass flash-attn** — it only skips CUDA graph capture. The import is at module level.
+- **Recommended path**: Run nano-qwen3tts-vllm as a FastAPI server inside WSL2 (Linux wheels exist), modify `tts_engine.py` to HTTP-call it. Documented alternatives in NOTES.md.
+
+### Test Update
+- **`tests/test_multiuser_phase2.py`**: Updated VRAM check test to verify nvidia-smi as primary method.
+
+## Issues Found (Not Fixed)
+- **nano-qwen3tts-vllm blocked on flash-attn**: No Windows sm_120 wheel. WSL2 server approach is the most practical workaround. Documented in NOTES.md.
+- **Multi-user Phase 3 still pending**: Per-user tool isolation. Ian should test Phases 1+2 live first.
+- **`nul` file in repo root**: Still present.
+- **race conditions in music_player.py**: Carried forward from sys00003.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (non-breaking).
+- flash-attn not installed — needed for nano-qwen3tts-vllm but blocked on Windows/sm_120.
+
+## Tickets Addressed
+- **b4e2f901** (Multi-user support) — Cleaned up claude_note with summary of all phases. Status remains in-progress (Phase 3 pending).
+- **sys00003** (recurring) — Fixed atmosphere.py UnicodeEncodeError from emoji in log messages.
+
+## Test Results
+- **295 passed, 0 failed, 2 deselected**
+- No new tests added (1 test updated for nvidia-smi check)
+
+## Watch Items
+- **nano-qwen3tts-vllm via WSL2**: Most viable path for faster TTS. Could be a dedicated session task.
+- **Vision 4B model quality**: The 4B model is smaller than the 8B — monitor if analysis quality is acceptable.
+- **nvidia-smi VRAM reporting**: Should now show accurate values. Check logs on next start.
+
+## Suggested Next Steps
+1. **Restart Amina** — Test vision with the new 4B model. Check the VRAM log line to verify it shows realistic values.
+2. **Test multi-user live** — Login as Ian in one browser, Maia in another. Verify separate chat streams and memory.
+3. **WSL2 TTS experiment** — If you want nano-qwen3tts-vllm, the WSL2 approach is the path. Install WSL2, run the FastAPI server there.
+4. **Multi-user Phase 3** — Per-user tool isolation. Start after Phases 1+2 are verified.
+5. **Clean up `nul` file** in repo root (safe to delete).
+
+---
+
+# Review - 2026-02-28
+
+## Changes Made
+
+### NOTES.md: Vision Model Loading Issue (Ian's Question — ANSWERED)
+- **Root cause identified**: NOT an architecture incompatibility (Gemini was wrong). The JamePeng fork 0.3.26 fully supports Qwen3-VL (has Qwen3VLChatHandler + sm_120 CUDA). The real issue is **VRAM exhaustion**: TTS (~3.8GB) + Brain 24B/32K context (~28GB) = all 32GB consumed, leaving 0GB for the 8B vision model (~7GB). llama.cpp gives a misleading "Failed to load model from file" error.
+- **`src/tools/vision.py`**: Added dynamic VRAM check before loading — queries `torch.cuda.mem_get_info()`, if <7GB free, sets `n_gpu_layers=0` (CPU fallback). CPU inference is slower (~10-30s vs 2-5s on GPU) but functional. No model swap or dependency changes needed.
+- **NOTES.md**: Answered Ian's question with full diagnosis, applied fix description, and listed future options for GPU vision speed (reduce brain n_ctx, smaller vision model, or TTS swap freeing VRAM).
+
+### Ticket b4e2f901: Multi-User Phase 2 — Brain Mutex + Per-User Context (DONE)
+- **`src/main_service.py`**:
+  1. `execute_brain_cycle()` — Added `user` parameter (resolves from queue → deps global → fallback).
+  2. Per-cycle memory context switch: calls `memory.switch_user(user)` before each cycle when user differs from current.
+  3. Per-cycle personality injection: loads `personality_{user}.txt` and prepends to system prompt per cycle (not just at brain init).
+  4. User-scoped WebSocket events: `stream_token`, `stream_end`, `push_card`, `push_audio_chunk` all pass `user=user`.
+  5. Memory archive: `add_turn(user, ...)` instead of hardcoded `USER_ID`.
+  6. Main loop unpacks 3-tuple `(text, source, queue_user)` from INPUT_QUEUE.
+  7. `mic_producer_thread` pushes `(text, "voice", None)` — user resolved at cycle time.
+  8. Welcome message after auth passes `user=authenticated_user` to cycle.
+- **`src/interface/server.py`**:
+  1. `/api/chat` — Extracts user from session token via `_get_request_user()`, passes in 3-tuple.
+  2. `/api/command` — Same user extraction.
+  3. `/api/service/composer` toggle — Same user extraction.
+  4. WebSocket audio input — Passes `ws_user` in 3-tuple.
+- **`src/brain/orchestrator.py`**:
+  1. `background_tool_processor()` — Added `user` parameter (resolves from param → deps fallback).
+  2. All `memory.add_turn()` calls now use `user` instead of hardcoded `"System"`.
+- **Brain mutex**: Already exists as `asyncio.Lock` in `llm_client.py` — concurrent requests from different users serialize through the shared lock. No additional mutex needed.
+
+### Tests
+- **`tests/test_multiuser_phase2.py`**: 20 new tests covering brain cycle user param, orchestrator user param, queue format, memory switch, personality injection, user-scoped broadcast, memory archive, VRAM check, main loop 3-tuple, mic producer format.
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3 pending**: Per-user tool isolation — music player, atmosphere per-user state. Currently all users share the same music player and atmosphere.
+- **TTS swap still pending**: Ian approved nano-qwen3tts-vllm but hasn't completed test install.
+- **`nul` file in repo root**: Still present (carried forward from earlier reviews).
+- **Vision on CPU will be slow**: ~10-30s per inference vs 2-5s on GPU. Future: reduce brain n_ctx to 16384 to free VRAM for GPU vision.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (non-breaking).
+
+## Tickets Addressed
+- **b4e2f901** (Multi-user support, medium priority) — **Phase 2 DONE**. Brain mutex + per-user memory context switching + user identity through full pipeline. Phase 1 (session layer) was done 2026-02-27. Phase 3 (per-user tool isolation) is future work.
+- **sys00001** (recurring) — Updated test count: 295 passing (up from 275, +20 new tests).
+- **Vision fix** (from NOTES.md, not a ticket) — VRAM-aware fallback to CPU loading.
+
+## Test Results
+- **295 passed, 0 failed, 2 deselected**
+- 20 new tests for multi-user Phase 2 + vision VRAM check
+- No torch DLL errors
+
+## Watch Items
+- **nano-qwen3tts-vllm**: Ian approved but test install pending. If this reduces TTS VRAM usage, could free room for GPU vision.
+- **Multi-user Phase 3**: Per-user tool isolation (music queue, atmosphere per-user). Low priority until Phase 2 is verified in live use.
+- **Vision CPU speed**: Monitor whether 10-30s inference is acceptable. If not, consider reducing brain n_ctx from 32768 to 16384.
+
+## Suggested Next Steps
+1. **Restart Amina and test** — Verify login as Ian, then as Maia in separate browser, confirm separate chat streams
+2. **Test vision** — "Launch Vision" should now load on CPU without crashing
+3. **Test nano-qwen3tts-vllm** — Debug test install, try `enforce_eager=True` for Flash Attention workaround
+4. **Multi-user Phase 3** — Per-user music player state, per-user atmosphere (when ready)
+5. **Clean up `nul` file** in repo root (safe to delete)
+
+---
+
 # Review - 2026-02-27 (Third Review)
 
 ## Changes Made

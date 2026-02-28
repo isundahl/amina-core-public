@@ -135,7 +135,8 @@ class TestVisionVRAMCheck:
         """Vision system checks available VRAM before loading."""
         from src.tools.vision import VisionSystem
         source = inspect.getsource(VisionSystem.__init__)
-        assert "mem_get_info" in source
+        assert "nvidia-smi" in source  # primary VRAM check
+        assert "mem_get_info" in source  # fallback VRAM check
         assert "gpu_layers" in source
 
     def test_vision_falls_back_to_cpu(self):

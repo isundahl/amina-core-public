@@ -9,25 +9,37 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-We still have an issue with the vision system. (DONE — see below)
+### Vision VRAM Issue (DONE — 2026-02-28)
 
-**Claude Code answer (2026-02-28):** Gemini was wrong. The model architecture IS supported — JamePeng's fork 0.3.26 has Qwen3VLChatHandler and sm_120 CUDA support. The real issue is **VRAM exhaustion**: TTS (~3.8GB) + Brain 24B with 32K context (~28GB) = all 32GB consumed, leaving 0GB for the 8B vision model (~7GB). The error message from llama.cpp is misleading — it says "Failed to load model from file" when it's actually an OOM.
+**Root cause of 0.0GB report:** The previous VRAM check used `torch.cuda.mem_get_info()` which can report inaccurate free memory on Windows when llama-cpp-python allocates VRAM outside PyTorch's allocator. Your brain model (24B Q5_K_M) at 16K context uses ~20-23GB (model weights ~16-17GB + KV cache ~4-6GB), plus TTS (~1.5-2GB) = ~22-25GB of 32GB. So there genuinely may only be ~7-10GB free, but `torch.cuda.mem_get_info` was reporting 0.0GB incorrectly.
 
-**Fix applied:** Added dynamic VRAM check in `src/tools/vision.py` — before loading, it queries `torch.cuda.mem_get_info()`. If <7GB free, it loads the vision model on CPU instead of GPU. CPU inference is slower (~10-30s per analysis vs 2-5s on GPU) but functional. No model swap or dependency changes needed.
+**Fixes applied:**
+1. **Switched to your new 4B model** — `Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf` + matching mmproj. Only needs ~5GB VRAM (vs ~7GB for the old 8B model), so it should fit on GPU with the brain loaded.
+2. **VRAM detection now uses nvidia-smi first** (driver-level, most reliable on Windows), with PyTorch `mem_get_info` as fallback. Threshold lowered from 7GB to 5GB for the smaller model.
+3. You'll now see a log line like `VRAM check: X.YGB free` so you can verify the reported value.
 
-**If you want GPU vision speed later**, the options are: (1) reduce brain n_ctx from 32768 to 16384 (frees several GB), (2) swap to a smaller vision model (4B instead of 8B), or (3) the nano-qwen3tts-vllm swap might use less VRAM than current TTS, freeing room.
+### Atmosphere UnicodeEncodeError (DONE — 2026-02-28)
 
-Can you also continue working on the multi-user 3 legged story? (DONE — Phase 2 implemented, see below)
+**Root cause:** The emoji characters (⚠️, ❌, 🚀) in atmosphere.py log messages can't be encoded by Windows' cp1252 codec when written to stderr. When OpenRGB times out, the exception handler logs with emoji → logger crashes → the error handler tries to print a traceback that ALSO contains emoji → cascading UnicodeEncodeError.
 
-**Claude Code update (2026-02-28):** Multi-user Phase 2 is complete. Changes:
-- `execute_brain_cycle()` now accepts a `user` parameter — each request carries user identity from API/WebSocket through the entire pipeline
-- Per-cycle memory context switch: `switch_user()` called before each brain cycle when user changes
-- Per-cycle personality injection: each user gets their own personality_*.txt loaded per cycle
-- WebSocket events (tokens, audio, cards) are now scoped to the requesting user
-- Orchestrator memory archives use the actual requesting user instead of "System"
-- Brain mutex (asyncio.Lock) already serializes concurrent access — if Ian and Maia overlap, requests queue correctly
-- INPUT_QUEUE now carries 3-tuples: (text, source, user) from all input paths (API, WebSocket, mic)
+**Fix:** Removed emoji from all log messages in `_send_pc()` and `_ensure_openrgb_running()`. These are the specific methods that run in background threads where the crash happens. Other files still use emoji in logs but only crash if they run in threads that write to cp1252 stderr — we can strip more if needed.
 
-**What works now:** Ian and Maia can log in via web UI simultaneously. Each sees only their own chat/audio. Memory contexts switch per-request. Personalities are per-user.
+### nano-qwen3tts-vllm TTS Update (CANNOT DO — 2026-02-28)
 
-**Phase 3 (future):** Per-user tool isolation — e.g., separate music player queues, per-user atmosphere settings.
+**Investigated thoroughly.** The library looks great (3-4x faster TTS, streaming support) but has a **hard dependency on flash-attn** (`from flash_attn import flash_attn_varlen_func, flash_attn_with_kvcache` in `layers/attention.py`). Also requires **triton** (used for custom attention kernels).
+
+**Blockers:**
+1. `flash-attn` has no pre-built Windows wheel for sm_120 (RTX 5090 / Blackwell). Would need to compile from source, which requires VS 2022 + CUDA 13.0 toolkit and is known to be extremely difficult on Windows.
+2. `triton` has limited Windows support (experimental, often breaks).
+3. `enforce_eager=True` skips CUDA graphs but does NOT skip flash-attn — it's a hard import at module level.
+
+**Options to try:**
+- **Wait for pre-built wheels** — flash-attn may release Windows sm_120 wheels as RTX 5090 adoption grows.
+- **Run as a separate service on WSL2** — Linux wheels exist. nano-qwen3tts-vllm runs as a FastAPI server on port 8000 (would need different port). Amina's TTS engine would HTTP-call it instead of running the model directly.
+- **Fork and patch** — Replace the flash-attn attention layer with PyTorch's F.scaled_dot_product_attention (SDPA). Possible but would lose the speed advantage.
+
+**Recommendation:** The WSL2 approach is the most practical path. nano-qwen3tts-vllm was designed to run as a server (`examples/server.py`) — run it in WSL2 on a different port, and modify `tts_engine.py` to HTTP-call it. This separates the TTS model entirely from the main Amina process.
+
+### New Vision Model Downloaded (DONE — 2026-02-28)
+
+Applied — Amina now uses `Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf` (4B, Q8_0) instead of the old 8B uncensored model. Smaller model means more likely to fit on GPU alongside the brain.
