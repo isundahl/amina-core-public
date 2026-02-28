@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-02-27 (3rd): Added 5 new tests for composer decoupling Phase 2 (generate tool in registry, prompt, dynamic prompt, chat prompt tag, tag map). Total: 275 passing (up from 270). Previous: 5 tests for reorder + auto_play.",
+    "claude_note": "2026-02-28: Added 20 new tests for multi-user Phase 2 (brain cycle user param, orchestrator user param, queue format, memory switch, personality injection, user-scoped broadcast, memory archive, VRAM check, main loop 3-tuple). Also 2 vision VRAM check tests. Total: 295 passing (up from 275). Previous: 5 tests for composer decoupling Phase 2.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-02-27T20:00:00"
+    "updated": "2026-02-28T12:00:00"
   },
   {
     "id": "sys00002",
@@ -183,10 +183,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-02-27: Phase 1 (Session Layer) STARTED. Implemented: (1) Session management — _sessions dict stores {token: {user, created}}, MAX_SESSIONS=3, one session per user, oldest eviction. (2) POST /api/auth/login — web login with passphrase, returns session_token + user. Uses same user_registry keyword matching as voice auth. (3) POST /api/auth/logout — invalidates session token. (4) GET /api/auth/status now extracts user from X-Session-Token header or session_token query param, falls back to global _current_user for backward compat. (5) WebSocket routing — /ws?session_token=abc extracts user, _user_clients maps {user: set(ws)}, _ws_user maps {ws: user}. (6) Push functions (push_card, push_chat_event, push_audio_chunk, broadcast_event) now accept optional user= param for scoped routing; None = broadcast to all (backward compat). (7) Web UI login overlay — passphrase prompt on page load, stores session in localStorage, reconnects WebSocket with token. User label shown in nav. 15 new tests. NEXT (Phase 2): Brain mutex + per-user memory context switching on each request.",
+    "claude_note": "2026-02-28: Phase 2 (Brain Mutex + Per-User Context) DONE. (1) INPUT_QUEUE format changed from 2-tuple (text, source) to 3-tuple (text, source, user) — all producers updated: /api/chat, /api/command, /api/service/composer, WebSocket audio, mic_producer_thread. (2) execute_brain_cycle() now accepts 'user' parameter — resolves from queue → deps global → fallback. (3) Per-cycle memory context switch: calls memory.switch_user(user) before each brain cycle if user differs from current. (4) Per-cycle personality injection: loads user's personality_*.txt and prepends to system prompt in each cycle (not just at brain init). (5) User-scoped WebSocket events: stream_token, stream_end, push_card, push_audio_chunk all pass user= for scoped routing. (6) background_tool_processor() accepts 'user' parameter — orchestrator memory archives use actual user instead of hardcoded 'System'. (7) Brain mutex already exists (asyncio.Lock in llm_client.py) — concurrent requests from different users serialize correctly through the shared lock. 20 new tests. Previous (Phase 1): session tokens, web login, per-user WebSocket routing, scoped push functions. NEXT (Phase 3): Per-user tool isolation — music player, atmosphere per-user state.",
     "user_note": "",
     "created": "2026-02-26T7:00:00.000000",
-    "updated": "2026-02-27T12:00:00.000000"
+    "updated": "2026-02-28T12:00:00.000000"
   },
   {
     "id": "8af77ab8",

@@ -237,11 +237,12 @@ async def api_composer_toggle(request: Request):
         return {"error": "Queue not linked"}
     data = await request.json()
     action = data.get("action", "launch").lower()
+    user = _get_request_user(request)
     if action in ("launch", "start", "enable"):
-        await _input_queue.put(("System Override: Launch Composer", "text"))
+        await _input_queue.put(("System Override: Launch Composer", "text", user))
         return {"status": "launching"}
     elif action in ("stop", "disable", "shutdown"):
-        await _input_queue.put(("System Override: Stop Composer", "text"))
+        await _input_queue.put(("System Override: Stop Composer", "text", user))
         return {"status": "stopping"}
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
 
@@ -303,7 +304,7 @@ async def ws_endpoint(ws: WebSocket):
                     text = await _transcriber_func(temp_filename)
 
                     if text:
-                        await _input_queue.put((text, "voice"))
+                        await _input_queue.put((text, "voice", ws_user))
                         await push_chat_event(f"You: {text}", user=ws_user)
 
             # B. HANDLE TEXT
@@ -534,8 +535,9 @@ def api_tickets_context():
 async def api_handle_command(request: Request):
     data = await request.json()
     command = data.get("command")
+    user = _get_request_user(request)
     if command and _input_queue:
-        await _input_queue.put((f"System Override: {command}", "text"))
+        await _input_queue.put((f"System Override: {command}", "text", user))
         return {"status": "queued", "command": command}
     return {"status": "error", "message": "Queue not linked"}
 
@@ -543,8 +545,9 @@ async def api_handle_command(request: Request):
 async def api_chat(request: Request):
     data = await request.json()
     text = data.get("text", "").strip()
+    user = _get_request_user(request)
     if text and _input_queue:
-        await _input_queue.put((text, "text"))
+        await _input_queue.put((text, "text", user))
         return {"status": "queued", "text": text}
     return {"status": "error", "message": "Queue not linked or empty text"}
 

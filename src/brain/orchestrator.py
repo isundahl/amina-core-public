@@ -201,7 +201,11 @@ def sanitize_json(raw_str: str) -> str:
     except Exception:
         return raw_str
 
-async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict, tool_hint: str = None):
+async def background_tool_processor(user_input: str, raw_reply: str, source: str, deps: dict, tool_hint: str = None, user: str = None):
+    # Resolve user identity
+    if user is None:
+        user = deps.get("current_user_id", "System")
+
     # 1. GENERATE DYNAMIC PROMPT
     # We build the prompt fresh every time to catch hot-reloaded services
     dynamic_system_prompt = build_dynamic_prompt(deps)
@@ -333,7 +337,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         if prompt_text:
             # Fire-and-forget (same pattern as composer — announces + broadcasts)
             asyncio.create_task(comfy_image.generate_image(prompt_text, deps, source))
-            asyncio.create_task(deps['memory'].add_turn("System", f"Action: image", f"Generating: {prompt_text}"))
+            asyncio.create_task(deps['memory'].add_turn(user, f"Action: image", f"Generating: {prompt_text}"))
             return
         else:
             tool_result = "No image prompt provided."
@@ -349,8 +353,8 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     if tool_result:
         # LOGGING ONLY FOR COMPOSER (Avoid double-talk)
         if tool_name == "composer":
-            asyncio.create_task(deps['memory'].add_turn("System", f"Action: {tool_name}", tool_result))
-            return 
+            asyncio.create_task(deps['memory'].add_turn(user, f"Action: {tool_name}", tool_result))
+            return
 
         # For everything else, generate a verbal summary
         summary_messages = [
@@ -360,4 +364,4 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         final_summary = await deps['brain'].chat_text(summary_messages)
         
         await deps['router'].dispatch(final_summary, mode=source)
-        asyncio.create_task(deps['memory'].add_turn("System", f"Action: {tool_name}", final_summary))
+        asyncio.create_task(deps['memory'].add_turn(user, f"Action: {tool_name}", final_summary))

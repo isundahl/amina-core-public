@@ -88,11 +88,27 @@ class VisionSystem:
                 )
                 chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
+            # Check available VRAM — vision needs ~7GB, fall back to CPU if insufficient
+            gpu_layers = -1  # default: all layers on GPU
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    free_vram, _ = torch.cuda.mem_get_info(0)
+                    free_gb = free_vram / (1024**3)
+                    if free_gb < 7:
+                        gpu_layers = 0
+                        logger.warning(
+                            f"⚠️ Only {free_gb:.1f}GB VRAM free (need ~7GB). "
+                            "Loading vision model on CPU (slower but functional)."
+                        )
+            except Exception:
+                pass  # torch not available or CUDA query failed — try GPU anyway
+
             self.vision_model = Llama(
                 model_path=VISION_MODEL_PATH,
                 chat_handler=chat_handler,
                 n_ctx=8192,
-                n_gpu_layers=-1,
+                n_gpu_layers=gpu_layers,
                 verbose=False
             )
             logger.info("✅ Vision Model Loaded Successfully.")

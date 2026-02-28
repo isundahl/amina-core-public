@@ -149,14 +149,19 @@ def is_vpn_active():
             return True
     return False
 
-async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: dict = None):
+async def execute_brain_cycle(input_text: str, source: str = "voice", user: str = None):
     global LAST_INTERACTION
-    LAST_INTERACTION = time.time() 
-    logger.info(f"🧠 MASTER CYCLE ({source}): {input_text}")
-    
+    LAST_INTERACTION = time.time()
+
+    # Resolve user identity: explicit param > deps global > hardcoded fallback
+    if user is None:
+        user = deps.get('current_user_id') or USER_ID
+
+    logger.info(f"🧠 MASTER CYCLE ({source}, user={user}): {input_text}")
+
     if 'router' in deps:
         deps['router'].set_mode(source)
-    
+
     # 1. LOCAL COMMAND INTERCEPTS
     text_lower = input_text.lower()
     if "stop listening" in text_lower or "go to sleep" in text_lower:
@@ -173,12 +178,17 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
         await deps['service_manager'].manage_service("vision", "enable", source)
         return
 
-    # 2. RETRIEVE MEMORY CONTEXT
+    # 2. SWITCH MEMORY CONTEXT (per-user)
+    if deps.get('memory') and deps['memory'].current_user != user:
+        logger.info(f"🔄 Switching memory context: {deps['memory'].current_user} → {user}")
+        await deps['memory'].switch_user(user)
+
+    # 3. RETRIEVE MEMORY CONTEXT
     mem_start = time.time()
     try:
         # Timeout after 2 seconds. If memory hangs, we skip it and keep talking.
         context_str = await asyncio.wait_for(
-            deps['memory'].get_context(USER_ID, current_input=input_text),
+            deps['memory'].get_context(user, current_input=input_text),
             timeout=2.0
         )
     except asyncio.TimeoutError:
@@ -227,8 +237,15 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
         user_block += f"\n{dev_context}"
     user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
 
+    # Load per-user personality and prepend to system prompt
+    from src.interface.server import _load_personality
+    personality = _load_personality(user)
+    if user.lower() not in personality.lower():
+        personality = f"Your current user is {user}.\n\n{personality}"
+    system_prompt = f"{personality}\n\n{CHAT_SYSTEM_PROMPT}"
+
     chat_messages = [
-        {"role": "system", "content": CHAT_SYSTEM_PROMPT}, 
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_block}
     ]
 
@@ -261,7 +278,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
             if source in ("text", "web_voice"):
                 # Don't stream tool tags to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]', token.strip()):
-                    await broadcast_event({"type": "stream_token", "token": token})
+                    await broadcast_event({"type": "stream_token", "token": token}, user=user)
 
             # Send completed sentences to TTS instantly
             if any(p in token for p in ".!?"):
@@ -282,11 +299,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
                 
                     elif source == "web_voice":
                         wav_data = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, clean_chunk)
-                            
-                        # 2. Push to the Web Client (Using the existing function in server.py)
+
+                        # 2. Push to the Web Client (scoped to requesting user)
                         from src.interface.server import push_audio_chunk
                         if wav_data:
-                            await push_audio_chunk(wav_data)
+                            await push_audio_chunk(wav_data, user=user)
 
                     elif source == "text":
                         pass
@@ -296,9 +313,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
 
     except Exception as e: logger.error(f"❌ STREAM ERROR: {e}")
 
-    # Signal end of token stream to web UI
+    # Signal end of token stream to web UI (scoped to requesting user)
     if source in ("text", "web_voice"):
-        await broadcast_event({"type": "stream_end"})
+        await broadcast_event({"type": "stream_end"}, user=user)
 
     # === TOOL TAG DETECTION ===
 
@@ -360,7 +377,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
             logger.info(f"🎯 TRIGGER MATCHED: {trigger_tag} (hint: {detected_tool_hint or 'auto'})")
             asyncio.ensure_future(
                 asyncio.shield(
-                    background_tool_processor(input_text, full_buffer, source, deps, tool_hint=detected_tool_hint)
+                    background_tool_processor(input_text, full_buffer, source, deps, tool_hint=detected_tool_hint, user=user)
                 )
             )
             logger.info("🚀 Orchestrator task dispatched to background.")
@@ -381,15 +398,15 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", metadata: 
     # We already spoke via streaming. Do NOT dispatch as 'voice' again.
     if source == "voice":
         # Manually update the visual card (Connects to 'Amina Cards')
-        await push_card("Amina", [f"🗣️ {clean_reply}"])
+        await push_card("Amina", [f"🗣️ {clean_reply}"], user=user)
         # Manually update the chat log (Connects to 'Chat Window')
         await deps['router'].dispatch(clean_reply, mode="text")
     else:
         # For non-voice inputs (text/silent), we DO want dispatch to handle it
         await deps['router'].dispatch(clean_reply, mode=source)
 
-    # 6. Archive to Memory
-    asyncio.create_task(deps['memory'].add_turn(USER_ID, input_text, clean_reply))
+    # 6. Archive to Memory (user-scoped)
+    asyncio.create_task(deps['memory'].add_turn(user, input_text, clean_reply))
 
     # 5. CLEANUP
     while not deps['router'].tts.audio_queue.empty() or getattr(deps['router'].tts, 'is_playing', False):
@@ -582,8 +599,8 @@ def mic_producer_thread(loop):
              if text_chunk.lower() in mic.last_amina_speech.lower(): 
                  continue
         
-        # Push to main loop
-        asyncio.run_coroutine_threadsafe(INPUT_QUEUE.put((text_chunk, "voice")), loop)
+        # Push to main loop (voice user resolved from deps at cycle time)
+        asyncio.run_coroutine_threadsafe(INPUT_QUEUE.put((text_chunk, "voice", None)), loop)
         
 async def run_amina():
     global _service_state
@@ -672,7 +689,7 @@ async def run_amina():
     while True:
         # --- AUTH GATE (Background → Active) ---
         if _service_state == ServiceState.BACKGROUND:
-            text_input, source = await INPUT_QUEUE.get()
+            text_input, source, _queue_user = await INPUT_QUEUE.get()
             clean = text_input.lower()
 
             # Check auth keywords
@@ -695,7 +712,7 @@ async def run_amina():
 
             # Welcome message
             welcome_prompt = get_welcome_message(authenticated_user)
-            await execute_brain_cycle(welcome_prompt, source=source)
+            await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word
             LAST_INTERACTION = 0
             logger.info("🟢 Main Loop Active (Voice + Text)")
@@ -706,7 +723,7 @@ async def run_amina():
             await asyncio.sleep(0.5)
             continue
 
-        text_input, source = await INPUT_QUEUE.get()
+        text_input, source, queue_user = await INPUT_QUEUE.get()
         clean_lower = text_input.lower()
 
         # --- A. INTERCEPTOR CHECK ---
@@ -760,7 +777,7 @@ async def run_amina():
             # Clear the old speech buffer now that we have confirmed new user input
             if 'mic' in deps: deps['mic'].last_amina_speech = ""
 
-            await execute_brain_cycle(text_input, source=source)
+            await execute_brain_cycle(text_input, source=source, user=queue_user)
 
 if __name__ == "__main__":
     import uvicorn

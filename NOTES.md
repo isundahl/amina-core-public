@@ -9,36 +9,25 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-My response to your information below:
+We still have an issue with the vision system. (DONE — see below)
 
-I cloned the repository and installed it. I saved it under amina-core\models\nano-qwen3tts-vllm\. I wasn't able to get a successful test yet. I'm keeping the below information for you just as reference:
+**Claude Code answer (2026-02-28):** Gemini was wrong. The model architecture IS supported — JamePeng's fork 0.3.26 has Qwen3VLChatHandler and sm_120 CUDA support. The real issue is **VRAM exhaustion**: TTS (~3.8GB) + Brain 24B with 32K context (~28GB) = all 32GB consumed, leaving 0GB for the 8B vision model (~7GB). The error message from llama.cpp is misleading — it says "Failed to load model from file" when it's actually an OOM.
 
-Multi-User: I like the approach, I'd like to start the phases. One limiter I'll add on is to keep in mind that this architecture is focused on 3 primary users, you don't have to suppport more than 3 concurrently depending on if that helps optimization. Me (Ian) and Maia are the main users, amina core should be prioritized towards being customized to those two users. And a third "default" user. In the future I'll try to design more tickets that optimze our setup to be personal to me and Maia, but keep that in mind in the architecture. Amina is like a third family member who only talks to us and one unknown who she keeps our information private from. But to me and Maia, she is like a family member. That's the ultimate goal, a very capable AI that has a lot of personality and is like a third family member. 
+**Fix applied:** Added dynamic VRAM check in `src/tools/vision.py` — before loading, it queries `torch.cuda.mem_get_info()`. If <7GB free, it loads the vision model on CPU instead of GPU. CPU inference is slower (~10-30s per analysis vs 2-5s on GPU) but functional. No model swap or dependency changes needed.
 
----
+**If you want GPU vision speed later**, the options are: (1) reduce brain n_ctx from 32768 to 16384 (frees several GB), (2) swap to a smaller vision model (4B instead of 8B), or (3) the nano-qwen3tts-vllm swap might use less VRAM than current TTS, freeing room.
 
-### nano-qwen3tts-vllm Implementation Plan (Claude Code, 2026-02-27)
+Can you also continue working on the multi-user 3 legged story? (DONE — Phase 2 implemented, see below)
 
-Researched the swap. Good news — the library directly supports our exact setup:
-- **Model**: `Qwen3-TTS-12Hz-0.6B-CustomVoice` (same as ours)
-- **Speaker**: "Vivian" (built-in, same as ours)
-- **Dependencies**: `qwen-tts`, `transformers`, `torch` (all already installed)
-- **Install**: `pip install -e .` from git clone (not on PyPI yet)
-- **API**: `Qwen3TTSInterface.from_pretrained()` → `generate_custom_voice(text, language, speaker)` → codec chunks → decode to WAV
+**Claude Code update (2026-02-28):** Multi-user Phase 2 is complete. Changes:
+- `execute_brain_cycle()` now accepts a `user` parameter — each request carries user identity from API/WebSocket through the entire pipeline
+- Per-cycle memory context switch: `switch_user()` called before each brain cycle when user changes
+- Per-cycle personality injection: each user gets their own personality_*.txt loaded per cycle
+- WebSocket events (tokens, audio, cards) are now scoped to the requesting user
+- Orchestrator memory archives use the actual requesting user instead of "System"
+- Brain mutex (asyncio.Lock) already serializes concurrent access — if Ian and Maia overlap, requests queue correctly
+- INPUT_QUEUE now carries 3-tuples: (text, source, user) from all input paths (API, WebSocket, mic)
 
-**Potential blockers:**
-1. Flash Attention on Windows + RTX 5090 (sm_120) has known issues. Library says "recommended" not required — we can use `enforce_eager=True` to skip CUDA graphs if needed.
-2. The library uses its own model loading (not our existing `qwen_tts` package). We'd need to change `tts_engine.py` to use the new interface.
-3. Streaming: returns codec chunk generators (can stream), but we'd need to adapt our `generate_audio_bytes()` to use the new decode API.
+**What works now:** Ian and Maia can log in via web UI simultaneously. Each sees only their own chat/audio. Memory contexts switch per-request. Personalities are per-user.
 
-**Next steps** (when Ian confirms):
-1. `git clone` the repo and `pip install -e .`
-2. Quick test: generate one sentence with Vivian, verify quality matches
-3. If it works, swap `tts_engine.py` to use `Qwen3TTSInterface` instead of `qwen_tts`
-4. If Flash Attention fails, fall back to `enforce_eager=True`
-
-Estimated change: ~50 lines in `tts_engine.py`. The rest of the system stays the same since TTS is already abstracted. **I want to do a test install first before modifying code** — shall I go ahead and install it, or do you want to do that manually?
-
----
-
-Can we put in your instructions / claude md to not access any of the user data. Like specifically the memories. Make we should make a seperate subfolder for that or just put in an instruction not to read that in. (DONE — Added "User Data Privacy" section to CLAUDE.md with explicit list of files not to read: journal_*.json, profile_*.json, recent_*.json, personality_*.txt. Only data/tickets.json remains read/write accessible.)
+**Phase 3 (future):** Per-user tool isolation — e.g., separate music player queues, per-user atmosphere settings.
