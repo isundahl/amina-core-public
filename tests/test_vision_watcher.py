@@ -115,6 +115,37 @@ class TestStartStop:
             await watcher.stop()
 
 
+class TestVisionHistory:
+    def test_history_buffer_initialized_empty(self, watcher):
+        assert watcher._vision_history == []
+
+    def test_history_accumulates_entries(self, watcher):
+        """Simulate adding entries to the vision history buffer."""
+        watcher._vision_history.append(("14:00:00", "Person at desk"))
+        watcher._vision_history.append(("14:00:04", "Person leaning back"))
+        assert len(watcher._vision_history) == 2
+        assert watcher._vision_history[0][1] == "Person at desk"
+        assert watcher._vision_history[1][1] == "Person leaning back"
+
+    def test_history_caps_at_max(self, watcher):
+        """Buffer should not exceed MAX_VISION_HISTORY entries."""
+        for i in range(5):
+            watcher._vision_history.append((f"14:00:0{i}", f"Frame {i}"))
+        # Simulate the cap logic from the watch loop
+        if len(watcher._vision_history) > watcher.MAX_VISION_HISTORY:
+            watcher._vision_history = watcher._vision_history[-watcher.MAX_VISION_HISTORY:]
+        assert len(watcher._vision_history) == watcher.MAX_VISION_HISTORY
+        # Oldest entries should be dropped
+        assert watcher._vision_history[0][1] == "Frame 2"
+
+    @pytest.mark.asyncio
+    async def test_stop_clears_history(self, watcher, memory):
+        watcher._vision_history = [("14:00:00", "Test frame")]
+        watcher.running = False
+        await watcher.stop()
+        assert watcher._vision_history == []
+
+
 class TestScreenCapture:
     def test_capture_screen_without_mss(self, watcher):
         with patch('src.tools.vision_watcher.mss', None):

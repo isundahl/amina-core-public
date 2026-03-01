@@ -36,6 +36,9 @@ class VisionWatcher:
     # Pixel diff threshold (0-255 scale, mean absolute difference on downsampled frame)
     CHANGE_THRESHOLD = 2.5
 
+    # Number of recent vision descriptions to keep for brain context
+    MAX_VISION_HISTORY = 3
+
     def __init__(self, memory_manager):
         self.memory = memory_manager
         self.running = False
@@ -47,6 +50,9 @@ class VisionWatcher:
         self._last_thumbnail = None
         self._last_analysis = ""
         self._last_analysis_time = 0.0
+
+        # Ring buffer of recent vision descriptions (for brain context)
+        self._vision_history = []  # list of (timestamp, description) tuples
 
     @property
     def interval(self) -> float:
@@ -78,6 +84,7 @@ class VisionWatcher:
 
         self._last_thumbnail = None
         self._last_analysis = ""
+        self._vision_history = []
         if self.memory:
             await self.memory.update_visual_context(None)
         logger.info("Vision watcher stopped")
@@ -152,9 +159,8 @@ class VisionWatcher:
         data_uri = await asyncio.to_thread(self._image_to_data_uri, image)
 
         prompt = (
-            "Briefly describe what you see on screen. Note the active application, "
-            "what the user is doing, and any important text or content visible. "
-            "Keep it under 3 sentences."
+            "Describe what you see on screen. Note the active application, "
+            "what the user is doing, and any text or content visible. "
         )
 
         try:
@@ -210,11 +216,23 @@ class VisionWatcher:
 
                         source_label = "Camera" if self.source == "camera" else "Screen"
                         mode_label = self.mode.capitalize()
-                        context = (
-                            f"[{source_label} - {mode_label} Watch]\n"
-                            f"{description}"
-                        )
-                        logger.info(f"Vision update: {description[:80]}...")
+
+                        # Log the FULL description (not truncated)
+                        logger.info(f"Vision update ({source_label}/{mode_label}): {description}")
+
+                        # Add to ring buffer with timestamp
+                        import datetime
+                        ts = datetime.datetime.now().strftime("%H:%M:%S")
+                        self._vision_history.append((ts, description))
+                        # Keep only the most recent entries
+                        if len(self._vision_history) > self.MAX_VISION_HISTORY:
+                            self._vision_history = self._vision_history[-self.MAX_VISION_HISTORY:]
+
+                        # Build multi-entry context for the brain
+                        context_lines = [f"[{source_label} - {mode_label} Watch]"]
+                        for entry_ts, entry_desc in self._vision_history:
+                            context_lines.append(f"[{entry_ts}] {entry_desc}")
+                        context = "\n".join(context_lines)
                         await self.memory.update_visual_context(context)
 
                 # 4. Wait for next interval

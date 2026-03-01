@@ -159,6 +159,13 @@ class TestChatSystemPrompt:
         prompt_lower = CHAT_SYSTEM_PROMPT.lower()
         assert "never output json" in prompt_lower or "never describe tool parameters" in prompt_lower
 
+    def test_chat_prompt_requires_vision_context_for_seeing(self):
+        """CHAT_SYSTEM_PROMPT should tell Amina she cannot see without LIVE SCREEN CONTEXT."""
+        from src.main_service import CHAT_SYSTEM_PROMPT
+        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        assert "live screen context" in prompt_lower
+        assert "cannot see" in prompt_lower or "can only see" in prompt_lower
+
     def test_chat_prompt_has_no_tag_examples(self):
         """CHAT_SYSTEM_PROMPT should have examples showing NO tag for greetings/questions."""
         from src.main_service import CHAT_SYSTEM_PROMPT

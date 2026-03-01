@@ -114,10 +114,10 @@ class VisionSystem:
                     pass
             if free_gb is not None:
                 logger.info(f"VRAM check: {free_gb:.1f}GB free")
-                if free_gb < 5:
+                if free_gb < 7:
                     gpu_layers = 0
                     logger.warning(
-                        f"Only {free_gb:.1f}GB VRAM free (need ~5GB for 4B model). "
+                        f"Only {free_gb:.1f}GB VRAM free (need ~7GB for 4B model). "
                         "Loading vision model on CPU (slower but functional)."
                     )
             else:
@@ -126,7 +126,7 @@ class VisionSystem:
             self.vision_model = Llama(
                 model_path=VISION_MODEL_PATH,
                 chat_handler=chat_handler,
-                n_ctx=8192,
+                n_ctx=4096,
                 n_gpu_layers=gpu_layers,
                 verbose=False
             )
@@ -201,7 +201,6 @@ class VisionSystem:
         # Step 1: Get Raw Forensic Data
         technical_prompt = (
             "Describe the scene in detail. "
-            "Identify objects, text, and people."
         )
         raw_visuals = await self.analyze(prompt=technical_prompt)
         
@@ -213,7 +212,7 @@ class VisionSystem:
         
         INSTRUCTIONS:
         1. Answer the user's request: "{user_query}" based on the visual data.
-        2. Be natural and conversational.
+        2. Be natural and conversational, but very descriptive.
         3. If the user asks 'What do you see?', summarize the visual data naturally.
         4. DO NOT output JSON. Output plain text only.
         """

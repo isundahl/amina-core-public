@@ -104,6 +104,7 @@ RULES:
 3. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.
 4. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.
 5. Only ONE tag per response. Pick the most relevant tool.
+6. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. Do NOT describe what you see or reference visual observations unless you have actual vision data. To see the user, you must first activate the webcam with [WATCH] or [VISION].
 
 PLAYLIST MODES:
 - "Library playlist" picks songs from the user's existing music collection. Use [PLAYLIST].
@@ -203,7 +204,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     
     # --- DYNAMIC SYSTEM STATUS ---
     active_systems = []
-    if 'vision' in deps: active_systems.append("Vision (Camera Active)")
+    if 'vision' in deps: active_systems.append("Vision (Camera Available — not watching)")
     if 'tasks' in deps and 'scheduler' in deps['tasks']: active_systems.append("Scheduler (Background Monitoring)")
     if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
     if 'music' in deps: active_systems.append("Music Player (Ready)")
@@ -520,7 +521,7 @@ async def transition_to_active(user: str, source: str = "voice"):
             deps['brain'] = AsyncLlamaCPP(
                 model_path=model_path,
                 chat_format="chatml",
-                n_ctx=32768,
+                n_ctx=16384,
                 n_gpu_layers=99,
                 system_prompt=amina_system_prompt,
                 verbose=False,
