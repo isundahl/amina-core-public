@@ -140,9 +140,10 @@ class AsyncLlamaCPP:
             return response['choices'][0]['message']['content']
 
     # --- PATH 3: TEXT SUMMARY PATH ---
-    async def chat_text(self, messages):
-        messages = self._inject_system_prompt(messages)
-        async with self.lock: 
+    async def chat_text(self, messages, inject_persona=True):
+        if inject_persona:
+            messages = self._inject_system_prompt(messages)
+        async with self.lock:
             def _run():
                 return self.model.create_chat_completion(
                     messages=messages,

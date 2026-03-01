@@ -213,6 +213,33 @@ class TestToolTagDetection:
         assert "Do NOT substitute" in code, "Hint instruction should forbid substituting a different tool"
 
 
+class TestToolProcessorIsolation:
+    """Tests that the tool processor does NOT inject persona/memory into prompts."""
+
+    def test_chat_text_has_inject_persona_param(self):
+        """chat_text should accept an inject_persona parameter."""
+        import inspect
+        from src.brain.llm_client import AsyncLlamaCPP
+        sig = inspect.signature(AsyncLlamaCPP.chat_text)
+        assert "inject_persona" in sig.parameters
+        assert sig.parameters["inject_persona"].default is True
+
+    def test_orchestrator_planner_skips_persona(self):
+        """background_tool_processor should call chat_text with inject_persona=False."""
+        from pathlib import Path
+        orch_path = Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py"
+        code = orch_path.read_text(encoding="utf-8")
+        # The planner call (first chat_text) should skip persona
+        assert "chat_text(planner_messages, inject_persona=False)" in code
+
+    def test_orchestrator_summary_skips_persona(self):
+        """The summary LLM call should also skip persona injection."""
+        from pathlib import Path
+        orch_path = Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py"
+        code = orch_path.read_text(encoding="utf-8")
+        assert "chat_text(summary_messages, inject_persona=False)" in code
+
+
 class TestComposerDecoupling:
     """Tests for composer/player decoupling (auto_play parameter)."""
 

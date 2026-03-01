@@ -59,7 +59,10 @@ IDLE_TIMEOUT = 3600  # 1 hour of no interaction → transition to background
 WAKE_WORDS = ["amina", "i mean"]
 USER_ID = "Ian"
 
-logging.basicConfig(level=logging.INFO)
+# Configure logging with Unicode-safe handler (Windows cp1252 crashes on emoji)
+_handler = logging.StreamHandler()
+_handler.stream = open(sys.stderr.fileno(), mode='w', encoding='utf-8', errors='replace', closefd=False)
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
 logger = logging.getLogger("Amina.Main")
 
 # Global Container

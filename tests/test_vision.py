@@ -133,6 +133,20 @@ def test_load_vision_model_gpu_fallback_to_cpu():
     assert mock_llama.call_args_list[1][1]["n_gpu_layers"] == 0
 
 
+def test_vision_analyze_uses_repeat_penalty():
+    """Vision analyze() should use repeat_penalty to prevent degenerate output loops."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
+    assert "repeat_penalty" in code, "vision.py analyze() must use repeat_penalty to prevent ** loops"
+
+
+def test_vision_watcher_uses_repeat_penalty():
+    """Vision watcher _analyze_frame() should use repeat_penalty."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision_watcher.py").read_text(encoding="utf-8")
+    assert "repeat_penalty" in code, "vision_watcher.py must use repeat_penalty"
+
+
 # === LIVE TESTS (manual only, need camera + GPU) ===
 
 @pytest.mark.live

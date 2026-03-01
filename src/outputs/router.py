@@ -27,7 +27,7 @@ class OutputRouter:
         target_mode = mode if mode else self.active_mode
 
         # Log for debugging
-        logger.info(f"📤 Output Dispatch ({target_mode}): {text[:50]}...")
+        logger.info(f"Output Dispatch ({target_mode}): {text[:50]}...")
 
         if target_mode in ["voice", "scheduler"]:
             # 1. Duck Music

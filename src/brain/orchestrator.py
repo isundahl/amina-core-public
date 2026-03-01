@@ -210,7 +210,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     # We build the prompt fresh every time to catch hot-reloaded services
     dynamic_system_prompt = build_dynamic_prompt(deps)
 
-    logger.info(f"🛠️ Orchestrator Engaged.\n   ► Trigger Reply: '{raw_reply}'\n   ► Tool Hint: {tool_hint or 'auto'}")
+    logger.info(f"Orchestrator Engaged.\n   > Trigger Reply: '{raw_reply}'\n   > Tool Hint: {tool_hint or 'auto'}")
     # Strip ALL tool tags from the reply before passing to planner
     clean_reply_for_planner = re.sub(
         r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|watch|email)\s*\]',
@@ -228,14 +228,14 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     ]
 
     # 2. GENERATE & SANITIZE
-    raw_str = await deps['brain'].chat_text(planner_messages)
-    logger.info(f"👻 RAW TOOL OUTPUT:\n{raw_str}")
+    raw_str = await deps['brain'].chat_text(planner_messages, inject_persona=False)
+    logger.info(f"RAW TOOL OUTPUT:\n{raw_str}")
     clean_str = sanitize_json(raw_str)
     
     try:
         plan = json.loads(clean_str)
     except json.JSONDecodeError as e:
-        logger.error(f"❌ JSON Error: {e}")
+        logger.error(f"JSON Error: {e}")
         return
 
     tool_name = plan.get("tool", "none")
@@ -243,16 +243,16 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     current_mood = plan.get("mood", "neutral")
     
     if tool_name == "none":
-        logger.info("🛑 Rejection Path taken.")
+        logger.info("Rejection Path taken.")
         return
 
     # 3. EXECUTE TOOLS
-    logger.info(f"⚙️ EXECUTING: {tool_name} | Args: {tool_args}")
+    logger.info(f"EXECUTING: {tool_name} | Args: {tool_args}")
     tool_result = None 
 
     # --- MOOD LIGHTING ---
     if current_mood:
-        logger.info(f"🎨 PC Mood Update: {current_mood}")
+        logger.info(f"PC Mood Update: {current_mood}")
         asyncio.create_task(asyncio.to_thread(atmosphere.update_pc_emotion, current_mood))
 
     # --- ERROR HANDLING (OFFLINE TOOLS) ---
@@ -361,7 +361,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             {"role": "system", "content": "You are Amina. Summarize this data for the user in 1 sentence. If it is an error, state it clearly."},
             {"role": "user", "content": f"Data: {tool_result}"}
         ]
-        final_summary = await deps['brain'].chat_text(summary_messages)
+        final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False)
         
         await deps['router'].dispatch(final_summary, mode=source)
         asyncio.create_task(deps['memory'].add_turn(user, f"Action: {tool_name}", final_summary))

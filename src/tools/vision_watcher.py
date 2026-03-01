@@ -175,6 +175,8 @@ class VisionWatcher:
                 }],
                 max_tokens=200,
                 temperature=0.3,
+                top_p=0.9,
+                repeat_penalty=1.15,
             )
             return response["choices"][0]["message"]["content"]
         except Exception as e:

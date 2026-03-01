@@ -21,6 +21,24 @@ class TestSetMode:
         assert router.active_mode == "voice"
 
 
+class TestLoggingSafety:
+    def test_router_log_line_no_emoji(self):
+        """router.py dispatch log line must not contain emoji (Windows cp1252 crash)."""
+        from pathlib import Path
+        code = (Path(__file__).parent.parent / "src" / "outputs" / "router.py").read_text(encoding="utf-8")
+        # Find the dispatch log line
+        for line in code.splitlines():
+            if "Output Dispatch" in line and "logger" in line:
+                # Check it can be encoded to cp1252 without error
+                line.encode("cp1252")  # Raises UnicodeEncodeError if emoji present
+
+    def test_unicode_safe_logging_configured(self):
+        """main_service.py should configure logging with errors='replace' for Unicode safety."""
+        from pathlib import Path
+        code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
+        assert "errors='replace'" in code
+
+
 class TestDispatch:
     @pytest.mark.asyncio
     async def test_empty_text_returns_early(self, router):

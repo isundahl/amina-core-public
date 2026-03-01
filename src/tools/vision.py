@@ -224,8 +224,10 @@ class VisionSystem:
                         ]
                     }
                 ],
-                max_tokens=2048,
-                temperature=1.0
+                max_tokens=512,
+                temperature=0.3,
+                top_p=0.9,
+                repeat_penalty=1.15
             )
             
             result_text = response['choices'][0]['message']['content']
