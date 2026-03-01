@@ -1,3 +1,116 @@
+# Review - 2026-03-01
+
+## Changes Made
+
+### Vision Model Swap: Qwen3-VL -> Gemma 3 4B VL (NOTES.md request)
+- **`src/tools/vision.py`**: Switched default model to `Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_Q6_k.gguf` + matching mmproj. Ian requested this after the Qwen3-VL models kept failing with "invalid vector subscript" on GPU.
+- **`src/tools/vision.py`**: New `_select_chat_handler()` function auto-detects the correct handler (Gemma3ChatHandler, Qwen3VLChatHandler, or Qwen25VLChatHandler) based on the model filename. Switching models in the future only requires changing the two path constants.
+- **`src/tools/vision.py`**: New `_get_free_vram_gb()` extracts the VRAM check logic (nvidia-smi primary, torch fallback) into a reusable function.
+- **`src/tools/vision.py`**: New `_load_vision_model()` method replaces the monolithic `__init__` model loading. Key improvement: **GPU-with-CPU-fallback** — tries GPU first (`n_gpu_layers=-1`), catches the crash, retries with CPU (`n_gpu_layers=0`). Previously it either loaded GPU or CPU based on VRAM check, but never retried on GPU failure.
+- **`src/tools/vision.py`**: Removed emoji from log messages (Windows cp1252 safety).
+- **llama-cpp-python 0.3.27** confirmed: Has `Gemma3ChatHandler` with `clip_model_path` support. Both model files present in models/.
+
+### Tests
+- **`tests/test_vision.py`**: 9 new unit tests (up from 1) — mmproj search (explicit/scan/missing), handler selection (gemma/qwen), VRAM check (nvidia-smi/failure), model missing file, GPU-to-CPU fallback. Plus 1 new live test `test_vision_model_loads_on_gpu` for Ian to verify GPU loading.
+- **`tests/test_multiuser_phase2.py`**: Updated VRAM check tests to match refactored code structure (logic moved from `__init__` to `_load_vision_model` and `_get_free_vram_gb`).
+
+## Issues Found (Not Fixed)
+- **Vision GPU loading** — The "invalid vector subscript" error is a C++ level crash in llama.cpp when the compiled binary doesn't support the model's tensor layout on GPU. Switching to Gemma 3 may fix it (better llama.cpp support). If not, the new fallback catches it automatically. Ian should test with `AMINA_LIVE_TESTS=1 pytest tests/test_vision.py::test_vision_model_loads_on_gpu -s`.
+- **`nul` file in repo root** — Still present.
+- **race conditions in music_player.py** — Carried forward.
+- **Multi-user Phase 3 still pending** — Per-user tool isolation. Ticket b4e2f901 in-progress.
+
+## Dependency Status
+- llama-cpp-python upgraded by Ian to 0.3.27 (JamePeng fork, from 0.3.16). Gemma3ChatHandler now available.
+- urllib3 warning still present (non-breaking).
+- No other dependency changes.
+
+## Tickets Addressed
+- **sys00001** (recurring) — 9 new vision tests. Total: 309 passing (up from 300).
+- **sys00003** (recurring) — Vision refactored: extracted helper functions, GPU-with-CPU-fallback, removed emoji from logs.
+
+## Test Results
+- **309 passed, 0 failed, 3 deselected (live tests)**
+
+## Watch Items
+- **Gemma 3 on GPU** — Ian needs to test whether the Gemma model actually loads on GPU. Run the live test or just restart Amina and check logs.
+- **Orpheus TTS** — Still the best TTS pivot candidate (200ms latency via GGUF). Waiting on Ian's decision.
+- **Multi-user Phase 3** — Per-user tool isolation. Next after vision is confirmed working.
+
+## Suggested Next Steps
+1. **Test Gemma 3 vision on GPU** — Restart Amina or run `AMINA_LIVE_TESTS=1 pytest tests/test_vision.py::test_vision_model_loads_on_gpu -s`. If GPU works, great. If not, it auto-falls back to CPU.
+2. **TTS decision** — Orpheus vs Chatterbox (see previous review research).
+3. **Multi-user Phase 3** — Per-user tool isolation after testing current changes.
+
+---
+
+# Review - 2026-02-28 (Third Review)
+
+## Changes Made
+
+### Vision Context Buffering (NOTES.md request)
+- **`src/tools/vision_watcher.py`**: Vision watcher now maintains a ring buffer of the last 3 descriptions with timestamps (`_vision_history`). The brain context now shows all recent observations like:
+  ```
+  [Camera - Active Watch]
+  [14:30:15] Man sitting at desk, looking at monitor...
+  [14:30:19] Same man has leaned back, hand on chin...
+  [14:30:23] Man gesturing while talking...
+  ```
+  Previously only the most recent single description was stored, overwriting all prior context each cycle.
+
+### Vision Log Output (NOTES.md request)
+- **`src/tools/vision_watcher.py`**: Logger line changed from `description[:80]...` (truncated to 80 chars) to full description output. Ian can now see the complete vision analysis in logs.
+
+### Prevent Visual Hallucination (NOTES.md request)
+- **`src/main_service.py`**: Added Rule 6 to CHAT_SYSTEM_PROMPT: "You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user." This prevents Amina from saying "I see you sitting at your desk" before the webcam is even activated.
+- **`src/main_service.py`**: Changed system status label from "Vision (Camera Active)" to "Vision (Camera Available — not watching)" to prevent the LLM from inferring it can see.
+
+### Ian's Vision Tweaks (committed alongside)
+- **`src/tools/vision.py`**: Ian's manual changes included — VRAM threshold 5→7GB, n_ctx 8192→4096, simplified technical prompt, more descriptive synthesis prompt.
+- **`src/main_service.py`**: Ian's n_ctx 32768→16384 change for the brain model.
+
+### TTS Pivot Research (NOTES.md question)
+- **`NOTES.md`**: Researched and documented two viable alternatives to nano-qwen3tts-vllm:
+  1. **Orpheus TTS (3B, GGUF)** — RECOMMENDED. ~200ms streaming latency (10x improvement over current 2-4s). Runs natively via llama.cpp server, no flash-attn dependency. ~3GB VRAM. 8 preset voices.
+  2. **Chatterbox Turbo (350M, PyTorch)** — Alternative. ~472ms first-chunk latency. Supports RTX 5090 natively. Zero-shot voice cloning (could clone Vivian). ~4GB VRAM.
+- Recommended Orpheus for simplicity (GGUF + llama-server), Chatterbox if voice cloning is priority.
+
+### Tests
+- **`tests/test_vision_watcher.py`**: 4 new tests — history buffer init, accumulation, max cap, and stop clearing.
+- **`tests/test_orchestrator.py`**: 1 new test — chat prompt requires LIVE SCREEN CONTEXT for visual claims.
+
+## Issues Found (Not Fixed)
+- **Vision model still failing on GPU** — Even at 6.9GB free, the 4B Q8_0 model won't load. Ian raised threshold to 7GB (effectively forcing CPU fallback). May need a Q4 quantized vision model or further VRAM optimization.
+- **`nul` file in repo root** — Still present.
+- **race conditions in music_player.py** — Carried forward.
+- **Multi-user Phase 3 still pending** — Per-user tool isolation.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (non-breaking).
+
+## Tickets Addressed
+- **sys00001** (recurring) — 5 new tests. Total: 300 passing (up from 295).
+- **sys00003** (recurring) — Vision log truncation fix, system status label clarification.
+
+## Test Results
+- **300 passed, 0 failed, 2 deselected**
+- 5 new tests added (4 vision history + 1 chat prompt rule)
+
+## Watch Items
+- **Orpheus TTS**: Most promising TTS pivot — 200ms latency via GGUF/llama.cpp. Needs Ian's decision on voice (preset vs custom fine-tune).
+- **Chatterbox Turbo**: Best option if keeping Vivian voice clone is priority.
+- **Vision 4B on CPU**: CPU inference will be slow (~10-30s). Consider Q4 quantized model or reducing brain VRAM footprint to fit both on GPU.
+- **Vision context quality**: With 3-entry history buffer, brain should give much better visual responses. Test after restart.
+
+## Suggested Next Steps
+1. **Restart Amina** — Test the vision context changes. Ask "What do you see?" without webcam active (should NOT claim to see you). Then activate webcam and check the 3-entry context in logs.
+2. **TTS decision** — Read the research in NOTES.md. Orpheus (simplicity + speed) vs Chatterbox (voice cloning). Both are significant improvements over current 2-4s latency.
+3. **Q4 vision model** — Consider downloading a Q4_K_M quantized version of the 4B vision model. Might fit in ~3.5GB VRAM instead of ~5GB, allowing GPU inference.
+4. **Multi-user Phase 3** — Per-user tool isolation. Start after testing current changes.
+
+---
+
 # Review - 2026-02-28 (Second Review)
 
 ## Changes Made

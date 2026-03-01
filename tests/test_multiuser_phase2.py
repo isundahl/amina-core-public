@@ -133,17 +133,18 @@ class TestVisionVRAMCheck:
 
     def test_vision_has_vram_check(self):
         """Vision system checks available VRAM before loading."""
-        from src.tools.vision import VisionSystem
-        source = inspect.getsource(VisionSystem.__init__)
+        from src.tools.vision import _get_free_vram_gb, VisionSystem
+        source = inspect.getsource(_get_free_vram_gb)
         assert "nvidia-smi" in source  # primary VRAM check
         assert "mem_get_info" in source  # fallback VRAM check
-        assert "gpu_layers" in source
+        model_source = inspect.getsource(VisionSystem._load_vision_model)
+        assert "n_gpu_layers" in model_source
 
     def test_vision_falls_back_to_cpu(self):
-        """Vision sets gpu_layers=0 when VRAM insufficient."""
+        """Vision falls back to CPU (n_gpu_layers=0) when GPU fails or VRAM insufficient."""
         from src.tools.vision import VisionSystem
-        source = inspect.getsource(VisionSystem.__init__)
-        assert "gpu_layers = 0" in source
+        source = inspect.getsource(VisionSystem._load_vision_model)
+        assert "n_gpu_layers=0" in source or "n_gpu_layers = 0" in source
 
 
 class TestMainLoopUnpacks3Tuple:

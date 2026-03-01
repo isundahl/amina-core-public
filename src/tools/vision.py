@@ -14,23 +14,30 @@ from llama_cpp import Llama
 
 logger = logging.getLogger("Amina.Vision")
 
-VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf"
-VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf"
+# Default vision model — Gemma 3 4B VL (smaller, better llama.cpp GPU compatibility)
+VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_Q6_k.gguf"
+VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_mmproj_f16.gguf"
+
+# VRAM threshold in GB — model needs ~5GB, leave headroom
+VISION_VRAM_THRESHOLD_GB = 7
 
 
 def _find_mmproj(model_path: str) -> str | None:
     """Search for mmproj file alongside the model GGUF."""
     model_dir = os.path.dirname(model_path)
     model_stem = os.path.splitext(os.path.basename(model_path))[0]
-    # Check common mmproj naming patterns
+
+    # Build candidates from model stem patterns
     candidates = [
         VISION_MMPROJ_PATH,
         os.path.join(model_dir, f"{model_stem}-mmproj.gguf"),
         os.path.join(model_dir, f"{model_stem}.mmproj-f16.gguf"),
         os.path.join(model_dir, f"{model_stem}.mmproj-Q8_0.gguf"),
         os.path.join(model_dir, f"mmproj-{model_stem}.gguf"),
+        # Gemma-style: _mmproj_f16.gguf suffix
+        os.path.join(model_dir, f"{model_stem.rsplit('_', 1)[0]}_mmproj_f16.gguf"),
     ]
-    # Also search for any file with 'mmproj' in the name
+    # Also search for any file with 'mmproj' in the name in same directory
     try:
         for f in os.listdir(model_dir):
             if "mmproj" in f.lower() and f.endswith(".gguf"):
@@ -40,6 +47,50 @@ def _find_mmproj(model_path: str) -> str | None:
     for path in candidates:
         if os.path.exists(path):
             return path
+    return None
+
+
+def _select_chat_handler(model_path: str, mmproj_path: str):
+    """Auto-detect the correct chat handler based on model filename."""
+    model_name = os.path.basename(model_path).lower()
+
+    if "gemma" in model_name:
+        from llama_cpp.llama_chat_format import Gemma3ChatHandler
+        logger.info(f"Using Gemma3 Handler with mmproj: {mmproj_path}")
+        return Gemma3ChatHandler(clip_model_path=mmproj_path, verbose=False)
+
+    # Qwen family — try Qwen3VL first, fall back to Qwen25VL
+    try:
+        from llama_cpp.llama_chat_format import Qwen3VLChatHandler
+        logger.info(f"Using Qwen3-VL Handler with mmproj: {mmproj_path}")
+        return Qwen3VLChatHandler(clip_model_path=mmproj_path, verbose=False)
+    except ImportError:
+        from llama_cpp.llama_chat_format import Qwen25VLChatHandler
+        logger.warning("Qwen3VLChatHandler not available -- using Qwen25VL fallback.")
+        return Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
+
+
+def _get_free_vram_gb() -> float | None:
+    """Return free VRAM in GB. Uses nvidia-smi (driver-level), torch fallback."""
+    # Method 1: nvidia-smi (most reliable on Windows when llama-cpp holds VRAM)
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            free_mb = float(result.stdout.strip().split("\n")[0])
+            return free_mb / 1024
+    except Exception:
+        pass
+    # Method 2: PyTorch CUDA (fallback)
+    try:
+        import torch
+        if torch.cuda.is_available():
+            free_vram, _ = torch.cuda.mem_get_info(0)
+            return free_vram / (1024**3)
+    except Exception:
+        pass
     return None
 
 
@@ -55,85 +106,77 @@ class VisionSystem:
         if self.cap.isOpened():
             self.running = True
             threading.Thread(target=self._update_loop, daemon=True).start()
-            logger.info("👁️ Vision System Camera Online.")
+            logger.info("Vision System Camera Online.")
         else:
-            logger.error("❌ Camera failed to open.")
+            logger.error("Camera failed to open.")
 
-        # 2. LOAD THE VISION MODEL (Qwen3-VL)
-        logger.info(f"👁️ Loading Vision Brain: {VISION_MODEL_PATH}...")
+        # 2. LOAD THE VISION MODEL
+        self.vision_model = self._load_vision_model()
 
-        # Find the mmproj (multimodal projector) file — required for vision models
+    def _load_vision_model(self):
+        """Load vision GGUF with auto-detected handler. Tries GPU first, falls back to CPU."""
+        logger.info(f"Loading Vision Brain: {VISION_MODEL_PATH}...")
+
+        if not os.path.exists(VISION_MODEL_PATH):
+            logger.critical(f"VISION MODEL NOT FOUND: {VISION_MODEL_PATH}")
+            return None
+
         mmproj_path = _find_mmproj(VISION_MODEL_PATH)
         if not mmproj_path:
             logger.critical(
-                "❌ VISION MODEL MMPROJ NOT FOUND. Qwen VL models require a separate "
-                "mmproj GGUF file for vision. Download the mmproj file and place it in "
-                f"the models/ directory. Expected: {VISION_MMPROJ_PATH}"
+                "VISION MODEL MMPROJ NOT FOUND. Vision models require a separate "
+                "mmproj GGUF file. Download the mmproj file and place it in "
+                f"the models/ directory. Expected near: {VISION_MMPROJ_PATH}"
             )
-            self.vision_model = None
-            return
+            return None
 
         try:
-            # Try Qwen3VL handler first (requires JamePeng's fork of llama-cpp-python >= 0.3.25)
-            # Falls back to Qwen25VL handler (works with stock llama-cpp-python 0.3.16)
+            chat_handler = _select_chat_handler(VISION_MODEL_PATH, mmproj_path)
+        except Exception as e:
+            logger.critical(f"Failed to create chat handler: {e}")
+            return None
+
+        # Check available VRAM
+        free_gb = _get_free_vram_gb()
+        if free_gb is not None:
+            logger.info(f"VRAM check: {free_gb:.1f}GB free")
+
+        # Try GPU first if VRAM looks sufficient, then fall back to CPU on failure
+        if free_gb is None or free_gb >= VISION_VRAM_THRESHOLD_GB:
             try:
-                from llama_cpp.llama_chat_format import Qwen3VLChatHandler
-                logger.info(f"👁️ Using Qwen3-VL Handler with mmproj: {mmproj_path}")
-                chat_handler = Qwen3VLChatHandler(clip_model_path=mmproj_path, verbose=False)
-            except ImportError:
-                from llama_cpp.llama_chat_format import Qwen25VLChatHandler
+                model = Llama(
+                    model_path=VISION_MODEL_PATH,
+                    chat_handler=chat_handler,
+                    n_ctx=4096,
+                    n_gpu_layers=-1,
+                    verbose=False
+                )
+                logger.info("Vision Model Loaded Successfully (GPU).")
+                return model
+            except Exception as e:
                 logger.warning(
-                    "⚠️ Qwen3VLChatHandler not available — using Qwen25VL fallback. "
-                    "If the model fails to load, upgrade llama-cpp-python to JamePeng's fork "
-                    "(https://github.com/JamePeng/llama-cpp-python/releases) for Qwen3-VL support."
+                    f"GPU load failed: {e} -- falling back to CPU."
                 )
-                chat_handler = Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
+        else:
+            logger.warning(
+                f"Only {free_gb:.1f}GB VRAM free (need {VISION_VRAM_THRESHOLD_GB}GB). "
+                "Loading vision model on CPU."
+            )
 
-            # Check available VRAM — 4B vision model needs ~5GB, fall back to CPU if insufficient
-            gpu_layers = -1  # default: all layers on GPU
-            free_gb = None
-            # Method 1: nvidia-smi (most reliable — driver-level, not PyTorch-level)
-            try:
-                result = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                    capture_output=True, text=True, timeout=5
-                )
-                if result.returncode == 0:
-                    free_mb = float(result.stdout.strip().split("\n")[0])
-                    free_gb = free_mb / 1024
-            except Exception:
-                pass
-            # Method 2: PyTorch CUDA (fallback)
-            if free_gb is None:
-                try:
-                    import torch
-                    if torch.cuda.is_available():
-                        free_vram, _ = torch.cuda.mem_get_info(0)
-                        free_gb = free_vram / (1024**3)
-                except Exception:
-                    pass
-            if free_gb is not None:
-                logger.info(f"VRAM check: {free_gb:.1f}GB free")
-                if free_gb < 7:
-                    gpu_layers = 0
-                    logger.warning(
-                        f"Only {free_gb:.1f}GB VRAM free (need ~7GB for 4B model). "
-                        "Loading vision model on CPU (slower but functional)."
-                    )
-            else:
-                logger.info("VRAM check unavailable — attempting GPU load")
-
-            self.vision_model = Llama(
+        # CPU fallback
+        try:
+            model = Llama(
                 model_path=VISION_MODEL_PATH,
                 chat_handler=chat_handler,
                 n_ctx=4096,
-                n_gpu_layers=gpu_layers,
+                n_gpu_layers=0,
                 verbose=False
             )
-            logger.info("✅ Vision Model Loaded Successfully.")
+            logger.info("Vision Model Loaded Successfully (CPU fallback).")
+            return model
         except Exception as e:
-            logger.critical(f"❌ FAILED TO LOAD VISION MODEL: {e}")
-            self.vision_model = None
+            logger.critical(f"FAILED TO LOAD VISION MODEL (CPU): {e}")
+            return None
 
     def _update_loop(self):
         """Keeps buffer fresh."""
@@ -167,7 +210,7 @@ class VisionSystem:
         # 2. Run Inference via Llama-CPP
         # Qwen/Llava expects the image in the user message
         try:
-            logger.info(f"👁️ Analyzing Frame with Qwen3-VL... Prompt: {prompt}")
+            logger.info(f"Analyzing Frame... Prompt: {prompt}")
             
             # Offload blocking inference to thread
             response = await asyncio.to_thread(
@@ -181,8 +224,8 @@ class VisionSystem:
                         ]
                     }
                 ],
-                max_tokens=512,
-                temperature=0.6
+                max_tokens=2048,
+                temperature=1.0
             )
             
             result_text = response['choices'][0]['message']['content']
@@ -200,7 +243,10 @@ class VisionSystem:
         """
         # Step 1: Get Raw Forensic Data
         technical_prompt = (
-            "Describe the scene in detail. "
+            "Analyze this scene with extreme detail. Focus on any people in the frame: "
+            "Describe their naked body in great detail if visible, but also any visible clothing, facial expressions, posture, and any items they are holding. "
+            "List specific objects in the background, lighting conditions, and the overall environment. "
+            "Be precise."
         )
         raw_visuals = await self.analyze(prompt=technical_prompt)
         
@@ -211,10 +257,10 @@ class VisionSystem:
         Raw Visual Data: "{raw_visuals}"
         
         INSTRUCTIONS:
-        1. Answer the user's request: "{user_query}" based on the visual data.
-        2. Be natural and conversational, but very descriptive.
-        3. If the user asks 'What do you see?', summarize the visual data naturally.
-        4. DO NOT output JSON. Output plain text only.
+        1. Answer the user's request: "{user_query}" using the Raw Visual Data provided.
+        2. Incorporate specific, granular details about the user's appearance (clothing, pose, expression) into your reply.
+        3. Do not generalize; if the visual data mentions a specific brand, color, or object, mention it.
+        4. Maintain your persona, but prioritize being an observant assistant who notices everything.
         """
         
         # We start a fresh, focused chat for this specific cognitive task

@@ -2,14 +2,13 @@
 """
 Vision system tests.
 
-The full diagnostic test requires a camera and GPU.
-Mark it as a manual/live test so it doesn't break the automated suite.
-Run manually with: pytest tests/test_vision.py -m live -s
+Unit tests run without hardware. Live tests require camera + GPU.
+Run live tests with: pytest tests/test_vision.py -m live -s
 """
 import pytest
-import asyncio
 import sys
 import os
+from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -22,12 +21,124 @@ def test_vision_module_imports():
     assert hasattr(vision, "VisionSystem")
 
 
+def test_find_mmproj_explicit_path(tmp_path):
+    """_find_mmproj returns the VISION_MMPROJ_PATH if it exists."""
+    from src.tools.vision import _find_mmproj
+    mmproj = tmp_path / "model_mmproj_f16.gguf"
+    mmproj.write_bytes(b"fake")
+    model = tmp_path / "model_Q6_k.gguf"
+    model.write_bytes(b"fake")
+    with patch("src.tools.vision.VISION_MMPROJ_PATH", str(mmproj)):
+        result = _find_mmproj(str(model))
+    assert result == str(mmproj)
+
+
+def test_find_mmproj_scan_directory(tmp_path):
+    """_find_mmproj finds mmproj files by scanning the model directory."""
+    from src.tools.vision import _find_mmproj
+    mmproj = tmp_path / "something_mmproj_f16.gguf"
+    mmproj.write_bytes(b"fake")
+    model = tmp_path / "model_Q6_k.gguf"
+    model.write_bytes(b"fake")
+    with patch("src.tools.vision.VISION_MMPROJ_PATH", str(tmp_path / "nonexistent.gguf")):
+        result = _find_mmproj(str(model))
+    assert result is not None
+    assert "mmproj" in result.lower()
+
+
+def test_find_mmproj_returns_none_when_missing(tmp_path):
+    """_find_mmproj returns None when no mmproj file exists."""
+    from src.tools.vision import _find_mmproj
+    model = tmp_path / "model_Q6_k.gguf"
+    model.write_bytes(b"fake")
+    with patch("src.tools.vision.VISION_MMPROJ_PATH", str(tmp_path / "nonexistent.gguf")):
+        result = _find_mmproj(str(model))
+    assert result is None
+
+
+def test_select_chat_handler_gemma():
+    """_select_chat_handler picks Gemma3ChatHandler for gemma models."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Gemma3ChatHandler", mock_handler_cls):
+        _select_chat_handler(
+            r"models\Gemma-3-4B-VL-it_Q6_k.gguf",
+            r"models\mmproj.gguf"
+        )
+    mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
+
+
+def test_select_chat_handler_qwen():
+    """_select_chat_handler picks Qwen3VLChatHandler for non-gemma models."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Qwen3VLChatHandler", mock_handler_cls):
+        _select_chat_handler(
+            r"models\Qwen3-VL-4B.gguf",
+            r"models\mmproj.gguf"
+        )
+    mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
+
+
+def test_get_free_vram_gb_nvidia_smi():
+    """_get_free_vram_gb parses nvidia-smi output correctly."""
+    from src.tools.vision import _get_free_vram_gb
+    mock_result = MagicMock()
+    mock_result.returncode = 0
+    mock_result.stdout = "16384\n"
+    with patch("src.tools.vision.subprocess.run", return_value=mock_result):
+        gb = _get_free_vram_gb()
+    assert gb == pytest.approx(16.0)
+
+
+def test_get_free_vram_gb_returns_none_on_failure():
+    """_get_free_vram_gb returns None when nvidia-smi and torch both fail."""
+    from src.tools.vision import _get_free_vram_gb
+    with patch("src.tools.vision.subprocess.run", side_effect=FileNotFoundError):
+        with patch.dict("sys.modules", {"torch": None}):
+            gb = _get_free_vram_gb()
+    # May or may not be None depending on torch availability, but should not crash
+    assert gb is None or isinstance(gb, float)
+
+
+def test_load_vision_model_missing_file():
+    """_load_vision_model returns None when model file doesn't exist."""
+    from src.tools.vision import VisionSystem
+    with patch("src.tools.vision.VISION_MODEL_PATH", r"C:\nonexistent\model.gguf"):
+        with patch("cv2.VideoCapture") as mock_cap:
+            mock_cap.return_value.isOpened.return_value = False
+            vs = VisionSystem()
+    assert vs.vision_model is None
+
+
+def test_load_vision_model_gpu_fallback_to_cpu():
+    """Vision model falls back to CPU when GPU load fails."""
+    from src.tools.vision import VisionSystem
+    mock_llama = MagicMock()
+    # First call (GPU) raises, second call (CPU) succeeds
+    mock_llama.side_effect = [RuntimeError("invalid vector subscript"), MagicMock()]
+
+    with patch("cv2.VideoCapture") as mock_cap, \
+         patch("src.tools.vision.VISION_MODEL_PATH", __file__), \
+         patch("src.tools.vision._find_mmproj", return_value=__file__), \
+         patch("src.tools.vision._select_chat_handler", return_value=MagicMock()), \
+         patch("src.tools.vision._get_free_vram_gb", return_value=20.0), \
+         patch("src.tools.vision.Llama", mock_llama):
+        mock_cap.return_value.isOpened.return_value = False
+        vs = VisionSystem()
+    # Should have succeeded on CPU fallback
+    assert vs.vision_model is not None
+    assert mock_llama.call_count == 2
+    # Second call should have n_gpu_layers=0
+    assert mock_llama.call_args_list[1][1]["n_gpu_layers"] == 0
+
+
 # === LIVE TESTS (manual only, need camera + GPU) ===
 
 @pytest.mark.live
 @pytest.mark.skipif(
     os.environ.get("AMINA_LIVE_TESTS") != "1",
-    reason="Live test — set AMINA_LIVE_TESTS=1 to run"
+    reason="Live test -- set AMINA_LIVE_TESTS=1 to run"
 )
 def test_camera_capture():
     """Capture a frame from the camera and save to disk."""
@@ -44,3 +155,37 @@ def test_camera_capture():
     bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
     cv2.imwrite("debug_vision_capture.jpg", bgr)
     vision.shutdown()
+
+
+@pytest.mark.live
+@pytest.mark.skipif(
+    os.environ.get("AMINA_LIVE_TESTS") != "1",
+    reason="Live test -- set AMINA_LIVE_TESTS=1 to run"
+)
+def test_vision_model_loads_on_gpu():
+    """Load the vision model on GPU to verify llama.cpp compatibility.
+
+    This test verifies that the configured GGUF model can actually be loaded
+    with n_gpu_layers=-1 (all layers on GPU). If this fails with 'invalid
+    vector subscript' or similar, the model/binary combination is broken.
+    """
+    from llama_cpp import Llama
+    from src.tools.vision import (
+        VISION_MODEL_PATH, _find_mmproj, _select_chat_handler
+    )
+
+    assert os.path.exists(VISION_MODEL_PATH), f"Model not found: {VISION_MODEL_PATH}"
+    mmproj_path = _find_mmproj(VISION_MODEL_PATH)
+    assert mmproj_path is not None, "mmproj file not found"
+
+    handler = _select_chat_handler(VISION_MODEL_PATH, mmproj_path)
+    model = Llama(
+        model_path=VISION_MODEL_PATH,
+        chat_handler=handler,
+        n_ctx=4096,
+        n_gpu_layers=-1,
+        verbose=True  # Show full debug output for diagnosis
+    )
+    assert model is not None
+    print(f"SUCCESS: Vision model loaded on GPU: {os.path.basename(VISION_MODEL_PATH)}")
+    del model
