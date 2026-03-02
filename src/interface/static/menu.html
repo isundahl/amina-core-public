@@ -28,11 +28,12 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background-color: var(--bg-color);
       color: var(--text-main);
-      height: 100vh;
+      min-height: 100vh;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
+      overflow-y: auto;
     }
 
     /* --- LOGIN OVERLAY --- */
@@ -164,9 +165,11 @@
     }
 
     @media (max-width: 500px) {
+      body { justify-content: flex-start; padding-top: 40px; }
       .menu-grid { grid-template-columns: 1fr; }
       .menu-card { padding: 22px 16px; }
       .menu-header h1 { font-size: 28px; }
+      #menuContainer { padding: 16px; }
     }
   </style>
 </head>
