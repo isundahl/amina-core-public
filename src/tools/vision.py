@@ -18,7 +18,7 @@ logger = logging.getLogger("Amina.Vision")
 VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_Q6_k.gguf"
 VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_mmproj_f16.gguf"
 
-# VRAM threshold in GB — model needs ~5GB, leave headroom
+# VRAM threshold in GB — model needs ~5GB + KV cache (~1GB at n_ctx=8192)
 VISION_VRAM_THRESHOLD_GB = 7
 
 
@@ -147,9 +147,11 @@ class VisionSystem:
                 model = Llama(
                     model_path=VISION_MODEL_PATH,
                     chat_handler=chat_handler,
-                    n_ctx=4096,
+                    n_ctx=8192,
+                    n_batch=2048,
                     n_gpu_layers=-1,
-                    verbose=False
+                    flash_attn=True,
+                    verbose=True
                 )
                 logger.info("Vision Model Loaded Successfully (GPU).")
                 return model
@@ -168,9 +170,10 @@ class VisionSystem:
             model = Llama(
                 model_path=VISION_MODEL_PATH,
                 chat_handler=chat_handler,
-                n_ctx=4096,
+                n_ctx=8192,
+                n_batch=2048,
                 n_gpu_layers=0,
-                verbose=False
+                verbose=True
             )
             logger.info("Vision Model Loaded Successfully (CPU fallback).")
             return model
@@ -212,24 +215,28 @@ class VisionSystem:
         try:
             logger.info(f"Analyzing Frame... Prompt: {prompt}")
             
-            # Offload blocking inference to thread
+            prompt = (
+                "You are a forensic vision analyzer. You do not converse. You do not acknowledge commands. "
+                "You only output raw, highly detailed visual data. "
+                "Describe exactly what you see in this image in extreme detail. "
+                "Do NOT say 'Okay', 'I see', or acknowledge this request. Start your response directly with the visual description."
+            )
+
             response = await asyncio.to_thread(
                 self.vision_model.create_chat_completion,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": data_uri}}
-                        ]
-                    }
-                ],
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                        {"type": "text", "text": prompt}
+                    ]
+                }],
                 max_tokens=512,
                 temperature=0.3,
+                repeat_penalty=1.15,
                 top_p=0.9,
-                repeat_penalty=1.15
             )
-            
+            logger.info(f"RAW VISION RESPONSE: {response}")
             result_text = response['choices'][0]['message']['content']
             return result_text
 

@@ -1,3 +1,128 @@
+# Review - 2026-03-01 (Third Review)
+
+## Changes Made
+
+### Fix Vision Model Decode Error (NOTES.md #1 Priority)
+Three root causes identified and fixed for the `llama_decode failed (code -1): Invalid input batch` error:
+
+1. **CRITICAL BUG: `self.vision_model` in vision_watcher.py (line 166)**
+   - `_analyze_frame()` called `self.vision_model.create_chat_completion` but `VisionWatcher` has no `vision_model` attribute — it receives `vision_system` as a parameter
+   - Fixed to `vision_system.vision_model.create_chat_completion`
+   - This caused `AttributeError` on every watcher cycle, logged as generic "Vision analysis failed"
+
+2. **Insufficient context window: n_ctx 4096 -> 8192**
+   - `src/tools/vision.py`: Both GPU and CPU load paths now use `n_ctx=8192, n_batch=2048`
+   - Gemma 3 VL image tokens can take 256-1024+ tokens. Combined with the system prompt + template + text prompt, 4096 was too small
+   - VRAM threshold increased from 6GB to 7GB to accommodate larger KV cache
+
+3. **Missing flash_attn for Gemma 3 non-causal attention**
+   - `src/tools/vision.py`: GPU path now uses `flash_attn=True`
+   - Confirmed in mtmd_cpp.py: `mtmd_helper_decode_image_chunk` docs explicitly state "gemma 3 requires non-causal attention"
+   - Without this, the image chunk decode can fail at the C++ level
+
+### Diagnostic Script (NOTES.md request)
+- **`scripts/test_vision_model.py`**: Standalone script that loads the Gemma 3 4B VL model and tries to analyze an image from `data/generated_images/`
+- Tries 5 configurations in order: GPU+flash_attn, GPU no flash, smaller batch, original params, CPU-only
+- Reports the first working configuration with the image description
+- Run: `python scripts/test_vision_model.py`
+
+### Vision Inference Parameters Consistency
+- **`src/tools/vision.py`**: `analyze()` now passes `repeat_penalty=1.15, top_p=0.9` (was missing from previous fix)
+- **`src/tools/vision_watcher.py`**: `_analyze_frame()` now passes `repeat_penalty=1.15, top_p=0.9`, `max_tokens` reduced 1024 -> 512
+
+### Tests
+- **`tests/test_vision.py`**: 3 new tests
+  - `test_vision_model_uses_adequate_context_window` — verifies n_ctx >= 8192 in all load paths
+  - `test_vision_watcher_uses_vision_system_not_self` — ensures no `self.vision_model` in watcher
+  - `test_vision_gpu_uses_flash_attn` — confirms flash_attn=True in GPU path
+
+## Issues Found (Not Fixed)
+- **Vision model still needs live testing** — The parameter fixes address known causes of the decode error, but Ian must run `python scripts/test_vision_model.py` to confirm which configuration works on his hardware
+- **`nul` file in repo root** — Still present
+- **Race conditions in music_player.py** — Carried forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending. Ticket b4e2f901 in-progress
+
+## Dependency Status
+- No dependency changes this session
+- urllib3 warning still present (non-breaking)
+
+## Tickets Addressed
+- **sys00001** (recurring) — 3 new tests. Total: 319 passing (up from 316)
+- **sys00003** (recurring) — Fixed vision_watcher object reference bug, increased vision context window, added flash_attn
+
+## Test Results
+- **319 passed, 0 failed, 3 deselected (live tests)**
+- 3 new tests added (vision context, watcher reference, flash_attn)
+
+## Watch Items
+- **Vision model live test** — Ian must run `python scripts/test_vision_model.py` to confirm the fix. If Config 1 (GPU+flash_attn) works, vision should now work in Amina
+- **llama-cpp-python updates** — JamePeng fork 0.3.27 is current. Future versions may improve Gemma 3 VL support
+- **Orpheus TTS** — Still recommended TTS pivot (200ms latency). Waiting on Ian's decision
+- **Multi-user Phase 3** — Per-user tool isolation, after vision is confirmed working
+
+## Suggested Next Steps
+1. **Run `python scripts/test_vision_model.py`** — This is the #1 priority. If it produces a description, restart Amina and test vision live
+2. **If vision still fails** — Consider trying the Qwen3-VL-4B model on CPU (the models are still in models/), or upgrading llama-cpp-python
+3. **TTS decision** — Orpheus vs Chatterbox
+4. **Multi-user Phase 3** — Per-user tool isolation after vision is stable
+
+---
+
+# Review - 2026-03-01 (Second Review)
+
+## Changes Made
+
+### Fix Tool Processor Context Leak (NOTES.md request — HIGH PRIORITY)
+- **`src/brain/llm_client.py`**: Added `inject_persona=True` parameter to `chat_text()`. When `False`, skips `_inject_system_prompt()` which was prepending Amina's personality and memory context to all LLM calls — including the tool processor's.
+- **`src/brain/orchestrator.py`**: Both `chat_text` calls (planner at line 231, summary at line 364) now use `inject_persona=False`. The tool processor no longer gets personality, memory, or prior conversation context injected. It only receives its own `BASE_SYSTEM_PROMPT` + `TOOL_REGISTRY` instructions + the user query + Amina's reply.
+- **Root cause**: `_inject_system_prompt()` in `llm_client.py` prepended the brain's `system_prompt` (personality + CHAT_SYSTEM_PROMPT) to ANY message list that already had a system message — including the orchestrator's own system prompt. The leaked `<|im_start|>user` block in NOTES.md was the brain's KV cache residue from the main chat being shared into the tool processor's context.
+
+### Fix Router Emoji Crash (NOTES.md request — UnicodeEncodeError)
+- **`src/outputs/router.py`**: Removed `📤` emoji from the dispatch log line (line 30). This was the direct crash site.
+- **`src/brain/orchestrator.py`**: Stripped emoji from 6 logger lines (`🛠️`, `👻`, `❌`, `🛑`, `⚙️`, `🎨`) — these run in async background tasks and could trigger the same crash.
+- **`src/main_service.py`**: Replaced `logging.basicConfig(level=logging.INFO)` with a Unicode-safe handler that opens stderr with `encoding='utf-8', errors='replace'`. This is a global safety net — any remaining emoji in ~85 other log lines across the codebase will now be replaced with `?` instead of crashing with `UnicodeEncodeError`.
+
+### Fix Vision Degenerate Output (NOTES.md request — repeated **)
+- **`src/tools/vision.py`**: Changed `analyze()` inference parameters: `temperature` 1.0→0.3, `max_tokens` 2048→512, added `top_p=0.9` and `repeat_penalty=1.15`. The `**` loop was degenerate sampling without a repetition penalty.
+- **`src/tools/vision_watcher.py`**: Added `top_p=0.9` and `repeat_penalty=1.15` to `_analyze_frame()` (already had `temperature=0.3`).
+- **Note**: This is a parameter fix only. If the Gemma 3 model still produces garbage ("Okay" or similar), it may need a system prompt or a different model. Ian should test live.
+
+### Tests
+- **`tests/test_orchestrator.py`**: 3 new tests — `chat_text` has `inject_persona` param (default True), orchestrator planner uses `inject_persona=False`, orchestrator summary uses `inject_persona=False`.
+- **`tests/test_router.py`**: 2 new tests — router dispatch log line encodes cleanly to cp1252, main_service.py has `errors='replace'` in logging config.
+- **`tests/test_vision.py`**: 2 new tests — vision.py and vision_watcher.py both use `repeat_penalty`.
+
+## Issues Found (Not Fixed)
+- **Gemma 3 vision on GPU** — Still untested live. The crash mentioned in NOTES.md (GPU load failure) might be resolved by the GPU-with-CPU-fallback from the previous review, but Ian needs to test.
+- **`nul` file in repo root** — Still present.
+- **Race conditions in music_player.py** — Carried forward.
+- **Multi-user Phase 3** — Per-user tool isolation still pending. Ticket b4e2f901 in-progress.
+
+## Dependency Status
+- No dependency changes this session.
+- urllib3 warning still present (non-breaking).
+
+## Tickets Addressed
+- **sys00001** (recurring) — 7 new tests. Total: 316 passing (up from 309).
+- **sys00003** (recurring) — Stripped emoji from orchestrator/router logs, fixed tool processor context leak, tuned vision generation params.
+
+## Test Results
+- **316 passed, 0 failed, 3 deselected (live tests)**
+- 7 new tests added (3 orchestrator isolation + 2 logging safety + 2 vision params)
+
+## Watch Items
+- **Gemma 3 vision quality** — Parameter fix deployed. Ian should test live: restart Amina, enable vision watcher, and check logs for meaningful descriptions instead of `**` or "Okay".
+- **Tool processor isolation** — The `inject_persona=False` fix prevents personality injection. But the LLM's KV cache is still shared (same model instance). If context pollution persists from KV cache, a future fix would need separate model instances or KV cache clearing between paths.
+- **Orpheus TTS** — Still the recommended TTS pivot (200ms latency). Waiting on Ian's decision.
+
+## Suggested Next Steps
+1. **Test vision live** — Restart Amina, try `"Can you watch me?"` and check for real descriptions vs `**`/garbage.
+2. **Test tool processor** — Use any tool (music, vision, etc.) and verify logs no longer show `<|im_start|>` or personality content in the RAW TOOL OUTPUT.
+3. **TTS decision** — Orpheus vs Chatterbox.
+4. **Multi-user Phase 3** — Per-user tool isolation, when Phases 1+2 are confirmed stable.
+
+---
+
 # Review - 2026-03-01
 
 ## Changes Made

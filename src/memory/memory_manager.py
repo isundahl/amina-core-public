@@ -337,7 +337,7 @@ class AsyncMemoryManager:
                     "embedding": None 
                 }
                 await self._append_to_journal(entry)
-                logger.info(f"🧠 New Memory Archived: {entry['summary']}")
+                logger.info(f"New Memory Archived: {entry['summary']}")
         except Exception as e:
             logger.warning(f"Archive skipped: {e}")
 

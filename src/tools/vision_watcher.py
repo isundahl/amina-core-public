@@ -159,25 +159,24 @@ class VisionWatcher:
         data_uri = await asyncio.to_thread(self._image_to_data_uri, image)
 
         prompt = (
-            "Describe what you see on screen. Note the active application, "
-            "what the user is doing, and any text or content visible. "
+            "Analyze the image forensically. Output only a dense, highly detailed visual description of the scene and the user. Skip all conversational filler."
         )
-
         try:
             response = await asyncio.to_thread(
                 vision_system.vision_model.create_chat_completion,
                 messages=[{
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": prompt},
                         {"type": "image_url", "image_url": {"url": data_uri}},
-                    ],
+                        {"type": "text", "text": prompt}
+                    ]
                 }],
-                max_tokens=200,
+                max_tokens=512,
                 temperature=0.3,
-                top_p=0.9,
                 repeat_penalty=1.15,
+                top_p=0.9,
             )
+            logger.info(f"RAW VISION RESPONSE: {response}")
             return response["choices"][0]["message"]["content"]
         except Exception as e:
             logger.error(f"Vision analysis failed: {e}")

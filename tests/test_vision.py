@@ -147,6 +147,37 @@ def test_vision_watcher_uses_repeat_penalty():
     assert "repeat_penalty" in code, "vision_watcher.py must use repeat_penalty"
 
 
+def test_vision_model_uses_adequate_context_window():
+    """Vision model should use n_ctx >= 8192 to fit image tokens + text."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
+    # Both GPU and CPU paths should use n_ctx=8192
+    import re
+    n_ctx_values = re.findall(r'n_ctx=(\d+)', code)
+    for val in n_ctx_values:
+        assert int(val) >= 8192, f"n_ctx={val} is too small; Gemma 3 VL needs >= 8192 for image tokens"
+
+
+def test_vision_watcher_uses_vision_system_not_self():
+    """Vision watcher _analyze_frame must use vision_system.vision_model, not self.vision_model."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision_watcher.py").read_text(encoding="utf-8")
+    assert "self.vision_model" not in code, (
+        "vision_watcher.py should use vision_system.vision_model, not self.vision_model "
+        "(VisionWatcher has no vision_model attribute)"
+    )
+    assert "vision_system.vision_model" in code, (
+        "vision_watcher.py _analyze_frame must reference vision_system.vision_model"
+    )
+
+
+def test_vision_gpu_uses_flash_attn():
+    """Vision GPU path should use flash_attn=True for Gemma 3 non-causal attention."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
+    assert "flash_attn=True" in code, "GPU vision load should enable flash_attn for Gemma 3"
+
+
 # === LIVE TESTS (manual only, need camera + GPU) ===
 
 @pytest.mark.live
@@ -196,8 +227,10 @@ def test_vision_model_loads_on_gpu():
     model = Llama(
         model_path=VISION_MODEL_PATH,
         chat_handler=handler,
-        n_ctx=4096,
+        n_ctx=8192,
+        n_batch=2048,
         n_gpu_layers=-1,
+        flash_attn=True,
         verbose=True  # Show full debug output for diagnosis
     )
     assert model is not None
