@@ -156,7 +156,14 @@ def _save_tickets(tickets):
         json.dump(tickets, f, indent=2, ensure_ascii=False)
 
 @app.get("/")
-def index():
+def menu_page():
+    menu_file = static_path / "menu.html"
+    if not menu_file.exists():
+        return HTMLResponse("<h1>Error: src/interface/static/menu.html not found.</h1>")
+    return HTMLResponse(menu_file.read_text(encoding="utf-8"))
+
+@app.get("/chat")
+def chat_page():
     index_file = static_path / "index.html"
     if not index_file.exists():
         return HTMLResponse("<h1>Error: src/interface/static/index.html not found.</h1>")
@@ -174,6 +181,13 @@ def memory_page():
     page_file = static_path / "memory.html"
     if not page_file.exists():
         return HTMLResponse("<h1>Error: memory.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
+@app.get("/gallery")
+def gallery_page():
+    page_file = static_path / "gallery.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: gallery.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/api/auth/status")

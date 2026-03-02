@@ -177,10 +177,10 @@ def test_login_no_deps(session_client):
     assert "not ready" in res.json()["error"]
 
 
-def test_chat_page_has_login_overlay():
-    """Chat page HTML includes the login overlay."""
+def test_menu_page_has_login_overlay():
+    """Menu page HTML includes the login overlay."""
     from pathlib import Path
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
     content = html_path.read_text(encoding="utf-8")
     assert "loginOverlay" in content
     assert "doLogin" in content

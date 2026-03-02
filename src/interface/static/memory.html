@@ -331,8 +331,7 @@
   <div class="nav">
     <div class="nav-title"><span>Amina</span> Memory</div>
     <div class="nav-links">
-      <a href="/" class="nav-link">&larr; Mission Control</a>
-      <a href="/tickets" class="nav-link">Task Board</a>
+      <a href="/" class="nav-link">&larr; Menu</a>
     </div>
   </div>
 
@@ -384,18 +383,24 @@
   let currentUser = '';
   let facts = [];
 
-  async function init() {
-    // Check auth status first
+  // Session helper — read token from shared localStorage key
+  function _getSessionToken() {
     try {
-      const authRes = await fetch('/api/auth/status');
+      const raw = localStorage.getItem("amina_session");
+      if (!raw) return null;
+      return JSON.parse(raw).token || null;
+    } catch (e) { return null; }
+  }
+
+  async function init() {
+    // Check auth — redirect to menu if not logged in
+    try {
+      const token = _getSessionToken();
+      const headers = token ? { "x-session-token": token } : {};
+      const authRes = await fetch('/api/auth/status', { headers });
       const auth = await authRes.json();
       if (!auth.logged_in) {
-        document.querySelector('.container').innerHTML =
-          '<div class="locked-state">' +
-            '<div class="icon">&#128274;</div>' +
-            '<h2>Memory Locked</h2>' +
-            '<p>Log in to Amina via voice or web to access memory editing.</p>' +
-          '</div>';
+        window.location.href = "/";
         return;
       }
       currentUser = auth.user;

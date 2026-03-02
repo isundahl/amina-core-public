@@ -148,13 +148,12 @@ def test_gallery_playlist_without_full_mix(gallery_client, monkeypatch):
     assert "download_url" not in pl
 
 
-def test_chat_page_has_gallery_button():
-    """Chat page HTML includes the Gallery button."""
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
+def test_gallery_page_exists():
+    """Standalone gallery page exists and uses /api/gallery."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "gallery.html"
     content = html_path.read_text(encoding="utf-8")
-    assert "toggleGallery" in content
-    assert "galleryPanel" in content
     assert "/api/gallery" in content
+    assert "img-grid" in content or "gallery" in content.lower()
 
 
 def test_workshop_has_past_playlists():

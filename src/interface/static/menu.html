@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* --- LOGIN OVERLAY --- */
+    #loginOverlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: var(--bg-color);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #loginOverlay.hidden { display: none; }
+    .login-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 40px 36px;
+      text-align: center;
+      width: 340px;
+    }
+    .login-box h2 {
+      color: var(--accent);
+      font-size: 28px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .login-box p { color: var(--text-dim); font-size: 13px; margin-bottom: 20px; }
+    .login-box input {
+      width: 100%; padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px; font-size: 14px;
+      background: var(--bg-color); color: var(--text-main);
+      outline: none; margin-bottom: 12px;
+    }
+    .login-box input:focus { border-color: var(--accent); }
+    .login-btn {
+      width: 100%; padding: 10px;
+      background: var(--accent); color: #fff;
+      border: none; border-radius: 8px;
+      font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .login-btn:hover { background: var(--accent-hover); }
+    .login-error { color: var(--danger); font-size: 12px; margin-top: 8px; }
+
+    /* --- MAIN MENU --- */
+    #menuContainer { display: none; text-align: center; width: 100%; max-width: 600px; padding: 20px; }
+    #menuContainer.visible { display: block; }
+
+    .menu-header {
+      margin-bottom: 36px;
+    }
+    .menu-header h1 {
+      color: var(--accent);
+      font-size: 36px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .menu-header .user-greeting {
+      color: var(--text-dim);
+      font-size: 14px;
+      margin-top: 6px;
+    }
+
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .menu-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 20px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-decoration: none;
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .menu-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .menu-card .card-icon {
+      font-size: 32px;
+      line-height: 1;
+    }
+    .menu-card .card-label {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+    .menu-card .card-desc {
+      font-size: 12px;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
+
+    .menu-card.disabled {
+      opacity: 0.4;
+      cursor: default;
+      pointer-events: none;
+    }
+    .menu-card.disabled .card-desc {
+      color: var(--text-dim);
+    }
+
+    .logout-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 8px 24px;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-top: 8px;
+    }
+    .logout-btn:hover {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    @media (max-width: 500px) {
+      .menu-grid { grid-template-columns: 1fr; }
+      .menu-card { padding: 22px 16px; }
+      .menu-header h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN OVERLAY -->
+  <div id="loginOverlay">
+    <div class="login-box">
+      <h2>Amina</h2>
+      <p>Enter your passphrase to connect.</p>
+      <input id="loginInput" type="password" placeholder="Passphrase" autocomplete="off"
+             onkeydown="if(event.key==='Enter') doLogin()">
+      <button class="login-btn" onclick="doLogin()">Login</button>
+      <div class="login-error" id="loginError"></div>
+    </div>
+  </div>
+
+  <!-- MAIN MENU -->
+  <div id="menuContainer">
+    <div class="menu-header">
+      <h1>Amina</h1>
+      <div class="user-greeting" id="userGreeting"></div>
+    </div>
+
+    <div class="menu-grid">
+      <a class="menu-card" href="/chat">
+        <div class="card-icon">&#128172;</div>
+        <div class="card-label">Chat</div>
+        <div class="card-desc">Talk to Amina</div>
+      </a>
+
+      <a class="menu-card" href="/memory">
+        <div class="card-icon">&#129504;</div>
+        <div class="card-label">Memory</div>
+        <div class="card-desc">Profile facts & personality</div>
+      </a>
+
+      <a class="menu-card" href="/playlist-studio">
+        <div class="card-icon">&#127925;</div>
+        <div class="card-label">Playlist Studio</div>
+        <div class="card-desc">Design & generate playlists</div>
+      </a>
+
+      <a class="menu-card" href="/gallery">
+        <div class="card-icon">&#128444;</div>
+        <div class="card-label">Gallery</div>
+        <div class="card-desc">Playlists & generated images</div>
+      </a>
+
+      <a class="menu-card disabled" href="#">
+        <div class="card-icon">&#128064;</div>
+        <div class="card-label">Live Vision</div>
+        <div class="card-desc">Coming soon</div>
+      </a>
+
+      <a class="menu-card disabled" href="#">
+        <div class="card-icon">&#127912;</div>
+        <div class="card-label">Image Studio</div>
+        <div class="card-desc">Coming soon</div>
+      </a>
+    </div>
+
+    <button class="logout-btn" onclick="doLogout()">Logout</button>
+  </div>
+
+<script>
+  const SESSION_KEY = "amina_session";
+
+  function getStoredSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+
+  function storeSession(token, user) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ token, user }));
+  }
+
+  async function doLogin() {
+    const input = document.getElementById("loginInput");
+    const err = document.getElementById("loginError");
+    const passphrase = input.value.trim();
+    if (!passphrase) { err.textContent = "Enter a passphrase."; return; }
+
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        storeSession(data.session_token, data.user);
+        showMenu(data.user);
+      } else {
+        err.textContent = data.error || "Login failed.";
+      }
+    } catch (e) {
+      err.textContent = "Connection failed.";
+    }
+  }
+
+  async function doLogout() {
+    const stored = getStoredSession();
+    if (stored && stored.token) {
+      try {
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          headers: { "x-session-token": stored.token }
+        });
+      } catch (e) { /* ignore */ }
+    }
+    localStorage.removeItem(SESSION_KEY);
+    document.getElementById("menuContainer").classList.remove("visible");
+    document.getElementById("loginOverlay").classList.remove("hidden");
+    document.getElementById("loginInput").value = "";
+    document.getElementById("loginError").textContent = "";
+  }
+
+  function showMenu(user) {
+    document.getElementById("loginOverlay").classList.add("hidden");
+    document.getElementById("menuContainer").classList.add("visible");
+    document.getElementById("userGreeting").textContent = "Welcome, " + user;
+  }
+
+  // On page load, check for existing session
+  (async function init() {
+    const stored = getStoredSession();
+    if (stored && stored.token) {
+      try {
+        const res = await fetch("/api/auth/status", {
+          headers: { "x-session-token": stored.token }
+        });
+        const data = await res.json();
+        if (data.logged_in) {
+          showMenu(data.user);
+          return;
+        }
+      } catch (e) { /* fall through to login */ }
+    }
+    // Show login
+    document.getElementById("loginOverlay").classList.remove("hidden");
+  })();
+</script>
+
+</body>
+</html>

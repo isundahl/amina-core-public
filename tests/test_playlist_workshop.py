@@ -303,7 +303,7 @@ def test_workshop_page_has_lyrics_panel(workshop_client):
 def test_chat_page_has_persistence(workshop_client):
     """Main chat page should include localStorage chat persistence code."""
     client, _ = workshop_client
-    res = client.get("/")
+    res = client.get("/chat")
     assert "CHAT_STORAGE_KEY" in res.text
     assert "saveChatHistory" in res.text
     assert "loadChatHistory" in res.text
@@ -313,7 +313,7 @@ def test_chat_page_has_persistence(workshop_client):
 def test_chat_page_has_auto_reconnect(workshop_client):
     """Main chat page should include WebSocket auto-reconnect with visibility change."""
     client, _ = workshop_client
-    res = client.get("/")
+    res = client.get("/chat")
     assert "connectWebSocket" in res.text
     assert "scheduleReconnect" in res.text
     assert "visibilitychange" in res.text

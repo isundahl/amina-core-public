@@ -230,38 +230,6 @@
     }
     .send-btn:hover { background: var(--accent-hover); }
 
-    /* --- BOTTOM SERVICE BAR --- */
-    .service-bar {
-      display: flex;
-      gap: 6px;
-      padding: 10px 20px 14px;
-      justify-content: center;
-      flex-wrap: wrap;
-      border-top: 1px solid var(--border);
-      background: rgba(26, 26, 36, 0.95);
-      backdrop-filter: blur(10px);
-      flex-shrink: 0;
-    }
-    .svc-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--text-dim);
-      padding: 8px 16px;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: all 0.2s;
-      font-size: 13px;
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .svc-btn:hover { background: var(--surface-hover); color: var(--text-main); border-color: rgba(255,255,255,0.12); }
-    .svc-btn:active { transform: scale(0.97); }
-    .svc-btn.active { border-color: var(--success); color: var(--success); background: rgba(0, 206, 201, 0.08); }
-    .svc-btn.danger { border-color: rgba(255,107,107,0.3); color: var(--danger); }
-    .svc-btn.danger:hover { background: rgba(255,107,107,0.08); }
-
     /* --- SYSTEM STATUS TOAST --- */
     #statusLog {
       position: fixed;
@@ -281,124 +249,6 @@
     }
     #statusLog.visible { opacity: 1; }
 
-    /* --- GALLERY PANEL --- */
-    .gallery-btn {
-      color: var(--text-dim);
-      text-decoration: none;
-      font-size: 13px;
-      padding: 6px 14px;
-      border-radius: 6px;
-      transition: all 0.2s;
-      border: 1px solid var(--border);
-      cursor: pointer;
-      background: transparent;
-    }
-    .gallery-btn:hover { background: var(--surface-hover); color: var(--text-main); }
-    #galleryPanel {
-      display: none;
-      position: fixed;
-      top: 0; right: 0;
-      width: 380px;
-      max-width: 90vw;
-      height: 100vh;
-      background: var(--bg-color);
-      border-left: 1px solid var(--border);
-      z-index: 100;
-      flex-direction: column;
-      animation: slideIn 0.2s ease;
-      overflow: hidden;
-    }
-    #galleryPanel.open { display: flex; }
-    @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
-    .gallery-header {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface);
-    }
-    .gallery-header h3 { font-size: 15px; font-weight: 600; }
-    .gallery-close {
-      background: none; border: none; color: var(--text-dim);
-      font-size: 20px; cursor: pointer; padding: 2px 6px;
-    }
-    .gallery-close:hover { color: var(--text-main); }
-    .gallery-body {
-      flex: 1; overflow-y: auto; padding: 12px 16px;
-      display: flex; flex-direction: column; gap: 14px;
-    }
-    .gallery-section-title {
-      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
-      color: var(--text-dim); margin-bottom: 4px;
-    }
-    .gallery-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 10px 14px;
-    }
-    .gallery-card-title {
-      font-weight: 600; font-size: 13px; margin-bottom: 4px;
-    }
-    .gallery-card-meta {
-      font-size: 11px; color: var(--text-dim); margin-bottom: 6px;
-    }
-    .gallery-card a {
-      color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 600;
-    }
-    .gallery-card a:hover { text-decoration: underline; }
-    .gallery-img-grid {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
-    }
-    .gallery-img-thumb {
-      width: 100%; aspect-ratio: 1; object-fit: cover;
-      border-radius: 6px; cursor: pointer; transition: transform 0.2s;
-    }
-    .gallery-img-thumb:hover { transform: scale(1.05); }
-    .gallery-empty {
-      color: var(--text-dim); font-size: 13px; text-align: center;
-      padding: 20px 0;
-    }
-    #galleryOverlay {
-      display: none; position: fixed; top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: rgba(0,0,0,0.4);
-      z-index: 99;
-    }
-    #galleryOverlay.open { display: block; }
-
-    /* --- LOGIN OVERLAY --- */
-    #loginOverlay {
-      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-      background: var(--bg-color);
-      z-index: 200;
-      display: flex; align-items: center; justify-content: center;
-    }
-    #loginOverlay.hidden { display: none; }
-    .login-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 32px 28px;
-      max-width: 340px; width: 90%;
-      text-align: center;
-    }
-    .login-box h2 { font-size: 18px; margin-bottom: 6px; color: var(--accent); }
-    .login-box p { font-size: 13px; color: var(--text-dim); margin-bottom: 16px; }
-    .login-box input {
-      width: 100%; padding: 10px 12px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--bg-color);
-      color: var(--text-main); font-size: 14px; outline: none;
-      margin-bottom: 10px; text-align: center;
-    }
-    .login-box input:focus { border-color: var(--accent); }
-    .login-box .login-btn {
-      width: 100%; padding: 10px; border-radius: 8px;
-      background: var(--accent); color: white; border: none;
-      font-size: 14px; font-weight: 600; cursor: pointer;
-      transition: background 0.2s;
-    }
-    .login-box .login-btn:hover { background: var(--accent-hover); }
-    .login-error { color: var(--danger); font-size: 12px; margin-top: 8px; }
     .login-user-label {
       font-size: 12px; color: var(--text-dim);
       margin-left: 8px;
@@ -406,36 +256,18 @@
 
     @media (max-width: 600px) {
       .chat-container { padding: 10px 12px 0 12px; }
-      .service-bar { padding: 8px 12px 10px; }
-      .svc-btn { padding: 7px 12px; font-size: 12px; }
       .msg { max-width: 90%; }
-      #galleryPanel { width: 100%; max-width: 100%; }
     }
   </style>
 </head>
 <body>
 
-  <!-- LOGIN OVERLAY -->
-  <div id="loginOverlay">
-    <div class="login-box">
-      <h2>Amina</h2>
-      <p>Enter your passphrase to connect.</p>
-      <input id="loginInput" type="password" placeholder="Passphrase" autocomplete="off"
-             onkeydown="if(event.key==='Enter') doLogin()">
-      <button class="login-btn" onclick="doLogin()">Login</button>
-      <div class="login-error" id="loginError"></div>
-    </div>
-  </div>
-
   <div class="nav">
-    <div class="nav-title"><span>Amina</span> Mission Control</div>
+    <div class="nav-title"><span>Amina</span> Chat</div>
     <div class="nav-right">
       <div class="status-dot" id="statusDot" title="Connected"></div>
       <span class="login-user-label" id="userLabel"></span>
-      <a href="/memory" class="nav-link">Memory</a>
-      <a href="/playlist-studio" class="nav-link">Playlist Studio</a>
-      <button class="gallery-btn" onclick="toggleGallery()">Gallery</button>
-      <a href="/tickets" class="nav-link">Task Board &rarr;</a>
+      <a href="/" class="nav-link">Menu</a>
     </div>
   </div>
 
@@ -459,28 +291,7 @@
     </div>
   </div>
 
-  <div class="service-bar">
-    <div class="svc-btn" onclick="sendCommand('Enable Vision', this)"><span>&#128065;</span> Vision</div>
-    <div class="svc-btn" onclick="sendCommand('Launch Composer', this)"><span>&#127929;</span> Composer</div>
-    <div class="svc-btn" onclick="sendCommand('Launch Image', this)"><span>&#127912;</span> Image Gen</div>
-    <div class="svc-btn" onclick="sendCommand('Enable Email', this)"><span>&#9993;</span> Email</div>
-    <div class="svc-btn" onclick="sendCommand('Enable Scheduler', this)"><span>&#128197;</span> Scheduler</div>
-    <div class="svc-btn danger" onclick="sendCommand('Stop All Services', this)"><span>&#9724;</span> Stop All</div>
-  </div>
-
   <div id="statusLog"></div>
-
-  <!-- Gallery Panel (slide-out) -->
-  <div id="galleryOverlay" onclick="toggleGallery()"></div>
-  <div id="galleryPanel">
-    <div class="gallery-header">
-      <h3>Gallery</h3>
-      <button class="gallery-close" onclick="toggleGallery()">&times;</button>
-    </div>
-    <div class="gallery-body" id="galleryBody">
-      <div class="gallery-empty">Loading...</div>
-    </div>
-  </div>
 
 <script>
   // --- SESSION MANAGEMENT ---
@@ -512,37 +323,13 @@
     if (label) label.textContent = "";
   }
 
-  async function doLogin() {
-    const input = document.getElementById("loginInput");
-    const err = document.getElementById("loginError");
-    const passphrase = input.value.trim();
-    if (!passphrase) { err.textContent = "Enter a passphrase."; return; }
-    err.textContent = "";
-    try {
-      const resp = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passphrase })
-      });
-      const data = await resp.json();
-      if (data.ok) {
-        storeSession(data.session_token, data.user);
-        document.getElementById("loginOverlay").classList.add("hidden");
-        connectWebSocket(); // Reconnect with session
-      } else {
-        err.textContent = data.error || "Login failed.";
-      }
-    } catch (e) {
-      err.textContent = "Connection error.";
-    }
-  }
-
-  // Check stored session on load
+  // Check stored session on load — redirect to menu if not logged in
   (function initSession() {
     const stored = getStoredSession();
     if (stored && stored.token) {
       storeSession(stored.token, stored.user);
-      document.getElementById("loginOverlay").classList.add("hidden");
+    } else {
+      window.location.href = "/";
     }
   })();
 
@@ -655,72 +442,6 @@
   // Restore chat on page load
   loadChatHistory();
 
-  // --- GALLERY ---
-  function toggleGallery() {
-    const panel = document.getElementById("galleryPanel");
-    const overlay = document.getElementById("galleryOverlay");
-    const isOpen = panel.classList.contains("open");
-    if (isOpen) {
-      panel.classList.remove("open");
-      overlay.classList.remove("open");
-    } else {
-      panel.classList.add("open");
-      overlay.classList.add("open");
-      loadGallery();
-    }
-  }
-
-  async function loadGallery() {
-    const body = document.getElementById("galleryBody");
-    body.innerHTML = '<div class="gallery-empty">Loading...</div>';
-    try {
-      const resp = await fetch("/api/gallery");
-      const data = await resp.json();
-      let html = "";
-
-      // Playlists section
-      html += '<div class="gallery-section-title">Playlists</div>';
-      if (data.playlists && data.playlists.length > 0) {
-        data.playlists.forEach(pl => {
-          const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          html += '<div class="gallery-card">';
-          html += '<div class="gallery-card-title">' + esc(pl.name) + '</div>';
-          html += '<div class="gallery-card-meta">' + pl.track_count + ' tracks</div>';
-          if (pl.download_url) {
-            html += '<a href="' + pl.download_url + '" download>Download Full Mix</a>';
-          }
-          if (pl.tracks && pl.tracks.length > 0) {
-            html += '<details style="margin-top:6px"><summary style="font-size:11px;color:var(--text-dim);cursor:pointer">Track list</summary>';
-            html += '<ol style="margin:4px 0 0 16px;font-size:11px;color:var(--text-dim)">';
-            pl.tracks.forEach(t => html += '<li>' + esc(t) + '</li>');
-            html += '</ol></details>';
-          }
-          html += '</div>';
-        });
-      } else {
-        html += '<div class="gallery-empty">No playlists generated yet.</div>';
-      }
-
-      // Images section
-      html += '<div class="gallery-section-title" style="margin-top:10px">Images</div>';
-      if (data.images && data.images.length > 0) {
-        html += '<div class="gallery-img-grid">';
-        data.images.forEach(img => {
-          html += '<img class="gallery-img-thumb" src="' + img.url + '" alt="' + img.filename + '" '
-                + 'onclick="window.open(\'' + img.url + '\',\'_blank\')" '
-                + 'title="Click to open full size">';
-        });
-        html += '</div>';
-      } else {
-        html += '<div class="gallery-empty">No images generated yet.</div>';
-      }
-
-      body.innerHTML = html;
-    } catch (e) {
-      body.innerHTML = '<div class="gallery-empty">Could not load gallery.</div>';
-    }
-  }
-
   function appendLog(text, type) {
     const box = document.getElementById("chatHistory");
     // If a streaming div exists and this is the final bot message, replace it
@@ -744,25 +465,6 @@
 
   function escapeHtml(text) {
     return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  }
-
-  // --- API: COMMANDS ---
-  async function sendCommand(cmd, btnElement) {
-    if (btnElement) {
-      btnElement.style.opacity = "0.5";
-      setTimeout(() => btnElement.style.opacity = "1", 300);
-    }
-    try {
-      logStatus(`Sending: ${cmd}...`);
-      await fetch("/api/command", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ command: cmd })
-      });
-      logStatus(`Sent: ${cmd}`);
-    } catch (e) {
-      logStatus("Error sending command.");
-    }
   }
 
   async function sendChat() {
