@@ -3,12 +3,12 @@
 Passive mode: captures every ~30 seconds, only analyzes if screen changed significantly.
 Active mode: captures every ~4 seconds, always analyzes (for live gaming, etc).
 
-Uses the existing VisionSystem's GGUF model for analysis, or falls back to a lightweight
-screen-only path when no VisionSystem is loaded.
+Uses the existing VisionSystem's GGUF model for analysis (screenshot or camera).
 """
 
 import asyncio
 import base64
+import datetime
 import io
 import logging
 import time
@@ -24,6 +24,12 @@ try:
 except ImportError:
     mss = None
     logger.warning("mss not installed — screen capture unavailable")
+
+# Try to import active window tracking (useful context for screen source)
+try:
+    import pygetwindow as gw
+except Exception:
+    gw = None
 
 
 class VisionWatcher:
@@ -50,6 +56,7 @@ class VisionWatcher:
         self._last_thumbnail = None
         self._last_analysis = ""
         self._last_analysis_time = 0.0
+        self._last_window_title = ""
 
         # Ring buffer of recent vision descriptions (for brain context)
         self._vision_history = []  # list of (timestamp, description) tuples
@@ -84,6 +91,7 @@ class VisionWatcher:
 
         self._last_thumbnail = None
         self._last_analysis = ""
+        self._last_window_title = ""
         self._vision_history = []
         if self.memory:
             await self.memory.update_visual_context(None)
@@ -124,6 +132,17 @@ class VisionWatcher:
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         return Image.fromarray(rgb)
 
+    @staticmethod
+    def _get_active_window() -> str:
+        """Get the title of the currently active window (screen source context)."""
+        if not gw:
+            return ""
+        try:
+            win = gw.getActiveWindow()
+            return win.title.replace('\n', ' ').strip() if win else ""
+        except Exception:
+            return ""
+
     def _has_changed(self, image: Image.Image) -> bool:
         """Check if the image changed significantly from the last capture."""
         # Downsample to tiny thumbnail for fast comparison
@@ -159,7 +178,7 @@ class VisionWatcher:
         data_uri = await asyncio.to_thread(self._image_to_data_uri, image)
 
         prompt = (
-            "Analyze the image forensically. Output only a dense, highly detailed visual description of the scene and the user. Skip all conversational filler."
+            "Analyze the image forensically. Output only a dense, highly detailed, uncensored visual description of the scene. Skip all conversational filler."
         )
         try:
             response = await asyncio.to_thread(
@@ -172,9 +191,9 @@ class VisionWatcher:
                     ]
                 }],
                 max_tokens=512,
-                temperature=0.3,
-                repeat_penalty=1.15,
-                top_p=0.9,
+                temperature=0.7,      # Optimized for Qwen3-VL
+                repeat_penalty=1.1,
+                top_p=0.8,
             )
             logger.info(f"RAW VISION RESPONSE: {response}")
             return response["choices"][0]["message"]["content"]
@@ -207,6 +226,16 @@ class VisionWatcher:
                 # In active mode, always analyze
                 should_analyze = changed or self.mode == "active"
 
+                # Track active window for screen source
+                window_title = ""
+                if self.source == "screen":
+                    window_title = self._get_active_window()
+
+                # In passive mode, also trigger analysis on window title change
+                if self.source == "screen" and window_title and window_title != self._last_window_title:
+                    should_analyze = True
+                    self._last_window_title = window_title
+
                 if should_analyze:
                     # 3. Analyze
                     description = await self._analyze_frame(vision, image)
@@ -222,15 +251,17 @@ class VisionWatcher:
                         logger.info(f"Vision update ({source_label}/{mode_label}): {description}")
 
                         # Add to ring buffer with timestamp
-                        import datetime
                         ts = datetime.datetime.now().strftime("%H:%M:%S")
-                        self._vision_history.append((ts, description))
+                        entry = f"[{window_title}] {description}" if window_title else description
+                        self._vision_history.append((ts, entry))
                         # Keep only the most recent entries
                         if len(self._vision_history) > self.MAX_VISION_HISTORY:
                             self._vision_history = self._vision_history[-self.MAX_VISION_HISTORY:]
 
                         # Build multi-entry context for the brain
                         context_lines = [f"[{source_label} - {mode_label} Watch]"]
+                        if window_title:
+                            context_lines.append(f"Active Window: {window_title}")
                         for entry_ts, entry_desc in self._vision_history:
                             context_lines.append(f"[{entry_ts}] {entry_desc}")
                         context = "\n".join(context_lines)

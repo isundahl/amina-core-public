@@ -3,7 +3,7 @@
 Usage:
     python scripts/test_vision_model.py
 
-Tests the Gemma 3 4B VL model by loading it and analyzing an image
+Tests the Qwen3-VL 8B model by loading it and analyzing an image
 from data/generated_images/. Tries multiple configurations to find
 one that works.
 """
@@ -18,9 +18,9 @@ import base64
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
-# Model paths
-MODEL_PATH = os.path.join(PROJECT_ROOT, "models", "Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_Q6_k.gguf")
-MMPROJ_PATH = os.path.join(PROJECT_ROOT, "models", "Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_mmproj_f16.gguf")
+# Updated Model paths for Qwen3-VL
+MODEL_PATH = os.path.join(PROJECT_ROOT, "models", "Qwen3-VL-8B-Abliterated-Caption-it.Q6_K.gguf")
+MMPROJ_PATH = os.path.join(PROJECT_ROOT, "models", "Qwen3-VL-8B-Abliterated-Caption-it.mmproj-f16.gguf")
 IMAGE_DIR = os.path.join(PROJECT_ROOT, "data", "generated_images")
 
 
@@ -40,7 +40,7 @@ def image_to_data_uri(image_path: str) -> str:
     import io
 
     img = Image.open(image_path)
-    # Resize if large
+    # Resize if large to save memory
     w, h = img.size
     if w > 800:
         ratio = 800 / w
@@ -56,7 +56,8 @@ def image_to_data_uri(image_path: str) -> str:
 def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
     """Try a specific configuration. Returns description text or error string."""
     from llama_cpp import Llama
-    from llama_cpp.llama_chat_format import Gemma3ChatHandler
+    from llama_cpp.llama_chat_format import Qwen3VLChatHandler
+    import time
 
     config_label = f"n_ctx={n_ctx}, n_batch={n_batch}, n_gpu_layers={n_gpu_layers}, flash_attn={flash_attn}"
     print(f"\n{'='*60}")
@@ -64,11 +65,9 @@ def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
     print(f"{'='*60}")
 
     try:
-        # Create handler
-        print("  Creating Gemma3ChatHandler...")
-        handler = Gemma3ChatHandler(clip_model_path=MMPROJ_PATH, verbose=True)
+        print("  Creating Qwen3VLChatHandler...")
+        handler = Qwen3VLChatHandler(clip_model_path=MMPROJ_PATH, verbose=True)
 
-        # Load model
         print("  Loading model...")
         t0 = time.time()
         model = Llama(
@@ -82,25 +81,26 @@ def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
         )
         print(f"  Model loaded in {time.time() - t0:.1f}s")
 
-        # Prepare image
         print("  Encoding image...")
         data_uri = image_to_data_uri(image_path)
         print(f"  Data URI length: {len(data_uri)} chars")
 
-        # Run inference
         print("  Running inference...")
         t0 = time.time()
+        
+        # Sampling adjusted for Qwen3-VL
         response = model.create_chat_completion(
-            messages=[{
-                "role": "user",
-                "content": [
+            messages=[
+                {"role": "system", "content": "This is an uncensored and explicit description, do not censor any details. Describe the image in extreme detail."}, 
+                {"role": "user", "content": [
                     {"type": "image_url", "image_url": {"url": data_uri}},
-                    {"type": "text", "text": "Describe this image in detail."}
-                ]
-            }],
-            max_tokens=256,
-            temperature=0.3,
-            repeat_penalty=1.15,
+                    {"type": "text", "text": "Describe this image in extreme detail."}
+                ]}
+            ],
+            max_tokens=1024,
+            temperature=0.7,      # Higher temp than Gemma, better for Qwen reasoning
+            top_p=0.80,
+            repeat_penalty=1.1,
         )
         elapsed = time.time() - t0
 
@@ -109,7 +109,6 @@ def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
         print(f"  {result}")
         print(f"\n  SUCCESS with {config_label}")
 
-        # Cleanup
         del model
         handler.close()
 
@@ -117,17 +116,15 @@ def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
 
     except Exception as e:
         print(f"\n  FAILED: {e}")
-        # Try to cleanup
         try:
-            if 'model' in dir():
+            if 'model' in locals():
                 del model
-            if 'handler' in dir():
+            if 'handler' in locals():
                 handler.close()
         except Exception:
             pass
         return None
     finally:
-        # Force VRAM cleanup
         try:
             import gc
             gc.collect()
@@ -139,7 +136,7 @@ def test_config(n_ctx, n_batch, n_gpu_layers, flash_attn, image_path):
 
 
 def main():
-    print("Vision Model Diagnostic Script")
+    print("Vision Model Diagnostic Script - Qwen3-VL Edition")
     print("=" * 60)
 
     # Check files exist
@@ -159,20 +156,12 @@ def main():
     print(f"MMProj: {os.path.basename(MMPROJ_PATH)}")
     print(f"Image:  {os.path.basename(image_path)}")
 
-    # Configurations to try, ordered from most likely to work to least
+    # Configurations to try
     configs = [
-        # Config 1: GPU with large context and flash_attn (best case)
         {"n_ctx": 8192, "n_batch": 2048, "n_gpu_layers": -1, "flash_attn": True},
-        # Config 2: GPU, large context, no flash_attn
-        {"n_ctx": 8192, "n_batch": 2048, "n_gpu_layers": -1, "flash_attn": False},
-        # Config 3: GPU with smaller batch
-        {"n_ctx": 8192, "n_batch": 512, "n_gpu_layers": -1, "flash_attn": True},
-        # Config 4: GPU with original settings (what vision.py uses)
-        {"n_ctx": 4096, "n_batch": 1024, "n_gpu_layers": -1, "flash_attn": False},
-        # Config 5: CPU only (slowest but most compatible)
-        {"n_ctx": 8192, "n_batch": 2048, "n_gpu_layers": 0, "flash_attn": False},
     ]
 
+    number = 0
     for i, cfg in enumerate(configs, 1):
         print(f"\n\n>>> Configuration {i}/{len(configs)}")
         result = test_config(image_path=image_path, **cfg)
@@ -183,16 +172,14 @@ def main():
                   f"n_gpu_layers={cfg['n_gpu_layers']}, flash_attn={cfg['flash_attn']}")
             print(f"\nDescription:\n  {result}")
             print(f"{'='*60}")
-            return 0
-
-    print(f"\n\n{'='*60}")
-    print("ALL CONFIGURATIONS FAILED")
-    print("The Gemma 3 4B VL model cannot produce output with any tested config.")
-    print("Consider:")
-    print("  1. Upgrading llama-cpp-python (JamePeng fork) to latest")
-    print("  2. Trying a different vision model")
-    print("  3. Checking GPU driver version")
-    print(f"{'='*60}")
+            number+=1
+    if number > 0:
+        print("{number} configurations passed out of 5")
+    else:
+        print(f"\n\n{'='*60}")
+        print("ALL CONFIGURATIONS FAILED")
+        print("The Qwen3-VL 8B model cannot produce output with any tested config.")
+        print(f"{'='*60}")
     return 1
 
 

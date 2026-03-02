@@ -146,6 +146,42 @@ class TestVisionHistory:
         assert watcher._vision_history == []
 
 
+class TestActiveWindowTracking:
+    def test_get_active_window_without_gw(self, watcher):
+        with patch('src.tools.vision_watcher.gw', None):
+            assert watcher._get_active_window() == ""
+
+    def test_get_active_window_with_gw(self, watcher):
+        mock_win = MagicMock()
+        mock_win.title = "VS Code - main.py"
+        with patch('src.tools.vision_watcher.gw') as mock_gw:
+            mock_gw.getActiveWindow.return_value = mock_win
+            result = watcher._get_active_window()
+            assert result == "VS Code - main.py"
+
+    def test_get_active_window_no_window(self, watcher):
+        with patch('src.tools.vision_watcher.gw') as mock_gw:
+            mock_gw.getActiveWindow.return_value = None
+            result = watcher._get_active_window()
+            assert result == ""
+
+    def test_window_title_in_init(self, watcher):
+        assert watcher._last_window_title == ""
+
+    def test_stop_clears_window_title(self, watcher):
+        watcher._last_window_title = "VS Code"
+        watcher.running = False
+        asyncio.get_event_loop().run_until_complete(watcher.stop())
+        assert watcher._last_window_title == ""
+
+    def test_screen_watcher_deleted(self):
+        """Confirm legacy screen_watcher.py no longer exists."""
+        import os
+        assert not os.path.exists(
+            os.path.join(os.path.dirname(__file__), '..', 'src', 'tools', 'screen_watcher.py')
+        )
+
+
 class TestScreenCapture:
     def test_capture_screen_without_mss(self, watcher):
         with patch('src.tools.vision_watcher.mss', None):

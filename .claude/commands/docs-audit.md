@@ -34,7 +34,7 @@ You are performing an initial documentation audit of amina-core. The docs are si
    - Fix critical implementation notes to match current TTS setup
 
 6. **Update active_tasks.md:**
-   - Check off tasks that are actually done (vision.py exists, screen_watcher.py exists)
+   - Check off tasks that are actually done (vision.py exists, vision_watcher.py exists)
    - Add new known issues (TTS latency, dependency fragility)
    - Add watch items (vLLM-Omni, flash-attn for Blackwell)
 

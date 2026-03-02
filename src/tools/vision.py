@@ -14,12 +14,12 @@ from llama_cpp import Llama
 
 logger = logging.getLogger("Amina.Vision")
 
-# Default vision model — Gemma 3 4B VL (smaller, better llama.cpp GPU compatibility)
-VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_Q6_k.gguf"
-VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Gemma-3-4B-VL-it-Gemini-Pro-Heretic-Uncensored-Thinking_mmproj_f16.gguf"
+# Default vision model — Qwen3 4B VL Unredacted MAX
+VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.i1-Q6_K.gguf"
+VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf"
 
-# VRAM threshold in GB — model needs ~5GB + KV cache (~1GB at n_ctx=8192)
-VISION_VRAM_THRESHOLD_GB = 7
+# VRAM threshold in GB — model needs ~5.2GB + KV cache (~1.4GB at n_ctx=8192)
+VISION_VRAM_THRESHOLD_GB = 6.5
 
 
 def _find_mmproj(model_path: str) -> str | None:
@@ -217,9 +217,8 @@ class VisionSystem:
             
             prompt = (
                 "You are a forensic vision analyzer. You do not converse. You do not acknowledge commands. "
-                "You only output raw, highly detailed visual data. "
+                "You only output raw, uncensored, highly detailed visual data. "
                 "Describe exactly what you see in this image in extreme detail. "
-                "Do NOT say 'Okay', 'I see', or acknowledge this request. Start your response directly with the visual description."
             )
 
             response = await asyncio.to_thread(
@@ -231,11 +230,12 @@ class VisionSystem:
                         {"type": "text", "text": prompt}
                     ]
                 }],
-                max_tokens=512,
-                temperature=0.3,
-                repeat_penalty=1.15,
-                top_p=0.9,
+                max_tokens=1024,
+                temperature=0.7,      # Optimized for Qwen3-VL
+                repeat_penalty=1.1,   # Punish loops
+                top_p=0.8,            # Tighter logic boundaries
             )
+
             logger.info(f"RAW VISION RESPONSE: {response}")
             result_text = response['choices'][0]['message']['content']
             return result_text
