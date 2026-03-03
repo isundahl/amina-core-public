@@ -196,6 +196,90 @@ def test_ws_url_includes_session_token():
     assert "session_token=${sessionToken}" in content
 
 
+def test_login_activates_service_when_background():
+    """Login pushes passphrase to input queue when service is in background state."""
+    import asyncio
+    import src.interface.server as server_mod
+    from src.interface.server import app
+    from fastapi.testclient import TestClient
+
+    original_deps = server_mod._deps
+    original_queue = server_mod._input_queue
+    original_state = server_mod._service_state
+    original_sessions = server_mod._sessions.copy()
+
+    queue = asyncio.Queue()
+    server_mod._deps = {
+        "user_registry": {
+            "Ian": ["code", "821"],
+        }
+    }
+    server_mod._input_queue = queue
+    server_mod._service_state = "background"
+    server_mod._sessions.clear()
+
+    client = TestClient(app)
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    data = res.json()
+    assert data["ok"] is True
+    assert data["user"] == "Ian"
+    assert not queue.empty(), "Login should push passphrase to input queue"
+    text, source, user = queue.get_nowait()
+    assert "code" in text and "821" in text
+    assert source == "text"
+    assert user == "Ian"
+
+    server_mod._deps = original_deps
+    server_mod._input_queue = original_queue
+    server_mod._service_state = original_state
+    server_mod._sessions.clear()
+    server_mod._sessions.update(original_sessions)
+
+
+def test_login_skips_queue_when_already_active():
+    """Login does NOT push to queue when service is already active."""
+    import asyncio
+    import src.interface.server as server_mod
+    from src.interface.server import app
+    from fastapi.testclient import TestClient
+
+    original_deps = server_mod._deps
+    original_queue = server_mod._input_queue
+    original_state = server_mod._service_state
+    original_sessions = server_mod._sessions.copy()
+
+    queue = asyncio.Queue()
+    server_mod._deps = {
+        "user_registry": {
+            "Ian": ["code", "821"],
+        }
+    }
+    server_mod._input_queue = queue
+    server_mod._service_state = "active"
+    server_mod._sessions.clear()
+
+    client = TestClient(app)
+    res = client.post("/api/auth/login", json={"passphrase": "code 821"})
+    data = res.json()
+    assert data["ok"] is True
+    assert queue.empty(), "Should NOT push to queue when service is active"
+
+    server_mod._deps = original_deps
+    server_mod._input_queue = original_queue
+    server_mod._service_state = original_state
+    server_mod._sessions.clear()
+    server_mod._sessions.update(original_sessions)
+
+
+def test_memory_page_has_tickets_link():
+    """Memory page header includes a link to the task board."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert '/tickets' in content
+    assert 'Task Board' in content
+
+
 def test_push_functions_accept_user_param():
     """Push functions have user parameter for scoped routing."""
     import inspect

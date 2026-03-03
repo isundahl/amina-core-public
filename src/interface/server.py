@@ -220,6 +220,11 @@ async def api_auth_login(request: Request):
         return {"ok": False, "error": "Invalid passphrase"}
 
     token = create_session(matched_user)
+
+    # Also activate the main service if it's in background state
+    if _input_queue and _service_state == "background":
+        await _input_queue.put((passphrase, "text", matched_user))
+
     return {"ok": True, "user": matched_user, "session_token": token}
 
 @app.post("/api/auth/logout")
