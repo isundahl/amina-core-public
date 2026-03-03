@@ -95,6 +95,30 @@
       color: var(--text-dim);
       font-size: 14px;
       margin-top: 6px;
+      min-height: 20px;
+    }
+    .menu-header .user-greeting.streaming {
+      color: var(--text-main);
+      font-size: 15px;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .status-dot.loading {
+      background: var(--warning);
+      animation: pulse-dot 1s infinite alternate;
+    }
+    .status-dot.active {
+      background: var(--success);
+    }
+    @keyframes pulse-dot {
+      0% { opacity: 0.4; }
+      100% { opacity: 1; }
     }
 
     .menu-grid {
@@ -219,10 +243,10 @@
         <div class="card-desc">Playlists & generated images</div>
       </a>
 
-      <a class="menu-card disabled" href="#">
+      <a class="menu-card" href="/vision">
         <div class="card-icon">&#128064;</div>
         <div class="card-label">Live Vision</div>
-        <div class="card-desc">Coming soon</div>
+        <div class="card-desc">Mood orb & voice interface</div>
       </a>
 
       <a class="menu-card disabled" href="#">
@@ -265,7 +289,7 @@
       const data = await res.json();
       if (data.ok) {
         storeSession(data.session_token, data.user);
-        showMenu(data.user);
+        showMenu(data.user, false);
       } else {
         err.textContent = data.error || "Login failed.";
       }
@@ -291,10 +315,70 @@
     document.getElementById("loginError").textContent = "";
   }
 
-  function showMenu(user) {
+  let menuWs = null;
+  let streamingText = "";
+
+  function showMenu(user, isReturning) {
     document.getElementById("loginOverlay").classList.add("hidden");
     document.getElementById("menuContainer").classList.add("visible");
-    document.getElementById("userGreeting").textContent = "Welcome, " + user;
+    if (isReturning) {
+      // Returning session — just show name, brain may already be active
+      document.getElementById("userGreeting").innerHTML =
+        '<span class="status-dot active"></span>' + user;
+    } else {
+      // Fresh login — show loading indicator while brain loads
+      document.getElementById("userGreeting").innerHTML =
+        '<span class="status-dot loading" id="statusDot"></span>Activating...';
+      connectMenuWs(user);
+    }
+  }
+
+  function connectMenuWs(user) {
+    const stored = getStoredSession();
+    if (!stored) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${proto}//${location.host}/ws?session_token=${stored.token}`;
+    menuWs = new WebSocket(url);
+    streamingText = "";
+
+    menuWs.onmessage = function(ev) {
+      try {
+        const data = JSON.parse(ev.data);
+        const greet = document.getElementById("userGreeting");
+
+        if (data.type === "service_state") {
+          const dot = document.getElementById("statusDot");
+          if (data.state === "active" && dot) {
+            dot.classList.remove("loading");
+            dot.classList.add("active");
+          }
+        } else if (data.type === "stream_token") {
+          streamingText += data.token;
+          greet.classList.add("streaming");
+          // Strip tags for display
+          const clean = streamingText.replace(/\[.*?\]/g, "").replace(/<[^>]+>/g, "").trim();
+          if (clean) {
+            greet.innerHTML = '<span class="status-dot active" id="statusDot"></span>' + clean;
+          }
+        } else if (data.type === "stream_end") {
+          // Finalize — clean up the streamed text
+          const clean = streamingText.replace(/\[.*?\]/g, "").replace(/<[^>]+>/g, "").trim();
+          if (clean) {
+            greet.innerHTML = '<span class="status-dot active" id="statusDot"></span>' + clean;
+          } else {
+            greet.innerHTML = '<span class="status-dot active" id="statusDot"></span>' + user;
+          }
+          greet.classList.remove("streaming");
+          // Close WS — menu doesn't need it anymore
+          if (menuWs) { menuWs.close(); menuWs = null; }
+        }
+      } catch (e) { /* ignore non-JSON */ }
+    };
+
+    menuWs.onerror = function() {
+      document.getElementById("userGreeting").innerHTML =
+        '<span class="status-dot active" id="statusDot"></span>' + user;
+    };
   }
 
   // On page load, check for existing session
@@ -307,7 +391,7 @@
         });
         const data = await res.json();
         if (data.logged_in) {
-          showMenu(data.user);
+          showMenu(data.user, true);
           return;
         }
       } catch (e) { /* fall through to login */ }

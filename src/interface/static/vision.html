@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina - Live Vision</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #050505;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* --- NAV --- */
+    .nav { display: flex; align-items: center; padding: 12px 20px; gap: 16px; }
+    .nav a { color: var(--text-dim); text-decoration: none; font-size: 13px; }
+    .nav a:hover { color: var(--text-main); }
+    .nav .title { color: var(--accent); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+    .nav .spacer { flex: 1; }
+    .mode-toggle {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      display: flex;
+      overflow: hidden;
+    }
+    .mode-toggle button {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      padding: 6px 14px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .mode-toggle button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .mode-toggle button:hover:not(.active) { color: var(--text-main); }
+    .mode-toggle button:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    /* --- MAIN LAYOUT --- */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* --- ORB --- */
+    .orb-container {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .orb {
+      width: min(30vw, 200px);
+      height: min(30vw, 200px);
+      border-radius: 50%;
+      transition: all 1.5s ease-in-out;
+      box-shadow: 0 0 50px rgba(255, 255, 255, 0.1);
+    }
+    .orb.neutral {
+      background: radial-gradient(circle, #ffffff 10%, #aaaaaa 80%);
+      box-shadow: 0 0 60px rgba(255, 255, 255, 0.4);
+    }
+    .orb.happy {
+      background: radial-gradient(circle, #ffd700 20%, #ff8c00 90%);
+      box-shadow: 0 0 80px rgba(255, 215, 0, 0.6);
+      animation: breathe-slow 4s infinite alternate;
+    }
+    .orb.angry {
+      background: radial-gradient(circle, #ff0000 20%, #440000 90%);
+      box-shadow: 0 0 100px rgba(255, 0, 0, 0.8);
+      animation: heartbeat 0.8s infinite alternate;
+    }
+    .orb.sad {
+      background: radial-gradient(circle, #4a7abc 20%, #1a2a44 90%);
+      box-shadow: 0 0 60px rgba(74, 122, 188, 0.4);
+    }
+    .orb.affectionate {
+      background: radial-gradient(circle, #ff1493 20%, #8a0b50 90%);
+      box-shadow: 0 0 80px rgba(255, 20, 147, 0.6);
+      animation: breathe-slow 4s infinite alternate;
+    }
+    .orb.curious {
+      background: radial-gradient(circle, #00ffff 20%, #005555 90%);
+      box-shadow: 0 0 80px rgba(0, 255, 255, 0.6);
+      animation: breathe-medium 2s infinite alternate;
+    }
+    .orb.thinking {
+      background: radial-gradient(circle, #0064ff 20%, #001155 90%);
+      box-shadow: 0 0 80px rgba(0, 100, 255, 0.6);
+      animation: pulse-rapid 1s infinite alternate ease-in-out;
+    }
+    .orb.excited {
+      background: radial-gradient(circle, #ff6b35 20%, #c41e3a 90%);
+      box-shadow: 0 0 100px rgba(255, 107, 53, 0.7);
+      animation: heartbeat 0.6s infinite alternate;
+    }
+    .orb.smug {
+      background: radial-gradient(circle, #9b59b6 20%, #4a1a6b 90%);
+      box-shadow: 0 0 80px rgba(155, 89, 182, 0.5);
+    }
+    .orb.annoyed {
+      background: radial-gradient(circle, #e67e22 20%, #7f4818 90%);
+      box-shadow: 0 0 70px rgba(230, 126, 34, 0.5);
+      animation: pulse-rapid 1.5s infinite alternate;
+    }
+    .orb.idle {
+      background: radial-gradient(circle, #555555 10%, #222222 80%);
+      box-shadow: 0 0 30px rgba(255, 255, 255, 0.1);
+    }
+    .orb.listening {
+      background: radial-gradient(circle, #6c5ce7 20%, #3d2f8c 90%);
+      box-shadow: 0 0 100px rgba(108, 92, 231, 0.8);
+      animation: pulse-rapid 0.5s infinite alternate;
+    }
+
+    @keyframes heartbeat {
+      0% { transform: scale(1); opacity: 0.9; }
+      100% { transform: scale(1.05); opacity: 1; }
+    }
+    @keyframes breathe-slow {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      100% { transform: scale(1.02); opacity: 1; }
+    }
+    @keyframes breathe-medium {
+      0% { transform: scale(0.98); opacity: 0.8; }
+      100% { transform: scale(1.03); opacity: 1; }
+    }
+    @keyframes pulse-rapid {
+      0% { transform: scale(0.98); opacity: 0.6; }
+      100% { transform: scale(1.01); opacity: 1; }
+    }
+
+    .mood-label {
+      text-align: center;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    /* --- TRANSCRIPT --- */
+    .transcript {
+      position: absolute;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(90%, 600px);
+      max-height: 140px;
+      overflow-y: auto;
+      text-align: center;
+      scrollbar-width: none;
+    }
+    .transcript::-webkit-scrollbar { display: none; }
+    .transcript-line {
+      padding: 4px 0;
+      font-size: 15px;
+      line-height: 1.5;
+      opacity: 0;
+      animation: fade-in 0.3s forwards;
+    }
+    .transcript-line.bot { color: var(--text-main); }
+    .transcript-line.user { color: var(--accent); }
+    .transcript-line.streaming { color: var(--text-dim); }
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- VISION CONTEXT --- */
+    .vision-context {
+      position: absolute;
+      top: 10px;
+      right: 16px;
+      background: rgba(26, 26, 36, 0.8);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      max-width: 320px;
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.5;
+      backdrop-filter: blur(8px);
+    }
+    .vision-context .vc-title {
+      color: var(--success);
+      font-weight: 600;
+      margin-bottom: 4px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .vision-context .vc-window {
+      color: var(--text-main);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    /* --- MIC BUTTON --- */
+    .mic-bar {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .mic-btn {
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      color: var(--text-dim);
+      font-size: 22px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mic-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .mic-btn.recording {
+      border-color: var(--danger);
+      background: rgba(255, 107, 107, 0.15);
+      color: var(--danger);
+      animation: pulse-mic 1s infinite alternate;
+    }
+    @keyframes pulse-mic {
+      0% { box-shadow: 0 0 0 0 rgba(255, 107, 107, 0.4); }
+      100% { box-shadow: 0 0 0 12px rgba(255, 107, 107, 0); }
+    }
+    .mic-hint {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* --- STATUS --- */
+    .status-bar {
+      position: absolute;
+      bottom: 24px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .status-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text-dim);
+    }
+    .status-dot.connected { background: var(--success); }
+    .status-dot.disconnected { background: var(--danger); }
+
+    @media (max-width: 600px) {
+      .vision-context { display: none; }
+      .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
+      .transcript { width: 95%; bottom: 90px; }
+      .mic-btn { width: 48px; height: 48px; font-size: 18px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- NAV -->
+  <div class="nav">
+    <a href="/">Menu</a>
+    <span class="title">Live Vision</span>
+    <span class="spacer"></span>
+    <div class="mode-toggle">
+      <button id="btnScreenshot" class="active" onclick="setMode('screenshot')">Screenshot</button>
+      <button id="btnCamera" disabled title="Coming soon">Camera</button>
+    </div>
+  </div>
+
+  <!-- MAIN AREA -->
+  <div class="main">
+    <!-- ORB -->
+    <div class="orb-container">
+      <div id="orb" class="orb neutral"></div>
+    </div>
+    <div id="moodLabel" class="mood-label">neutral</div>
+
+    <!-- VISION CONTEXT -->
+    <div class="vision-context" id="visionContext">
+      <div class="vc-title">Vision</div>
+      <div id="vcWindow" class="vc-window"></div>
+      <div id="vcDescription">Waiting for vision data...</div>
+    </div>
+
+    <!-- TRANSCRIPT -->
+    <div class="transcript" id="transcript"></div>
+
+    <!-- MIC -->
+    <div class="mic-bar">
+      <button class="mic-btn" id="micBtn" title="Hold to talk">&#127908;</button>
+      <span class="mic-hint">Hold to talk</span>
+    </div>
+
+    <!-- STATUS -->
+    <div class="status-bar">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Connecting...</span>
+    </div>
+  </div>
+
+<script>
+  const SESSION_KEY = "amina_session";
+  let ws = null;
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let streamingDiv = null;
+  let streamingText = "";
+  let currentMood = "neutral";
+
+  function getStoredSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+
+  // --- AUTH CHECK ---
+  const stored = getStoredSession();
+  if (!stored || !stored.token) {
+    window.location.href = "/";
+  }
+
+  // --- WEBSOCKET ---
+  function connectWs() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${proto}//${location.host}/ws?session_token=${stored.token}`;
+    ws = new WebSocket(url);
+
+    ws.onopen = function() {
+      document.getElementById("statusDot").className = "status-dot connected";
+      document.getElementById("statusText").textContent = "Connected";
+    };
+
+    ws.onclose = function() {
+      document.getElementById("statusDot").className = "status-dot disconnected";
+      document.getElementById("statusText").textContent = "Disconnected";
+      setTimeout(connectWs, 3000);
+    };
+
+    ws.onerror = function() {
+      document.getElementById("statusDot").className = "status-dot disconnected";
+      document.getElementById("statusText").textContent = "Error";
+    };
+
+    ws.onmessage = function(ev) {
+      // Binary = audio playback
+      if (ev.data instanceof Blob) {
+        playAudioBlob(ev.data);
+        return;
+      }
+      try {
+        const data = JSON.parse(ev.data);
+        handleMessage(data);
+      } catch (e) { /* ignore */ }
+    };
+  }
+
+  function handleMessage(data) {
+    if (data.type === "mood_update") {
+      setMood(data.mood);
+    } else if (data.type === "vision_update") {
+      updateVision(data.description, data.window, data.timestamp);
+    } else if (data.type === "stream_token") {
+      if (!streamingDiv) {
+        streamingDiv = addTranscriptLine("", "streaming");
+        streamingText = "";
+      }
+      streamingText += data.token;
+      const clean = streamingText.replace(/\[.*?\]/g, "").replace(/<[^>]+>/g, "").trim();
+      if (streamingDiv) streamingDiv.textContent = clean;
+    } else if (data.type === "stream_end") {
+      if (streamingDiv) {
+        const clean = streamingText.replace(/\[.*?\]/g, "").replace(/<[^>]+>/g, "").trim();
+        streamingDiv.textContent = clean;
+        streamingDiv.classList.remove("streaming");
+        streamingDiv.classList.add("bot");
+        streamingDiv = null;
+        streamingText = "";
+      }
+    } else if (data.type === "chat") {
+      addTranscriptLine(data.text, "bot");
+    }
+  }
+
+  // --- ORB ---
+  function setMood(mood) {
+    const orb = document.getElementById("orb");
+    const label = document.getElementById("moodLabel");
+    const validMoods = ["neutral","happy","angry","sad","affectionate","curious","thinking","excited","smug","annoyed","idle","listening"];
+    const cls = validMoods.includes(mood) ? mood : "neutral";
+    orb.className = "orb " + cls;
+    label.textContent = mood || "neutral";
+    currentMood = mood;
+  }
+
+  // --- VISION ---
+  function updateVision(description, windowTitle, timestamp) {
+    const vcWin = document.getElementById("vcWindow");
+    const vcDesc = document.getElementById("vcDescription");
+    if (windowTitle) {
+      vcWin.textContent = windowTitle;
+    }
+    vcDesc.textContent = (timestamp ? "[" + timestamp + "] " : "") + description;
+  }
+
+  // --- TRANSCRIPT ---
+  function addTranscriptLine(text, cls) {
+    const div = document.createElement("div");
+    div.className = "transcript-line " + cls;
+    div.textContent = text;
+    const container = document.getElementById("transcript");
+    container.appendChild(div);
+    // Keep only last 8 lines
+    while (container.children.length > 8) {
+      container.removeChild(container.firstChild);
+    }
+    container.scrollTop = container.scrollHeight;
+    return div;
+  }
+
+  // --- MIC ---
+  function initMic() {
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then(stream => {
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(audioChunks, { type: "audio/webm" });
+          audioChunks = [];
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(blob);
+            addTranscriptLine("(listening...)", "user");
+          }
+          setMood(currentMood); // restore from listening
+        };
+      })
+      .catch(() => {
+        document.getElementById("micBtn").style.opacity = "0.3";
+        document.getElementById("micBtn").title = "Microphone unavailable";
+      });
+  }
+
+  function startRecording() {
+    if (!mediaRecorder || mediaRecorder.state === "recording") return;
+    audioChunks = [];
+    mediaRecorder.start();
+    document.getElementById("micBtn").classList.add("recording");
+    document.getElementById("orb").className = "orb listening";
+    document.getElementById("moodLabel").textContent = "listening";
+  }
+
+  function stopRecording() {
+    if (!mediaRecorder || mediaRecorder.state !== "recording") return;
+    mediaRecorder.stop();
+    document.getElementById("micBtn").classList.remove("recording");
+  }
+
+  // Mic button events
+  const micBtn = document.getElementById("micBtn");
+  micBtn.addEventListener("mousedown", startRecording);
+  micBtn.addEventListener("mouseup", stopRecording);
+  micBtn.addEventListener("mouseleave", stopRecording);
+  micBtn.addEventListener("touchstart", (e) => { e.preventDefault(); startRecording(); });
+  micBtn.addEventListener("touchend", (e) => { e.preventDefault(); stopRecording(); });
+
+  // --- AUDIO PLAYBACK ---
+  let audioContext = null;
+  function playAudioBlob(blob) {
+    if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    blob.arrayBuffer().then(buf => {
+      audioContext.decodeAudioData(buf, (decoded) => {
+        const src = audioContext.createBufferSource();
+        src.buffer = decoded;
+        src.connect(audioContext.destination);
+        src.start();
+      });
+    }).catch(() => {});
+  }
+
+  // --- MODE TOGGLE ---
+  function setMode(mode) {
+    document.getElementById("btnScreenshot").classList.toggle("active", mode === "screenshot");
+    // Camera button stays disabled for V1
+  }
+
+  // --- INIT ---
+  connectWs();
+  initMic();
+</script>
+
+</body>
+</html>

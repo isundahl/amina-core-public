@@ -1,3 +1,260 @@
+# Review - 2026-03-03
+
+## Changes Made
+
+### 1. Login Flow Improvement (NOTES.md)
+- **`src/main_service.py`**: Removed "Access Granted. Welcome, ..." dispatch for web/text logins. Voice logins still speak it. Added `service_state` WebSocket events (`activating` and `active`) so the menu page can show a loading indicator.
+- **`src/interface/static/menu.html`**: Fresh login now shows a yellow pulsing dot with "Activating..." while brain loads, then opens a WebSocket to receive the brain's streamed welcome greeting. The greeting replaces the old static "Welcome, <user>" text. Returning sessions (page reload) just show a green dot + username. WebSocket auto-closes after stream_end.
+
+### 2. Live Vision Page V1 (Ticket c3f7a2b1)
+- **New `src/interface/static/vision.html`** at `/vision`: Full-screen dark UI featuring:
+  - Mood orb (inspired by Ian's amina_bg.html) — 12 visual states (neutral, happy, angry, sad, affectionate, curious, thinking, excited, smug, annoyed, idle, listening) with CSS animations
+  - Push-to-talk mic button (same MediaRecorder+WebSocket pattern as chat page)
+  - Vision context panel (top-right) — shows real-time descriptions from vision_watcher + active window title
+  - Chat transcript overlay (bottom center) — streamed LLM responses and user inputs, keeps last 8 lines
+  - Screenshot/Camera mode toggle (camera disabled for V1)
+  - Audio playback for TTS web_voice responses
+  - Connection status indicator
+- **`src/interface/server.py`**: Added `/vision` route serving vision.html
+- **`src/interface/static/menu.html`**: Live Vision card enabled (removed `disabled` class, links to `/vision`)
+
+### 3. WebSocket Event Broadcasting
+- **`src/brain/orchestrator.py`**: Added `mood_update` broadcast when mood changes from tool execution — pushes `{"type": "mood_update", "mood": "..."}` to all web clients
+- **`src/tools/vision_watcher.py`**: Added `vision_update` broadcast when vision analysis completes — pushes `{"type": "vision_update", "description": "...", "window": "...", "timestamp": "..."}`
+
+### 4. New Tests
+- **`tests/test_sessions.py`**: 5 new tests:
+  - `test_vision_page_route` — /vision serves correctly with orb + mic
+  - `test_vision_page_has_ws_connection` — vision.html handles mood_update, vision_update, stream_token events
+  - `test_menu_links_to_vision` — menu card links to /vision (not disabled)
+  - `test_menu_shows_brain_welcome_on_login` — menu.html handles stream events for welcome message
+  - `test_voice_login_still_speaks_access_granted` — voice login path preserved
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **Race conditions in music_player.py** — Carried forward
+- **`nul` file in repo root** — Still present (Windows artifact)
+- **Vision V2** — Camera integration, phone mic/camera access, simultaneous processing pipeline
+
+## Dependency Status
+Safe upgrades available (not touching pinned packages):
+- aiofiles 24.1.0 -> 25.1.0, certifi -> 2026.2.25, fastapi 0.131.0 -> 0.135.1
+- scipy 1.17.0 -> 1.17.1, silero-vad 6.2.0 -> 6.2.1, packaging 24.2 -> 26.0
+- filelock 3.24.3 -> 3.25.0, openai 2.16.0 -> 2.24.0
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+- urllib3 version warning still present (non-breaking)
+
+## Tickets Addressed
+- **c3f7a2b1** (Vision HTML page) — V1 DONE. Mood orb + mic + vision context + transcript. Status: done
+- **NOTES.md** — Login flow fixed (indicator + streamed greeting), vision page built
+
+## Test Results
+- **333 passed, 0 failed, 3 deselected (live tests)**
+- 5 new tests added
+
+## Watch Items
+- **Login flow** — Ian should test: login on menu, watch for pulsing dot then brain greeting
+- **Vision page** — Test /vision: verify orb shows, mic works, vision updates appear when vision watcher is running
+- **Mood orb** — Currently only updates when orchestrator processes a tool call (which sets mood). Could be enhanced to reflect brain state (thinking during inference, etc.)
+
+## Suggested Next Steps
+1. **Test login flow** — Verify the loading indicator + welcome message streaming on menu
+2. **Test vision page** — Navigate to /vision, try push-to-talk, check orb responds to mood changes
+3. **Vision V2** — Camera integration (getUserMedia video), phone access, simultaneous STT+brain+TTS+vision
+4. **Multi-user Phase 3** — Per-user tool isolation once Phases 1+2 confirmed
+5. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
+# Review - 2026-03-02 (Third Review)
+
+## Changes Made
+
+### 1. Single Login Activates Brain (NOTES.md item)
+- **`src/interface/server.py`**: Modified `/api/auth/login` endpoint — after successful web login, if the service is in `background` state and the input queue is available, the passphrase is pushed to the input queue. This triggers the main loop's auth gate in `main_service.py` to call `transition_to_active()`, loading the brain model and activating the service. When the service is already `active`, the push is skipped (no double-activation).
+- Result: users log in once on the menu page and both the web session and the brain are activated simultaneously.
+
+### 2. Tickets Link on Memory Page (NOTES.md item)
+- **`src/interface/static/memory.html`**: Added "Task Board" link in the nav header, next to the "Menu" link. This restores access to the tickets page which was lost when sub-page headers were simplified to only have a Menu button.
+
+### 3. Tickets.json Cleanup
+- **`data/tickets.json`**: Fixed duplicate ID `657eef5d` (was shared by splash screen and Vision HTML tickets). Vision HTML ticket now has unique ID `c3f7a2b1`. Fixed missing comma between entries. Set Vision HTML ticket status to `open` (was `done` with empty claude_note). Added note about amina_bg.html being Ian's WIP for the vision page.
+
+### 4. New Tests
+- **`tests/test_sessions.py`**: 3 new tests:
+  - `test_login_activates_service_when_background` — verifies passphrase is pushed to queue on login when service is background
+  - `test_login_skips_queue_when_already_active` — verifies no queue push when service is already active
+  - `test_memory_page_has_tickets_link` — verifies memory.html contains link to /tickets
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress, awaiting Phase 1+2 live testing)
+- **Vision HTML page** — New ticket c3f7a2b1 created from NOTES.md; amina_bg.html is Ian's WIP
+- **Race conditions in music_player.py** — Carried forward
+- **`nul` file in repo root** — Still present (Windows artifact)
+- **Welcome message on web login** — After login activates the brain, the welcome message is dispatched via WebSocket. If the user hasn't navigated to /chat yet, they won't see it. Acceptable for V1.
+
+## Dependency Status
+Safe upgrades available (not touching pinned packages):
+- aiofiles 24.1.0 -> 25.1.0, certifi -> 2026.2.25, fastapi 0.131.0 -> 0.135.1
+- scipy 1.17.0 -> 1.17.1, silero-vad 6.2.0 -> 6.2.1, packaging 24.2 -> 26.0
+- python-dotenv 1.2.1 -> 1.2.2, regex -> 2026.2.28, filelock -> 3.25.0
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+- urllib3 version warning still present (non-breaking)
+
+## Tickets Addressed
+- **NOTES.md items** — All 3 addressed: tickets link on memory page, single login activation, Vision HTML ticket created
+- **c3f7a2b1** (Vision HTML page) — Created from NOTES.md, status: open (future work)
+
+## Test Results
+- **328 passed, 0 failed, 3 deselected (live tests)**
+- 3 new tests added (login activation, skip when active, memory tickets link)
+
+## Watch Items
+- **Single login flow** — Ian should test: login on menu page, verify brain loads (check terminal for "ACTIVE state" log), navigate to /chat and talk to Amina
+- **Tickets access** — Verify the "Task Board" link on the memory page works
+- **Vision HTML page** — Ticket c3f7a2b1 ready for implementation when Ian is ready
+- **Multi-user Phase 3** — Still waiting for live testing confirmation of Phases 1+2
+
+## Suggested Next Steps
+1. **Test single login flow** — Verify brain activation works end-to-end from menu login
+2. **Vision HTML page** — Implement the live vision page (ticket c3f7a2b1) using amina_bg.html as starting point
+3. **Multi-user Phase 3** — Per-user tool isolation once Phases 1+2 confirmed
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
+# Review - 2026-03-02 (Second Review)
+
+## Changes Made
+
+### 1. Fix Mobile Layout Issues (NOTES.md request)
+- **`src/interface/static/menu.html`**: Fixed Chat card being cut off on mobile:
+  - Changed `body` from `height: 100vh` to `min-height: 100vh` with `overflow-y: auto` — content now scrolls instead of clipping when it exceeds viewport
+  - Mobile breakpoint (`max-width: 500px`): changed from `justify-content: center` to `flex-start` with `padding-top: 40px` — first card always visible
+  - Added `#menuContainer { padding: 16px; }` for mobile spacing
+
+- **`src/interface/static/playlist_workshop.html`**: Fixed design form sticking to right side on mobile:
+  - Added `width: 100% !important; max-width: 100% !important;` to `.form-row .form-group` in mobile breakpoint — overrides inline `flex` styles that were constraining width
+  - Added `width: 100% !important;` to `.count-input` on mobile
+  - Added `width: 100%;` to `.design-form` on mobile
+  - Added `gap: 8px` to `.form-row` column direction for consistent spacing
+
+### 2. Multi-User Phase 3 Research
+- Completed full analysis of what Phase 3 (per-user tool isolation) requires
+- Key findings:
+  - MusicPlayer: pygame.mixer.music is global singleton — can only play one track at a time. Per-user queues needed, with "music is playing for another user" rejection or queue system
+  - AtmosphereManager: physical Hue lights can only be in one state — must be last-user-wins with preference history
+  - PlaylistManager: straightforward per-user directories
+  - Orchestrator: user param accepted but not passed through to tool calls — needs plumbing
+- Updated ticket b4e2f901 with Phase 3 research summary
+- Waiting for Ian to confirm Phases 1+2 work live before implementing Phase 3
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Researched but not implemented (awaiting Phase 1+2 live testing feedback)
+- **`nul` file in repo root** — Still present (artifact from Windows, harmless)
+- **Race conditions in music_player.py** — Carried forward
+- **`src/interface/static/amina_bg.html`** — Untracked file, not committed (appears to be Ian's WIP)
+
+## Dependency Status
+Safe upgrades available (not touching pinned packages):
+- aiofiles 24.1.0 → 25.1.0, certifi → 2026.2.25, fastapi 0.131.0 → 0.135.1
+- scipy 1.17.0 → 1.17.1, silero-vad 6.2.0 → 6.2.1, packaging 24.2 → 26.0
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+- urllib3 version warning still present (non-breaking)
+
+## Tickets Addressed
+- **NOTES.md mobile fix request** — DONE. Menu and playlist workshop mobile layout fixed
+- **b4e2f901** (Multi-user Phase 3) — Research complete, detailed plan documented in ticket. Awaiting Ian's go-ahead after live testing Phases 1+2
+
+## Test Results
+- **325 passed, 0 failed, 3 deselected (live tests)**
+- No new tests needed (CSS-only changes)
+
+## Watch Items
+- **Mobile layout** — Ian should test menu and playlist pages on phone to verify fixes
+- **Multi-user Phase 3** — Ready to implement once Phases 1+2 are confirmed working
+- **amina_bg.html** — Untracked file, may be Ian's work in progress
+
+## Suggested Next Steps
+1. **Test mobile layout fixes** — Verify menu + playlist workshop on phone
+2. **Live test Phases 1+2** — Log in as two users, verify memory isolation, personality, WebSocket scoping
+3. **Multi-user Phase 3** — Once 1+2 confirmed, implement per-user tool isolation (start with playlist dirs, then music queues)
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
+# Review - 2026-03-02
+
+## Changes Made
+
+### 1. Merge screen_watcher.py into vision_watcher.py (NOTES.md request)
+- **Deleted `src/tools/screen_watcher.py`** — legacy code, never imported, used HuggingFace transformers + flash_attention_2 (incompatible with Windows)
+- **Harvested active window tracking** (pygetwindow) into `src/tools/vision_watcher.py`:
+  - New `_get_active_window()` static method
+  - Screen source now includes active window title in brain context (`Active Window: VS Code - main.py`)
+  - Window title change triggers re-analysis in passive mode (saves unnecessary model inference)
+  - `_last_window_title` state tracked and cleared on stop
+- **Moved `datetime` import** from inline (inside watch loop) to module level
+- Updated `.claude/commands/docs-audit.md` reference from screen_watcher to vision_watcher
+- **Vision model already on Qwen3-VL-4B** (Ian's manual change): vision.py paths and VRAM threshold (6.5GB) confirmed correct
+- 6 new tests in `tests/test_vision_watcher.py` (active window tracking, screen_watcher deletion)
+
+### 2. Splash Screen / Main Menu (Ticket 657eef5d)
+- **New `src/interface/static/menu.html`** served at `/` — login overlay + 6-card navigation grid:
+  - Chat, Memory, Playlist Studio, Gallery (active)
+  - Live Vision, Image Studio (disabled, "Coming soon")
+  - Logout button, user greeting, mobile-responsive grid
+- **Chat page moved from `/` to `/chat`**:
+  - Removed login overlay (login now on menu page)
+  - Removed service toggle bar (Vision, Composer, Image Gen, Email, Scheduler, Stop All)
+  - Removed gallery slide-out panel (gallery is now standalone page)
+  - Nav simplified: only "Menu" link back to `/`
+  - Removed ~200 lines of unused CSS (service bar, gallery panel, login styles)
+  - Removed `toggleGallery()`, `loadGallery()`, `sendCommand()` JS functions
+  - Removed `doLogin()` — replaced with redirect to menu if no session
+- **New `src/interface/static/gallery.html`** at `/gallery` — full-page gallery replacing the old slide-out panel, with playlist cards and image grid
+- **Server routes updated** (`src/interface/server.py`):
+  - `/` → menu.html (was index.html)
+  - `/chat` → index.html (new route)
+  - `/gallery` → gallery.html (new route)
+- **All sub-pages simplified** — memory.html, playlist_workshop.html, tickets.html now have single "Menu" link (removed multi-page nav links)
+- **Auth guard**: sub-pages redirect to `/` if no session in localStorage; memory.html sends session token with auth check
+- 3 tests updated (gallery button → gallery page, login overlay → menu page, chat persistence → /chat route)
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **`nul` file in repo root** — Still present
+- **Race conditions in music_player.py** — Carried forward
+- **`/api/command` endpoint** — Still functional but no UI buttons use it anymore. Left as programmatic API for future use or direct brain commands
+
+## Dependency Status
+- No dependency changes this session
+- urllib3 warning still present (non-breaking)
+
+## Tickets Addressed
+- **NOTES.md instructions** — Merged screen_watcher into vision_watcher, confirmed Qwen3-VL-4B as active vision model
+- **657eef5d** (Splash screen / main menu) — DONE. V1 menu page with login guard, 6-card grid, simplified sub-pages
+- **sys00001** (recurring) — 6 new tests. Total: 325 passing (up from 319)
+
+## Test Results
+- **325 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests added (active window tracking, screen_watcher deletion)
+- 3 tests updated for new URL structure
+
+## Watch Items
+- **Splash screen live testing** — Ian should verify menu → login → page navigation flow on mobile
+- **Gallery page** — Currently minimal; could benefit from image preview modal, playlist playback
+- **Service toggles** — Removed from UI but `/api/command` still works. May want dedicated service management page in future
+- **Multi-user Phase 3** — Next priority after splash screen is validated
+
+## Suggested Next Steps
+1. **Test splash screen on mobile** — Verify login flow, menu grid layout, page navigation
+2. **Multi-user Phase 3** — Per-user tool isolation (music queue, atmosphere)
+3. **Live Vision mode** — Wire up the "Coming soon" button when ready
+4. **Image Studio mode** — Dedicated image generation page (separate from chat)
+
+---
+
 # Review - 2026-03-01 (Third Review)
 
 ## Changes Made

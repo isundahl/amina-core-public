@@ -190,6 +190,13 @@ def gallery_page():
         return HTMLResponse("<h1>Error: gallery.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
+@app.get("/vision")
+def vision_page():
+    page_file = static_path / "vision.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: vision.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)

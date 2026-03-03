@@ -288,3 +288,59 @@ def test_push_functions_accept_user_param():
         fn = getattr(server_mod, fn_name)
         sig = inspect.signature(fn)
         assert "user" in sig.parameters, f"{fn_name} missing 'user' parameter"
+
+
+def test_vision_page_route(session_client):
+    """Vision page is served at /vision."""
+    client, _ = session_client
+    res = client.get("/vision")
+    assert res.status_code == 200
+    assert "Live Vision" in res.text
+    assert "orb" in res.text
+    assert "micBtn" in res.text
+
+
+def test_vision_page_has_ws_connection():
+    """Vision page HTML connects to WebSocket with session token."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "vision.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert "session_token=" in content
+    assert "mood_update" in content
+    assert "vision_update" in content
+    assert "stream_token" in content
+
+
+def test_menu_links_to_vision():
+    """Menu page links to /vision (not disabled)."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert 'href="/vision"' in content
+    # Should not be in a disabled card
+    lines = content.split("\n")
+    for i, line in enumerate(lines):
+        if 'href="/vision"' in line:
+            assert "disabled" not in line, "Vision link should not be disabled"
+
+
+def test_menu_shows_brain_welcome_on_login():
+    """Menu page JS handles stream_token events for brain welcome."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert "connectMenuWs" in content
+    assert "stream_token" in content
+    assert "stream_end" in content
+    assert "service_state" in content
+    assert "Activating" in content
+
+
+def test_voice_login_still_speaks_access_granted():
+    """Voice login path still dispatches 'Access Granted' message."""
+    from pathlib import Path
+    main_path = Path(__file__).parent.parent / "src" / "main_service.py"
+    content = main_path.read_text(encoding="utf-8")
+    # Access Granted should only appear in voice-specific block
+    assert 'if source == "voice"' in content
+    assert "Access Granted" in content

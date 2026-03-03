@@ -706,13 +706,21 @@ async def run_amina():
             if not authenticated_user:
                 continue  # Not authorized, keep waiting
 
-            # Transition to active
-            msg = f"Access Granted. Welcome, {authenticated_user}."
-            if source == "voice" and 'mic' in deps:
-                deps['mic'].last_amina_speech = msg
-            await deps['router'].dispatch(msg, mode=source)
+            # Notify web clients that brain is loading (indicator light)
+            from src.interface.server import broadcast_event
+            await broadcast_event({"type": "service_state", "state": "activating", "user": authenticated_user}, user=authenticated_user)
+
+            # Voice login: speak "Access Granted" while brain loads
+            if source == "voice":
+                msg = f"Access Granted. Welcome, {authenticated_user}."
+                if 'mic' in deps:
+                    deps['mic'].last_amina_speech = msg
+                await deps['router'].dispatch(msg, mode=source)
 
             await transition_to_active(authenticated_user, source)
+
+            # Notify web clients that brain is ready
+            await broadcast_event({"type": "service_state", "state": "active", "user": authenticated_user}, user=authenticated_user)
 
             # Welcome message
             welcome_prompt = get_welcome_message(authenticated_user)

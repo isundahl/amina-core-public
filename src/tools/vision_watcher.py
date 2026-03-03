@@ -267,6 +267,13 @@ class VisionWatcher:
                         context = "\n".join(context_lines)
                         await self.memory.update_visual_context(context)
 
+                        # Broadcast vision update to web clients
+                        try:
+                            from src.interface.server import broadcast_event
+                            await broadcast_event({"type": "vision_update", "description": description, "window": window_title or "", "timestamp": ts})
+                        except Exception:
+                            pass
+
                 # 4. Wait for next interval
                 await asyncio.sleep(self.interval)
 

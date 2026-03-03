@@ -254,6 +254,12 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     if current_mood:
         logger.info(f"PC Mood Update: {current_mood}")
         asyncio.create_task(asyncio.to_thread(atmosphere.update_pc_emotion, current_mood))
+        # Broadcast mood to web clients (for vision orb, etc.)
+        try:
+            from src.interface.server import broadcast_event
+            asyncio.create_task(broadcast_event({"type": "mood_update", "mood": current_mood}))
+        except Exception:
+            pass
 
     # --- ERROR HANDLING (OFFLINE TOOLS) ---
     if tool_name == "system_error":
