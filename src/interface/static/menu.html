@@ -75,6 +75,7 @@
       cursor: pointer; transition: background 0.2s;
     }
     .login-btn:hover { background: var(--accent-hover); }
+    .login-btn:disabled { opacity: 0.6; cursor: wait; }
     .login-error { color: var(--danger); font-size: 12px; margin-top: 8px; }
 
     /* --- MAIN MENU --- */
@@ -206,7 +207,7 @@
       <p>Enter your passphrase to connect.</p>
       <input id="loginInput" type="password" placeholder="Passphrase" autocomplete="off"
              onkeydown="if(event.key==='Enter') doLogin()">
-      <button class="login-btn" onclick="doLogin()">Login</button>
+      <button class="login-btn" id="loginBtn" onclick="doLogin()">Login</button>
       <div class="login-error" id="loginError"></div>
     </div>
   </div>
@@ -277,8 +278,14 @@
   async function doLogin() {
     const input = document.getElementById("loginInput");
     const err = document.getElementById("loginError");
+    const btn = document.getElementById("loginBtn");
     const passphrase = input.value.trim();
     if (!passphrase) { err.textContent = "Enter a passphrase."; return; }
+
+    // Immediate visual feedback
+    btn.disabled = true;
+    btn.textContent = "Connecting...";
+    err.textContent = "";
 
     try {
       const res = await fetch("/api/auth/login", {
@@ -292,9 +299,13 @@
         showMenu(data.user, false);
       } else {
         err.textContent = data.error || "Login failed.";
+        btn.disabled = false;
+        btn.textContent = "Login";
       }
     } catch (e) {
       err.textContent = "Connection failed.";
+      btn.disabled = false;
+      btn.textContent = "Login";
     }
   }
 
@@ -313,6 +324,9 @@
     document.getElementById("loginOverlay").classList.remove("hidden");
     document.getElementById("loginInput").value = "";
     document.getElementById("loginError").textContent = "";
+    const btn = document.getElementById("loginBtn");
+    btn.disabled = false;
+    btn.textContent = "Login";
   }
 
   let menuWs = null;

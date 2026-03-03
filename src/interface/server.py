@@ -1,4 +1,5 @@
 from fastapi import FastAPI, WebSocket, Request
+from starlette.websockets import WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -318,6 +319,10 @@ async def ws_endpoint(ws: WebSocket):
         while True:
             data = await ws.receive()
 
+            # Check for disconnect
+            if data.get("type") == "websocket.disconnect":
+                break
+
             # A. HANDLE AUDIO (Web Mic)
             if "bytes" in data:
                 audio_bytes = data["bytes"]
@@ -337,6 +342,8 @@ async def ws_endpoint(ws: WebSocket):
             if "text" in data:
                 pass
 
+    except WebSocketDisconnect:
+        pass  # Client disconnected normally
     except Exception as e:
         logger.error(f"WebSocket error: {e}")
     finally:
