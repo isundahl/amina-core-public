@@ -198,6 +198,13 @@ def vision_page():
         return HTMLResponse("<h1>Error: vision.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
+@app.get("/image-studio")
+def image_studio_page():
+    page_file = static_path / "image_studio.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: image_studio.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)
@@ -967,6 +974,38 @@ def api_serve_image(filename: str):
     if not image_path.exists():
         return {"error": "Image not found"}
     return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
+
+@app.post("/api/image-studio/generate")
+async def api_image_studio_generate(request: Request):
+    """Generate an image from the Image Studio page.
+
+    Body: {"prompt": "...", "mode": "normal"|"manga", "negative": "...",
+           "width": int, "height": int}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    mode = body.get("mode", "normal")
+    if mode not in ("normal", "manga"):
+        mode = "normal"
+
+    negative = body.get("negative", "").strip() or None
+    width = body.get("width")
+    height = body.get("height")
+
+    from src.tools.comfyui.comfy_image import generate_image_studio
+    result = await generate_image_studio(
+        prompt, workflow_name=mode,
+        negative_text=negative, width=width, height=height,
+    )
+    return result
+
 
 @app.get("/api/playlist_download/{playlist_name}/{filename}")
 def api_playlist_download(playlist_name: str, filename: str):

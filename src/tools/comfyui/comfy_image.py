@@ -25,6 +25,23 @@ os.makedirs(IMAGE_OUTPUT_DIR, exist_ok=True)
 POS_PROMPT_NODE = "85"
 SAMPLER_NODE = "81"
 
+# --- WORKFLOW CONFIGS ---
+# Each workflow defines: file path, prompt node ID, seed node ID, negative prompt node ID (optional)
+WORKFLOWS = {
+    "normal": {
+        "file": os.path.join(CURRENT_DIR, "zimage_api.json"),
+        "prompt_node": "85",
+        "seed_node": "81",
+    },
+    "manga": {
+        "file": os.path.join(CURRENT_DIR, "illustrious_api.json"),
+        "prompt_node": "4",
+        "seed_node": "5",
+        "negative_node": "3",
+        "size_node": "2",
+    },
+}
+
 
 def start_service(deps):
     """Called by ServiceManager. Ensures ComfyUI is running and enables the image tool."""
@@ -106,19 +123,38 @@ def _get_image(filename, subfolder, folder_type):
     return response.read()
 
 
-def _run_image_job(positive_text, output_name="amina_image"):
+def _run_image_job(positive_text, output_name="amina_image", workflow_name="normal",
+                    negative_text=None, width=None, height=None):
     """Blocking function: loads workflow, queues generation, polls for result, saves image.
-    Returns the saved file path or None on failure."""
-    if not os.path.exists(WORKFLOW_FILE):
-        logger.error(f"Workflow file not found: {WORKFLOW_FILE}")
+    Returns the saved file path or None on failure.
+
+    workflow_name: 'normal' (z-image turbo) or 'manga' (Illustrious-XL)
+    """
+    wf_config = WORKFLOWS.get(workflow_name, WORKFLOWS["normal"])
+    wf_file = wf_config["file"]
+
+    if not os.path.exists(wf_file):
+        logger.error(f"Workflow file not found: {wf_file}")
         return None
 
-    with open(WORKFLOW_FILE, "r", encoding="utf-8") as f:
+    with open(wf_file, "r", encoding="utf-8") as f:
         workflow = json.load(f)
 
     # Inject prompt and random seed
-    workflow[POS_PROMPT_NODE]["inputs"]["text"] = positive_text
-    workflow[SAMPLER_NODE]["inputs"]["seed"] = random.randint(1, 10000000000)
+    workflow[wf_config["prompt_node"]]["inputs"]["text"] = positive_text
+    workflow[wf_config["seed_node"]]["inputs"]["seed"] = random.randint(1, 10000000000)
+
+    # Inject negative prompt if provided and workflow supports it
+    if negative_text and "negative_node" in wf_config:
+        workflow[wf_config["negative_node"]]["inputs"]["text"] = negative_text
+
+    # Inject dimensions if provided and workflow supports it
+    if "size_node" in wf_config:
+        size_node = wf_config["size_node"]
+        if width:
+            workflow[size_node]["inputs"]["width"] = width
+        if height:
+            workflow[size_node]["inputs"]["height"] = height
 
     # Queue the generation
     try:
@@ -199,3 +235,36 @@ async def generate_image(prompt_text, deps, source="voice"):
         if router:
             await router.dispatch("Image generation failed.", mode=source)
         return "Image generation failed."
+
+
+async def generate_image_studio(prompt_text, workflow_name="normal",
+                                negative_text=None, width=None, height=None):
+    """API entry point for the Image Studio page. Returns image info dict."""
+    if not _ensure_server_running():
+        return {"error": "ComfyUI is not running and could not be started"}
+
+    file_path = await asyncio.to_thread(
+        _run_image_job,
+        prompt_text,
+        "amina_image",
+        workflow_name,
+        negative_text,
+        width,
+        height,
+    )
+
+    if file_path and os.path.exists(file_path):
+        filename = os.path.basename(file_path)
+        image_url = f"/api/images/{filename}"
+
+        # Broadcast to web clients
+        from src.interface.server import broadcast_event
+        await broadcast_event({
+            "type": "image_ready",
+            "url": image_url,
+            "filename": filename
+        })
+
+        return {"url": image_url, "filename": filename}
+    else:
+        return {"error": "Image generation failed"}

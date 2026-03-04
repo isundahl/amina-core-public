@@ -9,6 +9,16 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Vision page v1 looks good, seeing this error a lot: "ERROR:Amina.Server:WebSocket error: Cannot call "receive" once a disconnect message has been received." Including when I press on the vision page. (DONE — fixed WebSocket handler to detect disconnect frames and catch WebSocketDisconnect silently; error no longer logged)
+From your daily review:
 
-Can we also have some sort of loading screen or just go right to the main menu when you enter the passphrase. Right now when you enter it, the passphrase window just freezes for like 10 seconds while the brain loads, but this is confusing to the user because it's not clear the passcode was accepted or that anything is happening. (DONE — login button now shows "Connecting..." immediately on click, then menu appears with "Activating..." pulsing dot while brain loads, followed by streamed welcome greeting. This was added in the previous review but the button feedback was missing.)
+1. **Test WebSocket fix** — Navigate between pages, check logs for absence of "Cannot call receive" errors (DONE)
+
+I tested this, the error is gone.
+
+2. **Answer Image Studio questions** — Provide Illustrious-XL.json workflow or confirm creating a new one
+
+1. Yes, the Illusttrious-XL.json I made is located at C:\Users\Ian\Desktop\amina-core\src\tools\comfyui\Illusttrious-XL.json. That workflow provided decent manga images, but I wasn't able to get the IPAdapter node working correctly yet. Using the adapter right now with a character image causes the final image to be very distorted.
+
+2. Yes, I'm open to using kohya_ss for training, I want the best possible implementation. Let's use that if you think it's best
+
+4. Yes, the dual workflow makes sense for V1, but any hooks for that character consistency should be made if you are already there. For the manga page, we want to be able to create multiple manga panels that can be put together with dialogue and consitency. That's the ultimate goal. So the page isn't complete and won't be used until we can do that. So maybe it's more like version 0.1. For the dialogue bubbles, Gemini mentioned using python pillow to dynamically make the dialogue as a second step. I'm not sure if you think that's the best option? 

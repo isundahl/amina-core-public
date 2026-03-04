@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Image Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(26, 26, 36, 0.95);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .nav-title {
+      font-size: 15px; font-weight: 600;
+      letter-spacing: 1px; text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .nav-title span { color: var(--accent); }
+    .nav-link {
+      color: var(--text-dim); text-decoration: none; font-size: 13px;
+      padding: 6px 14px; border-radius: 6px;
+      transition: all 0.2s; border: 1px solid var(--border);
+    }
+    .nav-link:hover { background: var(--surface-hover); color: var(--text-main); }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 20px;
+    }
+
+    /* --- MODE SWITCHER --- */
+    .mode-switcher {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .mode-btn {
+      flex: 1;
+      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text-dim);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+    .mode-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .mode-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* --- FORM --- */
+    .gen-form {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .form-group { margin-bottom: 14px; }
+    .form-group:last-child { margin-bottom: 0; }
+    .form-label {
+      display: block;
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+    .form-input, .form-textarea {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 14px;
+      font-family: inherit;
+      transition: border-color 0.2s;
+    }
+    .form-input:focus, .form-textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .form-textarea {
+      min-height: 80px;
+      resize: vertical;
+    }
+    .form-hint {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+    .form-row {
+      display: flex;
+      gap: 12px;
+    }
+    .form-row .form-group { flex: 1; }
+
+    .btn-generate {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: var(--radius);
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-generate:hover { background: var(--accent-hover); }
+    .btn-generate:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    /* --- STATUS --- */
+    .status-bar {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 20px;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .status-bar.visible { display: flex; }
+    .status-spinner {
+      width: 16px; height: 16px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* --- RESULTS --- */
+    .section-title {
+      font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;
+      color: var(--text-dim); margin-bottom: 14px; margin-top: 24px;
+    }
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .result-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .result-card:hover { border-color: var(--accent); }
+    .result-card img {
+      width: 100%;
+      display: block;
+      cursor: pointer;
+    }
+    .result-card-actions {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+    }
+    .result-action {
+      flex: 1;
+      padding: 6px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 11px;
+      cursor: pointer;
+      text-decoration: none;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .result-action:hover { background: var(--surface-hover); color: var(--text-main); }
+
+    /* --- MANGA OPTIONS (hidden in normal mode) --- */
+    .manga-options { display: none; }
+    .manga-options.visible { display: block; }
+
+    /* --- RESPONSIVE --- */
+    @media (max-width: 600px) {
+      .container { padding: 14px 12px; }
+      .mode-switcher { flex-direction: column; }
+      .form-row { flex-direction: column; }
+      .results-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-title"><span>Image</span> Studio</div>
+  <a href="/" class="nav-link">Menu</a>
+</nav>
+
+<div class="container">
+
+  <!-- Mode Switcher -->
+  <div class="mode-switcher">
+    <button class="mode-btn active" data-mode="normal" onclick="setMode('normal')">Normal (Z-Image Turbo)</button>
+    <button class="mode-btn" data-mode="manga" onclick="setMode('manga')">Manga (Illustrious-XL)</button>
+  </div>
+
+  <!-- Generation Form -->
+  <div class="gen-form">
+    <div class="form-group">
+      <label class="form-label">Prompt</label>
+      <textarea id="prompt" class="form-textarea" placeholder="Describe the image you want to create..."></textarea>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Negative Prompt</label>
+      <input id="negative" class="form-input" type="text" placeholder="Things to avoid (optional)" value="">
+      <div class="form-hint" id="negativeHint">Leave empty for default negative prompt</div>
+    </div>
+
+    <div class="manga-options" id="mangaOptions">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Width</label>
+          <input id="width" class="form-input" type="number" value="832" min="256" max="2048" step="64">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Height</label>
+          <input id="height" class="form-input" type="number" value="1216" min="256" max="2048" step="64">
+        </div>
+      </div>
+      <div class="form-hint">Manga default: 832x1216 (portrait). Adjust for panels.</div>
+    </div>
+
+    <div class="form-group" style="margin-top: 14px;">
+      <button id="btnGenerate" class="btn-generate" onclick="generateImage()">Generate</button>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="statusBar" class="status-bar">
+    <div class="status-spinner"></div>
+    <span id="statusText">Generating...</span>
+  </div>
+
+  <!-- Results -->
+  <div class="section-title">Results</div>
+  <div id="results" class="results-grid"></div>
+</div>
+
+<script>
+  const session = localStorage.getItem('amina_session');
+  if (!session) { window.location.href = '/'; }
+
+  let currentMode = 'normal';
+
+  function setMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll('.mode-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+    document.getElementById('mangaOptions').classList.toggle('visible', mode === 'manga');
+
+    // Set default negatives per mode
+    const neg = document.getElementById('negative');
+    if (mode === 'manga') {
+      neg.placeholder = 'Default: low quality, blurry, deformed anatomy, etc.';
+    } else {
+      neg.placeholder = 'Things to avoid (optional)';
+    }
+  }
+
+  async function generateImage() {
+    const prompt = document.getElementById('prompt').value.trim();
+    if (!prompt) return;
+
+    const btn = document.getElementById('btnGenerate');
+    const status = document.getElementById('statusBar');
+    const statusText = document.getElementById('statusText');
+
+    btn.disabled = true;
+    btn.textContent = 'Generating...';
+    status.classList.add('visible');
+    statusText.textContent = 'Sending to ComfyUI...';
+
+    const body = {
+      prompt: prompt,
+      mode: currentMode,
+    };
+
+    const neg = document.getElementById('negative').value.trim();
+    if (neg) body.negative = neg;
+
+    if (currentMode === 'manga') {
+      const w = parseInt(document.getElementById('width').value);
+      const h = parseInt(document.getElementById('height').value);
+      if (w) body.width = w;
+      if (h) body.height = h;
+    }
+
+    try {
+      statusText.textContent = 'Generating image (this may take a minute)...';
+
+      const resp = await fetch('/api/image-studio/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-token': session,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data = await resp.json();
+
+      if (data.error) {
+        statusText.textContent = 'Error: ' + data.error;
+        setTimeout(() => status.classList.remove('visible'), 4000);
+      } else {
+        statusText.textContent = 'Done!';
+        addResult(data.url, data.filename);
+        setTimeout(() => status.classList.remove('visible'), 2000);
+      }
+    } catch (e) {
+      statusText.textContent = 'Network error: ' + e.message;
+      setTimeout(() => status.classList.remove('visible'), 4000);
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Generate';
+  }
+
+  function addResult(url, filename) {
+    const grid = document.getElementById('results');
+    const card = document.createElement('div');
+    card.className = 'result-card';
+    card.innerHTML = `
+      <img src="${url}" alt="${filename}" onclick="window.open('${url}', '_blank')">
+      <div class="result-card-actions">
+        <a class="result-action" href="${url}" target="_blank">Open</a>
+        <a class="result-action" href="${url}" download="${filename}">Download</a>
+      </div>
+    `;
+    grid.insertBefore(card, grid.firstChild);
+  }
+
+  // Load existing images from gallery API
+  async function loadGallery() {
+    try {
+      const resp = await fetch('/api/gallery', {
+        headers: { 'x-session-token': session },
+      });
+      const data = await resp.json();
+      if (data.images && data.images.length > 0) {
+        for (const img of data.images) {
+          addResult(img.url, img.filename);
+        }
+      }
+    } catch (e) {
+      // Gallery load is optional
+    }
+  }
+
+  // Listen for real-time image_ready events via WebSocket
+  let ws;
+  function connectWS() {
+    ws = new WebSocket(`ws://${location.host}/ws?session_token=${session}`);
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'image_ready') {
+          addResult(msg.url, msg.filename);
+        }
+      } catch (e) { /* ignore non-JSON */ }
+    };
+    ws.onclose = () => setTimeout(connectWS, 3000);
+  }
+
+  loadGallery();
+  connectWS();
+
+  // Ctrl+Enter to generate
+  document.getElementById('prompt').addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'Enter') {
+      e.preventDefault();
+      generateImage();
+    }
+  });
+</script>
+
+</body>
+</html>

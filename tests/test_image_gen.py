@@ -158,6 +158,108 @@ class TestOrchestratorImageTool:
         assert "OFFLINE" in prompt
 
 
+class TestWorkflowConfigs:
+    """Test multi-workflow configuration for Image Studio."""
+
+    def test_workflows_dict_exists(self):
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        assert "normal" in WORKFLOWS
+        assert "manga" in WORKFLOWS
+
+    def test_normal_workflow_file_exists(self):
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        assert os.path.exists(WORKFLOWS["normal"]["file"])
+
+    def test_manga_workflow_file_exists(self):
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        # illustrious_api.json is gitignored (local only) — skip if not present
+        if not os.path.exists(WORKFLOWS["manga"]["file"]):
+            pytest.skip("illustrious_api.json is gitignored and not present")
+        assert os.path.exists(WORKFLOWS["manga"]["file"])
+
+    def test_manga_workflow_has_illustrious(self):
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        if not os.path.exists(WORKFLOWS["manga"]["file"]):
+            pytest.skip("illustrious_api.json is gitignored and not present")
+        with open(WORKFLOWS["manga"]["file"], "r") as f:
+            workflow = json.load(f)
+        # Check it uses Illustrious checkpoint
+        assert "Illustrious" in workflow["1"]["inputs"]["ckpt_name"]
+        # Check it has the expected nodes
+        prompt_node = WORKFLOWS["manga"]["prompt_node"]
+        seed_node = WORKFLOWS["manga"]["seed_node"]
+        assert prompt_node in workflow
+        assert seed_node in workflow
+
+    def test_manga_workflow_no_ipadapter(self):
+        """Manga workflow should not include IPAdapter (causes distortion)."""
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        if not os.path.exists(WORKFLOWS["manga"]["file"]):
+            pytest.skip("illustrious_api.json is gitignored and not present")
+        with open(WORKFLOWS["manga"]["file"], "r") as f:
+            workflow = json.load(f)
+        for node_id, node in workflow.items():
+            assert "IPAdapter" not in node.get("class_type", ""), \
+                f"Node {node_id} has IPAdapter — should be removed for v0.1"
+
+    @patch("src.tools.comfyui.comfy_image._get_image", return_value=b"\x89PNG fake")
+    @patch("src.tools.comfyui.comfy_image._get_history")
+    @patch("src.tools.comfyui.comfy_image._queue_prompt", return_value="test-id")
+    def test_run_image_job_manga_mode(self, mock_queue, mock_history, mock_img, tmp_path):
+        from src.tools.comfyui.comfy_image import _run_image_job, WORKFLOWS
+        if not os.path.exists(WORKFLOWS["manga"]["file"]):
+            pytest.skip("illustrious_api.json is gitignored and not present")
+        mock_history.return_value = {
+            "test-id": {"outputs": {"7": {"images": [
+                {"filename": "test.png", "subfolder": "", "type": "output"}
+            ]}}}
+        }
+        with patch("src.tools.comfyui.comfy_image.IMAGE_OUTPUT_DIR", str(tmp_path)):
+            result = _run_image_job("manga test", "test", workflow_name="manga")
+        assert result is not None
+        assert os.path.exists(result)
+
+
+class TestGenerateImageStudio:
+    """Test the Image Studio async API."""
+
+    @pytest.mark.asyncio
+    async def test_generate_image_studio_success(self, tmp_path):
+        from src.tools.comfyui.comfy_image import generate_image_studio
+
+        fake_image = tmp_path / "amina_image_99999.png"
+        fake_image.write_bytes(b"\x89PNG fake")
+
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
+            with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=str(fake_image)):
+                with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                    result = await generate_image_studio("test prompt", "normal")
+
+        assert "url" in result
+        assert "filename" in result
+        assert result["url"].startswith("/api/images/")
+
+    @pytest.mark.asyncio
+    async def test_generate_image_studio_failure(self):
+        from src.tools.comfyui.comfy_image import generate_image_studio
+
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
+            with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=None):
+                result = await generate_image_studio("test prompt")
+
+        assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_generate_image_studio_no_server(self):
+        from src.tools.comfyui.comfy_image import generate_image_studio
+
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=False):
+            result = await generate_image_studio("test prompt")
+
+        assert "error" in result
+        assert "ComfyUI" in result["error"]
+
+
 class TestImageServingEndpoint:
     """Test the /api/images/{filename} endpoint."""
 
@@ -165,3 +267,32 @@ class TestImageServingEndpoint:
         from src.interface.server import app
         routes = [r.path for r in app.routes]
         assert "/api/images/{filename}" in routes
+
+
+class TestImageStudioEndpoint:
+    """Test the /image-studio page and API."""
+
+    def test_image_studio_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/image-studio" in routes
+
+    def test_image_studio_api_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/image-studio/generate" in routes
+
+    def test_image_studio_page_has_mode_switcher(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "mode-switcher" in content
+        assert "normal" in content
+        assert "manga" in content
+
+    def test_menu_links_to_image_studio(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "menu.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "/image-studio" in content
+        assert "disabled" not in content.split("Image Studio")[0].split("menu-card")[-1]
