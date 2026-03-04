@@ -256,15 +256,8 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
     if file_path and os.path.exists(file_path):
         filename = os.path.basename(file_path)
         image_url = f"/api/images/{filename}"
-
-        # Broadcast to web clients
-        from src.interface.server import broadcast_event
-        await broadcast_event({
-            "type": "image_ready",
-            "url": image_url,
-            "filename": filename
-        })
-
+        # No WebSocket broadcast here — Image Studio gets the result via HTTP response.
+        # The generate_image() path (voice/chat) still broadcasts via WebSocket.
         return {"url": image_url, "filename": filename}
     else:
         return {"error": "Image generation failed"}

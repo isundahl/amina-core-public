@@ -1007,6 +1007,70 @@ async def api_image_studio_generate(request: Request):
     return result
 
 
+@app.post("/api/image-studio/compose-prompt")
+async def api_image_studio_compose_prompt(request: Request):
+    """Use the brain LLM to rewrite a user prompt into an optimized image generation prompt.
+
+    Body: {"prompt": "...", "mode": "normal"|"manga"}
+    Returns: {"composed_prompt": "...", "negative": "..."}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    mode = body.get("mode", "normal")
+
+    if mode == "manga":
+        system_msg = (
+            "You are an expert Stable Diffusion prompt engineer specializing in anime/manga art with Illustrious-XL. "
+            "Given a user's image request, rewrite it as an optimized prompt using danbooru-style tags and natural language. "
+            "Include quality tags (masterpiece, best quality, highly detailed), character details, pose, expression, setting, "
+            "lighting, and art style tags. Also provide a negative prompt to avoid common issues. "
+            "Respond with ONLY a JSON object: {\"prompt\": \"...\", \"negative\": \"...\"}"
+        )
+    else:
+        system_msg = (
+            "You are an expert image prompt engineer for text-to-image AI models. "
+            "Given a user's image request, rewrite it as a detailed, optimized prompt that will produce the best results. "
+            "Include details about composition, lighting, style, colors, mood, and technical quality terms. "
+            "Also provide a negative prompt listing things to avoid. "
+            "Respond with ONLY a JSON object: {\"prompt\": \"...\", \"negative\": \"...\"}"
+        )
+
+    messages = [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": f"Rewrite this into an optimized image generation prompt: {prompt}"},
+    ]
+
+    try:
+        response = await brain.chat_text(messages, inject_persona=False)
+        text = response["choices"][0]["message"]["content"].strip()
+        # Try to parse as JSON
+        import json as _json
+        # Strip markdown fences if present
+        if text.startswith("```"):
+            text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        parsed = _json.loads(text)
+        return {
+            "composed_prompt": parsed.get("prompt", prompt),
+            "negative": parsed.get("negative", ""),
+        }
+    except Exception as e:
+        logger.warning(f"Prompt compose failed: {e}")
+        return {"error": f"Failed to compose prompt: {e}"}
+
+
 @app.get("/api/playlist_download/{playlist_name}/{filename}")
 def api_playlist_download(playlist_name: str, filename: str):
     """Serve generated playlist files (concatenated MP3) for download."""

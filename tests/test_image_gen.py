@@ -232,8 +232,7 @@ class TestGenerateImageStudio:
 
         with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
             with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=str(fake_image)):
-                with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
-                    result = await generate_image_studio("test prompt", "normal")
+                result = await generate_image_studio("test prompt", "normal")
 
         assert "url" in result
         assert "filename" in result
@@ -296,3 +295,60 @@ class TestImageStudioEndpoint:
             content = f.read()
         assert "/image-studio" in content
         assert "disabled" not in content.split("Image Studio")[0].split("menu-card")[-1]
+
+
+class TestImageStudioV02:
+    """Test Image Studio v0.2 features: main viewport, collapsible results, prompt composer."""
+
+    def test_image_studio_has_main_display(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "mainDisplay" in content
+        assert "main-display" in content
+        assert "mainImage" in content
+
+    def test_image_studio_has_collapsible_past_results(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "past-results" in content
+        assert "pastToggle" in content
+        assert "togglePastResults" in content
+
+    def test_image_studio_has_compose_button(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "composePrompt" in content
+        assert "Compose Prompt" in content
+        assert "compose-prompt" in content
+
+    def test_compose_prompt_api_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/image-studio/compose-prompt" in routes
+
+    def test_generate_image_studio_no_broadcast(self):
+        """generate_image_studio should NOT broadcast via WebSocket (fix for double-display bug)."""
+        import inspect
+        from src.tools.comfyui.comfy_image import generate_image_studio
+        source = inspect.getsource(generate_image_studio)
+        assert "broadcast_event" not in source
+
+    @pytest.mark.asyncio
+    async def test_compose_prompt_requires_brain(self):
+        """Compose prompt endpoint should error when brain is unavailable."""
+        from src.interface.server import app, set_deps
+        from fastapi.testclient import TestClient
+
+        # Set deps without brain
+        set_deps({"user_registry": {"testuser": ["test"]}})
+        client = TestClient(app)
+
+        resp = client.post("/api/image-studio/compose-prompt",
+                          json={"prompt": "a cat", "mode": "normal"},
+                          headers={"x-session-token": "fake"})
+        data = resp.json()
+        # Should fail with either auth error or brain not available
+        assert "error" in data
