@@ -9,15 +9,6 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I tested both modes. First bug is that when you generate an image, it displays twice. Both modes are able to generate an image, but it dispalys twice in the results. (DONE — root cause: generate_image_studio() was broadcasting WebSocket image_ready AND returning the image via HTTP, so Image Studio added it twice. Removed the WS broadcast from the studio path; voice/chat path still uses WS.)
-
-Secondly, we should have a main display port for the image you last generated that starts out blank. This display port will be used for selecting an image to be used for image -> image generations, image editing, and also just displaying the last image you generated. It starts out blank. The past results will be displayed behind an optional dropdown at the bottom. (DONE — main viewport shows last generated image with Open/Download actions. Past results in collapsible dropdown at bottom with count badge. Clicking past results loads them into main viewport.)
-
-Thirdly, the prompt adherence and quality is very poor. I asked for a couple well known manga characters and the model got one character right and the other completely wrong. The images are not great right now, that could just be because of the limitations of the models but it seems multiple generations behind SOTA models. I think my prompt could be part of the issue. Like the playlist module, the image module should have a composer like mode where it takes in our request and generates a prompt for the image model that it thinks will best give us the image we want and can edit the settings to help us get a better image. (DONE — "Compose Prompt" button uses brain LLM to rewrite user prompts into optimized SD prompts with proper tags, quality terms, and auto-generated negative prompts. Manga mode uses danbooru-style tags for Illustrious-XL. Composed prompt fills the fields for review before generating.)
-
-I am intersted how you were planning on building in the LoRA pipeline. To create a LoRA, we need 10-15 images from what Gemini said. So I guess we need a baseline character that Illustrious or Z-image knows or we do a completely AI generated character. Gemini said we'd have to do this: Generate a multi-view reference sheet in a single ComfyUI pass, then you rely on Illustrious-XL's exceptional tag adherence. Define a rigid string of physical traits that never changes. And finally, you feed these 15 images into a LoRA trainer, it isolates the common denominator—the specific face and uniform—and discards the background noise.
-But I'd also like this strategy to keep in mind it would be ideal if at least 2 characters could stay consistent between frames.
-
 NOTE (Claude): Gemini's approach is correct and aligns with best practices. Here's the concrete plan for the LoRA pipeline:
 
 **Phase 1: Training Data Generation** — Use Image Studio to generate 10-15 images of each character using a rigid trait string (e.g., "1girl, violet eyes, jet-black hair with silver highlights, golden complexion, sharp features"). Use Illustrious-XL's tag adherence for consistency. Generate multi-angle views: front, 3/4, profile, back. Vary poses/expressions but keep the physical traits identical.
@@ -31,3 +22,11 @@ NOTE (Claude): Gemini's approach is correct and aligns with best practices. Here
 **Key constraint:** LoRA training takes ~30-60 min per character on RTX 5090. It's a one-time cost per character. After that, generation with the LoRA is the same speed as without.
 
 Let me know if you want me to start on Phase 1 (the training data generation workflow) or if you want to do a few manual test runs first to nail down the trait strings.
+
+Ian's response:
+
+Two issues with image studio v0.2. 1. The prompt compose button gives this error: "WARNING:Amina.Server:Prompt compose failed: string indices must be integers, not 'str'". 2. On a new user session I want the main window to start out blank, you should be able to load one of your past images into the main window. But the default state is blank unless a new image or old one has been inputted into that window. (DONE — both fixed: compose bug was treating chat_text string return as dict; main display now starts blank, gallery images load into past results only)
+
+Okay, with Phase 1, the strings look good for now. Let's make that pipeline. The training should also be able to be used on an existing folder of characters if the user wants to input their own. Then it would populate the character drop down. I can add those LoRA loader nodes unless you can do that, but I think we want at least two, I don't want a workflow that doesn't work though. If multiple LoRAs break the picture, it's useless.
+Then we need a way to polish the images with dialogue and parse them together to make a comic book / manga. I guess that can be phase 0.3.
+Can we also have a dropdown or just a selector button for style, in Manga mode we'd have that traditional colorless newspaper look or the color mode, but we can also have different styles that makes sure keywords are attached to the positive and negative prompt along with our prompt handler to give us that style about a prompt. Choosing "custom" could let the llm infer the style. (DONE — style selector added: Color Manga, Traditional B&W, Watercolor, Custom. Styles inject positive/negative tags into both compose and direct generate paths.)

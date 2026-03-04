@@ -329,6 +329,30 @@
     .manga-options { display: none; }
     .manga-options.visible { display: block; }
 
+    /* --- STYLE SELECTOR --- */
+    .style-selector {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .style-btn {
+      padding: 8px 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+      color: var(--text-dim);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .style-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .style-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-glow);
+    }
+
     /* --- RESPONSIVE --- */
     @media (max-width: 600px) {
       .container { padding: 14px 12px; }
@@ -369,6 +393,16 @@
     </div>
 
     <div class="manga-options" id="mangaOptions">
+      <div class="form-group">
+        <label class="form-label">Style</label>
+        <div class="style-selector" id="styleSelector">
+          <button class="style-btn active" data-style="color" onclick="setStyle('color')">Color Manga</button>
+          <button class="style-btn" data-style="bw" onclick="setStyle('bw')">Traditional B&W</button>
+          <button class="style-btn" data-style="watercolor" onclick="setStyle('watercolor')">Watercolor</button>
+          <button class="style-btn" data-style="custom" onclick="setStyle('custom')">Custom</button>
+        </div>
+        <div class="form-hint">Style keywords are added to your prompt automatically. Custom lets the LLM infer the style.</div>
+      </div>
       <div class="form-row">
         <div class="form-group">
           <label class="form-label">Width</label>
@@ -422,8 +456,28 @@
   if (!session) { window.location.href = '/'; }
 
   let currentMode = 'normal';
+  let currentStyle = 'color';
   let currentMainUrl = null;
   let pastResultsOpen = false;
+
+  const MANGA_STYLES = {
+    color: {
+      positive: 'anime coloring, vibrant colors, cel shading, detailed',
+      negative: 'monochrome, greyscale, sketch, lineart only',
+    },
+    bw: {
+      positive: 'monochrome, greyscale, manga, screentone, ink, traditional media, newspaper print',
+      negative: 'color, vibrant, colorful, painting',
+    },
+    watercolor: {
+      positive: 'watercolor (medium), soft colors, painted, fluid brushstrokes, artistic, anime watercolor',
+      negative: 'digital art, cel shading, flat color, screentone, monochrome',
+    },
+    custom: {
+      positive: '',
+      negative: '',
+    },
+  };
 
   function setMode(mode) {
     currentMode = mode;
@@ -438,6 +492,13 @@
     } else {
       neg.placeholder = 'Things to avoid (optional)';
     }
+  }
+
+  function setStyle(style) {
+    currentStyle = style;
+    document.querySelectorAll('.style-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.style === style);
+    });
   }
 
   function setMainDisplay(url, filename) {
@@ -475,7 +536,7 @@
           'Content-Type': 'application/json',
           'x-session-token': session,
         },
-        body: JSON.stringify({ prompt, mode: currentMode }),
+        body: JSON.stringify({ prompt, mode: currentMode, style: currentMode === 'manga' ? currentStyle : undefined }),
       });
 
       const data = await resp.json();
@@ -529,6 +590,7 @@
       const h = parseInt(document.getElementById('height').value);
       if (w) body.width = w;
       if (h) body.height = h;
+      body.style = currentStyle;
     }
 
     try {
@@ -589,7 +651,7 @@
     document.getElementById('pastGrid').classList.toggle('open', pastResultsOpen);
   }
 
-  // Load existing images from gallery API into past results
+  // Load existing images from gallery API into past results (main display starts blank)
   async function loadGallery() {
     try {
       const resp = await fetch('/api/gallery', {
@@ -597,10 +659,8 @@
       });
       const data = await resp.json();
       if (data.images && data.images.length > 0) {
-        // Show most recent in main display, rest in past results
-        const [latest, ...rest] = data.images;
-        setMainDisplay(latest.url, latest.filename);
-        for (const img of rest) {
+        // All past images go into the collapsible past results — main viewport stays blank
+        for (const img of data.images) {
           addToPastResults(img.url, img.filename);
         }
       }

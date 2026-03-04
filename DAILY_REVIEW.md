@@ -1,3 +1,223 @@
+# Review - 2026-03-04 (Third Review)
+
+## Changes Made
+
+### 1. Fix Prompt Compose Bug (Ticket d45ceb53)
+- **`src/interface/server.py`**: Fixed `"string indices must be integers, not 'str'"` error in the compose-prompt endpoint. `brain.chat_text()` returns a **string** (the content), not the full OpenAI-format dict. The old code was indexing `response["choices"][0]["message"]["content"]` on a string. Fixed to use the return value directly: `text = await brain.chat_text(messages, inject_persona=False)`.
+
+### 2. Fix Main Display Blank Start
+- **`src/interface/static/image_studio.html`**: `loadGallery()` was auto-loading the most recent image into the main viewport. Ian requested it start blank. Changed to put ALL gallery images into the collapsible past results section. Users can click any past image to load it into the main viewport.
+
+### 3. Manga Style Selector
+- **`src/interface/static/image_studio.html`**: Added style selector buttons in the manga options section — Color Manga (default), Traditional B&W, Watercolor, Custom. Each style has a `MANGA_STYLES` JS config with positive and negative tags. `setStyle()` function toggles the active style. Style is sent to both compose-prompt and generate endpoints.
+- **`src/interface/server.py`**:
+  - Generate endpoint: Auto-prepends style-specific positive tags to prompt and style-specific negative tags to negative prompt for manga mode (except Custom).
+  - Compose-prompt endpoint: Includes style instruction in the LLM system message so the composer incorporates the target style into the rewritten prompt.
+
+### 4. Tests
+- 5 new tests in `tests/test_image_gen.py` (`TestImageStudioV03`):
+  - Style selector HTML elements present
+  - MANGA_STYLES JS constants defined
+  - loadGallery does not call setMainDisplay (blank start regression)
+  - Generate endpoint accepts style parameter
+  - Compose endpoint uses string response (not dict — regression test for bug)
+
+### 5. NOTES.md Updates
+- Marked compose bug, blank start, and style selector items as (DONE)
+
+## Issues Found (Not Fixed)
+- **LoRA pipeline Phase 1** — Ian approved, pending implementation. Needs kohya_ss wrapper for training + existing folder support + character dropdown.
+- **Phase 0.3** — Dialogue bubbles (Pillow) + comic/manga page assembly. Pending LoRA first.
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **Pre-existing main_service.py change** — Minor wording tweak ("very briefly" to "briefly") not committed (not from this session)
+- **`nul` file in repo root** — Still present (Windows artifact)
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, certifi, fastapi, scipy, silero-vad, packaging, filelock, openai
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio v1 / Manga Mode) — V0.3 done. Compose bug fix + blank start fix + style selector. Status: in-progress (LoRA pipeline next)
+
+## Test Results
+- **357 passed, 0 failed, 3 deselected (live tests)**
+- 5 new tests added (up from 352)
+
+## Watch Items
+- **Style selector testing** — Ian should try each style (Color, B&W, Watercolor, Custom) with both direct generate and compose+generate to verify style tags produce visually different results.
+- **LoRA pipeline** — Next priority. Phase 1: training data generation with rigid trait strings + support for user-provided folders.
+- **Phase 0.3** — Dialogue bubbles and comic page assembly, lower priority than LoRA.
+
+## Suggested Next Steps
+1. **Test Image Studio v0.3** — Verify compose prompt works, blank start behavior, try each style
+2. **LoRA Phase 1** — Build training data generation + kohya_ss training wrapper
+3. **Multi-user Phase 3** — Per-user tool isolation
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad
+
+---
+
+# Review - 2026-03-04 (Second Review)
+
+## Changes Made
+
+### 1. Image Studio v0.2 — Bug Fix + UI Redesign + Prompt Composer (Ticket d45ceb53)
+- **`src/tools/comfyui/comfy_image.py`**: Fixed double-display bug. `generate_image_studio()` was both broadcasting a WebSocket `image_ready` event AND returning the image via HTTP response, causing Image Studio to add the image twice. Removed the WebSocket broadcast from the studio path (voice/chat path still broadcasts).
+- **`src/interface/static/image_studio.html`**: Full UI redesign per Ian's feedback:
+  - **Main display viewport**: Large central area shows the last generated image with Open/Download overlay actions. Starts blank with placeholder text. Previous image moves to past results on new generation.
+  - **Collapsible past results**: Dropdown at bottom with arrow toggle and count badge. Replaces the flat results grid. Click any past image to load it into the main viewport.
+  - **Compose Prompt button**: Sends user's natural language prompt to the brain LLM, which rewrites it as an optimized SD prompt with quality tags, composition details, and auto-generated negative prompt. Manga mode uses danbooru-style tags for Illustrious-XL. Result fills both prompt and negative prompt fields for review before generating.
+- **`src/interface/server.py`**: New `POST /api/image-studio/compose-prompt` endpoint (auth-gated). Uses brain LLM with `inject_persona=False` to avoid personality leak. Mode-specific system prompts for normal vs manga. Parses JSON response, strips markdown fences.
+
+### 2. NOTES.md Responses
+- Marked all three actionable items (DONE): double-display bug, main viewport, prompt composer
+- Added detailed LoRA pipeline plan: 3-phase approach (training data generation with rigid trait strings, kohya_ss local training, ComfyUI LoraLoader integration). Covered multi-character support (chained LoraLoader nodes).
+
+### 3. Tests
+- 6 new tests in `tests/test_image_gen.py`:
+  - `TestImageStudioV02` (6 tests): main display element, collapsible past results, compose button in HTML, compose-prompt API route exists, no broadcast in generate_image_studio (regression), compose requires brain
+- Fixed existing test: `test_generate_image_studio_success` no longer mocks `broadcast_event` (it was removed)
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **Race conditions in music_player.py** — Carried forward
+- **`nul` file in repo root** — Still present (Windows artifact)
+- **Image quality** — Prompt composer should help, but Illustrious-XL and Z-Image Turbo have inherent quality limits vs SOTA cloud models. LoRA training for character consistency is the next step.
+- **Pre-existing main_service.py change** — Minor wording tweak ("very briefly" → "briefly") not committed (not from this session)
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, certifi, fastapi, scipy, silero-vad, packaging, filelock, openai
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio v1 / Manga Mode) — V0.2 done. Bug fix + UI redesign + prompt composer. Status: in-progress (v0.3 pending for LoRA pipeline)
+
+## Test Results
+- **352 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests added (up from 346)
+
+## Watch Items
+- **Prompt composer quality** — Ian should test: enter a short prompt, click "Compose Prompt", verify the rewritten prompt looks good, then generate. Compare quality with vs without composer.
+- **LoRA pipeline** — Detailed plan in NOTES.md. Waiting for Ian's decision: start Phase 1 (training data generation) or do manual test runs first?
+- **Image Studio main viewport** — Will be used for future img2img workflow. The selected image in the viewport can serve as the input image.
+
+## Suggested Next Steps
+1. **Test Image Studio v0.2** — Verify double-display bug is fixed, try prompt composer, check main viewport behavior
+2. **LoRA Phase 1** — If Ian approves, start building training data generation workflow
+3. **Multi-user Phase 3** — Per-user tool isolation once Phases 1+2 confirmed working
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
+# Review - 2026-03-04
+
+## Changes Made
+
+### 1. Image Studio v0.1 (Ticket d45ceb53)
+- **New `src/interface/static/image_studio.html`** at `/image-studio`: Dual-workflow image generation page with:
+  - Mode switcher: Normal (Z-Image Turbo) and Manga (Illustrious-XL)
+  - Prompt + negative prompt fields, customizable dimensions for manga mode
+  - Results gallery showing all generated images from /api/gallery
+  - Real-time WebSocket `image_ready` event listener for live updates
+  - Ctrl+Enter keyboard shortcut to generate
+  - Mobile-responsive layout matching existing design system
+- **New `src/tools/comfyui/illustrious_api.json`** (gitignored, local only): Clean Illustrious-XL workflow without IPAdapter (which Ian confirmed causes distortion). Uses CheckpointLoaderSimple, dual CLIPTextEncode (pos/neg), KSampler (30 steps, dpmpp_2m, karras, cfg 6), VAEDecode, SaveImage. Default 832x1216 portrait format for manga panels.
+- **`src/tools/comfyui/comfy_image.py`**: Added WORKFLOWS dict for multi-workflow support. `_run_image_job()` now accepts `workflow_name`, `negative_text`, `width`, `height` params to support different workflows. New `generate_image_studio()` async entry point for the Image Studio API (ensures ComfyUI is running, delegates to thread, broadcasts result).
+- **`src/interface/server.py`**: Added `/image-studio` route serving image_studio.html. Added `POST /api/image-studio/generate` endpoint (auth-gated) that accepts prompt, mode, negative, width, height.
+- **`src/interface/static/menu.html`**: Image Studio card enabled — no longer "Coming soon", links to `/image-studio`.
+
+### 2. NOTES.md Updates
+- Marked WebSocket fix as (DONE) — Ian confirmed the error is gone
+
+### 3. Tests
+- 13 new tests in `tests/test_image_gen.py`:
+  - `TestWorkflowConfigs` (5 tests): WORKFLOWS dict, manga workflow file, Illustrious checkpoint, no IPAdapter, manga mode generation
+  - `TestGenerateImageStudio` (3 tests): success, failure, no-server cases
+  - `TestImageStudioEndpoint` (4 tests): route exists, API route exists, mode switcher in HTML, menu links correctly
+  - Plus 1 existing test class updated
+  - Manga-specific tests have `pytest.skip` guards for fresh clones (workflow file is gitignored)
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **Race conditions in music_player.py** — Carried forward
+- **`nul` file in repo root** — Still present (Windows artifact)
+- **Image Studio v0.2** — Character LoRA training (kohya_ss), panel storyboard, dialogue bubbles (Pillow), IPAdapter for pose guidance. Ian confirmed kohya_ss is acceptable.
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, certifi, fastapi, scipy, silero-vad, packaging, filelock, openai
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio v1 / Manga Mode) — V0.1 DONE. Page + dual workflow + API + tests. Status: in-progress (v0.2 pending for character consistency features)
+- **NOTES.md** — WebSocket fix confirmed (DONE), Image Studio questions answered by Ian and acted on
+
+## Test Results
+- **346 passed, 0 failed, 3 deselected (live tests)**
+- 13 new tests added (up from 333)
+
+## Watch Items
+- **Image Studio testing** — Ian should test: navigate to /image-studio, try both Normal and Manga modes, verify images appear in results
+- **Illustrious-XL quality** — Manga mode uses clean workflow without IPAdapter. If quality is unsatisfactory, may need to adjust steps/cfg/sampler
+- **Pillow dialogue bubbles** — Ian asked about using Pillow for manga dialogue. Answer: yes, Pillow is the right tool (PIL.ImageDraw + PIL.ImageFont). Will implement in v0.2
+
+## Suggested Next Steps
+1. **Test Image Studio** — Generate images in both modes, verify quality
+2. **Image Studio v0.2** — Character LoRA training pipeline (kohya_ss), storyboard panel view
+3. **Multi-user Phase 3** — Per-user tool isolation once Phases 1+2 confirmed working
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
+# Review - 2026-03-03 (Second Review)
+
+## Changes Made
+
+### 1. WebSocket Disconnect Error Fix (NOTES.md)
+- **`src/interface/server.py`**: Fixed the "Cannot call 'receive' once a disconnect message has been received" error that Ian reported seeing frequently, especially on the vision page. Root cause: the WebSocket handler's `while True` receive loop didn't detect disconnect frames, so after a client disconnected, the next `ws.receive()` call would raise an error that got logged as `ERROR:Amina.Server:WebSocket error:`. Fix: (1) Added `from starlette.websockets import WebSocketDisconnect` import, (2) Added disconnect frame type check (`data.get("type") == "websocket.disconnect"`) to break the loop cleanly, (3) Added `except WebSocketDisconnect: pass` to silently handle the exception. Normal disconnects are no longer logged as errors.
+
+### 2. Login Button Feedback (NOTES.md)
+- **`src/interface/static/menu.html`**: Added immediate visual feedback when the login button is clicked. Button now shows "Connecting..." and becomes disabled (opacity 0.6, cursor: wait) during the fetch request. Prevents double-clicks. Button resets to "Login" on error or after logout. This addresses Ian's note about the passphrase window "freezing" — the previous review added the menu-level loading indicator, but there was no feedback on the login button itself during the API call.
+
+### 3. Image Studio Ticket Research (d45ceb53)
+- **`data/tickets.json`**: Added research findings and questions to the new Image Studio / Manga Mode ticket. Documented codebase inventory (z-image turbo active, Illustrious-XL model installed but no workflow JSON found, no IPAdapter nodes). Provided analysis on LoRA vs IPAdapter for character consistency — LoRA is the recommended approach for manga series. Outlined implementation plan and questions for Ian.
+
+## Issues Found (Not Fixed)
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901 in-progress)
+- **Race conditions in music_player.py** — Carried forward
+- **`nul` file in repo root** — Still present (Windows artifact)
+- **Image Studio** — Needs Ian's input on workflow file (Illustrious-XL.json), LoRA training approach, and V1 scope
+
+## Dependency Status
+Safe upgrades available (not touching pinned packages):
+- aiofiles 24.1.0 -> 25.1.0, certifi -> 2026.2.25, fastapi 0.131.0 -> 0.135.1
+- scipy 1.17.0 -> 1.17.1, silero-vad 6.2.0 -> 6.2.1, packaging 24.2 -> 26.0
+- filelock 3.24.3 -> 3.25.0, openai 2.16.0 -> 2.24.0
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+- urllib3 version warning still present (non-breaking)
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio v1 / Manga Mode) — Research complete, questions posted for Ian. Status: open
+- **NOTES.md** — Both items addressed (WebSocket fix + login button feedback)
+
+## Test Results
+- **333 passed, 0 failed, 3 deselected (live tests)**
+- No new tests needed (changes were CSS/UX and error handling)
+
+## Watch Items
+- **WebSocket disconnect** — Ian should verify the error no longer appears in logs after navigating between pages
+- **Login button** — Test: click Login, verify "Connecting..." shows immediately, then menu appears with "Activating..."
+- **Image Studio ticket** — Waiting for Ian's answers: (1) Illustrious-XL.json workflow file, (2) LoRA training preference, (3) V1 scope
+
+## Suggested Next Steps
+1. **Test WebSocket fix** — Navigate between pages, check logs for absence of "Cannot call receive" errors
+2. **Answer Image Studio questions** — Provide Illustrious-XL.json workflow or confirm creating a new one
+3. **Multi-user Phase 3** — Confirm Phases 1+2 work in live testing before starting Phase 3
+4. **Dependency update batch** — aiofiles, certifi, fastapi, scipy, silero-vad (safe upgrades)
+
+---
+
 # Review - 2026-03-03
 
 ## Changes Made

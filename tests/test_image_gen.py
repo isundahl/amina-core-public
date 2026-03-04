@@ -352,3 +352,56 @@ class TestImageStudioV02:
         data = resp.json()
         # Should fail with either auth error or brain not available
         assert "error" in data
+
+
+class TestImageStudioV03:
+    """Test Image Studio v0.3 features: style selector, compose-prompt fix, blank start."""
+
+    def test_image_studio_has_style_selector(self):
+        """Image Studio page should have manga style selector buttons."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "styleSelector" in content
+        assert "style-btn" in content
+        assert "Color Manga" in content
+        assert "Traditional B&W" in content
+        assert "Watercolor" in content
+        assert "Custom" in content
+
+    def test_image_studio_style_js_constants(self):
+        """MANGA_STYLES JS object should define tags for each style."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "MANGA_STYLES" in content
+        assert "currentStyle" in content
+        assert "setStyle" in content
+
+    def test_image_studio_gallery_does_not_set_main_display(self):
+        """loadGallery should put all images into past results, not main display."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        # The loadGallery function should not call setMainDisplay for gallery items
+        # Find the loadGallery function content
+        gallery_start = content.index("async function loadGallery")
+        gallery_end = content.index("}", content.index("} catch", gallery_start)) + 1
+        gallery_fn = content[gallery_start:gallery_end]
+        assert "setMainDisplay" not in gallery_fn
+
+    def test_generate_endpoint_accepts_style_param(self):
+        """Generate endpoint docstring should mention style parameter."""
+        import inspect
+        from src.interface.server import api_image_studio_generate
+        source = inspect.getsource(api_image_studio_generate)
+        assert "style" in source
+
+    def test_compose_endpoint_uses_string_response(self):
+        """Compose endpoint should use chat_text return value as string, not dict."""
+        import inspect
+        from src.interface.server import api_image_studio_compose_prompt
+        source = inspect.getsource(api_image_studio_compose_prompt)
+        # Should NOT index into response as dict (that was the bug)
+        assert 'response["choices"]' not in source
+        assert "response['choices']" not in source

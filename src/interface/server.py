@@ -980,7 +980,7 @@ async def api_image_studio_generate(request: Request):
     """Generate an image from the Image Studio page.
 
     Body: {"prompt": "...", "mode": "normal"|"manga", "negative": "...",
-           "width": int, "height": int}
+           "width": int, "height": int, "style": "color"|"bw"|"watercolor"|"custom"}
     """
     user = _get_request_user(request)
     if not user:
@@ -998,6 +998,23 @@ async def api_image_studio_generate(request: Request):
     negative = body.get("negative", "").strip() or None
     width = body.get("width")
     height = body.get("height")
+    style = body.get("style", "color")
+
+    # Auto-prepend manga style tags when not using compose (which bakes them in)
+    if mode == "manga" and style != "custom":
+        _style_tags = {
+            "color": {"positive": "anime coloring, vibrant colors, cel shading, detailed", "negative": "monochrome, greyscale, sketch, lineart only"},
+            "bw": {"positive": "monochrome, greyscale, manga, screentone, ink, traditional media, newspaper print", "negative": "color, vibrant, colorful, painting"},
+            "watercolor": {"positive": "watercolor (medium), soft colors, painted, fluid brushstrokes, artistic, anime watercolor", "negative": "digital art, cel shading, flat color, screentone, monochrome"},
+        }
+        stags = _style_tags.get(style, _style_tags["color"])
+        if stags["positive"]:
+            prompt = f"{stags['positive']}, {prompt}"
+        if stags["negative"]:
+            if negative:
+                negative = f"{stags['negative']}, {negative}"
+            else:
+                negative = stags["negative"]
 
     from src.tools.comfyui.comfy_image import generate_image_studio
     result = await generate_image_studio(
@@ -1030,13 +1047,35 @@ async def api_image_studio_compose_prompt(request: Request):
         return {"error": "Prompt is required"}
 
     mode = body.get("mode", "normal")
+    style = body.get("style", "color")
+
+    # Manga style keyword maps
+    _manga_style_tags = {
+        "color": {
+            "positive": "anime coloring, vibrant colors, cel shading, detailed",
+            "negative": "monochrome, greyscale, sketch, lineart only",
+        },
+        "bw": {
+            "positive": "monochrome, greyscale, manga, screentone, ink, traditional media, newspaper print",
+            "negative": "color, vibrant, colorful, painting",
+        },
+        "watercolor": {
+            "positive": "watercolor (medium), soft colors, painted, fluid brushstrokes, artistic, anime watercolor",
+            "negative": "digital art, cel shading, flat color, screentone, monochrome",
+        },
+        "custom": {"positive": "", "negative": ""},
+    }
 
     if mode == "manga":
+        style_info = _manga_style_tags.get(style, _manga_style_tags["color"])
+        style_instruction = ""
+        if style != "custom" and style_info["positive"]:
+            style_instruction = f" The target style is: {style_info['positive']}. Incorporate these style tags into your prompt."
         system_msg = (
             "You are an expert Stable Diffusion prompt engineer specializing in anime/manga art with Illustrious-XL. "
             "Given a user's image request, rewrite it as an optimized prompt using danbooru-style tags and natural language. "
             "Include quality tags (masterpiece, best quality, highly detailed), character details, pose, expression, setting, "
-            "lighting, and art style tags. Also provide a negative prompt to avoid common issues. "
+            f"lighting, and art style tags.{style_instruction} Also provide a negative prompt to avoid common issues. "
             "Respond with ONLY a JSON object: {\"prompt\": \"...\", \"negative\": \"...\"}"
         )
     else:
@@ -1054,8 +1093,8 @@ async def api_image_studio_compose_prompt(request: Request):
     ]
 
     try:
-        response = await brain.chat_text(messages, inject_persona=False)
-        text = response["choices"][0]["message"]["content"].strip()
+        text = await brain.chat_text(messages, inject_persona=False)
+        text = text.strip()
         # Try to parse as JSON
         import json as _json
         # Strip markdown fences if present
