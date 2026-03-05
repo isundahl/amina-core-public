@@ -75,7 +75,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 16px;
-      max-width: 300px;
+      max-width: 360px;
       font-size: 12px;
       color: var(--text-dim);
       backdrop-filter: blur(8px);
@@ -138,6 +138,20 @@
     .vp-btn.connect { background: var(--success); color: #000; }
     .vp-btn.connect:hover { background: #00b5b0; }
     .vp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .pp-card {
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-bottom: 4px;
+      font-size: 11px;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.2s;
+      line-height: 1.4;
+    }
+    .pp-card:hover { border-color: var(--accent); color: var(--text-main); }
+    .pp-card.selected { border-color: var(--accent); background: var(--accent-glow); color: var(--text-main); }
 
     /* --- PP TRANSCRIPT (text from PersonaPlex) --- */
     .pp-transcript {
@@ -423,36 +437,43 @@
 
       <label>Voice</label>
       <select id="ppVoice">
-        <optgroup label="Natural Female">
-          <option value="NATF0">NATF0</option>
-          <option value="NATF1">NATF1</option>
-          <option value="NATF2" selected>NATF2</option>
-          <option value="NATF3">NATF3</option>
+        <optgroup label="Natural Female (conversational)">
+          <option value="NATF0">Natural Female 1 — calm, conversational</option>
+          <option value="NATF1">Natural Female 2 — warm, friendly</option>
+          <option value="NATF2" selected>Natural Female 3 — clear, balanced</option>
+          <option value="NATF3">Natural Female 4 — soft, gentle</option>
         </optgroup>
-        <optgroup label="Natural Male">
-          <option value="NATM0">NATM0</option>
-          <option value="NATM1">NATM1</option>
-          <option value="NATM2">NATM2</option>
-          <option value="NATM3">NATM3</option>
+        <optgroup label="Natural Male (conversational)">
+          <option value="NATM0">Natural Male 1 — steady, conversational</option>
+          <option value="NATM1">Natural Male 2 — warm, grounded</option>
+          <option value="NATM2">Natural Male 3 — clear, neutral</option>
+          <option value="NATM3">Natural Male 4 — calm, measured</option>
         </optgroup>
-        <optgroup label="Variety Female">
-          <option value="VARF0">VARF0</option>
-          <option value="VARF1">VARF1</option>
-          <option value="VARF2">VARF2</option>
-          <option value="VARF3">VARF3</option>
-          <option value="VARF4">VARF4</option>
+        <optgroup label="Variety Female (expressive)">
+          <option value="VARF0">Variety Female 1 — expressive, animated</option>
+          <option value="VARF1">Variety Female 2 — bright, energetic</option>
+          <option value="VARF2">Variety Female 3 — dynamic, lively</option>
+          <option value="VARF3">Variety Female 4 — distinctive, bold</option>
+          <option value="VARF4">Variety Female 5 — unique, characterful</option>
         </optgroup>
-        <optgroup label="Variety Male">
-          <option value="VARM0">VARM0</option>
-          <option value="VARM1">VARM1</option>
-          <option value="VARM2">VARM2</option>
-          <option value="VARM3">VARM3</option>
-          <option value="VARM4">VARM4</option>
+        <optgroup label="Variety Male (expressive)">
+          <option value="VARM0">Variety Male 1 — expressive, versatile</option>
+          <option value="VARM1">Variety Male 2 — deep, resonant</option>
+          <option value="VARM2">Variety Male 3 — animated, engaging</option>
+          <option value="VARM3">Variety Male 4 — distinctive, robust</option>
+          <option value="VARM4">Variety Male 5 — unique, characterful</option>
         </optgroup>
       </select>
 
       <label>Persona Prompt</label>
-      <textarea id="ppPrompt" placeholder="e.g. You enjoy having a good conversation.">You enjoy having a good conversation.</textarea>
+      <div id="ppPromptWorkshop">
+        <div id="ppStyleInput" style="display:flex; gap:6px; margin-bottom:6px;">
+          <input id="ppStyleDesc" placeholder="Describe a style (or leave blank for random)" style="flex:1;">
+          <button class="vp-btn launch" style="width:auto; margin:0; padding:6px 10px; font-size:11px;" onclick="generatePrompts()">Generate</button>
+        </div>
+        <div id="ppPromptCards" style="display:none; margin-bottom:6px;"></div>
+        <textarea id="ppPrompt" placeholder="Select a generated prompt above, or write your own." style="min-height:40px;">You enjoy having a good conversation.</textarea>
+      </div>
 
       <button id="ppLaunchBtn" class="vp-btn launch" onclick="togglePersonaPlex()">Launch PersonaPlex</button>
       <button id="ppConnectBtn" class="vp-btn connect" onclick="togglePPConnection()" disabled style="display:none; margin-top:6px;">Start Talking</button>
@@ -690,6 +711,41 @@
       });
       // Disconnect PersonaPlex if connected
       if (ppWs) disconnectPP();
+    }
+  }
+
+  // --- PERSONAPLEX PROMPT WORKSHOP ---
+  async function generatePrompts() {
+    const style = document.getElementById("ppStyleDesc").value.trim();
+    const cardsDiv = document.getElementById("ppPromptCards");
+    cardsDiv.style.display = "block";
+    cardsDiv.innerHTML = '<div style="color:var(--text-dim);font-size:11px;text-align:center;padding:8px;">Generating prompts...</div>';
+
+    try {
+      const resp = await fetch("/api/service/personaplex/generate-prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ style: style || "random" })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        cardsDiv.innerHTML = `<div style="color:var(--danger);font-size:11px;padding:4px;">${data.error}</div>`;
+        return;
+      }
+      cardsDiv.innerHTML = "";
+      (data.prompts || []).forEach((p, i) => {
+        const card = document.createElement("div");
+        card.className = "pp-card";
+        card.textContent = p;
+        card.onclick = () => {
+          document.querySelectorAll(".pp-card").forEach(c => c.classList.remove("selected"));
+          card.classList.add("selected");
+          document.getElementById("ppPrompt").value = p;
+        };
+        cardsDiv.appendChild(card);
+      });
+    } catch (e) {
+      cardsDiv.innerHTML = '<div style="color:var(--danger);font-size:11px;padding:4px;">Failed to generate prompts</div>';
     }
   }
 

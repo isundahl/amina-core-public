@@ -158,6 +158,11 @@ class TestPersonaPlexEndpoints:
         routes = [r.path for r in app.routes]
         assert "/ws/personaplex" in routes
 
+    def test_generate_prompts_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/service/personaplex/generate-prompts" in routes
+
 
 class TestVisionPageVoiceMode:
     """Test vision.html has Voice-to-Voice UI elements."""
@@ -197,3 +202,47 @@ class TestVisionPageVoiceMode:
 
     def test_ws_personaplex_url(self, vision_html):
         assert "/ws/personaplex" in vision_html
+
+    def test_voice_descriptions_in_selector(self, vision_html):
+        """Voice selector should have descriptive labels, not just codes."""
+        assert "Natural Female 1" in vision_html
+        assert "calm, conversational" in vision_html
+        assert "Natural Male 1" in vision_html
+        assert "Variety Female 1" in vision_html
+
+    def test_prompt_workshop_elements(self, vision_html):
+        """Vision page should have prompt workshop UI elements."""
+        assert 'id="ppStyleDesc"' in vision_html
+        assert 'id="ppPromptCards"' in vision_html
+        assert "generatePrompts" in vision_html
+
+    def test_prompt_workshop_generate_api(self, vision_html):
+        """Vision page should call the generate-prompts API."""
+        assert "/api/service/personaplex/generate-prompts" in vision_html
+
+
+class TestPersonaPlexV2Fixes:
+    """Test V2 bug fixes from Ian's NOTES.md feedback."""
+
+    def test_voice_descriptions_dict_exists(self):
+        from src.tools.personaplex_manager import VOICE_DESCRIPTIONS
+        assert len(VOICE_DESCRIPTIONS) == 18
+        assert "NATF0" in VOICE_DESCRIPTIONS
+        assert "VARM4" in VOICE_DESCRIPTIONS
+
+    def test_voice_descriptions_have_content(self):
+        from src.tools.personaplex_manager import VOICE_DESCRIPTIONS
+        for voice, desc in VOICE_DESCRIPTIONS.items():
+            assert len(desc) > 10, f"Description for {voice} is too short"
+
+    def test_torch_compile_disable_in_start(self):
+        """PersonaPlex start() should set TORCH_COMPILE_DISABLE env var."""
+        import inspect
+        from src.tools.personaplex_manager import PersonaPlexManager
+        source = inspect.getsource(PersonaPlexManager.start)
+        assert "TORCH_COMPILE_DISABLE" in source
+
+    def test_all_voices_have_descriptions(self):
+        from src.tools.personaplex_manager import ALL_VOICES, VOICE_DESCRIPTIONS
+        for voice in ALL_VOICES:
+            assert voice in VOICE_DESCRIPTIONS, f"Missing description for {voice}"

@@ -29,11 +29,35 @@ PERSONAPLEX_PORT = 8998
 PERSONAPLEX_HOST = "localhost"
 
 # Available voices (pre-packaged embeddings)
+# Natural (NAT) = conversational, grounded tone
+# Variety (VAR) = more expressive, wider range of styles
+# Descriptions are placeholders — Ian can refine after testing each voice
 VOICES = {
     "natural_female": ["NATF0", "NATF1", "NATF2", "NATF3"],
     "natural_male": ["NATM0", "NATM1", "NATM2", "NATM3"],
     "variety_female": ["VARF0", "VARF1", "VARF2", "VARF3", "VARF4"],
     "variety_male": ["VARM0", "VARM1", "VARM2", "VARM3", "VARM4"],
+}
+
+VOICE_DESCRIPTIONS = {
+    "NATF0": "Natural Female 1 — calm, conversational",
+    "NATF1": "Natural Female 2 — warm, friendly",
+    "NATF2": "Natural Female 3 — clear, balanced",
+    "NATF3": "Natural Female 4 — soft, gentle",
+    "NATM0": "Natural Male 1 — steady, conversational",
+    "NATM1": "Natural Male 2 — warm, grounded",
+    "NATM2": "Natural Male 3 — clear, neutral",
+    "NATM3": "Natural Male 4 — calm, measured",
+    "VARF0": "Variety Female 1 — expressive, animated",
+    "VARF1": "Variety Female 2 — bright, energetic",
+    "VARF2": "Variety Female 3 — dynamic, lively",
+    "VARF3": "Variety Female 4 — distinctive, bold",
+    "VARF4": "Variety Female 5 — unique, characterful",
+    "VARM0": "Variety Male 1 — expressive, versatile",
+    "VARM1": "Variety Male 2 — deep, resonant",
+    "VARM2": "Variety Male 3 — animated, engaging",
+    "VARM3": "Variety Male 4 — distinctive, robust",
+    "VARM4": "Variety Male 5 — unique, characterful",
 }
 
 ALL_VOICES = []
@@ -117,6 +141,9 @@ class PersonaPlexManager:
             env = os.environ.copy()
             if "HF_TOKEN" not in env:
                 logger.warning("HF_TOKEN not set. PersonaPlex may fail to download model weights.")
+
+            # Windows bug workaround: torch.compile fails on Windows
+            env["TORCH_COMPILE_DISABLE"] = "1"
 
             logger.info(f"Launching PersonaPlex: {' '.join(cmd)}")
             self._process = await asyncio.create_subprocess_exec(

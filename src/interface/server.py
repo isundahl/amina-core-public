@@ -332,6 +332,67 @@ async def api_personaplex_toggle(request: Request):
 
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
 
+
+@app.post("/api/service/personaplex/generate-prompts")
+async def api_personaplex_generate_prompts(request: Request):
+    """Generate persona prompts for PersonaPlex voice-to-voice mode.
+
+    Body: {"style": "..."} or {"style": "random"}
+    Returns: {"prompts": ["prompt1", "prompt2", "prompt3"]}
+
+    Call this BEFORE launching PersonaPlex — uses the brain LLM to generate
+    creative persona prompts. User picks/edits one, then launches PP with it.
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not loaded (cannot generate prompts after PP launch)"}
+
+    data = await request.json()
+    style = data.get("style", "").strip()
+
+    if not style or style.lower() == "random":
+        gen_prompt = (
+            "Generate 3 diverse, creative persona prompts for a voice AI assistant. "
+            "Each should define a distinct personality, speaking style, or character. "
+            "Make them varied: one professional, one casual/fun, one unique/creative. "
+            "Output ONLY 3 prompts, each on its own line, numbered 1-3. "
+            "Each prompt should be 1-2 sentences describing how the AI should behave and speak."
+        )
+    else:
+        gen_prompt = (
+            f"Generate 3 persona prompts for a voice AI assistant with this style: '{style}'. "
+            "Each should be a variation on the theme with slightly different personalities or approaches. "
+            "Output ONLY 3 prompts, each on its own line, numbered 1-3. "
+            "Each prompt should be 1-2 sentences describing how the AI should behave and speak."
+        )
+
+    try:
+        raw = await brain.chat_text(
+            [{"role": "system", "content": gen_prompt}],
+            inject_persona=False
+        )
+        # Parse numbered lines
+        lines = [l.strip() for l in raw.strip().split("\n") if l.strip()]
+        prompts = []
+        for line in lines:
+            # Strip leading number + dot/paren
+            import re
+            cleaned = re.sub(r"^\d+[\.\)\-:\s]+", "", line).strip()
+            if cleaned and len(cleaned) > 10:
+                prompts.append(cleaned)
+        if not prompts:
+            prompts = [raw.strip()]
+        return {"prompts": prompts[:4]}
+    except Exception as e:
+        logger.error(f"Failed to generate persona prompts: {e}")
+        return {"error": str(e)}
+
+
 @app.websocket("/ws/personaplex")
 async def ws_personaplex_proxy(ws: WebSocket):
     """WebSocket proxy to PersonaPlex server.
