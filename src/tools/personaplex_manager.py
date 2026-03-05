@@ -1,0 +1,225 @@
+"""PersonaPlex Voice-to-Voice Manager.
+
+Manages NVIDIA PersonaPlex as a subprocess with its own venv.
+PersonaPlex is a real-time, full-duplex speech-to-speech model (7B)
+that runs on port 8998. This module handles:
+
+- Launching/stopping the PersonaPlex server subprocess
+- VRAM management (unloading Amina brain/TTS before launch)
+- Health checking (waiting for the server to be ready)
+- Voice prompt and text prompt configuration
+
+PersonaPlex requires a SEPARATE Python venv due to dependency conflicts
+(torch <2.5, numpy <2.2, safetensors <0.5 etc. vs Amina's nightly torch).
+"""
+
+import asyncio
+import logging
+import os
+import time
+from pathlib import Path
+
+logger = logging.getLogger("Amina.PersonaPlex")
+
+# PersonaPlex installation paths
+PERSONAPLEX_DIR = Path(__file__).parent.parent.parent / "models" / "personaplex"
+PERSONAPLEX_VENV = PERSONAPLEX_DIR / "venv"
+PERSONAPLEX_PYTHON = PERSONAPLEX_VENV / "Scripts" / "python.exe"
+PERSONAPLEX_PORT = 8998
+PERSONAPLEX_HOST = "localhost"
+
+# Available voices (pre-packaged embeddings)
+VOICES = {
+    "natural_female": ["NATF0", "NATF1", "NATF2", "NATF3"],
+    "natural_male": ["NATM0", "NATM1", "NATM2", "NATM3"],
+    "variety_female": ["VARF0", "VARF1", "VARF2", "VARF3", "VARF4"],
+    "variety_male": ["VARM0", "VARM1", "VARM2", "VARM3", "VARM4"],
+}
+
+ALL_VOICES = []
+for group in VOICES.values():
+    ALL_VOICES.extend(group)
+
+DEFAULT_VOICE = "NATF2"
+DEFAULT_TEXT_PROMPT = "You enjoy having a good conversation."
+
+
+class PersonaPlexManager:
+    """Manages the PersonaPlex subprocess lifecycle."""
+
+    def __init__(self):
+        self._process = None
+        self._ready = False
+        self._starting = False
+
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.returncode is None
+
+    @property
+    def ready(self) -> bool:
+        return self._ready and self.running
+
+    @property
+    def installed(self) -> bool:
+        """Check if PersonaPlex venv and moshi package are set up."""
+        return PERSONAPLEX_PYTHON.exists()
+
+    def get_setup_instructions(self) -> str:
+        """Return setup instructions for the user."""
+        venv_path = str(PERSONAPLEX_VENV)
+        moshi_path = str(PERSONAPLEX_DIR / "moshi")
+        return (
+            f"PersonaPlex venv not found at {venv_path}.\n"
+            f"To set up:\n"
+            f"  1. cd {PERSONAPLEX_DIR}\n"
+            f"  2. py -3.12 -m venv venv\n"
+            f"  3. venv\\Scripts\\activate\n"
+            f"  4. pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130\n"
+            f"  5. pip install -e {moshi_path}\n"
+            f"  6. Set HF_TOKEN environment variable (huggingface.co token)\n"
+            f"     Accept model license at https://huggingface.co/nvidia/personaplex-7b-v1"
+        )
+
+    async def start(self, device: str = "cuda") -> bool:
+        """Launch PersonaPlex server subprocess.
+
+        Returns True if server started and is healthy, False otherwise.
+        """
+        if self.running:
+            logger.info("PersonaPlex already running.")
+            return self._ready
+
+        if not self.installed:
+            logger.error("PersonaPlex venv not installed.")
+            logger.error(self.get_setup_instructions())
+            return False
+
+        if self._starting:
+            logger.warning("PersonaPlex start already in progress.")
+            return False
+
+        self._starting = True
+        self._ready = False
+
+        try:
+            # Build command
+            cmd = [
+                str(PERSONAPLEX_PYTHON),
+                "-m", "moshi.server",
+                "--host", PERSONAPLEX_HOST,
+                "--port", str(PERSONAPLEX_PORT),
+                "--device", device,
+                "--static", "none",  # Don't serve React client, Amina proxies
+            ]
+
+            # Check for HF_TOKEN
+            env = os.environ.copy()
+            if "HF_TOKEN" not in env:
+                logger.warning("HF_TOKEN not set. PersonaPlex may fail to download model weights.")
+
+            logger.info(f"Launching PersonaPlex: {' '.join(cmd)}")
+            self._process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+
+            # Start log reader tasks
+            asyncio.create_task(self._read_output(self._process.stdout, "stdout"))
+            asyncio.create_task(self._read_output(self._process.stderr, "stderr"))
+
+            # Wait for health
+            healthy = await self._wait_for_health(timeout=120)
+            if healthy:
+                self._ready = True
+                logger.info(f"PersonaPlex server ready on port {PERSONAPLEX_PORT}")
+            else:
+                logger.error("PersonaPlex failed to become healthy within timeout.")
+                await self.stop()
+
+            return self._ready
+
+        except Exception as e:
+            logger.error(f"Failed to start PersonaPlex: {e}")
+            return False
+        finally:
+            self._starting = False
+
+    async def stop(self):
+        """Stop the PersonaPlex subprocess and free VRAM."""
+        if self._process is None:
+            return
+
+        logger.info("Stopping PersonaPlex server...")
+        self._ready = False
+
+        try:
+            self._process.terminate()
+            try:
+                await asyncio.wait_for(self._process.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                logger.warning("PersonaPlex did not exit gracefully, killing...")
+                self._process.kill()
+                await self._process.wait()
+        except Exception as e:
+            logger.error(f"Error stopping PersonaPlex: {e}")
+        finally:
+            self._process = None
+            logger.info("PersonaPlex server stopped.")
+
+    async def _wait_for_health(self, timeout: int = 120) -> bool:
+        """Poll PersonaPlex server until it accepts connections."""
+        import aiohttp
+
+        url = f"http://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/"
+        start = time.time()
+
+        while time.time() - start < timeout:
+            # Check if process died
+            if self._process and self._process.returncode is not None:
+                logger.error(f"PersonaPlex process exited with code {self._process.returncode}")
+                return False
+
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url, timeout=aiohttp.ClientTimeout(total=2)):
+                        return True
+            except Exception:
+                pass
+
+            await asyncio.sleep(2)
+
+        return False
+
+    async def _read_output(self, stream, name: str):
+        """Read subprocess output and forward to logger."""
+        try:
+            while True:
+                line = await stream.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8", errors="replace").rstrip()
+                if text:
+                    logger.info(f"[PersonaPlex {name}] {text}")
+        except Exception:
+            pass
+
+    @staticmethod
+    def get_voices() -> dict:
+        """Return available voice categories and names."""
+        return VOICES
+
+    @staticmethod
+    def get_ws_url(voice: str = DEFAULT_VOICE,
+                   text_prompt: str = DEFAULT_TEXT_PROMPT,
+                   seed: int = -1) -> str:
+        """Build the PersonaPlex WebSocket URL with query params."""
+        import urllib.parse
+        params = urllib.parse.urlencode({
+            "voice_prompt": f"{voice}.pt",
+            "text_prompt": text_prompt,
+            "seed": str(seed),
+        })
+        return f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"

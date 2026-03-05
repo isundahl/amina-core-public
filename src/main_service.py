@@ -429,7 +429,7 @@ def get_welcome_message(user_name):
     return (
         f"System: The user {user_name} has just logged in. "
         f"The time is {time_greeting}. "
-        f"Greet {user_name} warmly but very briefly (max 1 sentence). "
+        f"Greet {user_name} warmly but briefly (max 1 sentence). "
     )
 
 async def transition_to_background():

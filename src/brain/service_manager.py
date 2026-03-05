@@ -15,6 +15,7 @@ import src.tools.scheduler
 from src.tools.music_player import MusicPlayer
 import src.tools.comfyui.comfy_manager as comfy_manager
 import src.tools.comfyui.comfy_image as comfy_image
+from src.tools.personaplex_manager import PersonaPlexManager
 
 logger = logging.getLogger("Amina.ServiceManager")
 
@@ -90,7 +91,25 @@ class ServiceManager:
                 self.router.tts.shutdown()
                 self.router.tts = None
                 await self.router.dispatch("Voice engine disabled.", mode=source)
-                
+
+        elif name == "personaplex":
+            pp = self.deps.get('personaplex')
+            if pp and pp.running:
+                await pp.stop()
+                # Free VRAM from PersonaPlex
+                import gc
+                gc.collect()
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except ImportError:
+                    pass
+                await self.router.dispatch("PersonaPlex voice-to-voice stopped.", mode=source)
+                # Notify web clients
+                from src.interface.server import broadcast_event
+                await broadcast_event({"type": "personaplex_state", "state": "stopped"})
+
     async def _start_service(self, name, source=None):
         await self.router.dispatch(f"Reloading and initializing {name}...", mode=source)
         try:
@@ -150,19 +169,77 @@ class ServiceManager:
                 try:
                     # Direct Python Load
                     await self.router.dispatch("Initializing Local Voice Engine...", mode=source)
-                    
+
                     # Run loading in a thread to prevent freezing the brain
                     def load_engine():
                         from src.tools.tts_engine import TTSEngine
                         return TTSEngine()
 
                     self.router.tts = await asyncio.to_thread(load_engine)
-                    
+
                     await self.router.dispatch("Voice System Online (Local).", mode=source)
-                
+
                 except Exception as e:
                     logger.error(f"Failed to load voice: {e}")
                     await self.router.dispatch("Critical Voice Failure.", mode=source)
+
+            elif name == "personaplex":
+                # PersonaPlex needs ~16GB VRAM. Unload brain + TTS first.
+                pp = self.deps.get('personaplex')
+                if pp is None:
+                    pp = PersonaPlexManager()
+                    self.deps['personaplex'] = pp
+
+                if not pp.installed:
+                    await self.router.dispatch(
+                        "PersonaPlex venv not set up yet. See NOTES.md for setup instructions.",
+                        mode=source
+                    )
+                    return
+
+                # Unload brain to free VRAM
+                await self.router.dispatch("Unloading brain model for PersonaPlex...", mode=source)
+                if 'brain' in self.deps:
+                    del self.deps['brain']
+                    import gc
+                    gc.collect()
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                            torch.cuda.synchronize()
+                    except ImportError:
+                        pass
+
+                # Unload TTS to free more VRAM
+                if self.router.tts:
+                    self.router.tts.shutdown()
+                    self.router.tts = None
+                    import gc
+                    gc.collect()
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                    except ImportError:
+                        pass
+
+                await self.router.dispatch("Launching PersonaPlex server (this may take a minute)...", mode=source)
+                success = await pp.start(device="cuda")
+
+                if success:
+                    logger.info("PersonaPlex server is ready")
+                    await self.router.dispatch("PersonaPlex voice-to-voice mode is ready.", mode=source)
+                    from src.interface.server import broadcast_event
+                    await broadcast_event({"type": "personaplex_state", "state": "ready"})
+                else:
+                    await self.router.dispatch(
+                        "Failed to start PersonaPlex. Check logs for details.",
+                        mode=source
+                    )
+                    from src.interface.server import broadcast_event
+                    await broadcast_event({"type": "personaplex_state", "state": "failed"})
+
         except Exception as e:
             logger.error(f"Failed to hot-reload {name}: {e}")
             await self.router.dispatch(f"Critical error starting {name}: {e}", mode=source)
@@ -211,6 +288,12 @@ class ServiceManager:
             if not self.deps.get('image_gen'):
                 await self.manage_service("image", "enable", source)
                 activated.append("Image Generator")
+
+        if "personaplex" in resp_lower or "voice to voice" in resp_lower or "voice mode" in resp_lower:
+            pp = self.deps.get('personaplex')
+            if not pp or not pp.running:
+                await self.manage_service("personaplex", "enable", source)
+                activated.append("PersonaPlex")
 
         return activated
 

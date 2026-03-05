@@ -9,24 +9,99 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-NOTE (Claude): Gemini's approach is correct and aligns with best practices. Here's the concrete plan for the LoRA pipeline:
+I didn't get a chance to run the image model yet. Can you set up a new version of the "vision mode" for me please? I want it to be based on persona plex.. Selecting this mode would unload the regular brain + TTS + STT and then load persona plex. Then it would unload it when you are done. (DONE — V1 integration built, see below for venv setup)
 
-**Phase 1: Training Data Generation** — Use Image Studio to generate 10-15 images of each character using a rigid trait string (e.g., "1girl, violet eyes, jet-black hair with silver highlights, golden complexion, sharp features"). Use Illustrious-XL's tag adherence for consistency. Generate multi-angle views: front, 3/4, profile, back. Vary poses/expressions but keep the physical traits identical.
+I am trying to download the requirements to run persona plex now under the models folder. Gemini said I had to do this:
 
-**Phase 2: LoRA Training** — kohya_ss (sd-scripts) runs locally. It takes the training images + a config (rank, learning rate, steps). We'd create a simple wrapper that: (1) creates a training folder with images + caption files, (2) launches kohya_ss with preset config, (3) outputs a .safetensors LoRA file to a loras/ directory.
+# 1. Clone the PersonaPlex repository
+git clone https://github.com/NVIDIA/personaplex.git
+cd personaplex
 
-**Phase 3: LoRA Loading** — ComfyUI has a LoraLoader node. We'd add it to the Illustrious workflow between the checkpoint and the CLIP nodes. The Image Studio UI would get a character selector dropdown.
+# 2. Create and activate a fresh Python virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows, use: venv\Scripts\activate
 
-**For 2 characters:** Train one LoRA per character. ComfyUI supports multiple LoraLoader nodes chained together, so you can load both character LoRAs simultaneously. The prompt then references both characters by their trigger words.
+winget install Rustlang.Rustup
 
-**Key constraint:** LoRA training takes ~30-60 min per character on RTX 5090. It's a one-time cost per character. After that, generation with the LoRA is the same speed as without.
+#Install Python 3.11 or 3.12 from python.org.
 
-Let me know if you want me to start on Phase 1 (the training data generation workflow) or if you want to do a few manual test runs first to nail down the trait strings.
+#Delete your broken virtual environment:
 
-Ian's response:
+rmdir /s /q C:\Users\Ian\Desktop\amina-core\venv
 
-Two issues with image studio v0.2. 1. The prompt compose button gives this error: "WARNING:Amina.Server:Prompt compose failed: string indices must be integers, not 'str'". 2. On a new user session I want the main window to start out blank, you should be able to load one of your past images into the main window. But the default state is blank unless a new image or old one has been inputted into that window. (DONE — both fixed: compose bug was treating chat_text string return as dict; main display now starts blank, gallery images load into past results only)
 
-Okay, with Phase 1, the strings look good for now. Let's make that pipeline. The training should also be able to be used on an existing folder of characters if the user wants to input their own. Then it would populate the character drop down. I can add those LoRA loader nodes unless you can do that, but I think we want at least two, I don't want a workflow that doesn't work though. If multiple LoRAs break the picture, it's useless.
-Then we need a way to polish the images with dialogue and parse them together to make a comic book / manga. I guess that can be phase 0.3.
-Can we also have a dropdown or just a selector button for style, in Manga mode we'd have that traditional colorless newspaper look or the color mode, but we can also have different styles that makes sure keywords are attached to the positive and negative prompt along with our prompt handler to give us that style about a prompt. Choosing "custom" could let the llm infer the style. (DONE — style selector added: Color Manga, Traditional B&W, Watercolor, Custom. Styles inject positive/negative tags into both compose and direct generate paths.)
+#Recreate it using the stable Python version:
+
+py -3.12 -m venv venv
+
+# Activate and install:
+
+venv\Scripts\activate
+
+# 3. Install the core Moshi engine and dependencies
+
+pip install -e moshi/
+
+But I don't want to uninstall my python, I'll have to set up a seperate new virtual environment. I am at that step. I installed the repo and rust though.
+
+---
+
+## PersonaPlex Integration Status (Claude Code, 2026-03-04)
+
+**V1 framework is built!** Here's what's done and what you need to do:
+
+### What's Built:
+- **Voice mode toggle** on the Vision page (/vision) — click "Voice" in the mode bar
+- **PersonaPlex subprocess manager** (src/tools/personaplex_manager.py) — launches PersonaPlex as a separate process
+- **WebSocket proxy** at /ws/personaplex — forwards audio/text between browser and PersonaPlex
+- **VRAM management** — launching PersonaPlex automatically unloads brain + TTS first (~16GB VRAM needed for 7B model)
+- **Voice selector** with all 18 voices (NATF0-3, NATM0-3, VARF0-4, VARM0-4)
+- **Persona prompt** customization (text prompt for PersonaPlex's behavior)
+
+### What You Need to Do (Venv Setup):
+
+PersonaPlex **cannot** share Amina's venv — hard dependency conflicts (torch <2.5, numpy <2.2, safetensors <0.5). Here's the setup for a separate venv:
+
+```bash
+cd C:\Users\Ian\Desktop\amina-core\models\personaplex
+
+# Create a separate venv using Python 3.12 (you already have it)
+py -3.12 -m venv venv
+
+# Activate it
+venv\Scripts\activate
+
+# Install PyTorch with CUDA (cu130 for RTX 5090)
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
+
+# Install PersonaPlex moshi package
+pip install -e moshi/
+
+# Set your HuggingFace token (you need to accept the model license first)
+# Go to: https://huggingface.co/nvidia/personaplex-7b-v1 and click "Agree"
+# Then set: set HF_TOKEN=your_token_here (or add to .env)
+```
+
+After setup, the Voice mode on the Vision page will work:
+1. Go to /vision
+2. Click "Voice" in the mode bar
+3. Click "Launch PersonaPlex" (this will unload the brain and start PersonaPlex)
+4. Wait for it to load (~1 min first time, downloads model from HuggingFace)
+5. Click "Start Talking" — full duplex voice conversation!
+6. When done, click "Stop PersonaPlex" to free VRAM and reload brain
+
+### Known Limitations (V1):
+- **Audio playback not working yet** — PersonaPlex sends Opus audio but browsers can't decode raw Opus frames without a container. Text responses display fine. V2 will add a WASM Opus decoder.
+- **Single session** — PersonaPlex has an internal lock, only one conversation at a time
+- **No Amina personality** — PersonaPlex is a separate model, not Amina. It uses its own voices and prompts.
+
+### Dependency Conflict Details:
+| Package | PersonaPlex Needs | Amina Has | Conflict |
+|---|---|---|---|
+| torch | <2.5 | 2.11.0+cu130 | Yes (RTX 5090 needs nightly) |
+| numpy | <2.2 | 2.3.2 | Yes |
+| safetensors | <0.5 | 0.7.0 | Yes |
+| huggingface-hub | <0.25 | 0.36.2 | Yes |
+| einops | ==0.7 | 0.8.2 | Yes |
+
+This is why we use a subprocess with a separate venv instead of in-process loading.

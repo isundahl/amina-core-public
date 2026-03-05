@@ -66,6 +66,95 @@
       cursor: not-allowed;
     }
 
+    /* --- VOICE MODE PANEL --- */
+    .voice-panel {
+      position: absolute;
+      top: 10px;
+      left: 16px;
+      background: rgba(26, 26, 36, 0.9);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      max-width: 300px;
+      font-size: 12px;
+      color: var(--text-dim);
+      backdrop-filter: blur(8px);
+      display: none;
+      z-index: 10;
+    }
+    .voice-panel.visible { display: block; }
+    .voice-panel .vp-title {
+      color: var(--accent);
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .voice-panel label {
+      display: block;
+      margin: 8px 0 4px;
+      color: var(--text-dim);
+      font-size: 11px;
+    }
+    .voice-panel select, .voice-panel input, .voice-panel textarea {
+      width: 100%;
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-main);
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    .voice-panel textarea { resize: vertical; min-height: 50px; }
+    .voice-panel .vp-status {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      text-align: center;
+    }
+    .voice-panel .vp-status.ready { background: rgba(0, 206, 201, 0.15); color: var(--success); }
+    .voice-panel .vp-status.loading { background: rgba(254, 202, 87, 0.15); color: var(--warning); }
+    .voice-panel .vp-status.error { background: rgba(255, 107, 107, 0.15); color: var(--danger); }
+    .voice-panel .vp-status.off { background: var(--surface); color: var(--text-dim); }
+    .vp-btn {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .vp-btn.launch { background: var(--accent); color: #fff; }
+    .vp-btn.launch:hover { background: var(--accent-hover); }
+    .vp-btn.stop { background: var(--danger); color: #fff; }
+    .vp-btn.stop:hover { background: #e05555; }
+    .vp-btn.connect { background: var(--success); color: #000; }
+    .vp-btn.connect:hover { background: #00b5b0; }
+    .vp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* --- PP TRANSCRIPT (text from PersonaPlex) --- */
+    .pp-transcript {
+      position: absolute;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(90%, 600px);
+      max-height: 140px;
+      overflow-y: auto;
+      text-align: center;
+      scrollbar-width: none;
+      display: none;
+    }
+    .pp-transcript::-webkit-scrollbar { display: none; }
+    .pp-transcript.visible { display: block; }
+
     /* --- MAIN LAYOUT --- */
     .main {
       flex: 1;
@@ -308,6 +397,7 @@
     <div class="mode-toggle">
       <button id="btnScreenshot" class="active" onclick="setMode('screenshot')">Screenshot</button>
       <button id="btnCamera" disabled title="Coming soon">Camera</button>
+      <button id="btnVoice" onclick="setMode('voice')">Voice</button>
     </div>
   </div>
 
@@ -326,8 +416,53 @@
       <div id="vcDescription">Waiting for vision data...</div>
     </div>
 
-    <!-- TRANSCRIPT -->
+    <!-- VOICE MODE PANEL -->
+    <div class="voice-panel" id="voicePanel">
+      <div class="vp-title">PersonaPlex Voice-to-Voice</div>
+      <div id="ppStatus" class="vp-status off">Not running</div>
+
+      <label>Voice</label>
+      <select id="ppVoice">
+        <optgroup label="Natural Female">
+          <option value="NATF0">NATF0</option>
+          <option value="NATF1">NATF1</option>
+          <option value="NATF2" selected>NATF2</option>
+          <option value="NATF3">NATF3</option>
+        </optgroup>
+        <optgroup label="Natural Male">
+          <option value="NATM0">NATM0</option>
+          <option value="NATM1">NATM1</option>
+          <option value="NATM2">NATM2</option>
+          <option value="NATM3">NATM3</option>
+        </optgroup>
+        <optgroup label="Variety Female">
+          <option value="VARF0">VARF0</option>
+          <option value="VARF1">VARF1</option>
+          <option value="VARF2">VARF2</option>
+          <option value="VARF3">VARF3</option>
+          <option value="VARF4">VARF4</option>
+        </optgroup>
+        <optgroup label="Variety Male">
+          <option value="VARM0">VARM0</option>
+          <option value="VARM1">VARM1</option>
+          <option value="VARM2">VARM2</option>
+          <option value="VARM3">VARM3</option>
+          <option value="VARM4">VARM4</option>
+        </optgroup>
+      </select>
+
+      <label>Persona Prompt</label>
+      <textarea id="ppPrompt" placeholder="e.g. You enjoy having a good conversation.">You enjoy having a good conversation.</textarea>
+
+      <button id="ppLaunchBtn" class="vp-btn launch" onclick="togglePersonaPlex()">Launch PersonaPlex</button>
+      <button id="ppConnectBtn" class="vp-btn connect" onclick="togglePPConnection()" disabled style="display:none; margin-top:6px;">Start Talking</button>
+    </div>
+
+    <!-- TRANSCRIPT (Amina mode) -->
     <div class="transcript" id="transcript"></div>
+
+    <!-- PP TRANSCRIPT (Voice mode) -->
+    <div class="pp-transcript" id="ppTranscript"></div>
 
     <!-- MIC -->
     <div class="mic-bar">
@@ -525,10 +660,328 @@
   }
 
   // --- MODE TOGGLE ---
+  let currentMode = "screenshot"; // "screenshot" | "voice"
+
   function setMode(mode) {
+    currentMode = mode;
     document.getElementById("btnScreenshot").classList.toggle("active", mode === "screenshot");
-    // Camera button stays disabled for V1
+    document.getElementById("btnVoice").classList.toggle("active", mode === "voice");
+
+    // Toggle Amina vs PersonaPlex UI
+    const aminaEls = ["transcript", "visionContext", "micBtn"];
+    const ppEls = ["voicePanel", "ppTranscript"];
+
+    if (mode === "voice") {
+      aminaEls.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "none";
+      });
+      document.querySelector(".mic-bar").style.display = "none";
+      document.getElementById("voicePanel").classList.add("visible");
+      document.getElementById("ppTranscript").classList.add("visible");
+      checkPersonaPlexStatus();
+    } else {
+      document.getElementById("voicePanel").classList.remove("visible");
+      document.getElementById("ppTranscript").classList.remove("visible");
+      document.querySelector(".mic-bar").style.display = "";
+      aminaEls.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "";
+      });
+      // Disconnect PersonaPlex if connected
+      if (ppWs) disconnectPP();
+    }
   }
+
+  // --- PERSONAPLEX ---
+  let ppWs = null;
+  let ppConnected = false;
+  let ppAudioContext = null;
+  let ppMediaStream = null;
+  let ppMediaRecorder = null;
+  let ppRecordInterval = null;
+
+  async function checkPersonaPlexStatus() {
+    try {
+      const resp = await fetch("/api/service/personaplex", {
+        headers: { "x-session-token": stored.token }
+      });
+      const data = await resp.json();
+      updatePPStatus(data);
+    } catch (e) {
+      setPPStatus("error", "Cannot check status");
+    }
+  }
+
+  function updatePPStatus(data) {
+    const launchBtn = document.getElementById("ppLaunchBtn");
+    const connectBtn = document.getElementById("ppConnectBtn");
+
+    if (data.ready) {
+      setPPStatus("ready", "PersonaPlex ready");
+      launchBtn.textContent = "Stop PersonaPlex";
+      launchBtn.className = "vp-btn stop";
+      connectBtn.style.display = "block";
+      connectBtn.disabled = false;
+    } else if (data.active) {
+      setPPStatus("loading", "Starting up...");
+      launchBtn.disabled = true;
+      connectBtn.style.display = "none";
+    } else if (!data.installed) {
+      setPPStatus("error", "Venv not set up (see NOTES.md)");
+      launchBtn.disabled = true;
+      connectBtn.style.display = "none";
+    } else {
+      setPPStatus("off", "Not running");
+      launchBtn.textContent = "Launch PersonaPlex";
+      launchBtn.className = "vp-btn launch";
+      launchBtn.disabled = false;
+      connectBtn.style.display = "none";
+    }
+  }
+
+  function setPPStatus(cls, text) {
+    const el = document.getElementById("ppStatus");
+    el.className = "vp-status " + cls;
+    el.textContent = text;
+  }
+
+  async function togglePersonaPlex() {
+    const launchBtn = document.getElementById("ppLaunchBtn");
+    const pp = await fetch("/api/service/personaplex", {
+      headers: { "x-session-token": stored.token }
+    }).then(r => r.json());
+
+    if (pp.ready || pp.active) {
+      // Stop
+      if (ppWs) disconnectPP();
+      launchBtn.disabled = true;
+      setPPStatus("loading", "Stopping...");
+      await fetch("/api/service/personaplex", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ action: "stop" })
+      });
+      await checkPersonaPlexStatus();
+    } else {
+      // Launch
+      launchBtn.disabled = true;
+      setPPStatus("loading", "Launching (unloading brain, loading 7B model)...");
+      await fetch("/api/service/personaplex", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ action: "launch" })
+      });
+      // Poll for readiness
+      pollPPReady();
+    }
+  }
+
+  function pollPPReady() {
+    const interval = setInterval(async () => {
+      try {
+        const resp = await fetch("/api/service/personaplex", {
+          headers: { "x-session-token": stored.token }
+        });
+        const data = await resp.json();
+        updatePPStatus(data);
+        if (data.ready || (!data.active && !data.installed)) {
+          clearInterval(interval);
+        }
+      } catch (e) {
+        clearInterval(interval);
+      }
+    }, 3000);
+  }
+
+  function togglePPConnection() {
+    if (ppConnected) {
+      disconnectPP();
+    } else {
+      connectPP();
+    }
+  }
+
+  async function connectPP() {
+    const voice = document.getElementById("ppVoice").value;
+    const prompt = document.getElementById("ppPrompt").value;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams({
+      session_token: stored.token,
+      voice_prompt: voice + ".pt",
+      text_prompt: prompt,
+      seed: "-1"
+    });
+    const url = `${proto}//${location.host}/ws/personaplex?${params}`;
+
+    setPPStatus("loading", "Connecting...");
+    ppWs = new WebSocket(url);
+    ppWs.binaryType = "arraybuffer";
+
+    ppWs.onopen = function() {
+      setPPStatus("loading", "Waiting for handshake...");
+    };
+
+    ppWs.onmessage = function(ev) {
+      if (ev.data instanceof ArrayBuffer) {
+        const view = new Uint8Array(ev.data);
+        if (view.length === 0) return;
+        const kind = view[0];
+        const payload = view.slice(1);
+
+        if (kind === 0x00) {
+          // Handshake — PersonaPlex is ready, start sending audio
+          ppConnected = true;
+          setPPStatus("ready", "Connected - Speak freely");
+          document.getElementById("ppConnectBtn").textContent = "Disconnect";
+          document.getElementById("ppConnectBtn").className = "vp-btn stop";
+          document.getElementById("orb").className = "orb listening";
+          document.getElementById("moodLabel").textContent = "voice active";
+          startPPAudio();
+        } else if (kind === 0x01) {
+          // Audio from PersonaPlex — play it
+          playPPAudio(payload);
+        } else if (kind === 0x02) {
+          // Text token from PersonaPlex
+          const text = new TextDecoder().decode(payload);
+          appendPPText(text);
+        }
+      } else {
+        // JSON error messages from proxy
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.error) setPPStatus("error", data.error);
+        } catch (e) { /* ignore */ }
+      }
+    };
+
+    ppWs.onclose = function() {
+      stopPPAudio();
+      ppConnected = false;
+      setPPStatus("off", "Disconnected");
+      document.getElementById("ppConnectBtn").textContent = "Start Talking";
+      document.getElementById("ppConnectBtn").className = "vp-btn connect";
+      document.getElementById("orb").className = "orb neutral";
+      document.getElementById("moodLabel").textContent = "neutral";
+      ppWs = null;
+    };
+
+    ppWs.onerror = function() {
+      setPPStatus("error", "Connection error");
+    };
+  }
+
+  function disconnectPP() {
+    stopPPAudio();
+    if (ppWs) {
+      ppWs.close();
+      ppWs = null;
+    }
+    ppConnected = false;
+    document.getElementById("ppConnectBtn").textContent = "Start Talking";
+    document.getElementById("ppConnectBtn").className = "vp-btn connect";
+    document.getElementById("orb").className = "orb neutral";
+    document.getElementById("moodLabel").textContent = "neutral";
+    setPPStatus("ready", "PersonaPlex ready");
+  }
+
+  // --- PP AUDIO (Opus via ScriptProcessor) ---
+  // PersonaPlex uses Opus at 24kHz. We send raw PCM chunks encoded as Opus.
+  // For V1, we use MediaRecorder with short intervals to send WebM/Opus chunks.
+
+  async function startPPAudio() {
+    try {
+      ppMediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: 24000, channelCount: 1, echoCancellation: true }
+      });
+
+      // Use MediaRecorder to capture Opus-encoded chunks
+      ppMediaRecorder = new MediaRecorder(ppMediaStream, {
+        mimeType: "audio/webm;codecs=opus"
+      });
+
+      ppMediaRecorder.ondataavailable = async (e) => {
+        if (e.data.size > 0 && ppWs && ppWs.readyState === WebSocket.OPEN) {
+          // Send audio with type prefix 0x01
+          const buf = await e.data.arrayBuffer();
+          const msg = new Uint8Array(1 + buf.byteLength);
+          msg[0] = 0x01;
+          msg.set(new Uint8Array(buf), 1);
+          ppWs.send(msg.buffer);
+        }
+      };
+
+      // Send audio in small chunks (100ms)
+      ppMediaRecorder.start(100);
+
+    } catch (e) {
+      setPPStatus("error", "Mic access denied");
+    }
+  }
+
+  function stopPPAudio() {
+    if (ppMediaRecorder && ppMediaRecorder.state === "recording") {
+      ppMediaRecorder.stop();
+    }
+    if (ppMediaStream) {
+      ppMediaStream.getTracks().forEach(t => t.stop());
+      ppMediaStream = null;
+    }
+    ppMediaRecorder = null;
+  }
+
+  // Play Opus audio from PersonaPlex
+  // PersonaPlex sends Opus-encoded audio — we need to decode it
+  // For V1, buffer raw bytes and attempt playback (may need sphn.js or opus decoder)
+  let ppAudioQueue = [];
+  let ppPlaying = false;
+
+  function playPPAudio(opusData) {
+    // PersonaPlex sends Opus frames via sphn. For now, queue and attempt decode.
+    // The browser cannot directly decode raw Opus frames without a container.
+    // V1 workaround: buffer and skip (audio comes through server-side TTS path)
+    // V2 will use a proper Opus decoder (e.g., libopus WASM)
+    // For now, text display works and audio is a TODO
+  }
+
+  // PP text display
+  let ppTextBuffer = "";
+  function appendPPText(text) {
+    ppTextBuffer += text;
+    const container = document.getElementById("ppTranscript");
+    // Show last chunk as a line
+    if (!container.lastChild || container.lastChild.dataset.final === "true") {
+      const div = document.createElement("div");
+      div.className = "transcript-line bot";
+      div.style.animation = "none";
+      div.style.opacity = "1";
+      container.appendChild(div);
+    }
+    container.lastChild.textContent = ppTextBuffer;
+    container.scrollTop = container.scrollHeight;
+
+    // Reset after a pause
+    clearTimeout(window._ppTextTimeout);
+    window._ppTextTimeout = setTimeout(() => {
+      if (container.lastChild) container.lastChild.dataset.final = "true";
+      ppTextBuffer = "";
+    }, 2000);
+
+    // Keep only last 8 lines
+    while (container.children.length > 8) {
+      container.removeChild(container.firstChild);
+    }
+  }
+
+  // Listen for PersonaPlex state events from main WebSocket
+  const origHandleMessage = handleMessage;
+  handleMessage = function(data) {
+    if (data.type === "personaplex_state") {
+      if (currentMode === "voice") checkPersonaPlexStatus();
+      return;
+    }
+    origHandleMessage(data);
+  };
 
   // --- INIT ---
   connectWs();

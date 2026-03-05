@@ -280,6 +280,149 @@ async def api_composer_toggle(request: Request):
         return {"status": "stopping"}
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
 
+# --- PERSONAPLEX (Voice-to-Voice) API ---
+@app.get("/api/service/personaplex")
+def api_personaplex_status():
+    """Check PersonaPlex service status."""
+    if not _deps:
+        return {"active": False, "installed": False}
+    pp = _deps.get('personaplex')
+    if pp is None:
+        from src.tools.personaplex_manager import PersonaPlexManager
+        return {"active": False, "installed": PersonaPlexManager().installed, "ready": False}
+    return {
+        "active": pp.running,
+        "ready": pp.ready,
+        "installed": pp.installed,
+        "voices": pp.get_voices(),
+    }
+
+@app.post("/api/service/personaplex")
+async def api_personaplex_toggle(request: Request):
+    """Launch or stop PersonaPlex voice-to-voice mode.
+
+    Body: {"action": "launch"} or {"action": "stop"}
+    Launching will unload brain + TTS to free VRAM for the 7B model.
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    data = await request.json()
+    action = data.get("action", "launch").lower()
+
+    sm = _deps.get('service_manager')
+    if not sm:
+        return {"error": "Service manager not available"}
+
+    if action in ("launch", "start"):
+        await sm.manage_service("personaplex", "enable", "text")
+        pp = _deps.get('personaplex')
+        if pp and pp.ready:
+            return {"status": "running", "ready": True}
+        elif pp and pp.running:
+            return {"status": "starting", "ready": False}
+        else:
+            return {"status": "failed", "ready": False}
+    elif action in ("stop", "disable"):
+        await sm.manage_service("personaplex", "stop", "text")
+        return {"status": "stopped"}
+
+    return {"error": "Invalid action. Use 'launch' or 'stop'."}
+
+@app.websocket("/ws/personaplex")
+async def ws_personaplex_proxy(ws: WebSocket):
+    """WebSocket proxy to PersonaPlex server.
+
+    Proxies binary audio frames bidirectionally between the web client
+    and the PersonaPlex aiohttp WebSocket at localhost:8998/api/chat.
+    Query params: voice_prompt, text_prompt, seed (forwarded to PersonaPlex).
+    """
+    # Auth check
+    token = ws.query_params.get("session_token")
+    ws_user = get_session_user(token)
+    if not ws_user:
+        await ws.close(code=4001, reason="Not authenticated")
+        return
+
+    # Check PersonaPlex is running
+    pp = _deps.get('personaplex') if _deps else None
+    if not pp or not pp.ready:
+        await ws.accept()
+        await ws.send_json({"error": "PersonaPlex not running. Launch it first."})
+        await ws.close()
+        return
+
+    # Build upstream URL with query params
+    voice = ws.query_params.get("voice_prompt", "NATF2.pt")
+    text_prompt = ws.query_params.get("text_prompt", "You enjoy having a good conversation.")
+    seed = ws.query_params.get("seed", "-1")
+
+    from src.tools.personaplex_manager import PERSONAPLEX_HOST, PERSONAPLEX_PORT
+    import urllib.parse
+    params = urllib.parse.urlencode({
+        "voice_prompt": voice,
+        "text_prompt": text_prompt,
+        "seed": seed,
+    })
+    upstream_url = f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"
+
+    await ws.accept()
+
+    import aiohttp as aio_http
+    try:
+        async with aio_http.ClientSession() as session:
+            async with session.ws_connect(upstream_url) as upstream_ws:
+                async def client_to_upstream():
+                    """Forward binary audio from browser to PersonaPlex."""
+                    try:
+                        while True:
+                            data = await ws.receive()
+                            if data.get("type") == "websocket.disconnect":
+                                break
+                            if "bytes" in data:
+                                await upstream_ws.send_bytes(data["bytes"])
+                    except (WebSocketDisconnect, Exception):
+                        pass
+
+                async def upstream_to_client():
+                    """Forward binary audio/text from PersonaPlex to browser."""
+                    try:
+                        async for msg in upstream_ws:
+                            if msg.type == aio_http.WSMsgType.BINARY:
+                                await ws.send_bytes(msg.data)
+                            elif msg.type == aio_http.WSMsgType.TEXT:
+                                await ws.send_text(msg.data)
+                            elif msg.type in (aio_http.WSMsgType.CLOSE,
+                                              aio_http.WSMsgType.CLOSED,
+                                              aio_http.WSMsgType.ERROR):
+                                break
+                    except Exception:
+                        pass
+
+                tasks = [
+                    asyncio.create_task(client_to_upstream()),
+                    asyncio.create_task(upstream_to_client()),
+                ]
+                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for t in pending:
+                    t.cancel()
+    except aio_http.ClientError as e:
+        logger.error(f"PersonaPlex proxy error: {e}")
+        try:
+            await ws.send_json({"error": f"Cannot connect to PersonaPlex: {e}"})
+        except Exception:
+            pass
+    except Exception as e:
+        logger.error(f"PersonaPlex proxy error: {e}")
+    finally:
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
 # --- STATE API ---
 @app.get("/api/state")
 def api_get_state():
