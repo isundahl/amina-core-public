@@ -395,11 +395,19 @@ async def api_personaplex_generate_prompts(request: Request):
 
 @app.websocket("/ws/personaplex")
 async def ws_personaplex_proxy(ws: WebSocket):
-    """WebSocket proxy to PersonaPlex server.
+    """WebSocket proxy to PersonaPlex with server-side Opus transcoding.
 
-    Proxies binary audio frames bidirectionally between the web client
-    and the PersonaPlex aiohttp WebSocket at localhost:8998/api/chat.
-    Query params: voice_prompt, text_prompt, seed (forwarded to PersonaPlex).
+    Transcodes audio bidirectionally:
+    - Browser→PP: raw PCM Int16 (24kHz mono) → Opus encode → PP
+    - PP→Browser: Opus decode → raw PCM Int16 (24kHz mono) → Browser
+
+    Protocol (browser↔proxy):
+      0x00 = handshake (proxy→browser, signals ready)
+      0x01 = PCM audio (bidirectional, Int16 LE 24kHz mono)
+      0x02 = text token (proxy→browser, UTF-8)
+      0x04 = reconnect (browser→proxy, JSON: {voice, prompt, seed})
+
+    Query params: voice_prompt, text_prompt, seed (initial connection).
     """
     # Auth check
     token = ws.query_params.get("session_token")
@@ -416,44 +424,101 @@ async def ws_personaplex_proxy(ws: WebSocket):
         await ws.close()
         return
 
-    # Build upstream URL with query params
+    await ws.accept()
+
+    # Initial connection params
     voice = ws.query_params.get("voice_prompt", "NATF2.pt")
     text_prompt = ws.query_params.get("text_prompt", "You enjoy having a good conversation.")
     seed = ws.query_params.get("seed", "-1")
 
     from src.tools.personaplex_manager import PERSONAPLEX_HOST, PERSONAPLEX_PORT
     import urllib.parse
-    params = urllib.parse.urlencode({
-        "voice_prompt": voice,
-        "text_prompt": text_prompt,
-        "seed": seed,
-    })
-    upstream_url = f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"
 
-    await ws.accept()
+    # Opus codec for transcoding
+    opus_encoder = None
+    opus_decoder = None
+    try:
+        from src.tools.opus_codec import OpusEncoder, OpusDecoder
+        opus_decoder = OpusDecoder(24000, 1)
+        opus_encoder = OpusEncoder(24000, 1)
+        logger.info("Opus transcoding enabled for PersonaPlex proxy")
+    except Exception as e:
+        logger.warning(f"Opus codec unavailable, falling back to passthrough: {e}")
 
     import aiohttp as aio_http
-    try:
+
+    async def _run_upstream_session(voice_p, text_p, seed_p):
+        """Connect to PersonaPlex and proxy with transcoding."""
+        params = urllib.parse.urlencode({
+            "voice_prompt": voice_p,
+            "text_prompt": text_p,
+            "seed": seed_p,
+        })
+        upstream_url = f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"
+
         async with aio_http.ClientSession() as session:
             async with session.ws_connect(upstream_url) as upstream_ws:
+                reconnect_event = asyncio.Event()
+                reconnect_params = {}
+
                 async def client_to_upstream():
-                    """Forward binary audio from browser to PersonaPlex."""
+                    """Forward audio from browser (PCM) to PersonaPlex (Opus)."""
                     try:
                         while True:
                             data = await ws.receive()
                             if data.get("type") == "websocket.disconnect":
                                 break
                             if "bytes" in data:
-                                await upstream_ws.send_bytes(data["bytes"])
+                                raw = data["bytes"]
+                                if len(raw) < 2:
+                                    continue
+                                kind = raw[0]
+                                payload = raw[1:]
+
+                                if kind == 0x01 and opus_encoder:
+                                    # PCM from browser → encode to Opus → send to PP
+                                    opus_pkt = opus_encoder.encode(payload)
+                                    if opus_pkt:
+                                        await upstream_ws.send_bytes(b"\x01" + opus_pkt)
+                                elif kind == 0x04:
+                                    # Reconnect request with new params
+                                    try:
+                                        import json
+                                        params_data = json.loads(payload.decode("utf-8"))
+                                        reconnect_params.update(params_data)
+                                        reconnect_event.set()
+                                    except Exception:
+                                        pass
+                                    return  # Exit to trigger reconnect
+                                else:
+                                    # Passthrough (fallback)
+                                    await upstream_ws.send_bytes(raw)
                     except (WebSocketDisconnect, Exception):
                         pass
 
                 async def upstream_to_client():
-                    """Forward binary audio/text from PersonaPlex to browser."""
+                    """Forward audio from PersonaPlex (Opus) to browser (PCM)."""
                     try:
                         async for msg in upstream_ws:
                             if msg.type == aio_http.WSMsgType.BINARY:
-                                await ws.send_bytes(msg.data)
+                                raw = msg.data
+                                if len(raw) < 1:
+                                    continue
+                                kind = raw[0]
+
+                                if kind == 0x01 and opus_decoder:
+                                    # Opus from PP → decode to PCM → send to browser
+                                    pcm = opus_decoder.decode(raw[1:])
+                                    if pcm:
+                                        await ws.send_bytes(b"\x01" + pcm)
+                                elif kind == 0x00:
+                                    # Handshake — forward as-is
+                                    await ws.send_bytes(raw)
+                                elif kind == 0x02:
+                                    # Text token — forward as-is
+                                    await ws.send_bytes(raw)
+                                else:
+                                    await ws.send_bytes(raw)
                             elif msg.type == aio_http.WSMsgType.TEXT:
                                 await ws.send_text(msg.data)
                             elif msg.type in (aio_http.WSMsgType.CLOSE,
@@ -470,6 +535,32 @@ async def ws_personaplex_proxy(ws: WebSocket):
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for t in pending:
                     t.cancel()
+
+                return reconnect_event.is_set(), reconnect_params
+
+    try:
+        # Main loop: supports reconnect for prompt switching
+        current_voice = voice
+        current_prompt = text_prompt
+        current_seed = seed
+
+        while True:
+            should_reconnect, new_params = await _run_upstream_session(
+                current_voice, current_prompt, current_seed
+            )
+            if not should_reconnect:
+                break
+            # Apply new params and reconnect
+            current_voice = new_params.get("voice", current_voice)
+            current_prompt = new_params.get("prompt", current_prompt)
+            current_seed = new_params.get("seed", current_seed)
+            logger.info(f"PersonaPlex reconnecting with new prompt (voice={current_voice})")
+            # Notify browser that reconnect is in progress
+            try:
+                await ws.send_json({"type": "reconnecting"})
+            except Exception:
+                break
+
     except aio_http.ClientError as e:
         logger.error(f"PersonaPlex proxy error: {e}")
         try:
@@ -479,6 +570,11 @@ async def ws_personaplex_proxy(ws: WebSocket):
     except Exception as e:
         logger.error(f"PersonaPlex proxy error: {e}")
     finally:
+        # Cleanup codecs
+        if opus_decoder:
+            opus_decoder.destroy()
+        if opus_encoder:
+            opus_encoder.destroy()
         try:
             await ws.close()
         except Exception:

@@ -246,3 +246,148 @@ class TestPersonaPlexV2Fixes:
         from src.tools.personaplex_manager import ALL_VOICES, VOICE_DESCRIPTIONS
         for voice in ALL_VOICES:
             assert voice in VOICE_DESCRIPTIONS, f"Missing description for {voice}"
+
+
+class TestOpusCodec:
+    """Test the Opus codec wrapper used for PersonaPlex audio transcoding."""
+
+    def test_import(self):
+        from src.tools.opus_codec import OpusDecoder, OpusEncoder
+        assert OpusDecoder is not None
+        assert OpusEncoder is not None
+
+    def test_find_opus_dll(self):
+        from src.tools.opus_codec import _find_opus_dll
+        path = _find_opus_dll()
+        assert path, "libopus DLL not found"
+        assert "opus" in path.lower()
+
+    def test_encoder_create(self):
+        from src.tools.opus_codec import OpusEncoder
+        enc = OpusEncoder(24000, 1)
+        assert enc.sample_rate == 24000
+        assert enc.channels == 1
+        assert enc.frame_size == 960  # 24000 / 25 = 960
+        enc.destroy()
+
+    def test_decoder_create(self):
+        from src.tools.opus_codec import OpusDecoder
+        dec = OpusDecoder(24000, 1)
+        assert dec.sample_rate == 24000
+        assert dec.channels == 1
+        dec.destroy()
+
+    def test_encode_silence(self):
+        from src.tools.opus_codec import OpusEncoder
+        enc = OpusEncoder(24000, 1)
+        pcm = b'\x00\x00' * 960  # 960 samples of silence
+        opus_pkt = enc.encode(pcm)
+        assert len(opus_pkt) > 0
+        assert len(opus_pkt) < len(pcm)  # Opus should compress
+        enc.destroy()
+
+    def test_decode_roundtrip(self):
+        from src.tools.opus_codec import OpusEncoder, OpusDecoder
+        enc = OpusEncoder(24000, 1)
+        dec = OpusDecoder(24000, 1)
+        pcm = b'\x00\x00' * 960
+        opus_pkt = enc.encode(pcm)
+        decoded = dec.decode(opus_pkt)
+        assert len(decoded) == len(pcm)  # Same number of bytes
+        enc.destroy()
+        dec.destroy()
+
+    def test_encode_nonsilence(self):
+        """Encoding non-silence audio produces different packet sizes."""
+        import struct
+        import math
+        from src.tools.opus_codec import OpusEncoder
+        enc = OpusEncoder(24000, 1)
+
+        # Generate a 440Hz sine wave
+        samples = []
+        for i in range(960):
+            val = int(16000 * math.sin(2 * math.pi * 440 * i / 24000))
+            samples.append(struct.pack('<h', val))
+        pcm = b''.join(samples)
+
+        opus_pkt = enc.encode(pcm)
+        assert len(opus_pkt) > 0
+
+        # Silence packet for comparison
+        silence_pkt = enc.encode(b'\x00\x00' * 960)
+        # Sine wave should produce a different (usually larger) packet
+        assert opus_pkt != silence_pkt
+        enc.destroy()
+
+
+class TestPersonaPlexV3Features:
+    """Test V3 PersonaPlex features: transcoding, prompt switch, PTT, orb."""
+
+    @pytest.fixture
+    def vision_html(self):
+        html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "vision.html"
+        return html_path.read_text(encoding="utf-8")
+
+    def test_pcm_playback_function(self, vision_html):
+        """Vision page should have playPPPcm function for PCM audio playback."""
+        assert "playPPPcm" in vision_html
+        assert "Int16Array" in vision_html
+
+    def test_pcm_mic_capture(self, vision_html):
+        """Vision page should use ScriptProcessorNode for PCM capture."""
+        assert "createScriptProcessor" in vision_html
+        assert "onaudioprocess" in vision_html
+
+    def test_mic_mode_toggle(self, vision_html):
+        """Vision page should have PTT/Always-on mic mode toggle."""
+        assert 'id="btnPTT"' in vision_html
+        assert 'id="btnAlwaysOn"' in vision_html
+        assert "setPPMicMode" in vision_html
+
+    def test_ptt_mic_bar(self, vision_html):
+        """Vision page should have a separate PTT mic bar for voice mode."""
+        assert 'id="ppMicBar"' in vision_html
+        assert 'id="ppMicBtn"' in vision_html
+
+    def test_prompt_switch_button(self, vision_html):
+        """Vision page should have a prompt switch button."""
+        assert 'id="ppSwitchPromptBtn"' in vision_html
+        assert "switchPPPrompt" in vision_html
+
+    def test_prompt_switch_protocol(self, vision_html):
+        """Prompt switch should send 0x04 reconnect command."""
+        assert "0x04" in vision_html
+
+    def test_voice_active_orb_class(self, vision_html):
+        """Vision page CSS should have voice-active and voice-speaking orb classes."""
+        assert "voice-active" in vision_html
+        assert "voice-speaking" in vision_html
+        assert "voice-breathe" in vision_html
+
+    def test_orb_audio_reactive(self, vision_html):
+        """Orb should react to audio levels via analyser node."""
+        assert "createAnalyser" in vision_html
+        assert "getByteFrequencyData" in vision_html
+        assert "startOrbAnimation" in vision_html
+
+    def test_proxy_uses_opus_codec(self):
+        """WebSocket proxy should import and use opus_codec for transcoding."""
+        import inspect
+        from src.interface.server import ws_personaplex_proxy
+        source = inspect.getsource(ws_personaplex_proxy)
+        assert "OpusDecoder" in source
+        assert "OpusEncoder" in source
+        assert "opus_decoder" in source
+
+    def test_proxy_supports_reconnect(self):
+        """WebSocket proxy should support reconnect protocol (0x04)."""
+        import inspect
+        from src.interface.server import ws_personaplex_proxy
+        source = inspect.getsource(ws_personaplex_proxy)
+        assert "reconnect" in source.lower()
+        assert "_run_upstream_session" in source
+
+    def test_sample_rate_constant(self, vision_html):
+        """Vision page should use 24kHz sample rate for PersonaPlex."""
+        assert "PP_SAMPLE_RATE = 24000" in vision_html
