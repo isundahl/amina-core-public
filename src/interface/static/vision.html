@@ -71,18 +71,40 @@
       position: absolute;
       top: 10px;
       left: 16px;
-      background: rgba(26, 26, 36, 0.9);
+      background: rgba(26, 26, 36, 0.95);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 16px;
       max-width: 360px;
+      max-height: calc(100vh - 80px);
+      overflow-y: auto;
       font-size: 12px;
       color: var(--text-dim);
       backdrop-filter: blur(8px);
       display: none;
       z-index: 10;
+      scrollbar-width: thin;
+      scrollbar-color: var(--accent) transparent;
     }
+    .voice-panel::-webkit-scrollbar { width: 4px; }
+    .voice-panel::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 2px; }
     .voice-panel.visible { display: block; }
+    .voice-panel .vp-collapse {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 16px;
+      cursor: pointer;
+      padding: 2px 6px;
+      line-height: 1;
+    }
+    .voice-panel .vp-collapse:hover { color: var(--text-main); }
+    .voice-panel.collapsed { max-height: none; overflow: visible; }
+    .voice-panel.collapsed .vp-body { display: none; }
+    .voice-panel.collapsed .vp-collapse::after { content: ""; }
     .voice-panel .vp-title {
       color: var(--accent);
       font-weight: 600;
@@ -434,6 +456,17 @@
       .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
       .transcript { width: 95%; bottom: 90px; }
       .mic-btn { width: 48px; height: 48px; font-size: 18px; }
+      .voice-panel {
+        left: 8px;
+        right: 8px;
+        top: 8px;
+        max-width: none;
+        max-height: calc(100vh - 100px);
+        padding: 12px;
+      }
+      .voice-panel select, .voice-panel input, .voice-panel textarea {
+        font-size: 16px; /* Prevents iOS zoom on focus */
+      }
     }
   </style>
 </head>
@@ -468,8 +501,10 @@
 
     <!-- VOICE MODE PANEL -->
     <div class="voice-panel" id="voicePanel">
+      <button class="vp-collapse" onclick="toggleVoicePanel()" title="Collapse/Expand">&#9650;</button>
       <div class="vp-title">PersonaPlex Voice-to-Voice</div>
       <div id="ppStatus" class="vp-status off">Not running</div>
+      <div class="vp-body">
 
       <label>Voice</label>
       <select id="ppVoice">
@@ -520,6 +555,7 @@
       <button id="ppLaunchBtn" class="vp-btn launch" onclick="togglePersonaPlex()">Launch PersonaPlex</button>
       <button id="ppConnectBtn" class="vp-btn connect" onclick="togglePPConnection()" disabled style="display:none; margin-top:6px;">Start Talking</button>
       <button id="ppSwitchPromptBtn" class="vp-btn launch" style="display:none; margin-top:6px; font-size:11px;" onclick="switchPPPrompt()">Switch Prompt</button>
+      </div><!-- .vp-body -->
     </div>
 
     <!-- TRANSCRIPT (Amina mode) -->
@@ -770,6 +806,14 @@
       // Disconnect PersonaPlex if connected
       if (ppWs) disconnectPP();
     }
+  }
+
+  // --- VOICE PANEL COLLAPSE ---
+  function toggleVoicePanel() {
+    const panel = document.getElementById("voicePanel");
+    const btn = panel.querySelector(".vp-collapse");
+    panel.classList.toggle("collapsed");
+    btn.innerHTML = panel.classList.contains("collapsed") ? "&#9660;" : "&#9650;";
   }
 
   // --- PERSONAPLEX PROMPT WORKSHOP ---

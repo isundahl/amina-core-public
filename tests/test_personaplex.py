@@ -391,3 +391,66 @@ class TestPersonaPlexV3Features:
     def test_sample_rate_constant(self, vision_html):
         """Vision page should use 24kHz sample rate for PersonaPlex."""
         assert "PP_SAMPLE_RATE = 24000" in vision_html
+
+
+class TestPersonaPlexV4Fixes:
+    """Test V4 fixes: port cleanup, mobile UI."""
+
+    def test_port_check_method_exists(self):
+        """PersonaPlexManager should have port-checking methods."""
+        from src.tools.personaplex_manager import PersonaPlexManager
+        pp = PersonaPlexManager()
+        assert hasattr(pp, '_is_port_in_use')
+        assert hasattr(pp, '_wait_for_port_free')
+
+    def test_is_port_in_use_returns_bool(self):
+        """_is_port_in_use should return a boolean."""
+        from src.tools.personaplex_manager import PersonaPlexManager
+        result = PersonaPlexManager._is_port_in_use(port=1)  # Port 1 is almost never in use
+        assert isinstance(result, bool)
+
+    def test_stop_calls_wait_for_port_free(self):
+        """stop() should wait for port to be freed after killing process."""
+        import inspect
+        from src.tools.personaplex_manager import PersonaPlexManager
+        source = inspect.getsource(PersonaPlexManager.stop)
+        assert "_wait_for_port_free" in source
+
+    def test_start_checks_port_before_launch(self):
+        """start() should check port availability before launching subprocess."""
+        import inspect
+        from src.tools.personaplex_manager import PersonaPlexManager
+        source = inspect.getsource(PersonaPlexManager.start)
+        assert "_is_port_in_use" in source
+
+    def test_start_verifies_process_after_health(self):
+        """start() should verify process is still alive after health check passes."""
+        import inspect
+        from src.tools.personaplex_manager import PersonaPlexManager
+        source = inspect.getsource(PersonaPlexManager.start)
+        assert "returncode" in source
+
+    def test_socket_import(self):
+        """personaplex_manager should import socket for port checking."""
+        import src.tools.personaplex_manager as pm
+        assert hasattr(pm, 'socket')
+
+    @pytest.fixture
+    def vision_html(self):
+        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+
+    def test_voice_panel_scrollable(self, vision_html):
+        """Voice panel should be scrollable on mobile."""
+        assert "overflow-y: auto" in vision_html
+        assert "max-height: calc(100vh" in vision_html
+
+    def test_voice_panel_collapse_button(self, vision_html):
+        """Voice panel should have a collapse/expand button."""
+        assert "vp-collapse" in vision_html
+        assert "toggleVoicePanel" in vision_html
+
+    def test_voice_panel_mobile_responsive(self, vision_html):
+        """Voice panel should be full-width on mobile."""
+        assert "max-width: none" in vision_html
+        # iOS zoom prevention
+        assert "font-size: 16px" in vision_html

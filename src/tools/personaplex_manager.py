@@ -16,6 +16,7 @@ PersonaPlex requires a SEPARATE Python venv due to dependency conflicts
 import asyncio
 import logging
 import os
+import socket
 import time
 from pathlib import Path
 
@@ -127,6 +128,14 @@ class PersonaPlexManager:
         self._ready = False
 
         try:
+            # Check if port is already in use (orphaned process or slow shutdown)
+            if self._is_port_in_use():
+                logger.warning(f"Port {PERSONAPLEX_PORT} already in use, waiting for release...")
+                await self._wait_for_port_free(timeout=15)
+                if self._is_port_in_use():
+                    logger.error(f"Port {PERSONAPLEX_PORT} still in use. Cannot start PersonaPlex.")
+                    return False
+
             # Build command
             cmd = [
                 str(PERSONAPLEX_PYTHON),
@@ -159,6 +168,13 @@ class PersonaPlexManager:
 
             # Wait for health
             healthy = await self._wait_for_health(timeout=120)
+            if healthy:
+                # Verify process is still alive (not a stale listener)
+                await asyncio.sleep(1)
+                if self._process and self._process.returncode is not None:
+                    logger.error(f"PersonaPlex process exited with code {self._process.returncode} after health check")
+                    healthy = False
+
             if healthy:
                 self._ready = True
                 logger.info(f"PersonaPlex server ready on port {PERSONAPLEX_PORT}")
@@ -195,6 +211,24 @@ class PersonaPlexManager:
         finally:
             self._process = None
             logger.info("PersonaPlex server stopped.")
+
+        # Wait for port to be released (Windows TIME_WAIT)
+        await self._wait_for_port_free(timeout=15)
+
+    @staticmethod
+    def _is_port_in_use(port: int = PERSONAPLEX_PORT) -> bool:
+        """Check if a port is currently in use."""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            return s.connect_ex(("localhost", port)) == 0
+
+    async def _wait_for_port_free(self, timeout: int = 15):
+        """Wait until the PersonaPlex port is no longer in use."""
+        start = time.time()
+        while time.time() - start < timeout:
+            if not self._is_port_in_use():
+                return
+            await asyncio.sleep(0.5)
+        logger.warning(f"Port {PERSONAPLEX_PORT} still in use after {timeout}s wait")
 
     async def _wait_for_health(self, timeout: int = 120) -> bool:
         """Poll PersonaPlex server until it accepts connections."""
