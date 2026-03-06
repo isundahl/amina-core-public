@@ -19,7 +19,16 @@ class TestPersonaPlexManager:
         assert "natural_female" in VOICES
         assert "natural_male" in VOICES
         assert len(ALL_VOICES) == 18
-        assert DEFAULT_VOICE == "NATF2"
+        assert DEFAULT_VOICE == "NATF1"
+
+    def test_voice_names_match_descriptions(self):
+        from src.tools.personaplex_manager import VOICE_NAMES, VOICE_DESCRIPTIONS, ALL_VOICES
+        # Every voice has a name
+        for v in ALL_VOICES:
+            assert v in VOICE_NAMES, f"Missing name for {v}"
+        # Every description starts with the voice name
+        for v, desc in VOICE_DESCRIPTIONS.items():
+            assert desc.startswith(VOICE_NAMES[v]), f"Description for {v} should start with name {VOICE_NAMES[v]}"
 
     def test_default_text_prompt(self):
         from src.tools.personaplex_manager import DEFAULT_TEXT_PROMPT
@@ -204,11 +213,11 @@ class TestVisionPageVoiceMode:
         assert "/ws/personaplex" in vision_html
 
     def test_voice_descriptions_in_selector(self, vision_html):
-        """Voice selector should have descriptive labels, not just codes."""
-        assert "Natural Female 1" in vision_html
-        assert "calm, conversational" in vision_html
-        assert "Natural Male 1" in vision_html
-        assert "Variety Female 1" in vision_html
+        """Voice selector should have named labels with descriptions."""
+        assert "Amina" in vision_html
+        assert "warm, friendly, casual" in vision_html
+        assert "Kai" in vision_html
+        assert "Mimi" in vision_html
 
     def test_prompt_workshop_elements(self, vision_html):
         """Vision page should have prompt workshop UI elements."""
@@ -454,3 +463,40 @@ class TestPersonaPlexV4Fixes:
         assert "max-width: none" in vision_html
         # iOS zoom prevention
         assert "font-size: 16px" in vision_html
+
+
+class TestPersonaPlexV5Fixes:
+    """Test V5 fixes: voice names, mobile audio, mode toggle."""
+
+    @pytest.fixture
+    def vision_html(self):
+        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+
+    def test_voice_names_in_js(self, vision_html):
+        """Voice name map should be in JS for prompt prepend."""
+        assert "PP_VOICE_NAMES" in vision_html
+        assert '"Amina"' in vision_html
+        assert '"Lyra"' in vision_html
+
+    def test_name_prepend_on_connect(self, vision_html):
+        """connectPP should prepend voice name to text_prompt."""
+        assert "Your name is" in vision_html
+        assert "fullPrompt" in vision_html
+
+    def test_ideal_audio_constraints(self, vision_html):
+        """getUserMedia should use ideal constraints for mobile compatibility."""
+        assert "sampleRate: { ideal:" in vision_html
+        assert "echoCancellation: { ideal:" in vision_html
+
+    def test_error_differentiation(self, vision_html):
+        """Audio error handler should differentiate constraint vs permission errors."""
+        assert "NotAllowedError" in vision_html
+        assert "OverconstrainedError" in vision_html
+
+    def test_mode_toggle_flex_shrink(self, vision_html):
+        """Mode toggle should not shrink on narrow screens."""
+        assert "flex-shrink: 0" in vision_html
+
+    def test_mode_toggle_mobile_padding(self, vision_html):
+        """Mode toggle buttons should have compact padding on mobile."""
+        assert "mode-toggle button" in vision_html

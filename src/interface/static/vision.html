@@ -46,6 +46,7 @@
       border-radius: 20px;
       display: flex;
       overflow: hidden;
+      flex-shrink: 0;
     }
     .mode-toggle button {
       background: none;
@@ -452,6 +453,9 @@
     .status-dot.disconnected { background: var(--danger); }
 
     @media (max-width: 600px) {
+      .nav { padding: 10px 12px; gap: 8px; }
+      .nav .title { font-size: 12px; letter-spacing: 0.5px; }
+      .mode-toggle button { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
       .vision-context { display: none; }
       .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
       .transcript { width: 95%; bottom: 90px; }
@@ -509,30 +513,30 @@
       <label>Voice</label>
       <select id="ppVoice">
         <optgroup label="Natural Female (conversational)">
-          <option value="NATF0">Natural Female 1 — calm, conversational</option>
-          <option value="NATF1">Natural Female 2 — warm, friendly</option>
-          <option value="NATF2" selected>Natural Female 3 — clear, balanced</option>
-          <option value="NATF3">Natural Female 4 — soft, gentle</option>
+          <option value="NATF0">Lyra — calm, simple, robotic</option>
+          <option value="NATF1" selected>Amina — warm, friendly, casual</option>
+          <option value="NATF2">Elena — clear, balanced, mature</option>
+          <option value="NATF3">Elise — soft, gentle, robotic</option>
         </optgroup>
         <optgroup label="Natural Male (conversational)">
-          <option value="NATM0">Natural Male 1 — steady, conversational</option>
-          <option value="NATM1">Natural Male 2 — warm, grounded</option>
-          <option value="NATM2">Natural Male 3 — clear, neutral</option>
-          <option value="NATM3">Natural Male 4 — calm, measured</option>
+          <option value="NATM0">Kai — steady, robotic, surfer</option>
+          <option value="NATM1">Aadavan — warm, grounded, indian</option>
+          <option value="NATM2">Amiri — clear, neutral, deep pitch</option>
+          <option value="NATM3">Arthur — calm, nasaly, lower-tone</option>
         </optgroup>
         <optgroup label="Variety Female (expressive)">
-          <option value="VARF0">Variety Female 1 — expressive, animated</option>
-          <option value="VARF1">Variety Female 2 — bright, energetic</option>
-          <option value="VARF2">Variety Female 3 — dynamic, lively</option>
-          <option value="VARF3">Variety Female 4 — distinctive, bold</option>
-          <option value="VARF4">Variety Female 5 — unique, characterful</option>
+          <option value="VARF0">Mimi — robotic, animated, high-pitch</option>
+          <option value="VARF1">Devika — indian, boy-ish, fast-paced</option>
+          <option value="VARF2">Juliet — british, narrator, smooth</option>
+          <option value="VARF3">Vesper — dramatic, monotone, robotic</option>
+          <option value="VARF4">Svetlana — mature, characterful, soft</option>
         </optgroup>
         <optgroup label="Variety Male (expressive)">
-          <option value="VARM0">Variety Male 1 — expressive, versatile</option>
-          <option value="VARM1">Variety Male 2 — deep, resonant</option>
-          <option value="VARM2">Variety Male 3 — animated, engaging</option>
-          <option value="VARM3">Variety Male 4 — distinctive, robust</option>
-          <option value="VARM4">Variety Male 5 — unique, characterful</option>
+          <option value="VARM0">Dash — simple, excited, younger</option>
+          <option value="VARM1">Kenzo — deep, resonant, asian</option>
+          <option value="VARM2">Dimitri — animated, east-europe, engaging</option>
+          <option value="VARM3">Malo — smooth, robust, pacific</option>
+          <option value="VARM4">Vacek — nerdy, monotone, east-europe</option>
         </optgroup>
       </select>
 
@@ -852,6 +856,12 @@
   }
 
   // --- PERSONAPLEX ---
+  const PP_VOICE_NAMES = {
+    "NATF0": "Lyra", "NATF1": "Amina", "NATF2": "Elena", "NATF3": "Elise",
+    "NATM0": "Kai", "NATM1": "Aadavan", "NATM2": "Amiri", "NATM3": "Arthur",
+    "VARF0": "Mimi", "VARF1": "Devika", "VARF2": "Juliet", "VARF3": "Vesper", "VARF4": "Svetlana",
+    "VARM0": "Dash", "VARM1": "Kenzo", "VARM2": "Dimitri", "VARM3": "Malo", "VARM4": "Vacek"
+  };
   let ppWs = null;
   let ppConnected = false;
   let ppAudioContext = null;
@@ -968,11 +978,13 @@
   async function connectPP() {
     const voice = document.getElementById("ppVoice").value;
     const prompt = document.getElementById("ppPrompt").value;
+    const voiceName = PP_VOICE_NAMES[voice] || voice;
+    const fullPrompt = "Your name is " + voiceName + ". " + prompt;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const params = new URLSearchParams({
       session_token: stored.token,
       voice_prompt: voice + ".pt",
-      text_prompt: prompt,
+      text_prompt: fullPrompt,
       seed: "-1"
     });
     const url = `${proto}//${location.host}/ws/personaplex?${params}`;
@@ -1085,9 +1097,10 @@
       ppAnalyser.connect(ppAudioContext.destination);
       startOrbAnimation();
 
-      // Get mic stream
+      // Get mic stream — use 'ideal' constraints so mobile browsers don't reject
+      // iOS/Android may not support 24kHz mic natively; AudioContext resamples for us
       ppMediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: { sampleRate: PP_SAMPLE_RATE, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+        audio: { sampleRate: { ideal: PP_SAMPLE_RATE }, channelCount: 1, echoCancellation: { ideal: true }, noiseSuppression: { ideal: true } }
       });
 
       // Use ScriptProcessorNode to capture raw PCM (AudioWorklet requires separate file)
@@ -1122,7 +1135,10 @@
       // PTT mode: mic starts inactive, user holds button
 
     } catch (e) {
-      setPPStatus("error", "Mic access denied");
+      const msg = (e.name === "NotAllowedError") ? "Mic access denied" :
+                  (e.name === "OverconstrainedError") ? "Mic doesn't support required audio format" :
+                  "Audio setup failed: " + e.message;
+      setPPStatus("error", msg);
       console.error("PP audio error:", e);
     }
   }
@@ -1245,11 +1261,14 @@
   function switchPPPrompt() {
     if (!ppWs || ppWs.readyState !== WebSocket.OPEN) return;
 
-    const voice = document.getElementById("ppVoice").value + ".pt";
+    const voiceCode = document.getElementById("ppVoice").value;
+    const voice = voiceCode + ".pt";
     const prompt = document.getElementById("ppPrompt").value;
+    const voiceName = PP_VOICE_NAMES[voiceCode] || voiceCode;
+    const fullPrompt = "Your name is " + voiceName + ". " + prompt;
 
     // Send reconnect command (0x04) to proxy
-    const payload = JSON.stringify({ voice: voice, prompt: prompt, seed: "-1" });
+    const payload = JSON.stringify({ voice: voice, prompt: fullPrompt, seed: "-1" });
     const bytes = new TextEncoder().encode(payload);
     const msg = new Uint8Array(1 + bytes.length);
     msg[0] = 0x04;

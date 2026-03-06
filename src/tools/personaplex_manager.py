@@ -32,7 +32,6 @@ PERSONAPLEX_HOST = "localhost"
 # Available voices (pre-packaged embeddings)
 # Natural (NAT) = conversational, grounded tone
 # Variety (VAR) = more expressive, wider range of styles
-# Descriptions are placeholders — Ian can refine after testing each voice
 VOICES = {
     "natural_female": ["NATF0", "NATF1", "NATF2", "NATF3"],
     "natural_male": ["NATM0", "NATM1", "NATM2", "NATM3"],
@@ -40,32 +39,53 @@ VOICES = {
     "variety_male": ["VARM0", "VARM1", "VARM2", "VARM3", "VARM4"],
 }
 
+VOICE_NAMES = {
+    "NATF0": "Lyra",
+    "NATF1": "Amina",
+    "NATF2": "Elena",
+    "NATF3": "Elise",
+    "NATM0": "Kai",
+    "NATM1": "Aadavan",
+    "NATM2": "Amiri",
+    "NATM3": "Arthur",
+    "VARF0": "Mimi",
+    "VARF1": "Devika",
+    "VARF2": "Juliet",
+    "VARF3": "Vesper",
+    "VARF4": "Svetlana",
+    "VARM0": "Dash",
+    "VARM1": "Kenzo",
+    "VARM2": "Dimitri",
+    "VARM3": "Malo",
+    "VARM4": "Vacek",
+}
+
 VOICE_DESCRIPTIONS = {
-    "NATF0": "Natural Female 1 — calm, conversational",
-    "NATF1": "Natural Female 2 — warm, friendly",
-    "NATF2": "Natural Female 3 — clear, balanced",
-    "NATF3": "Natural Female 4 — soft, gentle",
-    "NATM0": "Natural Male 1 — steady, conversational",
-    "NATM1": "Natural Male 2 — warm, grounded",
-    "NATM2": "Natural Male 3 — clear, neutral",
-    "NATM3": "Natural Male 4 — calm, measured",
-    "VARF0": "Variety Female 1 — expressive, animated",
-    "VARF1": "Variety Female 2 — bright, energetic",
-    "VARF2": "Variety Female 3 — dynamic, lively",
-    "VARF3": "Variety Female 4 — distinctive, bold",
-    "VARF4": "Variety Female 5 — unique, characterful",
-    "VARM0": "Variety Male 1 — expressive, versatile",
-    "VARM1": "Variety Male 2 — deep, resonant",
-    "VARM2": "Variety Male 3 — animated, engaging",
-    "VARM3": "Variety Male 4 — distinctive, robust",
-    "VARM4": "Variety Male 5 — unique, characterful",
+    "NATF0": "Lyra — calm, simple, robotic",
+    "NATF1": "Amina — warm, friendly, casual",
+    "NATF2": "Elena — clear, balanced, mature",
+    "NATF3": "Elise — soft, gentle, robotic",
+    "NATM0": "Kai — steady, robotic, surfer",
+    "NATM1": "Aadavan — warm, grounded, indian",
+    "NATM2": "Amiri — clear, neutral, deep pitch",
+    "NATM3": "Arthur — calm, nasaly, lower-tone",
+    "VARF0": "Mimi — robotic, animated, high-pitch",
+    "VARF1": "Devika — indian, boy-ish, fast-paced",
+    "VARF2": "Juliet — british, narrator, smooth",
+    "VARF3": "Vesper — dramatic, monotone, robotic",
+    "VARF4": "Svetlana — mature, characterful, soft",
+    "VARM0": "Dash — simple, excited, younger",
+    "VARM1": "Kenzo — deep, resonant, asian",
+    "VARM2": "Dimitri — animated, east-europe, engaging",
+    "VARM3": "Malo — smooth, robust, pacific",
+    "VARM4": "Vacek — nerdy, monotone, east-europe",
 }
 
 ALL_VOICES = []
 for group in VOICES.values():
     ALL_VOICES.extend(group)
 
-DEFAULT_VOICE = "NATF2"
+DEFAULT_VOICE = "NATF1"
 DEFAULT_TEXT_PROMPT = "You enjoy having a good conversation."
 
 
