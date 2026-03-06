@@ -1084,7 +1084,7 @@
   // Browser receives PCM, plays via AudioContext.
 
   const PP_SAMPLE_RATE = 24000;
-  const PP_FRAME_SIZE = 960; // 40ms at 24kHz
+  const PP_FRAME_SIZE = 1024; // ~42.7ms at 24kHz (must be power of 2 for ScriptProcessorNode)
 
   async function startPPAudio() {
     try {

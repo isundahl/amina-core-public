@@ -500,3 +500,73 @@ class TestPersonaPlexV5Fixes:
     def test_mode_toggle_mobile_padding(self, vision_html):
         """Mode toggle buttons should have compact padding on mobile."""
         assert "mode-toggle button" in vision_html
+
+
+class TestPersonaPlexV6Fixes:
+    """Test V6 fixes: ScriptProcessorNode buffer size, brain reload after PP stop."""
+
+    @pytest.fixture
+    def vision_html(self):
+        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+
+    def test_script_processor_buffer_power_of_2(self, vision_html):
+        """ScriptProcessorNode buffer size must be a power of 2 (spec requirement)."""
+        import re
+        match = re.search(r'PP_FRAME_SIZE\s*=\s*(\d+)', vision_html)
+        assert match, "PP_FRAME_SIZE not found"
+        size = int(match.group(1))
+        assert size & (size - 1) == 0, f"PP_FRAME_SIZE={size} is not a power of 2"
+        assert size >= 256, f"PP_FRAME_SIZE={size} too small"
+
+    def test_create_script_processor_uses_pp_frame_size(self, vision_html):
+        """createScriptProcessor should use PP_FRAME_SIZE constant."""
+        assert "createScriptProcessor(PP_FRAME_SIZE" in vision_html
+
+    def test_tts_null_guard_in_brain_cycle(self):
+        """run_amina should guard against tts being None (after PP unloads it)."""
+        source = Path("src/main_service.py").read_text(encoding="utf-8")
+        # The tts.is_playing line should check for None first
+        assert "deps['router'].tts and deps['router'].tts.is_playing" in source
+
+    def test_tts_null_guard_in_cleanup(self):
+        """execute_brain_cycle cleanup should guard against tts being None."""
+        source = Path("src/main_service.py").read_text(encoding="utf-8")
+        assert "deps['router'].tts and (not deps['router'].tts.audio_queue" in source
+
+    def test_personaplex_stop_reloads_brain(self):
+        """Stopping PersonaPlex should trigger brain + TTS reload."""
+        source = Path("src/brain/service_manager.py").read_text(encoding="utf-8")
+        # After PP stop, should reload brain via transition_to_active
+        assert "transition_to_active" in source
+        # Should reload TTS
+        assert "TTSEngine()" in source
+
+    @pytest.mark.asyncio
+    async def test_stop_personaplex_reloads_tts(self):
+        """ServiceManager.manage_service('personaplex', 'stop') should reload TTS."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mock_router.tts = None  # TTS was unloaded for PP
+
+        mock_pp = MagicMock()
+        mock_pp.running = True
+        mock_pp.stop = AsyncMock()
+
+        deps = {
+            'personaplex': mock_pp,
+            'current_user_id': 'TestUser'
+        }
+        sm = ServiceManager(deps, mock_router, {})
+
+        with patch('src.interface.server.broadcast_event', new_callable=AsyncMock), \
+             patch('src.main_service.transition_to_active', new_callable=AsyncMock) as mock_transition, \
+             patch('src.main_service._service_state'), \
+             patch('src.outputs.tts_engine.TTSEngine') as mock_tts_class:
+            mock_tts_class.return_value = MagicMock()
+            await sm.manage_service("personaplex", "stop", "text")
+
+        mock_pp.stop.assert_called_once()
+        mock_transition.assert_called_once_with('TestUser', 'text')
+        assert mock_router.tts is not None  # TTS was reloaded

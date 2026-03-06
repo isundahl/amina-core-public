@@ -413,7 +413,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     asyncio.create_task(deps['memory'].add_turn(user, input_text, clean_reply))
 
     # 5. CLEANUP
-    while not deps['router'].tts.audio_queue.empty() or getattr(deps['router'].tts, 'is_playing', False):
+    while deps['router'].tts and (not deps['router'].tts.audio_queue.empty() or getattr(deps['router'].tts, 'is_playing', False)):
         await asyncio.sleep(0.05)
     await asyncio.sleep(0.5)
 
@@ -784,7 +784,7 @@ async def run_amina():
                 should_process = True
 
         if should_process:
-            if deps['router'].tts.is_playing: deps['router'].tts.flush()
+            if deps['router'].tts and deps['router'].tts.is_playing: deps['router'].tts.flush()
 
             # Clear the old speech buffer now that we have confirmed new user input
             if 'mic' in deps: deps['mic'].last_amina_speech = ""

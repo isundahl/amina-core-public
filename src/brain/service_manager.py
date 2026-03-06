@@ -110,6 +110,20 @@ class ServiceManager:
                 from src.interface.server import broadcast_event
                 await broadcast_event({"type": "personaplex_state", "state": "stopped"})
 
+                # Reload brain + TTS that were unloaded for PersonaPlex VRAM
+                user = self.deps.get('current_user_id')
+                if user:
+                    await self.router.dispatch("Reloading brain and TTS...", mode=source)
+                    from src.main_service import transition_to_active, _service_state, ServiceState
+                    # Reset state so transition_to_active doesn't early-return
+                    import src.main_service as _ms
+                    _ms._service_state = ServiceState.BACKGROUND
+                    await transition_to_active(user, source or "text")
+                    # Reload TTS
+                    from src.outputs.tts_engine import TTSEngine
+                    self.router.tts = TTSEngine()
+                    await self.router.dispatch("Brain and TTS reloaded.", mode=source)
+
     async def _start_service(self, name, source=None):
         await self.router.dispatch(f"Reloading and initializing {name}...", mode=source)
         try:
