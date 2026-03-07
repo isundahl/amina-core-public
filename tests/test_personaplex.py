@@ -690,3 +690,42 @@ class TestPersonaPlexV8DiagnosticLogging:
         """execute_brain_cycle should guard against missing brain in deps."""
         source = Path("src/main_service.py").read_text(encoding="utf-8")
         assert "'brain' not in deps" in source or "brain" in source
+
+
+class TestPersonaPlexV9AudioDiagnostics:
+    """V9: Audio flow diagnostics and web_voice fix."""
+
+    def test_proxy_has_audio_frame_counters(self):
+        """Proxy should track frames sent/received for diagnostics."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "frames_sent_to_pp" in source
+        assert "frames_recv_from_pp" in source
+
+    def test_proxy_logs_first_audio_frame(self):
+        """Proxy should log when the first audio frame is sent/received."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: first audio frame sent to PP" in source
+        assert "PP proxy: first audio frame received from PP" in source
+
+    def test_proxy_logs_opus_encode_errors(self):
+        """Proxy should log Opus encode failures instead of silently dropping."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: Opus encode returned empty" in source
+
+    def test_proxy_logs_opus_decode_errors(self):
+        """Proxy should log Opus decode failures instead of silently dropping."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: Opus decode returned empty" in source
+
+    def test_proxy_logs_audio_stats_on_exit(self):
+        """Proxy should log audio flow stats when session ends."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: audio stats:" in source
+
+    def test_web_mic_uses_web_voice_source(self):
+        """Web mic audio (phone) should use 'web_voice' source so TTS goes back to phone."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        # The WebSocket audio handler should put web_voice, not voice
+        assert 'put((text, "web_voice", ws_user))' in source
+        # Should NOT put as "voice" source (that plays on PC speakers only)
+        assert 'put((text, "voice", ws_user))' not in source

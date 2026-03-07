@@ -473,14 +473,20 @@ async def ws_personaplex_proxy(ws: WebSocket):
                 pcm_buffer = bytearray()
                 opus_frame_bytes = opus_encoder.frame_size * 2 if opus_encoder else 1920  # Int16 = 2 bytes/sample
 
+                # Audio flow counters for diagnostics
+                frames_sent_to_pp = 0
+                frames_recv_from_pp = 0
+                encode_errors = 0
+                decode_errors = 0
+
                 async def client_to_upstream():
                     """Forward audio from browser (PCM) to PersonaPlex (Opus)."""
-                    nonlocal pcm_buffer
+                    nonlocal pcm_buffer, frames_sent_to_pp, encode_errors
                     try:
                         while True:
                             data = await ws.receive()
                             if data.get("type") == "websocket.disconnect":
-                                logger.info("PP proxy: browser disconnected")
+                                logger.info(f"PP proxy: browser disconnected (sent {frames_sent_to_pp} frames to PP)")
                                 break
                             if "bytes" in data:
                                 raw = data["bytes"]
@@ -498,6 +504,13 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                         opus_pkt = opus_encoder.encode(frame)
                                         if opus_pkt:
                                             await upstream_ws.send_bytes(b"\x01" + opus_pkt)
+                                            frames_sent_to_pp += 1
+                                            if frames_sent_to_pp == 1:
+                                                logger.info("PP proxy: first audio frame sent to PP")
+                                        else:
+                                            encode_errors += 1
+                                            if encode_errors <= 3:
+                                                logger.warning(f"PP proxy: Opus encode returned empty (frame {encode_errors})")
                                 elif kind == 0x04:
                                     # Reconnect request with new params
                                     try:
@@ -512,12 +525,13 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                     # Passthrough (fallback)
                                     await upstream_ws.send_bytes(raw)
                     except WebSocketDisconnect:
-                        logger.info("PP proxy: browser WebSocket disconnected")
+                        logger.info(f"PP proxy: browser WebSocket disconnected (sent {frames_sent_to_pp} frames)")
                     except Exception as e:
                         logger.error(f"PP proxy: client_to_upstream error: {e}")
 
                 async def upstream_to_client():
                     """Forward audio from PersonaPlex (Opus) to browser (PCM)."""
+                    nonlocal frames_recv_from_pp, decode_errors
                     try:
                         async for msg in upstream_ws:
                             if msg.type == aio_http.WSMsgType.BINARY:
@@ -531,6 +545,13 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                     pcm = opus_decoder.decode(raw[1:])
                                     if pcm:
                                         await ws.send_bytes(b"\x01" + pcm)
+                                        frames_recv_from_pp += 1
+                                        if frames_recv_from_pp == 1:
+                                            logger.info("PP proxy: first audio frame received from PP")
+                                    else:
+                                        decode_errors += 1
+                                        if decode_errors <= 3:
+                                            logger.warning(f"PP proxy: Opus decode returned empty ({len(raw)-1} bytes input)")
                                 elif kind == 0x00:
                                     # Handshake — forward as-is
                                     logger.info("PP proxy: received handshake from PP, forwarding to browser")
@@ -557,9 +578,10 @@ async def ws_personaplex_proxy(ws: WebSocket):
                     asyncio.create_task(upstream_to_client()),
                 ]
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                # Log which task completed first
+                # Log which task completed first, with audio flow stats
                 for t in done:
                     logger.info(f"PP proxy: task completed: {t.get_name()}, result={t.exception() or 'ok'}")
+                logger.info(f"PP proxy: audio stats: sent={frames_sent_to_pp} recv={frames_recv_from_pp} enc_err={encode_errors} dec_err={decode_errors}")
                 for t in pending:
                     t.cancel()
 
@@ -669,7 +691,7 @@ async def ws_endpoint(ws: WebSocket):
                     text = await _transcriber_func(temp_filename)
 
                     if text:
-                        await _input_queue.put((text, "voice", ws_user))
+                        await _input_queue.put((text, "web_voice", ws_user))
                         await push_chat_event(f"You: {text}", user=ws_user)
 
             # B. HANDLE TEXT
