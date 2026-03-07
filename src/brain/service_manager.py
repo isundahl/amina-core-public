@@ -114,15 +114,27 @@ class ServiceManager:
                 user = self.deps.get('current_user_id')
                 if user:
                     await self.router.dispatch("Reloading brain and TTS...", mode=source)
-                    from src.main_service import transition_to_active, _service_state, ServiceState
+                    from src.main_service import transition_to_active, ServiceState
                     # Reset state so transition_to_active doesn't early-return
                     import src.main_service as _ms
                     _ms._service_state = ServiceState.BACKGROUND
                     await transition_to_active(user, source or "text")
-                    # Reload TTS
-                    from src.outputs.tts_engine import TTSEngine
-                    self.router.tts = TTSEngine()
-                    await self.router.dispatch("Brain and TTS reloaded.", mode=source)
+                    # Reload TTS in a thread (heavy model load, may need VRAM cleanup)
+                    try:
+                        import gc
+                        gc.collect()
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                        from src.outputs.tts_engine import TTSEngine
+                        self.router.tts = await asyncio.to_thread(TTSEngine)
+                        await self.router.dispatch("Brain and TTS reloaded.", mode=source)
+                    except Exception as e:
+                        logger.error(f"TTS reload failed after PersonaPlex stop: {e}")
+                        await self.router.dispatch(
+                            "Brain reloaded but TTS failed to load. Voice will be unavailable.",
+                            mode=source
+                        )
 
     async def _start_service(self, name, source=None):
         await self.router.dispatch(f"Reloading and initializing {name}...", mode=source)

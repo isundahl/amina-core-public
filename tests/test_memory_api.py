@@ -164,7 +164,10 @@ def test_list_users(memory_client):
 
 def test_auth_status_logged_in(memory_client):
     client, _ = memory_client
-    res = client.get("/api/auth/status")
+    # Auth status requires a valid session token (no fallback to _current_user)
+    import src.interface.server as server_mod
+    token = server_mod.create_session("TestUser")
+    res = client.get("/api/auth/status", headers={"x-session-token": token})
     assert res.status_code == 200
     data = res.json()
     assert data["logged_in"] is True

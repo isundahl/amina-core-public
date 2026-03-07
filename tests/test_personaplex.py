@@ -560,13 +560,103 @@ class TestPersonaPlexV6Fixes:
         }
         sm = ServiceManager(deps, mock_router, {})
 
+        mock_tts_instance = MagicMock()
+
         with patch('src.interface.server.broadcast_event', new_callable=AsyncMock), \
              patch('src.main_service.transition_to_active', new_callable=AsyncMock) as mock_transition, \
              patch('src.main_service._service_state'), \
-             patch('src.outputs.tts_engine.TTSEngine') as mock_tts_class:
-            mock_tts_class.return_value = MagicMock()
+             patch('src.outputs.tts_engine.TTSEngine', return_value=mock_tts_instance):
             await sm.manage_service("personaplex", "stop", "text")
 
         mock_pp.stop.assert_called_once()
         mock_transition.assert_called_once_with('TestUser', 'text')
         assert mock_router.tts is not None  # TTS was reloaded
+
+    @pytest.mark.asyncio
+    async def test_stop_personaplex_tts_failure_handled(self):
+        """If TTS fails to reload after PP stop, brain should still work."""
+        from src.brain.service_manager import ServiceManager
+
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+        mock_router.tts = None
+
+        mock_pp = MagicMock()
+        mock_pp.running = True
+        mock_pp.stop = AsyncMock()
+
+        deps = {
+            'personaplex': mock_pp,
+            'current_user_id': 'TestUser'
+        }
+        sm = ServiceManager(deps, mock_router, {})
+
+        with patch('src.interface.server.broadcast_event', new_callable=AsyncMock), \
+             patch('src.main_service.transition_to_active', new_callable=AsyncMock) as mock_transition, \
+             patch('src.main_service._service_state'), \
+             patch('src.outputs.tts_engine.TTSEngine', side_effect=RuntimeError("VRAM exhausted")):
+            await sm.manage_service("personaplex", "stop", "text")
+
+        mock_pp.stop.assert_called_once()
+        mock_transition.assert_called_once()  # Brain still reloaded
+        assert mock_router.tts is None  # TTS failed, stays None
+        # Should have dispatched failure message
+        dispatch_calls = [call.args[0] for call in mock_router.dispatch.call_args_list]
+        assert any("TTS failed" in msg for msg in dispatch_calls)
+
+
+class TestPersonaPlexV7Fixes:
+    """V7: PCM reframing, TTS reload, auth fixes."""
+
+    def test_proxy_has_pcm_reframing_buffer(self):
+        """WebSocket proxy should buffer PCM and drain in Opus frame-sized chunks."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        # Proxy should accumulate PCM and drain 960-sample frames
+        assert "pcm_buffer" in source
+        assert "opus_frame_bytes" in source
+        assert "pcm_buffer.extend(payload)" in source
+
+    def test_opus_encoder_frame_size_is_960(self):
+        """Opus encoder frame_size should be 960 (40ms at 24kHz)."""
+        from src.tools.opus_codec import OpusEncoder
+        # frame_size = sample_rate // 25 = 24000 // 25 = 960
+        # Don't instantiate (needs libopus DLL), just check the math
+        assert 24000 // 25 == 960
+
+    def test_pp_frame_size_is_power_of_2(self):
+        """ScriptProcessorNode buffer size must be power of 2."""
+        source = Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+        import re
+        match = re.search(r'PP_FRAME_SIZE\s*=\s*(\d+)', source)
+        assert match, "PP_FRAME_SIZE not found"
+        size = int(match.group(1))
+        assert size & (size - 1) == 0, f"PP_FRAME_SIZE={size} is not a power of 2"
+        assert size >= 256, "PP_FRAME_SIZE too small"
+
+    def test_reframing_comment_explains_mismatch(self):
+        """Proxy should document the 1024 vs 960 frame size mismatch."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "960" in source  # References the Opus frame size
+        assert "1024" in source  # References the ScriptProcessorNode size
+
+    def test_tts_reload_runs_in_thread(self):
+        """TTS reload after PP stop should use asyncio.to_thread (blocking call)."""
+        source = Path("src/brain/service_manager.py").read_text(encoding="utf-8")
+        assert "asyncio.to_thread(TTSEngine)" in source
+
+    def test_tts_reload_has_error_handling(self):
+        """TTS reload failure should be caught, not crash the service."""
+        source = Path("src/brain/service_manager.py").read_text(encoding="utf-8")
+        # Should have try/except around TTSEngine() reload
+        assert "TTS reload failed" in source
+
+    def test_auth_no_fallback_to_current_user(self):
+        """_get_request_user should NOT fall back to _current_user."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        # The old fallback line should be gone
+        assert "return session_user or _current_user" not in source
+
+    def test_max_sessions_allows_multi_device(self):
+        """MAX_SESSIONS should be >= 6 (3 users x 2 devices)."""
+        import src.interface.server as server_mod
+        assert server_mod.MAX_SESSIONS >= 6

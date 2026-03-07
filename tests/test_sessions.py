@@ -89,8 +89,8 @@ def test_session_token_lookup(session_client):
     assert user == "Ian"
 
 
-def test_session_replaces_same_user(session_client):
-    """Logging in again as the same user replaces the old session."""
+def test_session_allows_multiple_per_user(session_client):
+    """Same user can have multiple active sessions (multi-device support)."""
     client, mod = session_client
     res1 = client.post("/api/auth/login", json={"passphrase": "code 821"})
     token1 = res1.json()["session_token"]
@@ -99,7 +99,7 @@ def test_session_replaces_same_user(session_client):
     token2 = res2.json()["session_token"]
 
     assert token1 != token2
-    assert mod.get_session_user(token1) is None  # Old token invalidated
+    assert mod.get_session_user(token1) == "Ian"  # Both sessions active
     assert mod.get_session_user(token2) == "Ian"
 
 
@@ -138,14 +138,15 @@ def test_auth_status_with_session_token(session_client):
     assert data3["logged_in"] is False
 
 
-def test_auth_status_fallback_to_global(session_client):
-    """Auth status falls back to _current_user when no session token."""
+def test_auth_status_no_fallback_to_global(session_client):
+    """Auth status does NOT fall back to _current_user — each device needs its own session."""
     client, mod = session_client
     mod._current_user = "Ian"
+    # Without a valid session token, even with _current_user set, should show not logged in
     res = client.get("/api/auth/status")
     data = res.json()
-    assert data["logged_in"] is True
-    assert data["user"] == "Ian"
+    assert data["logged_in"] is False
+    assert data["user"] is None
     mod._current_user = None
 
 

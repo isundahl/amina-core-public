@@ -66,14 +66,14 @@ _sessions: Dict[str, dict] = {}
 _user_clients: Dict[str | None, Set[WebSocket]] = {None: set()}
 # Reverse lookup: {ws: user}
 _ws_user: Dict[WebSocket, str | None] = {}
-MAX_SESSIONS = 3
+MAX_SESSIONS = 6  # 3 users x 2 devices each
 
 def create_session(user: str) -> str:
-    """Create a session token for a user. Evicts oldest if at capacity."""
-    # Evict existing sessions for same user (one session per user)
-    for token, info in list(_sessions.items()):
-        if info["user"] == user:
-            del _sessions[token]
+    """Create a session token for a user. Allows multiple sessions per user.
+
+    Multiple devices can be logged in as the same user simultaneously.
+    Evicts oldest session (any user) only when at max capacity.
+    """
     # Evict oldest if at max capacity
     while len(_sessions) >= MAX_SESSIONS:
         oldest_token = min(_sessions, key=lambda t: _sessions[t]["created"])
@@ -91,11 +91,14 @@ def get_session_user(token: str | None) -> str | None:
     return info["user"] if info else None
 
 def _get_request_user(request: Request) -> str | None:
-    """Extract user from session token in request header or query param."""
+    """Extract user from session token in request header or query param.
+
+    Each device/browser must have its own valid session token.
+    No fallback to _current_user — prevents stale tokens from inheriting
+    another device's login (multi-user security fix).
+    """
     token = request.headers.get("x-session-token") or request.query_params.get("session_token")
-    session_user = get_session_user(token)
-    # Fall back to global _current_user for backward compatibility
-    return session_user or _current_user
+    return get_session_user(token)
 
 # Global Hooks (Linked by main_service.py)
 _input_queue = None
@@ -461,8 +464,16 @@ async def ws_personaplex_proxy(ws: WebSocket):
                 reconnect_event = asyncio.Event()
                 reconnect_params = {}
 
+                # PCM reframing buffer: browser sends 1024 samples per chunk
+                # (power-of-2 required by Web Audio ScriptProcessorNode) but
+                # Opus requires specific frame sizes (960 samples = 40ms at 24kHz).
+                # Accumulate PCM and drain in 960-sample (1920-byte) chunks.
+                pcm_buffer = bytearray()
+                opus_frame_bytes = opus_encoder.frame_size * 2 if opus_encoder else 1920  # Int16 = 2 bytes/sample
+
                 async def client_to_upstream():
                     """Forward audio from browser (PCM) to PersonaPlex (Opus)."""
+                    nonlocal pcm_buffer
                     try:
                         while True:
                             data = await ws.receive()
@@ -476,10 +487,14 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                 payload = raw[1:]
 
                                 if kind == 0x01 and opus_encoder:
-                                    # PCM from browser → encode to Opus → send to PP
-                                    opus_pkt = opus_encoder.encode(payload)
-                                    if opus_pkt:
-                                        await upstream_ws.send_bytes(b"\x01" + opus_pkt)
+                                    # PCM from browser → buffer → encode to Opus in 960-sample frames
+                                    pcm_buffer.extend(payload)
+                                    while len(pcm_buffer) >= opus_frame_bytes:
+                                        frame = bytes(pcm_buffer[:opus_frame_bytes])
+                                        del pcm_buffer[:opus_frame_bytes]
+                                        opus_pkt = opus_encoder.encode(frame)
+                                        if opus_pkt:
+                                            await upstream_ws.send_bytes(b"\x01" + opus_pkt)
                                 elif kind == 0x04:
                                     # Reconnect request with new params
                                     try:
