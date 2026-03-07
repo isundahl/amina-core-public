@@ -405,3 +405,36 @@ class TestImageStudioV03:
         # Should NOT index into response as dict (that was the bug)
         assert 'response["choices"]' not in source
         assert "response['choices']" not in source
+
+
+class TestImageStudioV04Auth:
+    """Test Image Studio auth fix — session token must be parsed from JSON."""
+
+    def test_image_studio_parses_session_token(self):
+        """Image Studio should parse session token from JSON, not use raw localStorage string."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        # Must parse the token from JSON, not use raw localStorage value
+        assert "JSON.parse" in content
+        assert "sessionToken" in content
+
+    def test_image_studio_uses_parsed_token_in_headers(self):
+        """All fetch calls should use parsed sessionToken, not raw session string."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        # Should use sessionToken (parsed) not session (raw JSON string) in headers
+        assert "'x-session-token': sessionToken" in content
+        # Should NOT have the old bug pattern (session without Token suffix)
+        import re
+        # Match "'x-session-token': session" but NOT "'x-session-token': sessionToken"
+        bad_pattern = re.findall(r"'x-session-token':\s*session(?!Token)", content)
+        assert len(bad_pattern) == 0, f"Found old session token pattern: {bad_pattern}"
+
+    def test_image_studio_uses_parsed_token_in_websocket(self):
+        """WebSocket URL should use parsed sessionToken, not raw session string."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "session_token=${sessionToken}" in content

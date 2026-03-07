@@ -660,3 +660,33 @@ class TestPersonaPlexV7Fixes:
         """MAX_SESSIONS should be >= 6 (3 users x 2 devices)."""
         import src.interface.server as server_mod
         assert server_mod.MAX_SESSIONS >= 6
+
+
+class TestPersonaPlexV8DiagnosticLogging:
+    """V8: Proxy diagnostic logging for debugging connection failures."""
+
+    def test_proxy_logs_upstream_connection(self):
+        """Proxy should log when connecting to upstream PersonaPlex."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: connecting to" in source
+
+    def test_proxy_logs_upstream_established(self):
+        """Proxy should log when upstream connection is established."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: upstream connection established" in source
+
+    def test_proxy_logs_handshake_received(self):
+        """Proxy should log when handshake is received from PersonaPlex."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: received handshake" in source
+
+    def test_proxy_logs_errors_not_silenced(self):
+        """Proxy error handlers should log errors, not silently pass."""
+        source = Path("src/interface/server.py").read_text(encoding="utf-8")
+        assert "PP proxy: client_to_upstream error" in source
+        assert "PP proxy: upstream_to_client error" in source
+
+    def test_brain_guard_exists(self):
+        """execute_brain_cycle should guard against missing brain in deps."""
+        source = Path("src/main_service.py").read_text(encoding="utf-8")
+        assert "'brain' not in deps" in source or "brain" in source

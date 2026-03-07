@@ -452,8 +452,14 @@
 </div>
 
 <script>
-  const session = localStorage.getItem('amina_session');
-  if (!session) { window.location.href = '/'; }
+  let sessionToken = null;
+  try {
+    const raw = localStorage.getItem('amina_session');
+    if (!raw) { window.location.href = '/'; }
+    const parsed = JSON.parse(raw);
+    sessionToken = parsed && parsed.token ? parsed.token : null;
+    if (!sessionToken) { window.location.href = '/'; }
+  } catch (e) { window.location.href = '/'; }
 
   let currentMode = 'normal';
   let currentStyle = 'color';
@@ -534,7 +540,7 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-session-token': session,
+          'x-session-token': sessionToken,
         },
         body: JSON.stringify({ prompt, mode: currentMode, style: currentMode === 'manga' ? currentStyle : undefined }),
       });
@@ -598,7 +604,7 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-session-token': session,
+          'x-session-token': sessionToken,
         },
         body: JSON.stringify(body),
       });
@@ -655,7 +661,7 @@
   async function loadGallery() {
     try {
       const resp = await fetch('/api/gallery', {
-        headers: { 'x-session-token': session },
+        headers: { 'x-session-token': sessionToken },
       });
       const data = await resp.json();
       if (data.images && data.images.length > 0) {
@@ -672,7 +678,7 @@
   // Listen for real-time image_ready events via WebSocket (from voice/chat path)
   let ws;
   function connectWS() {
-    ws = new WebSocket(`ws://${location.host}/ws?session_token=${session}`);
+    ws = new WebSocket(`ws://${location.host}/ws?session_token=${sessionToken}`);
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);

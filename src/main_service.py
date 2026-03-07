@@ -267,6 +267,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
     from src.interface.server import broadcast_event
 
+    if 'brain' not in deps or deps['brain'] is None:
+        logger.error("Brain not loaded — cannot process request")
+        await deps['router'].dispatch("I'm still loading, give me a moment and try again.", mode=source)
+        if source in ("text", "web_voice"):
+            await broadcast_event({"type": "stream_end"}, user=user)
+        return
+
     try:
         # Stream directly using our new universal method
         async for token in deps['brain'].stream_chat(chat_messages):

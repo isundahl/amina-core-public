@@ -458,9 +458,11 @@ async def ws_personaplex_proxy(ws: WebSocket):
             "seed": seed_p,
         })
         upstream_url = f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"
+        logger.info(f"PP proxy: connecting to {upstream_url}")
 
         async with aio_http.ClientSession() as session:
             async with session.ws_connect(upstream_url) as upstream_ws:
+                logger.info("PP proxy: upstream connection established, waiting for handshake...")
                 reconnect_event = asyncio.Event()
                 reconnect_params = {}
 
@@ -478,6 +480,7 @@ async def ws_personaplex_proxy(ws: WebSocket):
                         while True:
                             data = await ws.receive()
                             if data.get("type") == "websocket.disconnect":
+                                logger.info("PP proxy: browser disconnected")
                                 break
                             if "bytes" in data:
                                 raw = data["bytes"]
@@ -487,7 +490,7 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                 payload = raw[1:]
 
                                 if kind == 0x01 and opus_encoder:
-                                    # PCM from browser → buffer → encode to Opus in 960-sample frames
+                                    # PCM from browser -> buffer -> encode to Opus in 960-sample frames
                                     pcm_buffer.extend(payload)
                                     while len(pcm_buffer) >= opus_frame_bytes:
                                         frame = bytes(pcm_buffer[:opus_frame_bytes])
@@ -508,8 +511,10 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                 else:
                                     # Passthrough (fallback)
                                     await upstream_ws.send_bytes(raw)
-                    except (WebSocketDisconnect, Exception):
-                        pass
+                    except WebSocketDisconnect:
+                        logger.info("PP proxy: browser WebSocket disconnected")
+                    except Exception as e:
+                        logger.error(f"PP proxy: client_to_upstream error: {e}")
 
                 async def upstream_to_client():
                     """Forward audio from PersonaPlex (Opus) to browser (PCM)."""
@@ -522,12 +527,13 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                 kind = raw[0]
 
                                 if kind == 0x01 and opus_decoder:
-                                    # Opus from PP → decode to PCM → send to browser
+                                    # Opus from PP -> decode to PCM -> send to browser
                                     pcm = opus_decoder.decode(raw[1:])
                                     if pcm:
                                         await ws.send_bytes(b"\x01" + pcm)
                                 elif kind == 0x00:
                                     # Handshake — forward as-is
+                                    logger.info("PP proxy: received handshake from PP, forwarding to browser")
                                     await ws.send_bytes(raw)
                                 elif kind == 0x02:
                                     # Text token — forward as-is
@@ -539,15 +545,21 @@ async def ws_personaplex_proxy(ws: WebSocket):
                             elif msg.type in (aio_http.WSMsgType.CLOSE,
                                               aio_http.WSMsgType.CLOSED,
                                               aio_http.WSMsgType.ERROR):
+                                logger.info(f"PP proxy: upstream closed (type={msg.type})")
                                 break
-                    except Exception:
-                        pass
+                        else:
+                            logger.info("PP proxy: upstream message loop ended normally")
+                    except Exception as e:
+                        logger.error(f"PP proxy: upstream_to_client error: {e}")
 
                 tasks = [
                     asyncio.create_task(client_to_upstream()),
                     asyncio.create_task(upstream_to_client()),
                 ]
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                # Log which task completed first
+                for t in done:
+                    logger.info(f"PP proxy: task completed: {t.get_name()}, result={t.exception() or 'ok'}")
                 for t in pending:
                     t.cancel()
 

@@ -176,3 +176,33 @@ async def test_memory_timeout_doesnt_crash(mock_amina_env):
 
     # Should still have responded
     mock_amina_env["router"].dispatch.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_brain_guard_when_brain_not_loaded(mock_amina_env):
+    """If brain is not in deps, the cycle should not crash — it should notify the user."""
+    # Remove brain from deps to simulate post-PersonaPlex state
+    from src.main_service import deps
+    if 'brain' in deps:
+        del deps['brain']
+
+    with patch("src.main_service.push_card", new_callable=AsyncMock):
+        await mock_amina_env["execute"]("test brain guard", source="text")
+
+    # Should have dispatched a "still loading" message, not crashed
+    mock_amina_env["router"].dispatch.assert_called()
+    # Verify the dispatch message indicates loading
+    last_call_args = mock_amina_env["router"].dispatch.call_args_list[-1]
+    assert "loading" in last_call_args[0][0].lower() or "moment" in last_call_args[0][0].lower()
+
+
+@pytest.mark.asyncio
+async def test_brain_guard_when_brain_is_none(mock_amina_env):
+    """If brain is None in deps, the cycle should not crash."""
+    from src.main_service import deps
+    deps['brain'] = None
+
+    with patch("src.main_service.push_card", new_callable=AsyncMock):
+        await mock_amina_env["execute"]("test brain none", source="text")
+
+    mock_amina_env["router"].dispatch.assert_called()
