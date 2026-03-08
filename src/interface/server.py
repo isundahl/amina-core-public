@@ -142,6 +142,10 @@ static_path = base_path / "static"
 os.makedirs(static_path, exist_ok=True) 
 app.mount("/static", StaticFiles(directory=str(static_path)), name="static")
 
+sandbox_path = Path(__file__).parent.parent.parent / "data" / "sandbox"
+os.makedirs(sandbox_path, exist_ok=True) 
+app.mount("/sandbox", StaticFiles(directory=str(sandbox_path)), name="sandbox")
+
 # --- TICKETS DATA ---
 tickets_file = Path(__file__).parent.parent.parent / "data" / "tickets.json"
 
@@ -437,21 +441,32 @@ async def ws_personaplex_proxy(ws: WebSocket):
     from src.tools.personaplex_manager import PERSONAPLEX_HOST, PERSONAPLEX_PORT
     import urllib.parse
 
-    # Opus codec for transcoding
+    # Opus codec for transcoding (browser: raw PCM/Opus, moshi: OGG/Opus streams)
     opus_encoder = None
     opus_decoder = None
+    ogg_writer = None
+    ogg_reader = None
     try:
-        from src.tools.opus_codec import OpusEncoder, OpusDecoder
+        from src.tools.opus_codec import OpusEncoder, OpusDecoder, OggOpusWriter, OggOpusReader
         opus_decoder = OpusDecoder(24000, 1)
         opus_encoder = OpusEncoder(24000, 1)
-        logger.info("Opus transcoding enabled for PersonaPlex proxy")
+        ogg_writer = OggOpusWriter(24000, 1, opus_encoder.frame_size)
+        ogg_reader = OggOpusReader()
+        logger.info("Opus transcoding enabled for PersonaPlex proxy (OGG/Opus)")
     except Exception as e:
         logger.warning(f"Opus codec unavailable, falling back to passthrough: {e}")
 
     import aiohttp as aio_http
 
     async def _run_upstream_session(voice_p, text_p, seed_p):
-        """Connect to PersonaPlex and proxy with transcoding."""
+        """Connect to PersonaPlex and proxy with OGG/Opus transcoding.
+
+        Browser sends raw PCM Int16 (24kHz mono). Moshi expects OGG/Opus streams.
+        - Browser → Moshi: PCM → raw Opus → OGG/Opus wrapper → send as 0x01+ogg_bytes
+        - Moshi → Browser: 0x01+ogg_bytes → extract raw Opus → decode to PCM → send as 0x01+pcm
+        """
+        nonlocal ogg_writer, ogg_reader
+
         params = urllib.parse.urlencode({
             "voice_prompt": voice_p,
             "text_prompt": text_p,
@@ -460,11 +475,18 @@ async def ws_personaplex_proxy(ws: WebSocket):
         upstream_url = f"ws://{PERSONAPLEX_HOST}:{PERSONAPLEX_PORT}/api/chat?{params}"
         logger.info(f"PP proxy: connecting to {upstream_url}")
 
+        # Fresh OGG state for each session
+        if ogg_writer is not None:
+            from src.tools.opus_codec import OggOpusWriter, OggOpusReader
+            ogg_writer = OggOpusWriter(24000, 1, opus_encoder.frame_size if opus_encoder else 960)
+            ogg_reader = OggOpusReader()
+
         async with aio_http.ClientSession() as session:
             async with session.ws_connect(upstream_url) as upstream_ws:
                 logger.info("PP proxy: upstream connection established, waiting for handshake...")
                 reconnect_event = asyncio.Event()
                 reconnect_params = {}
+                ogg_headers_sent = False
 
                 # PCM reframing buffer: browser sends 1024 samples per chunk
                 # (power-of-2 required by Web Audio ScriptProcessorNode) but
@@ -480,8 +502,8 @@ async def ws_personaplex_proxy(ws: WebSocket):
                 decode_errors = 0
 
                 async def client_to_upstream():
-                    """Forward audio from browser (PCM) to PersonaPlex (Opus)."""
-                    nonlocal pcm_buffer, frames_sent_to_pp, encode_errors
+                    """Forward audio from browser (PCM) to PersonaPlex (OGG/Opus)."""
+                    nonlocal pcm_buffer, frames_sent_to_pp, encode_errors, ogg_headers_sent
                     try:
                         while True:
                             data = await ws.receive()
@@ -496,14 +518,26 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                 payload = raw[1:]
 
                                 if kind == 0x01 and opus_encoder:
-                                    # PCM from browser -> buffer -> encode to Opus in 960-sample frames
+                                    # Send OGG headers on first audio frame
+                                    if not ogg_headers_sent and ogg_writer:
+                                        await upstream_ws.send_bytes(b"\x01" + ogg_writer.get_headers())
+                                        ogg_headers_sent = True
+                                        logger.info("PP proxy: sent OGG/Opus headers to PP")
+
+                                    # PCM from browser -> buffer -> encode to Opus -> wrap in OGG -> send
                                     pcm_buffer.extend(payload)
                                     while len(pcm_buffer) >= opus_frame_bytes:
                                         frame = bytes(pcm_buffer[:opus_frame_bytes])
                                         del pcm_buffer[:opus_frame_bytes]
                                         opus_pkt = opus_encoder.encode(frame)
                                         if opus_pkt:
-                                            await upstream_ws.send_bytes(b"\x01" + opus_pkt)
+                                            if ogg_writer:
+                                                # Wrap raw Opus packet in OGG page for moshi
+                                                ogg_page = ogg_writer.write_packet(opus_pkt)
+                                                await upstream_ws.send_bytes(b"\x01" + ogg_page)
+                                            else:
+                                                # Fallback: raw Opus (won't work with sphn but better than nothing)
+                                                await upstream_ws.send_bytes(b"\x01" + opus_pkt)
                                             frames_sent_to_pp += 1
                                             if frames_sent_to_pp == 1:
                                                 logger.info("PP proxy: first audio frame sent to PP")
@@ -530,7 +564,7 @@ async def ws_personaplex_proxy(ws: WebSocket):
                         logger.error(f"PP proxy: client_to_upstream error: {e}")
 
                 async def upstream_to_client():
-                    """Forward audio from PersonaPlex (Opus) to browser (PCM)."""
+                    """Forward audio from PersonaPlex (OGG/Opus) to browser (PCM)."""
                     nonlocal frames_recv_from_pp, decode_errors
                     try:
                         async for msg in upstream_ws:
@@ -540,18 +574,21 @@ async def ws_personaplex_proxy(ws: WebSocket):
                                     continue
                                 kind = raw[0]
 
-                                if kind == 0x01 and opus_decoder:
-                                    # Opus from PP -> decode to PCM -> send to browser
-                                    pcm = opus_decoder.decode(raw[1:])
-                                    if pcm:
-                                        await ws.send_bytes(b"\x01" + pcm)
-                                        frames_recv_from_pp += 1
-                                        if frames_recv_from_pp == 1:
-                                            logger.info("PP proxy: first audio frame received from PP")
-                                    else:
-                                        decode_errors += 1
-                                        if decode_errors <= 3:
-                                            logger.warning(f"PP proxy: Opus decode returned empty ({len(raw)-1} bytes input)")
+                                if kind == 0x01 and opus_decoder and ogg_reader:
+                                    # OGG/Opus from PP -> extract raw Opus packets -> decode to PCM
+                                    ogg_bytes = raw[1:]
+                                    opus_packets = ogg_reader.feed(ogg_bytes)
+                                    for opus_pkt in opus_packets:
+                                        pcm = opus_decoder.decode(opus_pkt)
+                                        if pcm:
+                                            await ws.send_bytes(b"\x01" + pcm)
+                                            frames_recv_from_pp += 1
+                                            if frames_recv_from_pp == 1:
+                                                logger.info("PP proxy: first audio frame received from PP")
+                                        else:
+                                            decode_errors += 1
+                                            if decode_errors <= 3:
+                                                logger.warning(f"PP proxy: Opus decode failed on extracted packet ({len(opus_pkt)} bytes)")
                                 elif kind == 0x00:
                                     # Handshake — forward as-is
                                     logger.info("PP proxy: received handshake from PP, forwarding to browser")
@@ -761,6 +798,28 @@ async def broadcast_event(payload: dict, user: str | None = None):
         try: await c.send_json(payload)
         except Exception: dead.append(c)
     _cleanup_dead(dead)
+
+async def push_agent_state(state: str, message: str, user: str | None = None):
+    """Updates the UI badge (idle, active, testing, complete)."""
+    await broadcast_event({"type": "agent_state", "state": state, "message": message}, user)
+
+async def push_agent_plan(plan_text: str, user: str | None = None):
+    """Pushes Amina's internal reasoning/checklist."""
+    await broadcast_event({"type": "agent_plan", "plan_text": plan_text}, user)
+
+async def push_render_subpage(url_path: str, html_content: str, user: str | None = None):
+    """Pipes the raw HTML to the iframe and provides the direct routing URL."""
+    await broadcast_event({
+        "type": "render_subpage", 
+        "url": url_path, 
+        "html_content": html_content
+    }, user)
+
+async def push_agent_vision(image_filename: str, user: str | None = None):
+    """Routes the Playwright screenshot to the vision tab."""
+    # Maps to the /sandbox static mount we just created
+    url = f"/sandbox/{image_filename}"
+    await broadcast_event({"type": "agent_vision", "image_url": url}, user)
 
 # --- TICKETS API ---
 @app.get("/api/tickets")

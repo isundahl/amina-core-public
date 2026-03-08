@@ -715,7 +715,7 @@ class TestPersonaPlexV9AudioDiagnostics:
     def test_proxy_logs_opus_decode_errors(self):
         """Proxy should log Opus decode failures instead of silently dropping."""
         source = Path("src/interface/server.py").read_text(encoding="utf-8")
-        assert "PP proxy: Opus decode returned empty" in source
+        assert "PP proxy: Opus decode failed on extracted packet" in source
 
     def test_proxy_logs_audio_stats_on_exit(self):
         """Proxy should log audio flow stats when session ends."""
@@ -729,3 +729,173 @@ class TestPersonaPlexV9AudioDiagnostics:
         assert 'put((text, "web_voice", ws_user))' in source
         # Should NOT put as "voice" source (that plays on PC speakers only)
         assert 'put((text, "voice", ws_user))' not in source
+
+
+class TestPersonaPlexV10OggOpus:
+    """V10: OGG/Opus transcoding fix — moshi uses OGG/Opus streams, not raw Opus."""
+
+    def test_ogg_opus_reader_import(self):
+        """OggOpusReader should be importable."""
+        from src.tools.opus_codec import OggOpusReader
+        reader = OggOpusReader()
+        assert reader is not None
+
+    def test_ogg_opus_writer_import(self):
+        """OggOpusWriter should be importable."""
+        from src.tools.opus_codec import OggOpusWriter
+        writer = OggOpusWriter(24000, 1, 960)
+        assert writer is not None
+
+    def test_ogg_writer_produces_headers(self):
+        """OggOpusWriter should produce OGG header pages starting with OggS."""
+        from src.tools.opus_codec import OggOpusWriter
+        writer = OggOpusWriter(24000, 1, 960)
+        headers = writer.get_headers()
+        assert headers[:4] == b'OggS'
+        # Should contain two pages (identification + comment)
+        assert headers.count(b'OggS') == 2
+
+    def test_ogg_writer_headers_contain_opus_head(self):
+        """OGG headers should contain OpusHead identification."""
+        from src.tools.opus_codec import OggOpusWriter
+        writer = OggOpusWriter(24000, 1, 960)
+        headers = writer.get_headers()
+        assert b'OpusHead' in headers
+        assert b'OpusTags' in headers
+
+    def test_ogg_writer_wrap_packet(self):
+        """OggOpusWriter.write_packet should wrap raw Opus in OGG page."""
+        from src.tools.opus_codec import OggOpusWriter
+        writer = OggOpusWriter(24000, 1, 960)
+        # Dummy Opus packet
+        ogg_page = writer.write_packet(b'\x00\x01\x02\x03')
+        assert ogg_page[:4] == b'OggS'
+        # Packet data should be in the page
+        assert b'\x00\x01\x02\x03' in ogg_page
+
+    def test_ogg_reader_extracts_packets(self):
+        """OggOpusReader should extract raw Opus packets from OGG stream."""
+        from src.tools.opus_codec import OggOpusWriter, OggOpusReader
+        writer = OggOpusWriter(24000, 1, 960)
+        reader = OggOpusReader()
+
+        # Build a complete stream: headers + audio page
+        stream = writer.get_headers()
+        opus_pkt = b'\xfc\x00\x01\x02\x03\x04\x05'
+        stream += writer.write_packet(opus_pkt)
+
+        # Feed to reader — should skip headers and return the audio packet
+        packets = reader.feed(stream)
+        assert len(packets) == 1
+        assert packets[0] == opus_pkt
+
+    def test_ogg_roundtrip_multiple_packets(self):
+        """Multiple Opus packets should survive OGG write/read roundtrip."""
+        from src.tools.opus_codec import OggOpusWriter, OggOpusReader
+        writer = OggOpusWriter(24000, 1, 960)
+        reader = OggOpusReader()
+
+        stream = writer.get_headers()
+        original_packets = [bytes(range(i, i + 20)) for i in range(5)]
+        for pkt in original_packets:
+            stream += writer.write_packet(pkt)
+
+        extracted = reader.feed(stream)
+        assert len(extracted) == 5
+        for orig, ext in zip(original_packets, extracted):
+            assert orig == ext
+
+    def test_ogg_reader_handles_incremental_feed(self):
+        """OggOpusReader should handle bytes fed in small chunks."""
+        from src.tools.opus_codec import OggOpusWriter, OggOpusReader
+        writer = OggOpusWriter(24000, 1, 960)
+        reader = OggOpusReader()
+
+        stream = writer.get_headers()
+        opus_pkt = b'\xab\xcd\xef' * 10
+        stream += writer.write_packet(opus_pkt)
+
+        # Feed one byte at a time
+        all_packets = []
+        for b in stream:
+            pkts = reader.feed(bytes([b]))
+            all_packets.extend(pkts)
+
+        assert len(all_packets) == 1
+        assert all_packets[0] == opus_pkt
+
+    def test_ogg_reader_empty_feed(self):
+        """OggOpusReader.feed with empty data should return empty list."""
+        from src.tools.opus_codec import OggOpusReader
+        reader = OggOpusReader()
+        assert reader.feed(b'') == []
+        assert reader.feed(b'not ogg data') == []
+
+    def test_full_encode_decode_via_ogg(self):
+        """Full pipeline: PCM -> Opus encode -> OGG wrap -> OGG extract -> Opus decode -> PCM."""
+        from src.tools.opus_codec import OpusEncoder, OpusDecoder, OggOpusWriter, OggOpusReader
+
+        enc = OpusEncoder(24000, 1)
+        dec = OpusDecoder(24000, 1)
+        writer = OggOpusWriter(24000, 1, enc.frame_size)
+        reader = OggOpusReader()
+
+        # Encode silence
+        pcm_in = b'\x00\x00' * 960
+        opus_pkt = enc.encode(pcm_in)
+        assert opus_pkt
+
+        # Wrap in OGG
+        stream = writer.get_headers() + writer.write_packet(opus_pkt)
+
+        # Extract from OGG
+        packets = reader.feed(stream)
+        assert len(packets) == 1
+
+        # Decode back to PCM
+        pcm_out = dec.decode(packets[0])
+        assert len(pcm_out) == len(pcm_in)
+
+        enc.destroy()
+        dec.destroy()
+
+    def test_proxy_uses_ogg_opus(self):
+        """WebSocket proxy should use OggOpusWriter/Reader for moshi transcoding."""
+        import inspect
+        from src.interface.server import ws_personaplex_proxy
+        source = inspect.getsource(ws_personaplex_proxy)
+        assert "OggOpusWriter" in source
+        assert "OggOpusReader" in source
+        assert "ogg_writer" in source
+        assert "ogg_reader" in source
+
+    def test_proxy_sends_ogg_headers(self):
+        """Proxy should send OGG headers to moshi before first audio frame."""
+        import inspect
+        from src.interface.server import ws_personaplex_proxy
+        source = inspect.getsource(ws_personaplex_proxy)
+        assert "ogg_headers_sent" in source
+        assert "get_headers()" in source
+
+    def test_proxy_extracts_from_ogg(self):
+        """Proxy should use ogg_reader.feed() to extract Opus from moshi's OGG stream."""
+        import inspect
+        from src.interface.server import ws_personaplex_proxy
+        source = inspect.getsource(ws_personaplex_proxy)
+        assert "ogg_reader.feed(" in source
+
+    def test_web_voice_processed_without_wake_word(self):
+        """web_voice source should be processed without requiring wake word."""
+        source = Path("src/main_service.py").read_text(encoding="utf-8")
+        assert 'source in ("text", "web_voice")' in source
+
+    def test_ogg_crc_function(self):
+        """OGG CRC function should produce valid checksums."""
+        from src.tools.opus_codec import _ogg_crc
+        # Known CRC-32 test: empty input
+        crc = _ogg_crc(b'')
+        assert crc == 0
+        # Non-empty input should produce non-zero CRC
+        crc2 = _ogg_crc(b'OggS test data')
+        assert crc2 != 0
+        assert isinstance(crc2, int)

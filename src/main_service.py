@@ -782,7 +782,7 @@ async def run_amina():
                  continue
 
         # --- C. WAKE WORD & EXECUTION ---
-        should_process = (source == "text")  # Always process text
+        should_process = (source in ("text", "web_voice"))  # Always process text and web voice
 
         if source == "voice":
             is_active_context = (time.time() - LAST_INTERACTION) < CONVERSATION_TIMEOUT
