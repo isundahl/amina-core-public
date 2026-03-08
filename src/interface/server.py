@@ -191,11 +191,11 @@ def memory_page():
         return HTMLResponse("<h1>Error: memory.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
-@app.get("/gallery")
-def gallery_page():
-    page_file = static_path / "gallery.html"
+@app.get("/workspace")
+def workspace_page():
+    page_file = static_path / "workspace.html"
     if not page_file.exists():
-        return HTMLResponse("<h1>Error: gallery.html not found.</h1>")
+        return HTMLResponse("<h1>Error: workspace.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/vision")

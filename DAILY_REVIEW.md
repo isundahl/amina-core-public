@@ -1,3 +1,940 @@
+# Review - 2026-03-08 (Fifteenth Review)
+
+## Changes Made
+
+### 1. Workspace Integration — Replace Gallery with Workspace
+
+**Ticket 60c671df** — Ian's workspace.html + sandbox_manager.py integration.
+
+**Changes:**
+- `src/interface/server.py:194` — Replaced `/gallery` route with `/workspace` route serving workspace.html
+- `src/interface/static/gallery.html` — **DELETED**. Gallery functionality already exists in Image Studio (past results with download/view/open buttons, loaded from `/api/gallery`) and Playlist Studio (past playlists with download Full Mix links, also from `/api/gallery`)
+- `src/interface/static/menu.html:241` — Gallery card replaced with Workspace card (wrench icon, "Sandbox & agent tools")
+- `/api/gallery` endpoint **preserved** — still used by Image Studio and Playlist Studio
+
+### 2. Fix workspace.html Bugs
+
+**switchTab() crash:** The original code used `event.currentTarget` which fails when `switchTab()` is called programmatically from WebSocket event handlers (no event context). Fixed to accept optional `event` parameter and fall back to index-based button lookup when no event is available.
+
+**Auth redirect:** workspace.html had no auth check — unauthenticated users could access the page. Added `getStoredSession()` pattern with redirect to `/` if not logged in (matching all other pages).
+
+### 3. New Test Coverage — Sandbox Manager
+
+Created `tests/test_sandbox.py` with 11 tests covering:
+- Sandbox directory creation on init
+- File write (basic + subdirectory creation)
+- Path traversal blocking on write, render, and script execution
+- Python script execution (success + file not found)
+- Workspace page route returns 200
+
+## Issues Found (Not Fixed)
+
+### Workspace Backend Not Wired to Brain
+The workspace page is now served and the sandbox_manager.py backend exists with `push_agent_*` WebSocket functions ready in server.py, but there is no brain-side integration yet. The workspace currently sends commands via `/api/chat` (same as regular chat), and the brain doesn't know to invoke SandboxManager when appropriate. Future work: register a "workspace" or "sandbox" tool in the orchestrator that uses SandboxManager to write files, run scripts, and render HTML, then push results via the agent WebSocket events.
+
+## Dependency Status
+- No dependency changes this session
+- Playwright + chromium already installed by Ian
+
+## Tickets Addressed
+- **60c671df** (Workspace HTML) — Gallery deleted, workspace integrated, menu updated, bugs fixed. Status: **done**
+
+## Test Results
+- **487 passed, 0 failed, 3 deselected (live tests)**
+- 11 new tests (sandbox file ops, path traversal, script execution, workspace route)
+
+## Watch Items
+- **Workspace brain integration** — SandboxManager needs an orchestrator tool to be usable from chat
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+- **Multi-user Phase 3** — Per-user tool isolation still pending
+
+## Suggested Next Steps
+1. **Register sandbox tool in orchestrator** — Let the brain invoke SandboxManager for code generation/rendering tasks
+2. **Test workspace page** — Visit /workspace after restart, verify tabs and WebSocket events work
+3. **Multi-user Phase 3** — Per-user tool isolation (music queue, atmosphere per-user)
+4. **Image Studio v1** — LoRA for character consistency (ticket d45ceb53)
+
+---
+
+# Review - 2026-03-08 (Fourteenth Review)
+
+## Changes Made
+
+### 1. Fix PersonaPlex PTT — Send Silence When Not Pressing
+
+**Root cause:** Moshi is a full-duplex voice-to-voice model that requires continuous bidirectional audio. When PTT was released (`ppMicActive=false`), the `onaudioprocess` handler returned early without sending any data. Moshi stopped producing output because it had no input stream.
+
+**Fix:** (`src/interface/static/vision.html:1110`)
+- When `ppMicActive=false`, send zeroed Int16 PCM (silence) instead of dropping the frame entirely
+- Moshi receives continuous audio (silence when not speaking, mic audio when speaking) and keeps generating responses
+- "Always On" mode was unaffected (mic always active) — this only fixes PTT mode
+
+### 2. Brain Reload Hardening
+
+**Root cause:** `transition_to_active()` was not wrapped in try/except in service_manager or the main loop auth gate. Any exception during brain load (VRAM exhaustion, file error, dependency init failure) propagated silently, leaving deps['brain'] unset while `_service_state` was ACTIVE. Users got stuck in "still loading" loop with no error info.
+
+**Fixes:**
+- `src/brain/service_manager.py:121` — Wrapped `transition_to_active()` call in try/except with error logging and user-facing message
+- `src/main_service.py:541` — Broadened catch from `(ValueError, RuntimeError)` to `Exception` (covers OSError, MemoryError, etc.)
+- `src/main_service.py:557` — Added try/except around post-brain dependency init (AsyncMemoryManager, WebSearch, VisionWatcher)
+- `src/main_service.py:727` — Wrapped login transition in try/except, broadcasts "error" state and descriptive message on failure
+
+### 3. Multi-User Access Control (Phase 2.7)
+
+**From NOTES.md:** Ian requested Default user restrictions — no access to Ian/Maia's memory, personality, or images.
+
+**Implementation:** (`src/interface/server.py`)
+- Added `PROTECTED_USERS = {"Ian", "Maia"}` set — gates access control on all endpoints
+- All memory endpoints (`/api/memory/*`) now use `_get_request_user(request)` instead of `_current_user` global
+- All personality endpoints (`/api/personality/*`) — same migration
+- Gallery endpoint (`/api/gallery`) — now requires auth, scoped by user
+- Image serving (`/api/images/{path:path}`) — supports `user/filename` paths, access checks
+- Playlist workshop endpoints — migrated from `_current_user` to session tokens
+- Default user: can only read/write own memory and personality; cannot see Ian/Maia in user list
+- Added `DEFAULT_PERSONALITY_GENERIC` — "You are Amina and you are a helpful AI" for Default user
+- Protected users (Ian, Maia) get full Amina personality; Default gets generic
+
+### 4. Per-User Image Folders
+
+**Implementation:** (`src/tools/comfyui/comfy_image.py`, `src/brain/orchestrator.py`)
+- `_run_image_job()` accepts `user` param — saves to `data/generated_images/{user}/`
+- `generate_image()` and `generate_image_studio()` pass user through
+- Orchestrator passes `user` to image generation fire-and-forget task
+- Gallery collects images from user subfolder; protected users also see legacy root images
+- Image URLs include user path: `/api/images/Ian/amina_image_123.png`
+
+## Issues Found (Not Fixed)
+
+### Brain Reload Root Cause Still Unknown
+The hardening ensures errors are caught and reported, but the actual cause of brain load failure (from Ian's logs) is unclear. It could be:
+- VRAM fragmentation after PersonaPlex (PP unloads but VRAM may not be fully freed)
+- Model file being held open by another process
+- Race condition between PP stop and brain reload
+The new error logging should reveal the actual exception next time it happens.
+
+### Workspace Ticket Deferred
+Ticket 60c671df (Workspace HTML) ready for implementation next session. Ian confirmed playwright is installed. Gallery migration plan documented. Blocked on confirming PTT fix works first.
+
+## Dependency Status
+- No dependency changes this session
+- Playwright installed by Ian (for workspace — not yet integrated)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice) — V11: Fixed PTT blocking response audio. Status: in-progress (needs PTT live test)
+- **b4e2f901** (Multi-user) — Phase 2.7: Default user access control, per-user images, generic personality. Status: in-progress
+
+## Test Results
+- **476 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests (up from 470):
+  - `test_default_user_cannot_access_protected_memory` — verifies Default can't read/write Ian's memory
+  - `test_default_user_cannot_access_protected_personality` — verifies Default can't read/write Ian's personality
+  - `test_default_user_can_access_own_memory` — verifies Default CAN use own memory
+  - `test_default_user_gets_generic_personality` — verifies Default gets simple personality, not full Amina
+  - `test_default_user_only_sees_own_in_user_list` — verifies Default can't enumerate other users
+  - `test_gallery_requires_auth` — verifies gallery endpoint requires login
+- All existing tests updated to use session tokens (was using `_current_user` global)
+
+## Watch Items
+- **PTT live test** — Restart and test PTT mode (should hear Amina respond while button is not held)
+- **Brain reload error visibility** — Next time brain fails to load, logs should show the actual exception
+- **Workspace integration** — Ready to implement next session
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Restart and test PTT mode** — Hold button to talk, release, verify Amina still responds
+2. **Test multi-user isolation** — Log in as Default, verify can't see Ian's memory/images
+3. **Workspace ticket** — Implement gallery migration + workspace integration (60c671df)
+4. **Image Studio v1** — LoRA for character consistency (ticket d45ceb53, deferred)
+
+---
+
+# Review - 2026-03-07 (Thirteenth Review)
+
+## Changes Made
+
+### 1. Fix Phone Voice Not Generating Response (Standard Vision Mode)
+
+**Root cause:** V9 correctly changed the WebSocket mic source from `"voice"` to `"web_voice"` so TTS audio would be sent back to the phone. But the processing gate in the main loop (`main_service.py:785`) only checked `source == "text"` and `source == "voice"` — the new `"web_voice"` source was silently dropped. Whisper transcribed the audio (logs showed `Web Input: ...`) but the brain cycle never ran.
+
+**Fix:** (`src/main_service.py:785`)
+- Changed `should_process = (source == "text")` to `should_process = (source in ("text", "web_voice"))`
+- Web voice input is now always processed (no wake word needed — user explicitly pressed mic button)
+
+### 2. Fix PersonaPlex Audio — OGG/Opus Transcoding Mismatch
+
+**Root cause:** The PersonaPlex audio pipeline was completely broken because of a format mismatch. Moshi uses the `sphn` library which works with **OGG/Opus streams** (OGG container format wrapping Opus audio), NOT raw Opus packets. Our proxy was encoding/decoding raw Opus via libopus ctypes. Both directions failed:
+
+- **Browser → Moshi:** We sent raw Opus packets with `\x01` prefix. Moshi's `sphn.OpusStreamReader.append_bytes()` expects OGG/Opus data. The raw Opus was silently rejected.
+- **Moshi → Browser:** Moshi's `sphn.OpusStreamWriter.read_bytes()` outputs OGG/Opus stream bytes. Our proxy tried to decode these as raw Opus packets via `opus_decode()`. The 47-byte and 53-byte "decode errors" in Ian's logs were OGG page headers (starting with "OggS" magic), not valid Opus packets.
+
+This explains why `audio stats: sent=515 recv=0` — moshi received garbage input (raw Opus instead of OGG/Opus) and produced no meaningful output.
+
+**Fix:** (`src/tools/opus_codec.py` + `src/interface/server.py`)
+
+1. Added `OggOpusReader` class: Parses OGG byte stream, skips identification/comment header pages, extracts raw Opus audio packets from subsequent pages. Handles incremental feeding (bytes arrive in chunks over WebSocket).
+
+2. Added `OggOpusWriter` class: Creates proper OGG/Opus stream with RFC 7845 identification header (`OpusHead`) and comment header (`OpusTags`). Wraps each raw Opus packet into its own OGG audio page with proper CRC checksums, granule positions, and segment tables.
+
+3. Updated proxy transcoding pipeline:
+   - **Browser → Moshi:** PCM → encode to raw Opus → wrap in OGG page via `OggOpusWriter.write_packet()` → send `\x01` + OGG bytes. Sends OGG headers on first audio frame.
+   - **Moshi → Browser:** Receive `\x01` + OGG bytes → feed to `OggOpusReader.feed()` → extract raw Opus packets → decode to PCM via `OpusDecoder.decode()` → send `\x01` + PCM to browser.
+
+4. Fresh OGG state on each session: Writer/reader are recreated on reconnect to avoid stale stream state.
+
+### 3. Workspace Ticket Assessment (60c671df)
+
+Reviewed Ian's new files (workspace.html, sandbox_manager.py, server.py changes). Added initial assessment to ticket. Key finding: `sandbox_manager.py` requires `playwright` package which isn't installed yet. Gallery migration plan documented — Image Studio already has past images, Playlist Studio needs download buttons for past playlists. Will implement next session.
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Audio — Needs Live Testing
+The OGG/Opus fix addresses the root cause but needs live testing to confirm:
+1. OGG headers are accepted by moshi's sphn.OpusStreamReader
+2. Audio flows in both directions (browser → moshi and moshi → browser)
+3. The reconnect flow (0x04) works with fresh OGG state
+
+### Workspace — Requires playwright Installation
+`sandbox_manager.py` imports `playwright.async_api` which is not installed. Ian will need to run `pip install playwright && playwright install chromium` before the workspace can be integrated.
+
+## Dependency Status
+- No dependency changes this session
+- `sphn` (0.1.12) has a cp313 wheel available if needed for direct OGG/Opus without our pure-Python parser
+- Workspace ticket will require `playwright` package
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice) — V10: Fixed two root causes (web_voice processing gate + OGG/Opus format mismatch). Status: in-progress (needs live test)
+- **60c671df** (Workspace HTML) — Reviewed and assessed. Status: open (will implement next session)
+
+## Test Results
+- **470 passed, 0 failed, 3 deselected (live tests)**
+- 15 new tests (up from 455):
+  - 11 OGG/Opus roundtrip and integration tests
+  - 3 proxy OGG/Opus usage tests
+  - 1 web_voice processing gate test
+
+## Watch Items
+- **Live audio test** — Restart and test: (1) Standard vision mode from phone (should now hear Amina respond), (2) PersonaPlex "Always On" mode (should see `recv=N` instead of `recv=0`)
+- **OGG CRC correctness** — Our `_ogg_crc` uses the standard OGG polynomial. If sphn validates CRC strictly and our checksums are wrong, audio will be rejected. The test suite verifies write/read roundtrip but not interop with sphn.
+- **Workspace integration** — Ready to implement once audio fixes are confirmed working
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Restart and test standard vision mode** — Phone mic should now generate responses AND send TTS audio back
+2. **Test PersonaPlex** — Use "Always On" mode, check logs for `recv=N` (should be non-zero now)
+3. **If audio works:** Proceed with workspace ticket (60c671df)
+4. **If audio fails:** Share logs — the "audio stats" line will show exactly where it breaks
+
+---
+
+# Review - 2026-03-07 (Twelfth Review)
+
+## Changes Made
+
+### 1. Fix Phone TTS Playback — Voice Doesn't Reach Phone (from NOTES.md)
+
+**Root cause:** When the phone's mic sends audio via WebSocket, the server transcribes it with Whisper then puts it on `INPUT_QUEUE` with source `"voice"`. In `execute_brain_cycle`, source `"voice"` routes TTS output to the **local PC speakers** via `speak_stream()`. The phone never receives the audio response — it only sees the text via `stream_token` WebSocket events.
+
+**Fix:** (`src/interface/server.py` line 691)
+- Changed `_input_queue.put((text, "voice", ws_user))` to `_input_queue.put((text, "web_voice", ws_user))`
+- The `"web_voice"` path in `execute_brain_cycle` calls `generate_audio_bytes()` and sends the WAV data back to the phone via `push_audio_chunk()` over WebSocket
+- The vision.html page already has `playAudioBlob()` handler for binary WebSocket messages, so no client-side changes needed
+- 1 new test verifies the source is `web_voice`
+
+**Impact:** Ian can now use the standard vision mode from his phone and hear Amina's TTS responses on the phone (not just on the PC).
+
+### 2. PersonaPlex Audio Flow Diagnostics (Ticket d4ac3b13)
+
+**Investigation findings from Ian's latest logs:**
+- PP proxy successfully connects to moshi, gets handshake, forwards to browser — all working
+- First session exits immediately after handshake (likely browser sends 0x04 reconnect to apply initial prompt)
+- Second session connects successfully, lives until browser disconnects
+- Key missing info: **no audio flow logging existed** — we couldn't tell if audio was being sent/received or silently failing
+
+**Fix:** (`src/interface/server.py` — PersonaPlex proxy)
+- Added 4 frame counters: `frames_sent_to_pp`, `frames_recv_from_pp`, `encode_errors`, `decode_errors`
+- Log "first audio frame sent to PP" and "first audio frame received from PP" — quick health check
+- Log Opus encode errors (was silently dropping empty results)
+- Log Opus decode errors with input byte count (was silently dropping)
+- Log "audio stats: sent=N recv=N enc_err=N dec_err=N" when session ends — instant diagnosis
+- Browser disconnect message now includes frame count for context
+- 5 new tests for diagnostics
+
+**Expected next step:** Ian restarts, launches PP, tries "Always On" mode. The new logs will show:
+- `sent=0` → browser mic not sending (permission issue, PTT mode, or ScriptProcessorNode not firing)
+- `sent=N recv=0` → audio reaching moshi but nothing comes back (moshi processing issue)
+- `enc_err=N` → Opus encoding failing (codec issue)
+- `dec_err=N` → moshi audio is malformed
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Audio — Needs Live Testing
+The proxy is working (connects, handshakes, reconnects). The new diagnostics will reveal whether audio actually flows. Three possible failure points:
+1. **Browser not sending audio** — In PTT mode, user must hold the mic button. In Always On mode, `ppMicActive` is true and ScriptProcessorNode should fire. Mic permission could be denied silently on mobile.
+2. **Moshi not responding** — If audio reaches moshi but nothing comes back, it could be a model processing issue (system prompt failure, lock contention, or Opus format mismatch).
+3. **First session reconnect** — The browser sends a 0x04 reconnect immediately after first handshake (to apply initial voice prompt). This causes a fast session cycle. May need to investigate if this disrupts moshi's internal state.
+
+### Standard Vision Mode — Web Audio Limitation
+Ian reported standard vision mode works for voice input but TTS plays on PC only. This is **now fixed** — the `web_voice` source change routes TTS audio back to the phone. Needs testing after restart.
+
+## Dependency Status
+- No dependency changes this session
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice) — V9: Fixed phone TTS playback, added audio flow diagnostics. Status: in-progress (needs PP live test with new logging)
+
+## Test Results
+- **455 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests (up from 449)
+  - 5 PP proxy audio diagnostics tests
+  - 1 web_voice source test
+
+## Watch Items
+- **PersonaPlex live retest** — Restart, launch PP, use "Always On" mode, check for "PP proxy: audio stats" and "PP proxy: first audio frame" log lines
+- **Standard vision mode TTS** — Test from phone after restart to verify TTS audio now reaches phone
+- **AudioWorklet migration** — ScriptProcessorNode is deprecated; future version should switch to AudioWorklet for PP mic
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Restart and test standard vision mode** — Phone mic + TTS should now work bidirectionally
+2. **Test PersonaPlex** — Use "Always On" mode from phone, check new audio stats logs
+3. **Share PP logs** — The "audio stats" line will immediately identify where audio pipeline breaks
+4. **Multi-user Phase 3** — Per-user tool isolation (after confirming audio fixes work)
+
+---
+
+# Review - 2026-03-07 (Eleventh Review)
+
+## Changes Made
+
+### 1. Image Studio Auth Fix — "Authentication required" on Generate (Ticket d45ceb53)
+
+**Root cause:** `image_studio.html` was the only page that didn't parse the session token from localStorage JSON. Every other page (index.html, vision.html, menu.html, etc.) uses a `getStoredSession()` helper that does `JSON.parse(raw).token` to extract just the hex token string. Image Studio used `localStorage.getItem('amina_session')` directly and passed the raw JSON object `{"token":"abc","user":"Ian"}` as the `x-session-token` header. The server's `get_session_user()` looked up this JSON string (not the token) in the sessions dict and got `None`.
+
+**Why it surfaced now:** PersonaPlex V7 removed the `_current_user` fallback from `_get_request_user()`, so endpoints no longer silently fell back to the globally-logged-in user. Image Studio's broken auth was previously masked by this fallback.
+
+**Fix:** (`src/interface/static/image_studio.html`)
+- Added `JSON.parse()` + `.token` extraction at page load (matching other pages' pattern)
+- Replaced all 4 uses of raw `session` with parsed `sessionToken` (3 fetch headers + 1 WebSocket URL)
+- 3 new tests verify parsed token is used in headers and WebSocket URL
+
+### 2. Brain Guard After PersonaPlex Stop — Stream Error 'brain' (Ticket d4ac3b13)
+
+**Root cause:** After PersonaPlex stops, `transition_to_active()` reloads the brain model, but this takes several seconds. If the user sends a chat message before brain finishes loading, `execute_brain_cycle` tries `deps['brain'].stream_chat(...)` which raises `KeyError: 'brain'` since the key doesn't exist yet.
+
+**Fix:** (`src/main_service.py`)
+- Added guard before the stream loop: `if 'brain' not in deps or deps['brain'] is None`
+- When guard triggers, dispatches "I'm still loading, give me a moment and try again." to user
+- Sends `stream_end` event to web UI so it doesn't hang
+- Returns early without crashing
+- 2 new tests: brain missing from deps, brain is None
+
+### 3. PersonaPlex Proxy Diagnostic Logging (Ticket d4ac3b13)
+
+**Investigation:** Deep-dived the proxy<->moshi WebSocket protocol to understand why connections open and immediately close. Key findings:
+- The `connection closed` in Ian's logs is from moshi's `recv_loop()` finally block (line 202 of moshi/server.py)
+- This means the upstream WebSocket opens, moshi's `recv_loop()` starts, and then immediately exits (the `async for message in ws:` loop produces no messages and exits)
+- The proxy's error handlers were silently swallowing exceptions (`except Exception: pass`), making diagnosis impossible
+
+**Fix:** (`src/interface/server.py`)
+- Added 7 diagnostic log points with "PP proxy:" prefix:
+  - `PP proxy: connecting to {url}` — when upstream connection starts
+  - `PP proxy: upstream connection established, waiting for handshake...` — connection success
+  - `PP proxy: received handshake from PP, forwarding to browser` — handshake received
+  - `PP proxy: browser disconnected` — browser WS disconnect
+  - `PP proxy: upstream closed (type=...)` — upstream close with message type
+  - `PP proxy: task completed: {name}, result=...` — which task finished first
+  - Error handlers now log exception details instead of `pass`
+- 5 new tests verify logging strings exist in source
+
+**Next step for Ian:** Retest PersonaPlex and share the new "PP proxy:" log lines. The logging will reveal exactly where the connection fails (does the upstream connect? does moshi send the handshake? does the browser disconnect first?).
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Still Not Working
+The root cause of PersonaPlex audio failure remains unidentified. The diagnostic logging added in this review should reveal the exact failure point. Possible causes identified during investigation:
+1. **Moshi lock contention:** If a prior connection didn't fully release `self.lock`, the new connection waits indefinitely at `async with self.lock:` (line 259 of moshi/server.py)
+2. **System prompt processing failure:** `step_system_prompts_async()` runs the voice prompt through the model — any exception here would crash the handler silently
+3. **Connection timeout during system prompt processing:** Moshi processes system prompts before sending the handshake (can take several seconds). The proxy waits for this, but something may be causing the upstream connection to drop during this window
+
+### STT -> Brain -> TTS Normal Voice Mode
+Ian asked if normal vision mode push-to-talk works. This uses the standard pipeline (not PersonaPlex) and should work. Recommend testing after a fresh restart without launching PersonaPlex.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian direction (ticket d45ceb53)
+
+## Dependency Status
+- No dependency changes this session
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio) — V0.3.1: Fixed auth error on Generate button. Status: in-progress (LoRA pipeline still pending)
+- **d4ac3b13** (Voice to Voice) — V8: Brain guard + diagnostic logging. Status: in-progress (needs Ian to retest with new logging)
+
+## Test Results
+- **449 passed, 0 failed, 3 deselected (live tests)**
+- 10 new tests (up from 439)
+  - 3 image studio auth tests
+  - 2 brain guard tests
+  - 5 PP proxy logging tests
+
+## Watch Items
+- **PersonaPlex live retest** — Ian needs to retest and share the new "PP proxy:" log lines
+- **Normal voice mode test** — Ian should verify STT->brain->TTS works without PersonaPlex
+- **AudioWorklet migration** — ScriptProcessorNode is deprecated; future version should switch to AudioWorklet
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Retest PersonaPlex** — Share full logs including "PP proxy:" lines so we can identify the exact failure point
+2. **Test normal voice mode** — Fresh restart, login, go to vision page, use push-to-talk
+3. **Test Image Studio** — Verify Generate button now works after auth fix
+4. **Multi-user Phase 3** — Per-user tool isolation (after confirming current fixes work)
+
+---
+
+# Review - 2026-03-06 (Tenth Review)
+
+## Changes Made
+
+### PersonaPlex V7 — PCM Reframing, TTS Reload, Multi-Device Auth (Tickets d4ac3b13 + b4e2f901)
+
+Addressed all 3 issues Ian reported in NOTES.md:
+
+**1. ROOT CAUSE: PersonaPlex audio not working** (`src/interface/server.py`)
+- Root cause: V6 changed `PP_FRAME_SIZE` from 960 to 1024 (required by Web Audio ScriptProcessorNode, which must be power of 2). But the Opus encoder's `frame_size` is 960 samples (40ms at 24kHz). **1024 is NOT a valid Opus frame size** — `opus_encode()` returned a negative error code, `encode()` returned empty bytes, and ALL audio silently failed. No data was ever sent to PersonaPlex, which explains why connections opened but no audio flowed in either direction.
+- Fix: Added PCM reframing buffer in the WebSocket proxy's `client_to_upstream()` function. The buffer accumulates PCM bytes from the browser (1024 samples at a time) and drains them in 960-sample chunks to the Opus encoder. Remainder stays in the buffer for the next chunk. This cleanly decouples the Web Audio buffer size from the Opus frame size.
+
+**2. TTS reload crash after PersonaPlex stop** (`src/brain/service_manager.py`)
+- Root cause: `TTSEngine()` was called synchronously in the async handler after `transition_to_active()` already loaded the 24B brain model, consuming most VRAM. `device_map="auto"` tried to fall back to "disk" offloading, but `safetensors_rust` doesn't support the "disk" device → `SafetensorError: device disk is invalid`.
+- Fix: Moved TTS reload to `asyncio.to_thread(TTSEngine)` (non-blocking) wrapped in try/except. If TTS fails to load, the error is logged and the user is notified that voice will be unavailable, but the brain and service continue working.
+
+**3. Phone auto-authenticates without login + 403 on PersonaPlex** (`src/interface/server.py`)
+- Root cause: `_get_request_user()` fell back to the global `_current_user` when no valid session token was found. The phone had a stale token in localStorage from a prior session. `/api/auth/status` returned `logged_in: true` (via fallback) so the UI showed the menu without requiring login. But `/ws/personaplex` used `get_session_user()` directly (no fallback), correctly rejecting the stale token with 403.
+- Three fixes:
+  - Removed `_current_user` fallback from `_get_request_user()` — each device must have its own valid session token
+  - Removed same-user session eviction from `create_session()` — multiple devices can now be logged in as the same user simultaneously
+  - Increased `MAX_SESSIONS` from 3 to 6 (3 users x 2 devices each)
+
+### Tests
+- 9 new tests in `tests/test_personaplex.py` (`TestPersonaPlexV7Fixes`):
+  - PCM reframing buffer exists, Opus frame size is 960, PP_FRAME_SIZE is power of 2
+  - TTS reload uses asyncio.to_thread, TTS reload has error handling
+  - TTS failure after PP stop is gracefully handled (doesn't crash)
+  - Auth has no fallback to _current_user, MAX_SESSIONS >= 6
+- Updated 3 existing tests in `test_sessions.py` and `test_memory_api.py`:
+  - `test_session_allows_multiple_per_user` (replaces `test_session_replaces_same_user`)
+  - `test_auth_status_no_fallback_to_global` (replaces `test_auth_status_fallback_to_global`)
+  - `test_auth_status_logged_in` now uses proper session token
+
+## Issues Found (Not Fixed)
+
+### `ERROR:libav.opus:Error parsing Opus packet header.`
+This error in Ian's localhost log is NOT from PersonaPlex — it comes from PyAV's libav logging, likely triggered by the regular WebSocket mic path (which sends webm/opus audio for Whisper transcription). It's a red herring for the PP audio issue. Non-blocking.
+
+### HF_TOKEN Warning on PersonaPlex Launch
+Still shows `WARNING: HF_TOKEN not set.` — model is cached locally so this doesn't block anything.
+
+### Sub-pages don't validate session server-side
+Vision.html and index.html only check localStorage for a token (client-side). If someone navigates directly to `/vision` with a stale token, the page loads but WebSocket connections fail. The menu.html entry point correctly validates server-side. A future improvement would add server-side token validation on sub-pages.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian direction (ticket d45ceb53)
+
+## Dependency Status
+- No new dependencies added
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V7: PCM reframing fix (root cause), TTS async reload, multi-device auth. Status: in-progress (needs Ian to retest)
+- **b4e2f901** (Multi-user) — Phase 2.5: fixed multi-device auth, multi-session per user. Status: in-progress
+
+## Test Results
+- **439 passed, 0 failed, 3 deselected (live tests)**
+- 9 new tests (up from 430)
+
+## Watch Items
+- **PersonaPlex live retest** — Ian should retest PP audio on localhost and phone. The PCM reframing fix should resolve the silent audio issue.
+- **AudioWorklet migration** — ScriptProcessorNode is deprecated; future version should switch to AudioWorklet
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+- **Sub-page auth validation** — Consider adding server-side token checks on vision.html, index.html
+
+## Suggested Next Steps
+1. **Live test PersonaPlex V7** — Verify audio works on both localhost and phone
+2. **Verify multi-device login** — Login from phone + computer simultaneously, both should work
+3. **Multi-user Phase 3** — Per-user tool isolation (after Ian confirms)
+4. **Image Studio V0.4** — LoRA training pipeline (after Ian provides direction)
+
+---
+
+# Review - 2026-03-06 (Ninth Review)
+
+## Changes Made
+
+### PersonaPlex V6 — ScriptProcessorNode Buffer Fix + Brain Reload After PP Stop (Ticket d4ac3b13)
+
+Addressed both bugs Ian reported in NOTES.md:
+
+**1. Mobile "Unsupported buffer size for ScriptProcessorNode" crash** (`src/interface/static/vision.html`)
+- Root cause: `PP_FRAME_SIZE` was 960 (40ms at 24kHz), but the Web Audio API spec requires `createScriptProcessor()` buffer sizes to be powers of 2 (256, 512, 1024, 2048, etc.). Desktop Chrome silently rounded up to the nearest valid size, but mobile browsers (particularly the one on Ian's phone) strictly rejected it.
+- Fixed by changing `PP_FRAME_SIZE` from 960 to 1024 (~42.7ms at 24kHz). The slight increase in latency (~2.7ms) is imperceptible.
+
+**2. Brain reload crash after PersonaPlex stop** (`src/main_service.py`, `src/brain/service_manager.py`)
+- Root cause: When PersonaPlex launches, it unloads both brain and TTS to free VRAM (line 202-225 in service_manager.py). When PP stops (lines 95-111), it frees PP's VRAM but does NOT reload brain or TTS. The next brain cycle hits `deps['router'].tts.is_playing` on a `None` value → `AttributeError`.
+- Three-part fix:
+  - Added null guards on `deps['router'].tts` at both access points in main_service.py (line 787 for `is_playing`, line 416 for `audio_queue.empty()`)
+  - Added brain+TTS reload to the PersonaPlex stop handler in service_manager.py — after PP stops, it resets state to BACKGROUND and calls `transition_to_active()` to reload brain, then creates a fresh `TTSEngine()`
+  - This restores full Amina functionality after exiting PersonaPlex mode
+
+### Tests
+- 6 new tests in `tests/test_personaplex.py` (`TestPersonaPlexV6Fixes`):
+  - Buffer size is power of 2, createScriptProcessor uses PP_FRAME_SIZE
+  - TTS null guard in brain cycle, TTS null guard in cleanup
+  - PersonaPlex stop triggers brain reload, async test verifying TTS reloaded after stop
+
+## Issues Found (Not Fixed)
+
+### HF_TOKEN Warning on PersonaPlex Launch
+Ian's log shows `WARNING: HF_TOKEN not set. PersonaPlex may fail to download model weights.` — The model is already cached locally so this doesn't block anything, but setting `HF_TOKEN` in the environment would suppress the warning.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901), waiting for Ian to confirm Phases 1+2 work
+- **Image Studio LoRA pipeline** — Waiting for Ian direction (ticket d45ceb53)
+
+## Dependency Status
+- No new dependencies added
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V6: ScriptProcessorNode buffer fix, brain+TTS reload after PP stop. Status: in-progress (needs Ian to retest on phone)
+
+## Test Results
+- **430 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests (up from 424)
+
+## Watch Items
+- **PersonaPlex mobile retest** — Ian should retest on phone after this commit. The ScriptProcessorNode buffer fix should resolve the "Unsupported buffer size" error, and the brain reload should fix the crash after stopping PP.
+- **AudioWorklet migration** — ScriptProcessorNode is deprecated; future version should switch to AudioWorklet
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test PersonaPlex V6 on phone** — Verify the buffer size fix resolves the mobile error
+2. **Verify brain+TTS reload** — After stopping PP, confirm chat works normally again
+3. **Multi-user Phase 3** — Per-user tool isolation (after Ian confirms Phases 1+2)
+4. **Image Studio V0.4** — LoRA training pipeline (after Ian provides direction)
+
+---
+
+# Review - 2026-03-06 (Eighth Review)
+
+## Changes Made
+
+### PersonaPlex V5 — Mobile Audio Fix, Voice Names, Mode Toggle (Ticket d4ac3b13)
+
+Addressed all 3 issues Ian reported in NOTES.md:
+
+**1. Mobile audio "mic denied" fix** (`src/interface/static/vision.html`)
+- Root cause: `getUserMedia` was using mandatory constraints (`sampleRate: 24000`) which iOS/Android browsers can't honor. The constraint violation was caught as a generic error and displayed as "Mic access denied" — misleading since the user did grant permission.
+- Changed to `{ ideal: 24000 }` constraints — browser accepts whatever it can provide, AudioContext resamples internally to 24kHz
+- Same change for `echoCancellation` and `noiseSuppression` — now `{ ideal: true }`
+- Added error differentiation: `NotAllowedError` → "Mic access denied", `OverconstrainedError` → "Mic doesn't support required audio format", other → actual error message
+
+**2. Mode toggle cut off on mobile** (`src/interface/static/vision.html`)
+- The Screenshot/Camera/Voice toggle buttons were clipping on narrow phone screens
+- Added `flex-shrink: 0` to `.mode-toggle` container so it doesn't get squished by the spacer
+- Added mobile media query: compact padding (`5px 8px`), smaller font (`11px`), tighter nav gap (`8px`)
+
+**3. Voice names** (`src/tools/personaplex_manager.py`, `src/interface/static/vision.html`)
+- Ian updated all voice descriptions and assigned character names (as code comments)
+- Promoted names to proper `VOICE_NAMES` dict in personaplex_manager.py
+- Updated `VOICE_DESCRIPTIONS` to use name-first format: "Lyra — calm, simple, robotic"
+- Updated HTML dropdown to match new descriptions
+- Added `PP_VOICE_NAMES` JS map in vision.html
+- `connectPP()` and `switchPPPrompt()` now prepend "Your name is {name}. " to text_prompt
+- Changed default voice from NATF2 to NATF1 (Amina) per Ian's update
+
+### Tests
+- 7 new tests in `tests/test_personaplex.py` (`TestPersonaPlexV5Fixes`):
+  - Voice names in JS, name prepend on connect, ideal audio constraints, error differentiation, mode toggle flex-shrink, mode toggle mobile padding
+- 1 new test in `TestPersonaPlexManager`: voice names match descriptions
+- Updated 2 existing tests for new default voice and description format
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex End-to-End Audio Still Needs Live Testing
+The mobile audio constraint fix should resolve the "mic denied" error, but the full audio chain (browser PCM → proxy Opus → PersonaPlex → proxy PCM → browser playback) needs live verification. Ian's log showed connections closing immediately — this may have been downstream of the mic failure, or could be a separate issue.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901), waiting for Ian to confirm Phases 1+2 work
+- **Image Studio LoRA pipeline** — Waiting for Ian direction (ticket d45ceb53)
+- **Race conditions in music_player.py** — Carried forward
+
+## Dependency Status
+- No new dependencies added
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V5: mobile audio fix, voice names, mode toggle. Status: in-progress (needs live testing)
+
+## Test Results
+- **424 passed, 0 failed, 3 deselected (live tests)**
+- 7 new tests (up from 417)
+
+## Watch Items
+- **PersonaPlex mobile audio** — Ian should retest on phone after this commit
+- **AudioWorklet migration** — ScriptProcessorNode is deprecated; V6 should switch to AudioWorklet for better performance
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+
+## Suggested Next Steps
+1. **Live test PersonaPlex V5 on phone** — Verify audio actually flows now that constraint issue is fixed
+2. **Multi-user Phase 3** — Per-user tool isolation (after Ian confirms Phases 1+2)
+3. **Image Studio V0.4** — LoRA training pipeline (after Ian provides direction)
+4. **PersonaPlex V6** — AudioWorklet migration (performance improvement)
+
+---
+
+# Review - 2026-03-05 (Seventh Review)
+
+## Changes Made
+
+### PersonaPlex V4 — Port Cleanup + Mobile UI (Ticket d4ac3b13)
+
+Addressed 2 issues Ian reported in NOTES.md from his live phone testing:
+
+**1. Port-in-use crash on restart (OSError 10048)** (`src/tools/personaplex_manager.py`)
+- Root cause: When stopping PP and relaunching, Windows doesn't immediately free port 8998 (TIME_WAIT state). The new subprocess crashes with `[Errno 10048] only one usage of each socket address`.
+- Added `_is_port_in_use()` — socket probe to check if port is occupied
+- Added `_wait_for_port_free()` — polls up to 15s for port release after stop
+- `stop()` now waits for port to be free before returning
+- `start()` checks port availability before launching (handles orphaned processes)
+- `start()` verifies process is still alive 1s after health check (catches race where health check connects to dying old server)
+
+**2. Mobile UI for voice panel** (`src/interface/static/vision.html`)
+- Voice panel now scrollable: `max-height: calc(100vh - 80px)` + `overflow-y: auto` with thin scrollbar
+- Collapse/expand button (chevron) at top-right of panel — hides body content, keeps status visible
+- Mobile responsive (`@media max-width: 600px`): panel fills screen width, removes max-width constraint
+- iOS zoom prevention: inputs/selects/textareas use `font-size: 16px` on mobile (prevents auto-zoom on focus)
+
+### Tests
+- 9 new tests in `tests/test_personaplex.py` (`TestPersonaPlexV4Fixes`):
+  - Port checking: method exists, returns bool, called in stop(), called in start(), process verification after health
+  - Socket import check
+  - Mobile UI: scrollable panel, collapse button, responsive width
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Audio Still Needs Live Testing
+The end-to-end audio chain (browser PCM → proxy Opus → PP → PP Opus → proxy PCM → browser) has not been verified with actual voice. Ian's previous test showed the connection establishing but audio not flowing — could be sample rate mismatch (browser capturing at 48kHz instead of 24kHz).
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian (ticket d45ceb53)
+- **Race conditions in music_player.py** — Carried forward
+
+## Dependency Status
+- No new dependencies added
+- 54+ packages with available updates (safe upgrades: aiofiles, certifi, fastapi, accelerate)
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V4: port cleanup on restart, mobile-friendly voice panel. Status: in-progress (needs live audio testing)
+
+## Test Results
+- **417 passed, 0 failed, 3 deselected (live tests)**
+- 9 new tests (up from 408)
+
+## Watch Items
+- **PersonaPlex audio quality** — Live testing still needed for end-to-end audio
+- **Sample rate resampling** — May need explicit 48kHz→24kHz resampling if browser doesn't honor sampleRate constraint
+- **ScriptProcessorNode** — Deprecated API; AudioWorklet migration for V5
+
+## Suggested Next Steps
+1. **Live test PersonaPlex V4** — Verify restart works cleanly, voice panel usable on phone
+2. **Debug audio flow** — If audio still doesn't work, add logging to proxy for packet sizes/rates
+3. **Image Studio testing** — v0.3 still needs live testing
+4. **Multi-user Phase 3** — Per-user tool isolation (after PP is stable)
+
+---
+
+# Review - 2026-03-05 (Sixth Review)
+
+## Changes Made
+
+### PersonaPlex V3 — Audio Transcoding + UX Features (Ticket d4ac3b13)
+
+All 4 features requested by Ian in NOTES.md implemented:
+
+**1. Server-Side Opus Transcoding** (`src/tools/opus_codec.py`, `src/interface/server.py`)
+- New `opus_codec.py` — minimal Opus codec wrapper using ctypes to call `libopus` DLL bundled with PyAV (av.libs). Zero new dependencies.
+- `OpusDecoder`: decodes raw Opus packets → PCM Int16 LE bytes
+- `OpusEncoder`: encodes PCM Int16 LE → raw Opus packets
+- WebSocket proxy (`ws_personaplex_proxy`) now transcodes bidirectionally:
+  - **PP→Browser**: Raw Opus from PersonaPlex → decode to PCM Int16 → send to browser
+  - **Browser→PP**: Raw PCM Int16 from browser → encode to Opus → send to PersonaPlex
+- Browser captures mic via `ScriptProcessorNode` (raw Float32→Int16 conversion), plays received PCM via `AudioContext.createBufferSource()` with seamless scheduling
+
+**2. Prompt Switching Without Restart** (`src/interface/server.py`, `vision.html`)
+- New protocol message type `0x04` (reconnect): browser sends JSON `{voice, prompt, seed}` to proxy
+- Proxy closes upstream WebSocket to PersonaPlex, reconnects with new query params
+- PersonaPlex server stays running — only the WS session restarts
+- "Switch Prompt" button appears in voice panel when connected
+- User can change voice/prompt and click Switch without stopping PP
+
+**3. Push-to-Talk / Always-On Toggle** (`vision.html`)
+- New mic mode toggle in voice panel (PTT / Always On buttons)
+- PTT mode: separate mic button bar appears at page bottom, hold to activate mic
+- Always-on mode: mic streams continuously, no button needed
+- Mode can be switched while connected (updates mic state immediately)
+
+**4. Interactive Audio-Reactive Orb** (`vision.html`)
+- New CSS classes: `voice-active` (purple breathing animation) and `voice-speaking` (bright purple)
+- `AudioContext.createAnalyser()` measures RMS volume of PersonaPlex audio output
+- Animation frame loop drives orb `transform: scale()` (0.95-1.10), `opacity` (0.7-1.0), and `box-shadow` glow (60-140px) based on volume
+- Transitions smoothly between idle breathing and speaking states
+- Orb styles reset cleanly on disconnect
+
+### Tests
+- 18 new tests in `tests/test_personaplex.py`:
+  - `TestOpusCodec` (7 tests): import, DLL discovery, encoder/decoder creation, encode silence, decode round-trip, encode non-silence
+  - `TestPersonaPlexV3Features` (11 tests): PCM playback function, PCM mic capture, mic mode toggle, PTT mic bar, prompt switch button, reconnect protocol, voice-active/speaking orb classes, audio-reactive analyser, proxy opus codec usage, proxy reconnect support, sample rate constant
+
+## Issues Found (Not Fixed)
+
+### Audio Quality Needs Live Testing
+The Opus transcoding chain (browser PCM → proxy Opus encode → PP → PP Opus out → proxy decode → browser PCM) is mathematically correct but needs live testing to verify:
+- Latency introduced by ScriptProcessorNode (deprecated API, but AudioWorklet requires a separate .js file)
+- Sample rate mismatch: browser may not honor 24kHz request from getUserMedia
+- Echo cancellation effectiveness with continuous audio playback
+
+### ScriptProcessorNode Deprecation
+`ScriptProcessorNode` is deprecated in favor of `AudioWorklet`. The AudioWorklet API requires a separate JavaScript file loaded via `audioContext.audioWorklet.addModule()`. For V4, could serve a static `/static/pcm-worklet.js` file. Current implementation works but may have slightly higher latency on the main thread.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian (ticket d45ceb53)
+- **Race conditions in music_player.py** — Carried forward
+
+## Dependency Status
+- No new dependencies added (opus_codec.py uses libopus DLL already bundled with PyAV)
+- 54+ packages with available updates (safe upgrades: aiofiles, certifi, fastapi, accelerate)
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V3: audio transcoding, prompt switch, PTT/always-on, interactive orb. Status: in-progress (needs live testing)
+
+## Test Results
+- **408 passed, 0 failed, 3 deselected (live tests)**
+- 18 new tests (up from 390)
+
+## Watch Items
+- **PersonaPlex audio quality** — Live testing needed to verify end-to-end audio chain works correctly
+- **ScriptProcessorNode** — Consider migrating to AudioWorklet for V4 (lower latency, off-main-thread)
+- **Sample rate resampling** — If browser mic captures at 48kHz instead of 24kHz, PersonaPlex may get garbled audio. May need explicit resampling in the proxy or browser.
+- **Voice description accuracy** — Ian should still test each of the 18 voices
+
+## Suggested Next Steps
+1. **Live test PersonaPlex V3** — Launch PP, connect from Vision page, verify audio in/out works
+2. **Check mic sample rate** — If audio sounds wrong, the browser may not be capturing at 24kHz. Fix: add resampling in ScriptProcessorNode
+3. **Test prompt switching** — Change voice/prompt while connected, verify seamless reconnect
+4. **Image Studio testing** — v0.3 still needs live testing
+5. **Multi-user Phase 3** — Per-user tool isolation (after PP is stable)
+
+---
+
+# Review - 2026-03-05 (Fifth Review)
+
+## Changes Made
+
+### PersonaPlex V2 — Bug Fixes from Ian's Testing (Ticket d4ac3b13)
+
+Addressed all 4 issues Ian reported in NOTES.md after testing PersonaPlex:
+
+**1. TORCH_COMPILE_DISABLE=1** (`src/tools/personaplex_manager.py`)
+- Added `env["TORCH_COMPILE_DISABLE"] = "1"` to the subprocess env dict in `start()` method
+- Fixes Windows torch.compile bug that Ian and Gemini identified
+
+**2. Seed KeyError fix** (`models/personaplex/moshi/moshi/server.py`)
+- Line 171 had `int(request["seed"])` which reads aiohttp's `_state` dict (app-level state)
+- Changed to `int(request.query["seed"])` to correctly read from URL query params
+- This was the root cause of the "Error handling request / KeyError: 'seed'" errors in Ian's logs
+
+**3. Voice descriptions** (`src/tools/personaplex_manager.py`, `src/interface/static/vision.html`)
+- Added `VOICE_DESCRIPTIONS` dict with descriptive labels for all 18 voices
+- Voice selector dropdown now shows "Natural Female 1 — calm, conversational" instead of just "NATF0"
+- Descriptions are placeholder tone hints based on the NAT=conversational / VAR=expressive categorization
+- Ian should test each voice and update descriptions with actual impressions
+
+**4. Prompt workshop flow** (`src/interface/server.py`, `src/interface/static/vision.html`)
+- New endpoint: `POST /api/service/personaplex/generate-prompts`
+  - Takes `{"style": "..."}` or `{"style": "random"}`
+  - Uses brain LLM to generate 3 persona prompts
+  - Returns `{"prompts": ["...", "...", "..."]}`
+- Vision page Voice panel now has:
+  - Style input field + "Generate" button
+  - Clickable prompt cards (selecting one fills the prompt textarea)
+  - User can edit the selected prompt before launching PersonaPlex
+- Uses `inject_persona=False` on `chat_text()` to prevent personality leakage into prompt generation
+- Flow: describe style -> generate -> pick/edit prompt -> launch PP
+
+### Tests
+- 8 new tests in `tests/test_personaplex.py`:
+  - `TestVisionPageVoiceMode`: voice descriptions in selector, prompt workshop elements, generate API call
+  - `TestPersonaPlexV2Fixes`: VOICE_DESCRIPTIONS dict (exists, 18 entries, all have content), TORCH_COMPILE_DISABLE in source, all voices have descriptions
+  - `TestPersonaPlexEndpoints`: generate-prompts route exists
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Audio Playback (Still V3 TODO)
+Browsers cannot decode raw Opus frames from PersonaPlex without an OGG/WebM container. Text display works. Options for V3:
+1. Server-side transcoding: decode Opus frames to WAV/PCM in the WebSocket proxy before forwarding
+2. WASM Opus decoder: port PersonaPlex's `decoderWorker.min.js` to our vision page
+3. WebM container wrapping: wrap raw Opus frames in WebM container headers
+
+### Prompt Switching Requires Restart
+Changing the persona prompt after PersonaPlex is launched requires stop + relaunch. The model loads the text_prompt at WebSocket connection time, so theoretically disconnecting and reconnecting with a new prompt should work — but the brain is already unloaded at that point so generating new prompts requires a full cycle. V3 could cache generated prompts and allow switching without brain reload.
+
+### Voice Description Accuracy
+The placeholder descriptions (calm, warm, clear, etc.) are educated guesses based on category names. Ian needs to test each voice and provide accurate descriptions.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian (ticket d45ceb53)
+- **`nul` file in repo root** — Windows artifact
+- **Race conditions in music_player.py** — Carried forward
+
+## Dependency Status
+- 54 packages with available updates
+- Safe upgrades available: aiofiles 24.1.0 -> 25.1.0, certifi, fastapi 0.131.0 -> 0.135.1, accelerate
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+- huggingface_hub 0.36.2 -> 1.5.0 available but major version bump — risky, skip
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V2 fixes applied: TORCH_COMPILE_DISABLE, seed KeyError, voice descriptions, prompt workshop. Status: in-progress (audio playback still TODO)
+
+## Test Results
+- **390 passed, 0 failed, 3 deselected (live tests)**
+- 8 new tests (up from 382)
+
+## Watch Items
+- **PersonaPlex audio playback** — Core blocker for full voice-to-voice experience. Server-side transcoding (Opus -> WAV in proxy) is the most reliable approach.
+- **Voice description accuracy** — Ian should test each of the 18 voices and update VOICE_DESCRIPTIONS in personaplex_manager.py
+- **Prompt switching** — Currently requires full stop/relaunch cycle. Could be optimized.
+- **Image Studio v0.3** — Ian should test style selector and compose prompt
+- **Multi-user Phase 3** — Next architecture ticket after PersonaPlex is tested
+
+## Suggested Next Steps
+1. **Test PersonaPlex with fixes** — Launch from Vision page, test seed fix resolves connection errors
+2. **Test prompt workshop** — Generate prompts, pick one, launch PP with it
+3. **Update voice descriptions** — Test each voice, update the descriptions in personaplex_manager.py
+4. **Opus audio solution** — Server-side transcoding in WS proxy is most pragmatic
+5. **Image Studio testing** — v0.3 needs live testing
+6. **Multi-user Phase 3** — Per-user tool isolation
+
+---
+
+# Review - 2026-03-04 (Fourth Review)
+
+## Changes Made
+
+### 1. PersonaPlex Voice-to-Voice Integration V1 (Ticket d4ac3b13)
+
+This was the primary ticket from NOTES.md — Ian requested a Voice-to-Voice mode on the Vision page using NVIDIA PersonaPlex.
+
+**Research findings:**
+- PersonaPlex is a 7B full-duplex speech-to-speech model (based on Moshi architecture)
+- It **cannot** be installed in Amina's venv due to 6+ hard dependency conflicts:
+  - `torch <2.5` vs Amina's nightly 2.11+cu130 (RTX 5090 requires nightly)
+  - `numpy <2.2` vs 2.3.2
+  - `safetensors <0.5` vs 0.7.0
+  - `huggingface-hub <0.25` vs 0.36.2
+  - `einops ==0.7` vs 0.8.2
+- Solution: subprocess with separate Python 3.12 venv
+
+**New files:**
+- **`src/tools/personaplex_manager.py`**: PersonaPlex subprocess lifecycle manager. Handles launching the moshi server on port 8998, health checking, stop/cleanup. Configures voice prompts (18 voices) and text prompts. Uses `asyncio.create_subprocess_exec()` to run the separate venv's Python.
+
+**Modified files:**
+- **`src/interface/server.py`**: Added 3 new endpoints:
+  - `GET /api/service/personaplex` — status check (running, ready, installed)
+  - `POST /api/service/personaplex` — launch or stop ({"action": "launch"/"stop"})
+  - `WebSocket /ws/personaplex` — bidirectional proxy between browser and PersonaPlex's binary WebSocket. Forwards Opus audio (0x01), text tokens (0x02), and handshake (0x00) frames. Auth-gated via session token.
+
+- **`src/brain/service_manager.py`**: Added PersonaPlex as a service type:
+  - Start: Creates PersonaPlexManager, unloads brain model + TTS to free VRAM (~16GB needed for 7B model), launches subprocess, waits for health
+  - Stop: Terminates subprocess, clears VRAM, broadcasts state event
+  - Activation keywords: "personaplex", "voice to voice", "voice mode"
+
+- **`src/interface/static/vision.html`**: Added Voice mode to the Vision page:
+  - "Voice" toggle button in the mode bar (alongside Screenshot/Camera)
+  - Voice panel (left side): voice selector dropdown (18 voices in 4 categories), persona prompt textarea, launch/stop button, connect/disconnect button, status indicator
+  - PersonaPlex transcript display (text tokens from the model)
+  - Full mode switching: hides Amina UI (mic, vision context, transcript) when in Voice mode, shows PersonaPlex UI
+  - WebSocket connection to /ws/personaplex with binary frame handling
+  - Audio capture via MediaRecorder (100ms chunks, Opus encoding)
+
+- **`src/main_service.py`**: Pre-existing minor wording change ("very briefly" → "briefly" in welcome message) — not from this session but included in commit.
+
+### 2. Tests
+- **25 new tests** in `tests/test_personaplex.py`:
+  - `TestPersonaPlexManager` (9 tests): import, voices, defaults, paths, URL format, installed check, setup instructions, port
+  - `TestPersonaPlexServiceManager` (4 tests): import, activation keywords ("personaplex", "voice mode"), skip-if-running guard
+  - `TestPersonaPlexEndpoints` (3 tests): status route, toggle route, WebSocket proxy route exist
+  - `TestVisionPageVoiceMode` (9 tests): voice button, panel, voice selector, prompt textarea, launch/connect buttons, PP transcript, mode toggle, WebSocket URL
+
+### 3. NOTES.md & Tickets
+- Marked PersonaPlex request as (DONE) in NOTES.md
+- Added detailed venv setup instructions with dependency conflict table
+- Fixed missing comma in tickets.json (invalid JSON between last two entries)
+- Updated ticket d4ac3b13 with V1 status and setup blocker
+
+## Issues Found (Not Fixed)
+
+### PersonaPlex Audio Playback (V2 TODO)
+PersonaPlex sends Opus-encoded audio frames via its binary WebSocket protocol. Browsers cannot decode raw Opus frames without an OGG/WebM container. The V1 implementation displays text tokens but audio playback requires a WASM Opus decoder (like the one PersonaPlex's React client uses in `decoderWorker.min.js`). Options for V2:
+1. Port PersonaPlex's WASM Opus decoder to our vision page
+2. Use a library like `opus-decoder` npm package compiled to WASM
+3. Server-side: transcode Opus frames to WAV in the proxy before forwarding
+
+### PersonaPlex Venv Not Yet Set Up
+Ian cloned the PersonaPlex repo and installed Rust but hasn't created the separate venv yet. The framework is built but won't work until the venv is set up. Setup instructions are in NOTES.md.
+
+### Pre-existing Issues Carried Forward
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio LoRA pipeline** — Waiting for Ian to test v0.3 first (ticket d45ceb53)
+- **`nul` file in repo root** — Windows artifact, still present
+- **Race conditions in music_player.py** — Carried forward
+
+## Dependency Status
+- No dependency changes this session
+- PersonaPlex has its own separate venv with different dependency versions (by design)
+- Safe upgrades still available for Amina: aiofiles, certifi, fastapi, scipy, silero-vad
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (cu130 nightly), numpy (< 2.4)
+
+## Tickets Addressed
+- **d4ac3b13** (Voice to Voice mode) — V1 done. Framework complete, blocked on venv setup. Status: in-progress
+- **tickets.json** — Fixed invalid JSON (missing comma between last two entries)
+
+## Test Results
+- **382 passed, 0 failed, 3 deselected (live tests)**
+- 25 new tests added (up from 357)
+
+## Watch Items
+- **PersonaPlex venv setup** — Ian needs to complete: `py -3.12 -m venv models/personaplex/venv`, install torch cu130, install moshi, set HF_TOKEN
+- **Opus audio playback** — V2 priority. Text display works, audio needs WASM decoder.
+- **PersonaPlex + RTX 5090** — torch <2.5 in the separate venv may not fully support sm_120. The cu130 stable wheels (2.4.x) should work for basic inference but may not be optimally compiled. Monitor for issues.
+- **Image Studio v0.3** — Ian should test style selector and compose prompt
+- **Multi-user Phase 3** — Next architecture ticket after PersonaPlex is tested
+
+## Suggested Next Steps
+1. **Set up PersonaPlex venv** — Follow instructions in NOTES.md, test with `py -3.12 models/personaplex/venv/Scripts/python.exe -m moshi.server`
+2. **Test Voice-to-Voice mode** — After venv setup, try launching from Vision page
+3. **Test Image Studio v0.3** — Verify compose prompt and style selector work
+4. **Opus decoder for V2** — Port PersonaPlex's WASM decoder for full audio playback
+5. **Multi-user Phase 3** — Per-user tool isolation
+
+---
+
 # Review - 2026-03-04 (Third Review)
 
 ## Changes Made

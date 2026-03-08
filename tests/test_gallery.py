@@ -145,12 +145,13 @@ def test_gallery_requires_auth():
     assert res.json()["error"] == "Not logged in"
 
 
-def test_gallery_page_exists():
-    """Standalone gallery page exists and uses /api/gallery."""
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "gallery.html"
+def test_workspace_page_exists():
+    """Workspace page exists and handles WebSocket events."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "workspace.html"
     content = html_path.read_text(encoding="utf-8")
-    assert "/api/gallery" in content
-    assert "img-grid" in content or "gallery" in content.lower()
+    assert "agent_state" in content
+    assert "render_subpage" in content
+    assert "sandboxFrame" in content
 
 
 def test_workshop_has_past_playlists():

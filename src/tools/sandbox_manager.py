@@ -1,0 +1,99 @@
+import os
+import asyncio
+import logging
+from pathlib import Path
+from playwright.async_api import async_playwright
+
+logger = logging.getLogger("Amina.Sandbox")
+
+class SandboxManager:
+    def __init__(self, base_dir: str = "data/sandbox", venv_path: str = "venv"):
+        self.base_dir = Path(base_dir).resolve()
+        self.venv_python = Path(venv_path).resolve() / "Scripts" / "python.exe"
+        
+        # Ensure the sandbox exists
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+
+    def _is_safe_path(self, target_path: str) -> bool:
+        """Prevents directory traversal attacks (e.g., ../../server.py)."""
+        resolved_target = (self.base_dir / target_path).resolve()
+        return str(resolved_target).startswith(str(self.base_dir))
+
+    def write_file(self, filename: str, content: str) -> bool:
+        """Allows me to write code strictly within the sandbox."""
+        if not self._is_safe_path(filename):
+            logger.warning(f"Security blocked writing to: {filename}")
+            return False
+            
+        file_path = self.base_dir / filename
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return True
+
+    async def render_and_screenshot(self, filename: str) -> str | None:
+        """
+        Invisibly opens the generated HTML, blocks external networks, 
+        and captures a screenshot for my vision model to analyze.
+        """
+        if not self._is_safe_path(filename):
+            logger.warning(f"Security blocked rendering of: {filename}")
+            return None
+
+        file_path = self.base_dir / filename
+        if not file_path.exists():
+            return None
+
+        async with async_playwright() as p:
+            # Launch headless chromium
+            browser = await p.chromium.launch(headless=True)
+            context = await browser.new_context()
+
+            # 🛑 Strict Network Isolation
+            async def block_external(route, request):
+                if request.url.startswith("file://"):
+                    await route.continue_()
+                else:
+                    # Block all HTTP/HTTPS requests (no external CDNs, images, or downloads)
+                    await route.abort()
+            
+            await context.route("**/*", block_external)
+            page = await context.new_page()
+
+            # Navigate to the local file
+            file_uri = f"file:///{file_path.as_posix()}"
+            await page.goto(file_uri)
+            
+            # Wait for any local scripts to render
+            await page.wait_for_timeout(500) 
+
+            # Save screenshot to the sandbox
+            shot_name = f"{file_path.stem}_render.png"
+            shot_path = self.base_dir / shot_name
+            await page.screenshot(path=str(shot_path), full_page=True)
+            
+            await browser.close()
+            return str(shot_path)
+
+    async def run_python_script(self, filename: str) -> str:
+        """Executes a Python script using your cloned venv."""
+        if not self._is_safe_path(filename):
+            return "Execution Blocked: Path violation."
+
+        script_path = self.base_dir / filename
+        if not script_path.exists():
+            return "Execution Failed: File not found."
+
+        # Run process securely locked to the sandbox working directory
+        process = await asyncio.create_subprocess_exec(
+            str(self.venv_python), str(script_path),
+            cwd=str(self.base_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await process.communicate()
+        
+        if process.returncode != 0:
+            return f"Error:\n{stderr.decode()}"
+        return stdout.decode()
