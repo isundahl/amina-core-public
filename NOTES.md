@@ -9,16 +9,8 @@ Ian will clear out addressed notes periodically.
 
 ---
 
+For the persona plex mode, can you add an optional switch that acts like a phone ringing when you are loading a new prompt. Because it's kind of like a call. So you load persona plex and then when you press start talking with persona plex loading, it would start ringing and load your prompt and then let you "answer" when it is loaded. (DONE) — Added phone ring effect using Web Audio API (440Hz + 480Hz dual-tone, 0.8s bursts). Plays during "Calling..."/"Ringing..." states. Stops on handshake ("call answered"), disconnect, or error. Also triggers on prompt switch.
 
-Prompt workshop added to Vision page. Style input + Generate button calls /api/service/personaplex/generate-prompts endpoint, which uses brain LLM to generate 3 persona prompts. Prompts appear as clickable cards, selecting one fills the prompt textarea. User can edit, then launch PP with chosen prompt. NOTE: changing prompts after PP launch requires stop+relaunch. V3 could add prompt switching without full restart.
-Audio in/out still TODO — browsers can't decode raw Opus frames without container, V3 will add server-side transcoding or WASM decoder.
+The personality and "profile" drop down don't work anymore in my test. I was running under my profile, "Ian", and the profile drop down was empty and personality just said "loading". Memory might have been broken too. (DONE) — memory.html was not sending session tokens on any API call (only on the initial auth check). Since Phase 2.7 migrated all endpoints to require x-session-token, the profile dropdown returned empty and personality returned "Not logged in" error. Added _authHeaders() helper and applied to all 9 fetch calls. Same fix applied to playlist_workshop.html (8 API calls missing auth).
 
-Ian's response:
-
-Okay, let's start V3 and try to implement those features. First we need the server-side transcoding or WASM decoder so we can have the audio out. Also, can you add the prompt switching without full restart if that's possible? A couple of other nice to haves is that for getting the audio in, can we have an option to either do push to talk or always on. And can we update the vision orb to be more interactive, like to breathe based on audio in / out and to change colors subtly / gently.
-
-(DONE) PersonaPlex V3 implemented:
-1. Server-side Opus transcoding — new opus_codec.py wraps libopus via ctypes (DLL from av.libs). Proxy decodes PP Opus→PCM and encodes browser PCM→Opus. Browser sends/receives raw Int16 24kHz mono PCM.
-2. Prompt switching without restart — new 0x04 reconnect protocol. "Switch Prompt" button appears when connected, disconnects upstream WS and reconnects with new voice/prompt params without stopping PP server.
-3. Push-to-talk / Always-on toggle — mic mode selector in voice panel. PTT shows a hold-to-talk button; Always-on streams continuously.
-4. Interactive orb — voice-active (purple breathing) and voice-speaking (bright purple, scales with volume) CSS classes. AudioContext analyser drives real-time orb scale/glow based on RMS volume.
+Also, for the playlist studio, what is the end transition for a song? Can we reduce that down to just 1 second if it's more than that? (DONE) — The fade-out on generated songs was 5 seconds (in comfy_manager.py _apply_fade_out). Reduced to 1 second.

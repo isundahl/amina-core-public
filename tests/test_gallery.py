@@ -81,7 +81,10 @@ def test_gallery_lists_playlists_with_download(gallery_client, monkeypatch):
     assert pl["track_count"] == 2  # excludes Full Mix
     assert "download_url" in pl
     assert "Full Mix" in pl["download_url"]
-    assert "Track 01.mp3" in pl["tracks"]
+    track_names = [t["name"] for t in pl["tracks"]]
+    assert "Track 01.mp3" in track_names
+    # Each track should have a download_url
+    assert all("download_url" in t for t in pl["tracks"])
 
 
 def test_gallery_lists_images(gallery_client, monkeypatch, tmp_path):

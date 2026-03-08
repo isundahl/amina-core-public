@@ -1385,7 +1385,14 @@ def api_gallery(request: Request):
         for entry in sorted(playlists_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if not entry.is_dir():
                 continue
-            tracks = [f.name for f in entry.iterdir() if f.suffix.lower() == ".mp3" and "(Full Mix)" not in f.name]
+            track_files = [f for f in entry.iterdir() if f.suffix.lower() == ".mp3" and "(Full Mix)" not in f.name]
+            track_files.sort(key=lambda f: f.name)
+            tracks = []
+            for tf in track_files:
+                tracks.append({
+                    "name": tf.name,
+                    "download_url": f"/api/playlist_download/{entry.name}/{tf.name}",
+                })
             full_mix = next((f for f in entry.iterdir() if "(Full Mix)" in f.name and f.suffix.lower() == ".mp3"), None)
             playlist_info = {
                 "name": entry.name,

@@ -489,7 +489,7 @@ def parse_block_response(text):
     return plan
 
 def _apply_fade_out(file_path, target_duration):
-    fade_duration = 5 
+    fade_duration = 1
     start_fade = max(0, target_duration - fade_duration)
     temp_output = file_path + ".faded.mp3"
     

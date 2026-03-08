@@ -873,6 +873,8 @@
   let ppPlaybackTime = 0;
   let ppAnalyser = null;
   let ppOrbAnimFrame = null;
+  let ppRingInterval = null;
+  let ppRingCtx = null;
 
   async function checkPersonaPlexStatus() {
     try {
@@ -975,6 +977,38 @@
     }
   }
 
+  // --- PP Phone Ring Effect ---
+  function startPPRing() {
+    stopPPRing();
+    try {
+      ppRingCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+    } catch (e) { return; }
+    function playBurst() {
+      if (!ppRingCtx) return;
+      // US phone ring: 440Hz + 480Hz, 0.8s burst
+      const osc1 = ppRingCtx.createOscillator();
+      const osc2 = ppRingCtx.createOscillator();
+      const gain = ppRingCtx.createGain();
+      osc1.type = "sine"; osc1.frequency.value = 440;
+      osc2.type = "sine"; osc2.frequency.value = 480;
+      gain.gain.value = 0.08;
+      osc1.connect(gain); osc2.connect(gain);
+      gain.connect(ppRingCtx.destination);
+      const now = ppRingCtx.currentTime;
+      osc1.start(now); osc2.start(now);
+      osc1.stop(now + 0.8); osc2.stop(now + 0.8);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.8);
+    }
+    playBurst();
+    ppRingInterval = setInterval(playBurst, 3000);
+  }
+
+  function stopPPRing() {
+    if (ppRingInterval) { clearInterval(ppRingInterval); ppRingInterval = null; }
+    if (ppRingCtx) { ppRingCtx.close().catch(()=>{}); ppRingCtx = null; }
+  }
+
   async function connectPP() {
     const voice = document.getElementById("ppVoice").value;
     const prompt = document.getElementById("ppPrompt").value;
@@ -989,12 +1023,13 @@
     });
     const url = `${proto}//${location.host}/ws/personaplex?${params}`;
 
-    setPPStatus("loading", "Connecting...");
+    setPPStatus("loading", "Calling...");
+    startPPRing();
     ppWs = new WebSocket(url);
     ppWs.binaryType = "arraybuffer";
 
     ppWs.onopen = function() {
-      setPPStatus("loading", "Waiting for handshake...");
+      setPPStatus("loading", "Ringing...");
     };
 
     ppWs.onmessage = function(ev) {
@@ -1005,7 +1040,8 @@
         const payload = view.slice(1);
 
         if (kind === 0x00) {
-          // Handshake — PersonaPlex is ready
+          // Handshake — PersonaPlex is ready ("call answered")
+          stopPPRing();
           ppConnected = true;
           setPPStatus("ready", ppMicMode === "always" ? "Connected - Always On" : "Connected - Push to Talk");
           document.getElementById("ppConnectBtn").textContent = "Disconnect";
@@ -1043,6 +1079,7 @@
     };
 
     ppWs.onclose = function() {
+      stopPPRing();
       stopPPAudio();
       ppConnected = false;
       setPPStatus("off", "Disconnected");
@@ -1057,11 +1094,13 @@
     };
 
     ppWs.onerror = function() {
+      stopPPRing();
       setPPStatus("error", "Connection error");
     };
   }
 
   function disconnectPP() {
+    stopPPRing();
     stopPPAudio();
     if (ppWs) {
       ppWs.close();
@@ -1282,6 +1321,7 @@
     // Mic stops during reconnect, will restart on new handshake
     ppMicActive = false;
     ppConnected = false;
+    startPPRing();
   }
 
   // PP text display

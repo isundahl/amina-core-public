@@ -393,6 +393,14 @@
     } catch (e) { return null; }
   }
 
+  // Auth headers helper — include session token in all API calls
+  function _authHeaders(extra) {
+    const token = _getSessionToken();
+    const h = extra ? Object.assign({}, extra) : {};
+    if (token) h["x-session-token"] = token;
+    return h;
+  }
+
   async function init() {
     // Check auth — redirect to menu if not logged in
     try {
@@ -411,7 +419,7 @@
     }
 
     try {
-      const res = await fetch('/api/memory/users');
+      const res = await fetch('/api/memory/users', { headers: _authHeaders() });
       const users = await res.json();
       if (users.error) {
         showToast(users.error);
@@ -444,7 +452,7 @@
     currentUser = document.getElementById('userSelect').value;
     if (!currentUser) return;
     try {
-      const res = await fetch('/api/memory/' + encodeURIComponent(currentUser));
+      const res = await fetch('/api/memory/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
       facts = await res.json();
       renderFacts();
     } catch (e) {
@@ -456,7 +464,7 @@
   async function loadPersonality() {
     if (!currentUser) return;
     try {
-      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser));
+      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
       const data = await res.json();
       if (data.error) return;
       document.getElementById('personalityText').value = data.personality;
@@ -472,7 +480,7 @@
     try {
       const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ personality: text })
       });
       const data = await res.json();
@@ -487,7 +495,7 @@
   async function resetPersonality() {
     if (!confirm('Reset personality to the default prompt?')) return;
     try {
-      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), { method: 'DELETE' });
+      const res = await fetch('/api/personality/' + encodeURIComponent(currentUser), { method: 'DELETE', headers: _authHeaders() });
       const data = await res.json();
       if (data.error) { showToast(data.error); return; }
       document.getElementById('personalityText').value = data.personality;
@@ -547,7 +555,7 @@
 
     const res = await fetch('/api/memory/' + encodeURIComponent(currentUser), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ key, value, pinned })
     });
     const data = await res.json();
@@ -566,7 +574,7 @@
   async function togglePin(key, pinned) {
     await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ pinned })
     });
     showToast(pinned ? 'Fact pinned' : 'Fact unpinned');
@@ -610,7 +618,7 @@
 
     await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(origKey), {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body)
     });
     showToast('Fact updated');
@@ -620,7 +628,8 @@
   async function deleteFact(key) {
     if (!confirm('Delete "' + key + '"? This cannot be undone.')) return;
     await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: _authHeaders()
     });
     showToast('Fact deleted');
     loadFacts();

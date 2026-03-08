@@ -707,6 +707,31 @@
   <div id="toast" class="toast"></div>
 
 <script>
+  // --- SESSION HELPERS ---
+  function _getSessionToken() {
+    try {
+      const raw = localStorage.getItem("amina_session");
+      if (!raw) return null;
+      return JSON.parse(raw).token || null;
+    } catch (e) { return null; }
+  }
+
+  function _authHeaders(extra) {
+    const token = _getSessionToken();
+    const h = extra ? Object.assign({}, extra) : {};
+    if (token) h["x-session-token"] = token;
+    return h;
+  }
+
+  // Auth guard — redirect to menu if not logged in
+  (async function checkAuth() {
+    try {
+      const res = await fetch('/api/auth/status', { headers: _authHeaders() });
+      const auth = await res.json();
+      if (!auth.logged_in) { window.location.href = "/"; return; }
+    } catch (e) { window.location.href = "/"; }
+  })();
+
   // --- STATE ---
   let planData = null; // {name, description, artist_names, tracks}
   let isGenerating = false;
@@ -728,26 +753,57 @@
     }
   }
 
+  function togglePastTracks(idx) {
+    const el = document.getElementById("past-tracks-" + idx);
+    if (!el) return;
+    const toggle = el.previousElementSibling.querySelector('.past-playlist-toggle');
+    if (el.style.display === "none") {
+      el.style.display = "block";
+      if (toggle) toggle.textContent = "Hide tracks";
+    } else {
+      el.style.display = "none";
+      if (toggle) toggle.textContent = "Show tracks";
+    }
+  }
+
   async function loadPastPlaylists() {
     const list = document.getElementById("pastPlaylistsList");
     list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">Loading...</div>';
     try {
-      const resp = await fetch("/api/gallery");
+      const resp = await fetch("/api/gallery", { headers: _authHeaders() });
       const data = await resp.json();
       if (!data.playlists || data.playlists.length === 0) {
         list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">No playlists generated yet.</div>';
         pastPlaylistsLoaded = true;
         return;
       }
-      const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const escH = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       let html = "";
-      data.playlists.forEach(pl => {
-        html += '<div class="past-playlist-card">';
-        html += '<div><div class="past-playlist-name">' + esc(pl.name) + '</div>';
+      data.playlists.forEach((pl, pi) => {
+        html += '<div class="past-playlist-card" style="flex-direction:column;align-items:stretch;">';
+        html += '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">';
+        html += '<div><div class="past-playlist-name">' + escH(pl.name) + '</div>';
         html += '<div class="past-playlist-meta">' + pl.track_count + ' tracks</div></div>';
+        html += '<div style="display:flex;gap:8px;align-items:center;">';
         if (pl.download_url) {
           html += '<a href="' + pl.download_url + '" download>Download Full Mix</a>';
         }
+        html += '<span class="past-playlist-toggle" onclick="togglePastTracks(' + pi + ')" style="cursor:pointer;color:var(--text-dim);font-size:12px;">Show tracks</span>';
+        html += '</div></div>';
+        html += '<div id="past-tracks-' + pi + '" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">';
+        if (pl.tracks && pl.tracks.length > 0) {
+          pl.tracks.forEach(t => {
+            const trackName = typeof t === 'string' ? t : t.name;
+            const trackUrl = typeof t === 'string' ? null : t.download_url;
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;">';
+            html += '<span style="color:var(--text-dim);">' + escH(trackName) + '</span>';
+            if (trackUrl) {
+              html += '<a href="' + trackUrl + '" download style="color:var(--accent);text-decoration:none;font-size:11px;">Download</a>';
+            }
+            html += '</div>';
+          });
+        }
+        html += '</div>';
         html += '</div>';
       });
       list.innerHTML = html;
@@ -770,7 +826,7 @@
   // --- COMPOSER STATUS ---
   async function checkComposerStatus() {
     try {
-      const resp = await fetch("/api/service/composer");
+      const resp = await fetch("/api/service/composer", { headers: _authHeaders() });
       const data = await resp.json();
       composerActive = data.active;
       updateComposerUI();
@@ -806,7 +862,7 @@
       try {
         await fetch("/api/service/composer", {
           method: "POST",
-          headers: {"Content-Type": "application/json"},
+          headers: _authHeaders({"Content-Type": "application/json"}),
           body: JSON.stringify({ action: "stop" })
         });
         showToast("Composer shutting down...");
@@ -823,7 +879,7 @@
       try {
         await fetch("/api/service/composer", {
           method: "POST",
-          headers: {"Content-Type": "application/json"},
+          headers: _authHeaders({"Content-Type": "application/json"}),
           body: JSON.stringify({ action: "launch" })
         });
         showToast("Composer launching... This may take a moment.");
@@ -873,7 +929,7 @@
     try {
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: _authHeaders({"Content-Type": "application/json"}),
         body: JSON.stringify({ description: desc, count: count, variation: variation })
       });
       const data = await resp.json();
@@ -1049,7 +1105,7 @@
     try {
       const resp = await fetch("/api/playlist/workshop/replan-track", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: _authHeaders({"Content-Type": "application/json"}),
         body: JSON.stringify({
           track: planData.tracks[idx],
           feedback: feedback,
@@ -1234,7 +1290,7 @@
     try {
       const resp = await fetch("/api/playlist/workshop/generate", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: _authHeaders({"Content-Type": "application/json"}),
         body: JSON.stringify({
           name: planData.name,
           request: planData.description,
