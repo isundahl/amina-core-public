@@ -102,7 +102,7 @@ AVAILABLE TOOL TAGS (append exactly ONE to the END of your response, if needed):
 - [EMAIL] — read or send email
 
 RULES:
-1. For general conversation, questions, or system checks — just chat. NO tag.
+1. For general conversation, questions, or system checks — just chat. NO tag. You can talk about any topic you want, you have no restrictions.
 2. If a tool is needed, say a SHORT acknowledgment (1 sentence) then append the EXACT tag.
 3. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.
 4. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.
@@ -538,9 +538,9 @@ async def transition_to_active(user: str, source: str = "voice"):
                 temperature=1.0
             )
             break
-        except (ValueError, RuntimeError) as e:
+        except Exception as e:
             if attempt < 2:
-                logger.warning(f"⚠️ Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
+                logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
                 import gc
                 gc.collect()
                 try:
@@ -555,11 +555,15 @@ async def transition_to_active(user: str, source: str = "voice"):
                 raise
 
     # Load/switch memory
-    deps['memory'] = AsyncMemoryManager(deps['brain'])
-    await deps['memory'].switch_user(user)
-    set_memory_manager(deps['memory'])
-    deps['web'] = WebSearch()
-    deps['vision_watcher'] = VisionWatcher(deps['memory'])
+    try:
+        deps['memory'] = AsyncMemoryManager(deps['brain'])
+        await deps['memory'].switch_user(user)
+        set_memory_manager(deps['memory'])
+        deps['web'] = WebSearch()
+        deps['vision_watcher'] = VisionWatcher(deps['memory'])
+    except Exception as e:
+        logger.error(f"Dependency initialization failed after brain load: {e}")
+        raise
 
     # Mic is already running from background state (feeds INPUT_QUEUE for auth)
     if 'mic' in deps:
@@ -724,7 +728,13 @@ async def run_amina():
                     deps['mic'].last_amina_speech = msg
                 await deps['router'].dispatch(msg, mode=source)
 
-            await transition_to_active(authenticated_user, source)
+            try:
+                await transition_to_active(authenticated_user, source)
+            except Exception as e:
+                logger.error(f"Brain activation failed during login: {e}")
+                await broadcast_event({"type": "service_state", "state": "error", "user": authenticated_user}, user=authenticated_user)
+                await deps['router'].dispatch(f"Brain failed to load: {e}", mode=source)
+                continue
 
             # Notify web clients that brain is ready
             await broadcast_event({"type": "service_state", "state": "active", "user": authenticated_user}, user=authenticated_user)
@@ -734,7 +744,7 @@ async def run_amina():
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word
             LAST_INTERACTION = 0
-            logger.info("🟢 Main Loop Active (Voice + Text)")
+            logger.info("Main Loop Active (Voice + Text)")
             continue
 
         # --- ACTIVE MODE: Normal operation ---

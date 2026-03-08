@@ -118,7 +118,15 @@ class ServiceManager:
                     # Reset state so transition_to_active doesn't early-return
                     import src.main_service as _ms
                     _ms._service_state = ServiceState.BACKGROUND
-                    await transition_to_active(user, source or "text")
+                    try:
+                        await transition_to_active(user, source or "text")
+                    except Exception as e:
+                        logger.error(f"Brain reload failed after PersonaPlex stop: {e}")
+                        await self.router.dispatch(
+                            f"Brain reload failed: {e}. Try logging out and back in.",
+                            mode=source
+                        )
+                        return
                     # Reload TTS in a thread (heavy model load, may need VRAM cleanup)
                     try:
                         import gc

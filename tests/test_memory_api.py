@@ -16,7 +16,7 @@ sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 @pytest.fixture
 def memory_client(tmp_path):
-    """Create a test client with a temporary data directory and logged-in user."""
+    """Create a test client with a temporary data directory and a session token."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
 
@@ -35,23 +35,29 @@ def memory_client(tmp_path):
     original_data_dir = server_mod.data_dir
     server_mod.data_dir = data_dir
 
-    # Set current user so auth gates pass
-    original_user = server_mod._current_user
-    server_mod._current_user = "TestUser"
+    # Create a session token for TestUser (protected user for full access)
+    original_protected = server_mod.PROTECTED_USERS.copy()
+    server_mod.PROTECTED_USERS.add("TestUser")
+    token = server_mod.create_session("TestUser")
 
     from fastapi.testclient import TestClient
     client = TestClient(app)
 
-    yield client, data_dir
+    yield client, data_dir, token
 
     # Restore
     server_mod.data_dir = original_data_dir
-    server_mod._current_user = original_user
+    server_mod.PROTECTED_USERS = original_protected
+
+
+def _h(token):
+    """Helper to build auth headers."""
+    return {"x-session-token": token}
 
 
 def test_get_memory_returns_facts(memory_client):
-    client, data_dir = memory_client
-    res = client.get("/api/memory/TestUser")
+    client, data_dir, token = memory_client
+    res = client.get("/api/memory/TestUser", headers=_h(token))
     assert res.status_code == 200
     facts = res.json()
     assert len(facts) == 2
@@ -64,19 +70,19 @@ def test_get_memory_returns_facts(memory_client):
 
 
 def test_get_memory_empty_user(memory_client):
-    client, _ = memory_client
-    res = client.get("/api/memory/NonExistentUser")
+    client, _, token = memory_client
+    res = client.get("/api/memory/NonExistentUser", headers=_h(token))
     assert res.status_code == 200
     assert res.json() == []
 
 
 def test_add_fact(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     res = client.post("/api/memory/TestUser", json={
         "key": "Pet",
         "value": "Dog",
         "pinned": False,
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
@@ -87,20 +93,20 @@ def test_add_fact(memory_client):
 
 
 def test_add_duplicate_fact_rejected(memory_client):
-    client, _ = memory_client
+    client, _, token = memory_client
     res = client.post("/api/memory/TestUser", json={
         "key": "Color",
         "value": "Red",
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     assert "error" in res.json()
 
 
 def test_update_fact_value(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     res = client.patch("/api/memory/TestUser/Color", json={
         "value": "Red",
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
@@ -110,10 +116,10 @@ def test_update_fact_value(memory_client):
 
 
 def test_update_fact_pin(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     res = client.patch("/api/memory/TestUser/Color", json={
         "pinned": True,
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
 
     with open(data_dir / "profile_TestUser.json") as f:
@@ -122,10 +128,10 @@ def test_update_fact_pin(memory_client):
 
 
 def test_rename_fact(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     res = client.patch("/api/memory/TestUser/Color", json={
         "new_key": "Favorite Color",
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
 
     with open(data_dir / "profile_TestUser.json") as f:
@@ -136,8 +142,8 @@ def test_rename_fact(memory_client):
 
 
 def test_delete_fact(memory_client):
-    client, data_dir = memory_client
-    res = client.delete("/api/memory/TestUser/Color")
+    client, data_dir, token = memory_client
+    res = client.delete("/api/memory/TestUser/Color", headers=_h(token))
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
@@ -148,26 +154,23 @@ def test_delete_fact(memory_client):
 
 
 def test_delete_nonexistent_fact(memory_client):
-    client, _ = memory_client
-    res = client.delete("/api/memory/TestUser/NonExistent")
+    client, _, token = memory_client
+    res = client.delete("/api/memory/TestUser/NonExistent", headers=_h(token))
     assert res.status_code == 200
     assert "error" in res.json()
 
 
 def test_list_users(memory_client):
-    client, _ = memory_client
-    res = client.get("/api/memory/users")
+    client, _, token = memory_client
+    res = client.get("/api/memory/users", headers=_h(token))
     assert res.status_code == 200
     users = res.json()
     assert "TestUser" in users
 
 
 def test_auth_status_logged_in(memory_client):
-    client, _ = memory_client
-    # Auth status requires a valid session token (no fallback to _current_user)
-    import src.interface.server as server_mod
-    token = server_mod.create_session("TestUser")
-    res = client.get("/api/auth/status", headers={"x-session-token": token})
+    client, _, token = memory_client
+    res = client.get("/api/auth/status", headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["logged_in"] is True
@@ -176,10 +179,6 @@ def test_auth_status_logged_in(memory_client):
 
 def test_auth_status_not_logged_in(tmp_path):
     """When no user is logged in, auth status shows not logged in."""
-    import src.interface.server as server_mod
-    original_user = server_mod._current_user
-    server_mod._current_user = None
-
     from fastapi.testclient import TestClient
     from src.interface.server import app
     client = TestClient(app)
@@ -190,15 +189,9 @@ def test_auth_status_not_logged_in(tmp_path):
     assert data["logged_in"] is False
     assert data["user"] is None
 
-    server_mod._current_user = original_user
-
 
 def test_memory_api_blocked_without_login(tmp_path):
     """Memory API endpoints return error when not logged in."""
-    import src.interface.server as server_mod
-    original_user = server_mod._current_user
-    server_mod._current_user = None
-
     from fastapi.testclient import TestClient
     from src.interface.server import app
     client = TestClient(app)
@@ -218,14 +211,12 @@ def test_memory_api_blocked_without_login(tmp_path):
     res = client.delete("/api/memory/TestUser/Color")
     assert res.json()["error"] == "Not logged in"
 
-    server_mod._current_user = original_user
-
 
 # --- PERSONALITY API TESTS ---
 
 def test_get_personality_default(memory_client):
-    client, data_dir = memory_client
-    res = client.get("/api/personality/TestUser")
+    client, data_dir, token = memory_client
+    res = client.get("/api/personality/TestUser", headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["user"] == "TestUser"
@@ -234,9 +225,9 @@ def test_get_personality_default(memory_client):
 
 
 def test_set_and_get_personality(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     custom = "You are Amina, a sarcastic robot who loves cats."
-    res = client.put("/api/personality/TestUser", json={"personality": custom})
+    res = client.put("/api/personality/TestUser", json={"personality": custom}, headers=_h(token))
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
@@ -246,20 +237,20 @@ def test_set_and_get_personality(memory_client):
     assert path.read_text(encoding="utf-8") == custom
 
     # Verify GET returns custom
-    res = client.get("/api/personality/TestUser")
+    res = client.get("/api/personality/TestUser", headers=_h(token))
     data = res.json()
     assert data["personality"] == custom
     assert data["is_default"] is False
 
 
 def test_reset_personality(memory_client):
-    client, data_dir = memory_client
+    client, data_dir, token = memory_client
     # First save custom
-    client.put("/api/personality/TestUser", json={"personality": "custom text"})
+    client.put("/api/personality/TestUser", json={"personality": "custom text"}, headers=_h(token))
     assert (data_dir / "personality_TestUser.txt").exists()
 
     # Reset
-    res = client.delete("/api/personality/TestUser")
+    res = client.delete("/api/personality/TestUser", headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["ok"] is True
@@ -268,16 +259,12 @@ def test_reset_personality(memory_client):
 
 
 def test_set_personality_empty_rejected(memory_client):
-    client, _ = memory_client
-    res = client.put("/api/personality/TestUser", json={"personality": ""})
+    client, _, token = memory_client
+    res = client.put("/api/personality/TestUser", json={"personality": ""}, headers=_h(token))
     assert "error" in res.json()
 
 
 def test_personality_blocked_without_login(tmp_path):
-    import src.interface.server as server_mod
-    original_user = server_mod._current_user
-    server_mod._current_user = None
-
     from fastapi.testclient import TestClient
     from src.interface.server import app
     client = TestClient(app)
@@ -291,4 +278,127 @@ def test_personality_blocked_without_login(tmp_path):
     res = client.delete("/api/personality/TestUser")
     assert res.json()["error"] == "Not logged in"
 
-    server_mod._current_user = original_user
+
+# --- ACCESS CONTROL TESTS ---
+
+def test_default_user_cannot_access_protected_memory():
+    """Default user can only access their own memory, not protected users."""
+    import src.interface.server as server_mod
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+
+    token = server_mod.create_session("Default")
+    client = TestClient(app)
+
+    # Can't read Ian's memory
+    res = client.get("/api/memory/Ian", headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+    # Can't add to Ian's memory
+    res = client.post("/api/memory/Ian", json={"key": "X", "value": "Y"}, headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+    # Can't modify Ian's memory
+    res = client.patch("/api/memory/Ian/Color", json={"value": "Red"}, headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+    # Can't delete Ian's memory
+    res = client.delete("/api/memory/Ian/Color", headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+
+def test_default_user_cannot_access_protected_personality():
+    """Default user can only access their own personality."""
+    import src.interface.server as server_mod
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+
+    token = server_mod.create_session("Default")
+    client = TestClient(app)
+
+    res = client.get("/api/personality/Ian", headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+    res = client.put("/api/personality/Ian", json={"personality": "evil"}, headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+    res = client.delete("/api/personality/Ian", headers=_h(token))
+    assert res.json()["error"] == "Access denied"
+
+
+def test_default_user_can_access_own_memory(tmp_path):
+    """Default user CAN access their own memory."""
+    import src.interface.server as server_mod
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+
+    original_data_dir = server_mod.data_dir
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    server_mod.data_dir = data_dir
+
+    token = server_mod.create_session("Default")
+    client = TestClient(app)
+
+    # Can read own (empty) memory
+    res = client.get("/api/memory/Default", headers=_h(token))
+    assert res.status_code == 200
+    assert res.json() == []
+
+    # Can add to own memory
+    res = client.post("/api/memory/Default", json={"key": "Pet", "value": "Cat"}, headers=_h(token))
+    assert res.json()["ok"] is True
+
+    server_mod.data_dir = original_data_dir
+
+
+def test_default_user_gets_generic_personality(tmp_path):
+    """Default user gets the generic personality, not the full Amina one."""
+    import src.interface.server as server_mod
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+
+    original_data_dir = server_mod.data_dir
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    server_mod.data_dir = data_dir
+
+    token = server_mod.create_session("Default")
+    client = TestClient(app)
+
+    res = client.get("/api/personality/Default", headers=_h(token))
+    data = res.json()
+    assert data["is_default"] is True
+    assert "helpful" in data["personality"].lower()
+    # Should NOT contain the detailed backstory
+    assert "Filipino" not in data["personality"]
+
+    server_mod.data_dir = original_data_dir
+
+
+def test_default_user_only_sees_own_in_user_list(tmp_path):
+    """Default user can only see themselves in the user list."""
+    import src.interface.server as server_mod
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+
+    original_data_dir = server_mod.data_dir
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    # Create profiles for both
+    with open(data_dir / "profile_Ian.json", "w") as f:
+        json.dump({}, f)
+    with open(data_dir / "profile_Default.json", "w") as f:
+        json.dump({}, f)
+
+    server_mod.data_dir = data_dir
+
+    token = server_mod.create_session("Default")
+    client = TestClient(app)
+
+    res = client.get("/api/memory/users", headers=_h(token))
+    users = res.json()
+    assert "Default" in users
+    assert "Ian" not in users
+
+    server_mod.data_dir = original_data_dir

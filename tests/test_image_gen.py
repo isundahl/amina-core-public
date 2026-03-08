@@ -265,7 +265,7 @@ class TestImageServingEndpoint:
     def test_image_endpoint_exists(self):
         from src.interface.server import app
         routes = [r.path for r in app.routes]
-        assert "/api/images/{filename}" in routes
+        assert "/api/images/{path:path}" in routes
 
 
 class TestImageStudioEndpoint:

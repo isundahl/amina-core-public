@@ -342,7 +342,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         prompt_text = tool_args.get('prompt', '')
         if prompt_text:
             # Fire-and-forget (same pattern as composer — announces + broadcasts)
-            asyncio.create_task(comfy_image.generate_image(prompt_text, deps, source))
+            asyncio.create_task(comfy_image.generate_image(prompt_text, deps, source, user=user))
             asyncio.create_task(deps['memory'].add_turn(user, f"Action: image", f"Generating: {prompt_text}"))
             return
         else:

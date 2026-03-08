@@ -13,16 +13,20 @@ sys.modules.setdefault("llama_cpp", MagicMock())
 sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 
+def _h(token):
+    return {"x-session-token": token}
+
+
 @pytest.fixture
 def workshop_client(tmp_path):
     """Create a test client with mocked deps for workshop endpoints."""
     import src.interface.server as server_mod
     from src.interface.server import app
 
-    original_user = server_mod._current_user
     original_deps = server_mod._deps
 
-    server_mod._current_user = "TestUser"
+    # Create session token
+    token = server_mod.create_session("TestUser")
 
     # Mock brain
     mock_brain = MagicMock()
@@ -49,17 +53,16 @@ def workshop_client(tmp_path):
     from fastapi.testclient import TestClient
     client = TestClient(app)
 
-    yield client, server_mod._deps
+    yield client, server_mod._deps, token
 
-    server_mod._current_user = original_user
     server_mod._deps = original_deps
 
 
 def test_workshop_plan_returns_tracklist(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "chill lo-fi beats", "count": 2
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert "name" in data
@@ -69,33 +72,32 @@ def test_workshop_plan_returns_tracklist(workshop_client):
     assert data["tracks"][1]["artist"] == "Artist B"
 
 
-def test_workshop_plan_requires_login(workshop_client):
-    client, deps = workshop_client
-    import src.interface.server as server_mod
-    server_mod._current_user = None
+def test_workshop_plan_requires_login():
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "test", "count": 5
     })
     assert res.status_code == 200
     assert res.json()["error"] == "Not logged in"
-    server_mod._current_user = "TestUser"
 
 
 def test_workshop_plan_requires_description(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "", "count": 5
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     assert "error" in res.json()
 
 
 def test_workshop_plan_clamps_count(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     # Count should be clamped to 3-15
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "test beats", "count": 1
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     # _plan_tracklist was called with clamped count
     deps["playlist"]._plan_tracklist.assert_called_once()
@@ -104,7 +106,7 @@ def test_workshop_plan_clamps_count(workshop_client):
 
 
 def test_workshop_replan_track(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     deps["brain"].chat_text = AsyncMock(
         return_value="New Artist | New Title | dark synthwave, heavy bass | Buckle up for this one. | A journey through the dark side of the city."
     )
@@ -112,7 +114,7 @@ def test_workshop_replan_track(workshop_client):
         "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": "", "lyrics_hint": ""},
         "feedback": "Make it darker and heavier",
         "playlist_context": "synthwave playlist"
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert "track" in data
@@ -124,7 +126,7 @@ def test_workshop_replan_track(workshop_client):
 
 def test_workshop_replan_track_4_field_compat(workshop_client):
     """Replan should handle 4-field LLM response (no lyrics_hint) gracefully."""
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     deps["brain"].chat_text = AsyncMock(
         return_value="New Artist | New Title | dark synthwave | Buckle up."
     )
@@ -132,25 +134,24 @@ def test_workshop_replan_track_4_field_compat(workshop_client):
         "track": {"title": "Old Title", "artist": "Old Artist", "style_hint": "pop", "dj_intro": ""},
         "feedback": "Make it darker",
         "playlist_context": "test"
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["track"]["lyrics_hint"] == ""
 
 
-def test_workshop_replan_requires_login(workshop_client):
-    client, deps = workshop_client
-    import src.interface.server as server_mod
-    server_mod._current_user = None
+def test_workshop_replan_requires_login():
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
     res = client.post("/api/playlist/workshop/replan-track", json={
         "track": {}, "feedback": "test"
     })
     assert res.json()["error"] == "Not logged in"
-    server_mod._current_user = "TestUser"
 
 
 def test_workshop_generate_starts_task(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/generate", json={
         "name": "Test Playlist",
         "request": "chill vibes",
@@ -158,7 +159,7 @@ def test_workshop_generate_starts_task(workshop_client):
         "tracks": [
             {"title": "Song 1", "artist": "Artist A", "style_hint": "chill", "dj_intro": "Here we go."},
         ]
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "generating"
@@ -167,29 +168,29 @@ def test_workshop_generate_starts_task(workshop_client):
 
 
 def test_workshop_generate_requires_composer(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     import src.interface.server as server_mod
     del server_mod._deps["composer"]
     res = client.post("/api/playlist/workshop/generate", json={
         "name": "Test", "request": "test", "artist_names": ["A"],
         "tracks": [{"title": "T", "artist": "A", "style_hint": "s", "dj_intro": ""}]
-    })
+    }, headers=_h(token))
     assert "error" in res.json()
     assert "offline" in res.json()["error"].lower() or "composer" in res.json()["error"].lower()
     server_mod._deps["composer"] = True
 
 
 def test_workshop_generate_requires_tracks(workshop_client):
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/generate", json={
         "name": "Test", "request": "test", "artist_names": ["A"],
         "tracks": []
-    })
+    }, headers=_h(token))
     assert "error" in res.json()
 
 
 def test_workshop_page_served(workshop_client):
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert res.status_code == 200
     assert "Playlist Studio" in res.text
@@ -205,7 +206,7 @@ def test_generate_playlist_from_plan_exists():
 
 def test_workshop_generate_with_lyrics_hint(workshop_client):
     """Generate endpoint should accept tracks with lyrics_hint field."""
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/generate", json={
         "name": "Lyrics Test",
         "request": "synthwave",
@@ -214,7 +215,7 @@ def test_workshop_generate_with_lyrics_hint(workshop_client):
             {"title": "Song 1", "artist": "Artist A", "style_hint": "chill",
              "dj_intro": "Here we go.", "lyrics_hint": "About stargazing on a rooftop."},
         ]
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "generating"
@@ -226,19 +227,19 @@ def test_workshop_generate_with_lyrics_hint(workshop_client):
 
 def test_workshop_page_has_lyrics_field(workshop_client):
     """Workshop page should include the lyrics hint UI elements."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "lyrics_hint" in res.text.lower() or "lyrics-hint" in res.text.lower() or "Lyrics Hint" in res.text
 
 
 def test_workshop_plan_passes_variation(workshop_client):
     """Plan endpoint should pass the variation parameter to _plan_tracklist."""
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "Caribbean calypso like Under the Sea",
         "count": 5,
         "variation": 1  # Faithful mode
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     call_args = deps["playlist"]._plan_tracklist.call_args
     assert call_args[1].get("variation") == 1 or (len(call_args[0]) >= 5 and call_args[0][4] == 1)
@@ -246,10 +247,10 @@ def test_workshop_plan_passes_variation(workshop_client):
 
 def test_workshop_plan_defaults_variation_to_medium(workshop_client):
     """Plan endpoint should default to variation=2 (Medium) if not provided."""
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.post("/api/playlist/workshop/plan", json={
         "description": "rock songs", "count": 3
-    })
+    }, headers=_h(token))
     assert res.status_code == 200
     call_args = deps["playlist"]._plan_tracklist.call_args
     # variation should be 2 (medium) by default
@@ -258,7 +259,7 @@ def test_workshop_plan_defaults_variation_to_medium(workshop_client):
 
 def test_workshop_page_has_variation_slider(workshop_client):
     """Workshop page should include the style variation slider."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "variationInput" in res.text
     assert "Style Variation" in res.text
@@ -267,7 +268,7 @@ def test_workshop_page_has_variation_slider(workshop_client):
 
 def test_workshop_page_has_composer_controls(workshop_client):
     """Workshop page should include composer status bar and toggle button."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "composerBar" in res.text
     assert "composerDot" in res.text
@@ -277,7 +278,7 @@ def test_workshop_page_has_composer_controls(workshop_client):
 
 def test_composer_status_endpoint(workshop_client):
     """GET /api/service/composer should report composer state."""
-    client, deps = workshop_client
+    client, deps, token = workshop_client
     res = client.get("/api/service/composer")
     assert res.status_code == 200
     assert res.json()["active"] is True
@@ -292,7 +293,7 @@ def test_composer_status_endpoint(workshop_client):
 
 def test_workshop_page_has_lyrics_panel(workshop_client):
     """Workshop page should include the lyrics/style guide panel with copy button."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "lyricsPanel" in res.text
     assert "copyStyleGuide" in res.text
@@ -302,7 +303,7 @@ def test_workshop_page_has_lyrics_panel(workshop_client):
 
 def test_chat_page_has_persistence(workshop_client):
     """Main chat page should include localStorage chat persistence code."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/chat")
     assert "CHAT_STORAGE_KEY" in res.text
     assert "saveChatHistory" in res.text
@@ -312,7 +313,7 @@ def test_chat_page_has_persistence(workshop_client):
 
 def test_chat_page_has_auto_reconnect(workshop_client):
     """Main chat page should include WebSocket auto-reconnect with visibility change."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/chat")
     assert "connectWebSocket" in res.text
     assert "scheduleReconnect" in res.text
@@ -322,7 +323,7 @@ def test_chat_page_has_auto_reconnect(workshop_client):
 
 def test_workshop_page_has_auto_reconnect(workshop_client):
     """Playlist Studio should include WebSocket auto-reconnect."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "connectWebSocket" in res.text
     assert "scheduleReconnect" in res.text
@@ -331,7 +332,7 @@ def test_workshop_page_has_auto_reconnect(workshop_client):
 
 def test_workshop_page_has_mobile_styles(workshop_client):
     """Playlist Studio should have responsive mobile styles for phone layout."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     # Check the mobile media query covers key elements
     assert "max-width: 600px" in res.text
@@ -341,7 +342,7 @@ def test_workshop_page_has_mobile_styles(workshop_client):
 
 def test_workshop_page_has_live_progress_container(workshop_client):
     """Playlist Studio should include the live track progress container."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "progressLiveTracks" in res.text
     assert "progress-live-tracks" in res.text
@@ -350,7 +351,7 @@ def test_workshop_page_has_live_progress_container(workshop_client):
 
 def test_workshop_ws_handler_handles_track_done(workshop_client):
     """Workshop WebSocket handler should process track_done events."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "track_done" in res.text
     assert "live-track-" in res.text
@@ -358,7 +359,7 @@ def test_workshop_ws_handler_handles_track_done(workshop_client):
 
 def test_workshop_page_has_drag_handle(workshop_client):
     """Workshop page should include drag handles for track reorder."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "drag-handle" in res.text
     assert "draggable" in res.text or "onDragStart" in res.text
@@ -366,7 +367,7 @@ def test_workshop_page_has_drag_handle(workshop_client):
 
 def test_workshop_page_has_move_buttons(workshop_client):
     """Workshop page should include move up/down buttons for track reorder."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "moveTrack" in res.text
     assert "Move up" in res.text or "move up" in res.text.lower()
@@ -375,7 +376,7 @@ def test_workshop_page_has_move_buttons(workshop_client):
 
 def test_workshop_page_has_drag_and_drop_handlers(workshop_client):
     """Workshop page should include drag-and-drop JS handler functions."""
-    client, _ = workshop_client
+    client, _, token = workshop_client
     res = client.get("/playlist-studio")
     assert "onDragStart" in res.text
     assert "onDragEnd" in res.text

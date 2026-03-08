@@ -124,11 +124,12 @@ def _get_image(filename, subfolder, folder_type):
 
 
 def _run_image_job(positive_text, output_name="amina_image", workflow_name="normal",
-                    negative_text=None, width=None, height=None):
+                    negative_text=None, width=None, height=None, user=None):
     """Blocking function: loads workflow, queues generation, polls for result, saves image.
     Returns the saved file path or None on failure.
 
     workflow_name: 'normal' (z-image turbo) or 'manga' (Illustrious-XL)
+    user: if provided, saves to a per-user subdirectory (data/generated_images/{user}/)
     """
     wf_config = WORKFLOWS.get(workflow_name, WORKFLOWS["normal"])
     wf_file = wf_config["file"]
@@ -179,7 +180,11 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
                                 image['subfolder'],
                                 image['type']
                             )
-                            # Save to our output directory
+                            # Save to per-user subdirectory if user is specified
+                            save_dir = IMAGE_OUTPUT_DIR
+                            if user:
+                                save_dir = os.path.join(IMAGE_OUTPUT_DIR, user)
+                                os.makedirs(save_dir, exist_ok=True)
                             safe_name = "".join(
                                 c for c in output_name
                                 if c.isalnum() or c in (' ', '-', '_', '.')
@@ -187,7 +192,7 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
                             if not safe_name:
                                 safe_name = "amina_image"
                             filename = f"{safe_name}_{int(time.time())}.png"
-                            save_path = os.path.join(IMAGE_OUTPUT_DIR, filename)
+                            save_path = os.path.join(save_dir, filename)
                             with open(save_path, "wb") as f:
                                 f.write(image_data)
                             logger.info(f"Image saved: {save_path}")
@@ -200,7 +205,7 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
     return None
 
 
-async def generate_image(prompt_text, deps, source="voice"):
+async def generate_image(prompt_text, deps, source="voice", user=None):
     """Async entry point for the orchestrator. Generates an image and broadcasts to web UI."""
     router = deps.get('router')
 
@@ -212,12 +217,16 @@ async def generate_image(prompt_text, deps, source="voice"):
     file_path = await asyncio.to_thread(
         _run_image_job,
         prompt_text,
-        "amina_image"
+        "amina_image",
+        "normal",
+        None, None, None,
+        user,
     )
 
     if file_path and os.path.exists(file_path):
         filename = os.path.basename(file_path)
-        image_url = f"/api/images/{filename}"
+        # URL includes user subfolder if applicable
+        image_url = f"/api/images/{user}/{filename}" if user else f"/api/images/{filename}"
 
         if router:
             await router.dispatch("Your image is ready.", mode=source)
@@ -238,7 +247,7 @@ async def generate_image(prompt_text, deps, source="voice"):
 
 
 async def generate_image_studio(prompt_text, workflow_name="normal",
-                                negative_text=None, width=None, height=None):
+                                negative_text=None, width=None, height=None, user=None):
     """API entry point for the Image Studio page. Returns image info dict."""
     if not _ensure_server_running():
         return {"error": "ComfyUI is not running and could not be started"}
@@ -251,11 +260,12 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
         negative_text,
         width,
         height,
+        user,
     )
 
     if file_path and os.path.exists(file_path):
         filename = os.path.basename(file_path)
-        image_url = f"/api/images/{filename}"
+        image_url = f"/api/images/{user}/{filename}" if user else f"/api/images/{filename}"
         # No WebSocket broadcast here — Image Studio gets the result via HTTP response.
         # The generate_image() path (voice/chat) still broadcasts via WebSocket.
         return {"url": image_url, "filename": filename}

@@ -1024,20 +1024,28 @@ def _normalize_fact(value):
     return {"value": str(value), "pinned": False}
 
 @app.get("/api/memory/users")
-def api_memory_users():
+def api_memory_users(request: Request):
     """List users that have profile files. Requires login."""
-    if not _current_user:
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
     users = []
     for f in data_dir.glob("profile_*.json"):
         name = f.stem.replace("profile_", "")
+        # Default user can only see their own profile
+        if caller not in PROTECTED_USERS and name != caller:
+            continue
         users.append(name)
     return users
 
 @app.get("/api/memory/{user}")
-def api_get_memory(user: str):
-    if not _current_user:
+def api_get_memory(user: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    # Non-protected users can only access their own memory
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     profile = _load_profile(user)
     facts = []
     for k, v in profile.items():
@@ -1047,8 +1055,11 @@ def api_get_memory(user: str):
 
 @app.post("/api/memory/{user}")
 async def api_add_fact(user: str, request: Request):
-    if not _current_user:
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     data = await request.json()
     key = data.get("key", "").strip()
     value = data.get("value", "").strip()
@@ -1071,8 +1082,11 @@ async def api_add_fact(user: str, request: Request):
 
 @app.patch("/api/memory/{user}/{key}")
 async def api_update_fact(user: str, key: str, request: Request):
-    if not _current_user:
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     data = await request.json()
     profile = _load_profile(user)
     if key not in profile:
@@ -1099,9 +1113,12 @@ async def api_update_fact(user: str, key: str, request: Request):
     return {"ok": True, "key": key}
 
 @app.delete("/api/memory/{user}/{key}")
-def api_delete_fact(user: str, key: str):
-    if not _current_user:
+def api_delete_fact(user: str, key: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     profile = _load_profile(user)
     if key not in profile:
         return {"error": "Fact not found"}
@@ -1116,6 +1133,9 @@ def api_delete_fact(user: str, key: str):
 
 # --- PERSONALITY API ---
 
+# Users whose data (memory, personality, images) is private and cannot be accessed by Default
+PROTECTED_USERS = {"Ian", "Maia"}
+
 DEFAULT_PERSONALITY = (
     "You are Amina, an advanced feminine android assistant. "
     "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
@@ -1127,6 +1147,11 @@ DEFAULT_PERSONALITY = (
     "She has sharp, high-definition facial features and a warm golden complexion."
 )
 
+DEFAULT_PERSONALITY_GENERIC = (
+    "You are Amina and you are a helpful AI. "
+    "You speak clearly and concisely. You are polite and helpful."
+)
+
 def _personality_path(user: str) -> Path:
     return data_dir / f"personality_{user}.txt"
 
@@ -1135,7 +1160,10 @@ def _load_personality(user: str) -> str:
     path = _personality_path(user)
     if path.exists():
         return path.read_text(encoding="utf-8").strip()
-    return DEFAULT_PERSONALITY
+    # Protected users (Ian, Maia) get the full Amina personality; others get a generic one
+    if user in PROTECTED_USERS:
+        return DEFAULT_PERSONALITY
+    return DEFAULT_PERSONALITY_GENERIC
 
 
 def _save_personality(user: str, text: str):
@@ -1144,16 +1172,22 @@ def _save_personality(user: str, text: str):
 
 
 @app.get("/api/personality/{user}")
-def api_get_personality(user: str):
-    if not _current_user:
+def api_get_personality(user: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     return {"user": user, "personality": _load_personality(user), "is_default": not _personality_path(user).exists()}
 
 
 @app.put("/api/personality/{user}")
 async def api_set_personality(user: str, request: Request):
-    if not _current_user:
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     data = await request.json()
     text = data.get("personality", "").strip()
     if not text:
@@ -1163,10 +1197,13 @@ async def api_set_personality(user: str, request: Request):
 
 
 @app.delete("/api/personality/{user}")
-def api_reset_personality(user: str):
+def api_reset_personality(user: str, request: Request):
     """Reset personality to default by deleting the custom file."""
-    if not _current_user:
+    caller = _get_request_user(request)
+    if not caller:
         return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
     path = _personality_path(user)
     if path.exists():
         path.unlink()
@@ -1189,7 +1226,7 @@ async def api_workshop_plan(request: Request):
     Body: {"description": "...", "count": 8}
     Returns: {"name": "...", "artist_names": [...], "tracks": [{title, artist, style_hint, dj_intro}, ...]}
     """
-    if not _current_user:
+    if not _get_request_user(request):
         return {"error": "Not logged in"}
     if not _deps:
         return {"error": "Services not ready"}
@@ -1248,7 +1285,7 @@ async def api_workshop_replan_track(request: Request):
     Body: {"track": {title, artist, style_hint, dj_intro}, "feedback": "...", "playlist_context": "..."}
     Returns: {"track": {title, artist, style_hint, dj_intro}}
     """
-    if not _current_user:
+    if not _get_request_user(request):
         return {"error": "Not logged in"}
     if not _deps:
         return {"error": "Services not ready"}
@@ -1300,7 +1337,7 @@ async def api_workshop_generate(request: Request):
     Body: {"name": "...", "request": "...", "artist_names": [...], "tracks": [...]}
     Returns: {"status": "generating", "name": "..."}
     """
-    if not _current_user:
+    if not _get_request_user(request):
         return {"error": "Not logged in"}
     if not _deps:
         return {"error": "Services not ready"}
@@ -1335,8 +1372,11 @@ async def api_workshop_generate(request: Request):
 
 
 @app.get("/api/gallery")
-def api_gallery():
-    """List all generated playlists and images for the gallery/download page."""
+def api_gallery(request: Request):
+    """List generated playlists and images. Auth required; scoped by user."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
     result = {"playlists": [], "images": []}
 
     # --- Playlists ---
@@ -1356,31 +1396,62 @@ def api_gallery():
                 playlist_info["download_url"] = f"/api/playlist_download/{entry.name}/{full_mix.name}"
             result["playlists"].append(playlist_info)
 
-    # --- Images ---
+    # --- Images (per-user subdirectories) ---
     images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
-    if images_dir.is_dir():
-        image_files = sorted(images_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
-        for img_file in image_files[:50]:  # cap at 50 most recent
-            if img_file.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                result["images"].append({
-                    "filename": img_file.name,
-                    "url": f"/api/images/{img_file.name}",
-                })
+    image_exts = {".png", ".jpg", ".jpeg", ".webp"}
+
+    def _collect_images(directory, url_prefix=""):
+        imgs = []
+        if directory.is_dir():
+            for img_file in sorted(directory.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if img_file.is_file() and img_file.suffix.lower() in image_exts:
+                    url_path = f"{url_prefix}/{img_file.name}" if url_prefix else img_file.name
+                    imgs.append({"filename": img_file.name, "url": f"/api/images/{url_path}"})
+        return imgs
+
+    # User's own images (from their subfolder)
+    user_images_dir = images_dir / caller
+    result["images"].extend(_collect_images(user_images_dir, caller))
+
+    # Protected users also see legacy root-level images (pre-subfolder migration)
+    if caller in PROTECTED_USERS:
+        result["images"].extend(_collect_images(images_dir))
+
+    # Cap at 50 most recent
+    result["images"] = result["images"][:50]
 
     return result
 
 
-@app.get("/api/images/{filename}")
-def api_serve_image(filename: str):
-    """Serve generated images from the data/generated_images directory."""
+@app.get("/api/images/{path:path}")
+def api_serve_image(path: str, request: Request):
+    """Serve generated images. Supports user/filename and plain filename paths."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+
     images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
-    # Sanitize filename to prevent path traversal
-    safe_name = Path(filename).name
-    image_path = (images_dir / safe_name).resolve()
+    # path can be "filename.png" or "user/filename.png"
+    image_path = (images_dir / path).resolve()
+    # Must be under images_dir
     if not str(image_path).startswith(str(images_dir.resolve())):
         return {"error": "Access denied"}
     if not image_path.exists():
         return {"error": "Image not found"}
+
+    # Check access: non-protected users can only view their own subfolder
+    parts = Path(path).parts
+    if len(parts) >= 2:
+        # path is "user/filename.png" — check ownership
+        owner = parts[0]
+        if caller not in PROTECTED_USERS and owner != caller:
+            return {"error": "Access denied"}
+    else:
+        # Legacy root-level image — only protected users can access
+        if caller not in PROTECTED_USERS:
+            return {"error": "Access denied"}
+
+    safe_name = image_path.name
     return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
 
 @app.post("/api/image-studio/generate")
@@ -1428,6 +1499,7 @@ async def api_image_studio_generate(request: Request):
     result = await generate_image_studio(
         prompt, workflow_name=mode,
         negative_text=negative, width=width, height=height,
+        user=user,
     )
     return result
 

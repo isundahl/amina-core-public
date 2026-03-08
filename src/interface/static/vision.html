@@ -1108,15 +1108,19 @@
       ppAudioWorklet = ppAudioContext.createScriptProcessor(PP_FRAME_SIZE, 1, 1);
 
       ppAudioWorklet.onaudioprocess = function(e) {
-        if (!ppMicActive || !ppWs || ppWs.readyState !== WebSocket.OPEN) return;
+        if (!ppWs || ppWs.readyState !== WebSocket.OPEN) return;
 
-        // Get Float32 PCM, convert to Int16
+        // Moshi is full-duplex — it needs continuous audio input to produce responses.
+        // When PTT is not active, send silence instead of mic audio so moshi keeps talking.
         const float32 = e.inputBuffer.getChannelData(0);
         const int16 = new Int16Array(float32.length);
-        for (let i = 0; i < float32.length; i++) {
-          const s = Math.max(-1, Math.min(1, float32[i]));
-          int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        if (ppMicActive) {
+          for (let i = 0; i < float32.length; i++) {
+            const s = Math.max(-1, Math.min(1, float32[i]));
+            int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+          }
         }
+        // else: int16 is already zeroed (silence)
 
         // Send with 0x01 type prefix
         const msg = new Uint8Array(1 + int16.byteLength);
