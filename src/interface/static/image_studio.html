@@ -368,7 +368,12 @@
 
 <nav class="nav">
   <div class="nav-title"><span>Image</span> Studio</div>
-  <a href="/" class="nav-link">Menu</a>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <button id="comfyBtn" class="nav-link" style="cursor:pointer;background:transparent;" onclick="toggleComfyUI()">
+      <span id="comfyDot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff6b6b;margin-right:6px;"></span>ComfyUI
+    </button>
+    <a href="/" class="nav-link">Menu</a>
+  </div>
 </nav>
 
 <div class="container">
@@ -461,10 +466,19 @@
     if (!sessionToken) { window.location.href = '/'; }
   } catch (e) { window.location.href = '/'; }
 
+  function _authHeaders() { return { 'x-session-token': sessionToken }; }
+  /** Append session_token query param so <img src="..."> can authenticate */
+  function authUrl(url) {
+    if (!url || !sessionToken) return url;
+    const sep = url.includes('?') ? '&' : '?';
+    return url + sep + 'session_token=' + encodeURIComponent(sessionToken);
+  }
+
   let currentMode = 'normal';
   let currentStyle = 'color';
   let currentMainUrl = null;
   let pastResultsOpen = false;
+  let comfyRunning = false;
 
   const MANGA_STYLES = {
     color: {
@@ -517,12 +531,12 @@
 
     display.classList.remove('empty');
     placeholder.style.display = 'none';
-    img.src = url;
+    img.src = authUrl(url);
     img.alt = filename;
     img.style.display = 'block';
     actions.classList.remove('hidden');
-    openLink.href = url;
-    dlLink.href = url;
+    openLink.href = authUrl(url);
+    dlLink.href = authUrl(url);
     dlLink.download = filename;
     currentMainUrl = url;
   }
@@ -618,7 +632,7 @@
         // Move current main image to past results if one exists
         if (currentMainUrl) {
           const mainImg = document.getElementById('mainImage');
-          addToPastResults(mainImg.src, mainImg.alt);
+          addToPastResults(currentMainUrl, mainImg.alt);
         }
         setMainDisplay(data.url, data.filename);
       }
@@ -634,12 +648,15 @@
     const grid = document.getElementById('pastGrid');
     const card = document.createElement('div');
     card.className = 'result-card';
+    const aUrl = authUrl(url);
+    const safeUrl = url.replace(/'/g, "\\'");
+    const safeName = filename.replace(/'/g, "\\'");
     card.innerHTML = `
-      <img src="${url}" alt="${filename}" onclick="setMainDisplay('${url}', '${filename}')">
+      <img src="${aUrl}" alt="${filename}" onclick="setMainDisplay('${safeUrl}', '${safeName}')">
       <div class="result-card-actions">
-        <button class="result-action" onclick="setMainDisplay('${url}', '${filename}')">View</button>
-        <a class="result-action" href="${url}" target="_blank">Open</a>
-        <a class="result-action" href="${url}" download="${filename}">Download</a>
+        <button class="result-action" onclick="setMainDisplay('${safeUrl}', '${safeName}')">View</button>
+        <a class="result-action" href="${aUrl}" target="_blank">Open</a>
+        <a class="result-action" href="${aUrl}" download="${filename}">Download</a>
       </div>
     `;
     grid.insertBefore(card, grid.firstChild);
@@ -686,7 +703,7 @@
           // Image generated from voice/chat — show in main display
           if (currentMainUrl) {
             const mainImg = document.getElementById('mainImage');
-            addToPastResults(mainImg.src, mainImg.alt);
+            addToPastResults(currentMainUrl, mainImg.alt);
           }
           setMainDisplay(msg.url, msg.filename);
         }
@@ -694,6 +711,40 @@
     };
     ws.onclose = () => setTimeout(connectWS, 3000);
   }
+
+  // --- ComfyUI Service Control ---
+  async function checkComfyStatus() {
+    try {
+      const resp = await fetch('/api/service/image_gen', { headers: _authHeaders() });
+      const data = await resp.json();
+      comfyRunning = data.active;
+      updateComfyUI();
+    } catch (e) { /* ignore */ }
+  }
+  function updateComfyUI() {
+    const dot = document.getElementById('comfyDot');
+    const btn = document.getElementById('comfyBtn');
+    dot.style.background = comfyRunning ? '#00cec9' : '#ff6b6b';
+    btn.title = comfyRunning ? 'ComfyUI running — click to stop' : 'ComfyUI stopped — click to launch';
+  }
+  async function toggleComfyUI() {
+    const action = comfyRunning ? 'stop' : 'launch';
+    try {
+      await fetch('/api/service/image_gen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+        body: JSON.stringify({ action }),
+      });
+      showStatus(action === 'launch' ? 'Launching ComfyUI...' : 'Stopping ComfyUI...', 3000);
+      // Poll for status change
+      setTimeout(checkComfyStatus, 3000);
+      setTimeout(checkComfyStatus, 8000);
+    } catch (e) {
+      showStatus('Error: ' + e.message, 4000);
+    }
+  }
+  checkComfyStatus();
+  setInterval(checkComfyStatus, 15000);
 
   loadGallery();
   connectWS();

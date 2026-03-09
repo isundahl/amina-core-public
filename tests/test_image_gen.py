@@ -438,3 +438,113 @@ class TestImageStudioV04Auth:
         with open(page_path, "r", encoding="utf-8") as f:
             content = f.read()
         assert "session_token=${sessionToken}" in content
+
+
+class TestImageStudioV05ImageAuth:
+    """Test Image Studio v0.5: image URLs include session token for auth."""
+
+    def test_image_studio_has_auth_url_function(self):
+        """Image Studio should have an authUrl() function for image URLs."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "function authUrl" in content
+        assert "session_token=" in content
+
+    def test_image_studio_main_display_uses_auth_url(self):
+        """setMainDisplay should use authUrl for img src and action links."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        # Find setMainDisplay function
+        fn_start = content.index("function setMainDisplay")
+        fn_end = content.index("\n  }", fn_start) + 4
+        fn = content[fn_start:fn_end]
+        assert "authUrl(url)" in fn
+        assert "img.src = authUrl" in fn
+
+    def test_image_studio_past_results_uses_auth_url(self):
+        """addToPastResults should use authUrl for image thumbnails."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        fn_start = content.index("function addToPastResults")
+        fn_end = content.index("\n  }", fn_start) + 4
+        fn = content[fn_start:fn_end]
+        assert "authUrl(url)" in fn
+
+    def test_image_studio_has_comfyui_button(self):
+        """Image Studio should have a ComfyUI launch/stop button."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "comfyBtn" in content
+        assert "comfyDot" in content
+        assert "toggleComfyUI" in content
+        assert "checkComfyStatus" in content
+
+    def test_chat_page_has_auth_url_function(self):
+        """Chat page (index.html) should have authUrl() for image display."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "index.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "function authUrl" in content
+
+
+class TestImageGenServiceEndpoint:
+    """Test the /api/service/image_gen endpoints."""
+
+    def test_image_gen_status_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/service/image_gen" in routes
+
+    def test_image_gen_status_inactive_no_deps(self):
+        import src.interface.server as server_mod
+        from fastapi.testclient import TestClient
+        from src.interface.server import app
+
+        original = server_mod._deps
+        server_mod._deps = None
+        client = TestClient(app)
+        res = client.get("/api/service/image_gen")
+        data = res.json()
+        assert data["active"] is False
+        server_mod._deps = original
+
+    def test_image_gen_status_active(self):
+        import src.interface.server as server_mod
+        from fastapi.testclient import TestClient
+        from src.interface.server import app
+
+        original = server_mod._deps
+        server_mod._deps = {"image_gen": True}
+        client = TestClient(app)
+        res = client.get("/api/service/image_gen")
+        data = res.json()
+        assert data["active"] is True
+        server_mod._deps = original
+
+
+class TestImageAccessControl:
+    """Test that root-level images are accessible to all authenticated users."""
+
+    def test_image_serve_no_protected_gate_for_root(self):
+        """Root-level image access should NOT gate on PROTECTED_USERS (code review test)."""
+        import inspect
+        from src.interface.server import api_serve_image
+        source = inspect.getsource(api_serve_image)
+        # The old code had: if caller not in PROTECTED_USERS: return Access denied
+        # for root-level images. This should no longer be present.
+        # Root-level images should be accessible to all authenticated users.
+        # Check that there's no PROTECTED_USERS check for root-level (else branch)
+        assert "Legacy root-level image — only protected" not in source
+
+    def test_gallery_shows_root_images_to_all_users(self):
+        """Gallery API should show root-level images to all authenticated users, not just protected."""
+        import inspect
+        from src.interface.server import api_gallery
+        source = inspect.getsource(api_gallery)
+        # The old code had: if caller in PROTECTED_USERS: ... for root-level images
+        # Now it should show root-level images to all users
+        assert "if caller in PROTECTED_USERS" not in source

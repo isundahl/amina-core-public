@@ -287,6 +287,32 @@ async def api_composer_toggle(request: Request):
         return {"status": "stopping"}
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
 
+@app.get("/api/service/image_gen")
+def api_image_gen_status():
+    """Check if the image generation service is running."""
+    if not _deps:
+        return {"active": False}
+    return {"active": bool(_deps.get('image_gen'))}
+
+@app.post("/api/service/image_gen")
+async def api_image_gen_toggle(request: Request):
+    """Launch or stop the image generation service.
+
+    Body: {"action": "launch"} or {"action": "stop"}
+    """
+    if not _input_queue:
+        return {"error": "Queue not linked"}
+    data = await request.json()
+    action = data.get("action", "launch").lower()
+    user = _get_request_user(request)
+    if action in ("launch", "start", "enable"):
+        await _input_queue.put(("System Override: Launch Image", "text", user))
+        return {"status": "launching"}
+    elif action in ("stop", "disable", "shutdown"):
+        await _input_queue.put(("System Override: Stop Image", "text", user))
+        return {"status": "stopping"}
+    return {"error": "Invalid action. Use 'launch' or 'stop'."}
+
 # --- PERSONAPLEX (Voice-to-Voice) API ---
 @app.get("/api/service/personaplex")
 def api_personaplex_status():
@@ -1429,9 +1455,8 @@ def api_gallery(request: Request):
     user_images_dir = images_dir / caller
     result["images"].extend(_collect_images(user_images_dir, caller))
 
-    # Protected users also see legacy root-level images (pre-subfolder migration)
-    if caller in PROTECTED_USERS:
-        result["images"].extend(_collect_images(images_dir))
+    # Root-level images are legacy/default — visible to all authenticated users
+    result["images"].extend(_collect_images(images_dir))
 
     # Cap at 50 most recent
     result["images"] = result["images"][:50]
@@ -1528,17 +1553,14 @@ def api_serve_image(path: str, request: Request):
     if not image_path.exists():
         return {"error": "Image not found"}
 
-    # Check access: non-protected users can only view their own subfolder
+    # Check access: non-protected users can only view their own subfolder or root-level defaults
     parts = Path(path).parts
     if len(parts) >= 2:
         # path is "user/filename.png" — check ownership
         owner = parts[0]
         if caller not in PROTECTED_USERS and owner != caller:
             return {"error": "Access denied"}
-    else:
-        # Legacy root-level image — only protected users can access
-        if caller not in PROTECTED_USERS:
-            return {"error": "Access denied"}
+    # else: root-level image — accessible to all authenticated users (legacy/default images)
 
     safe_name = image_path.name
     return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
