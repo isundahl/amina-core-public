@@ -1,11 +1,15 @@
 import io
 import logging
+import os
 import sounddevice as sd
 import torch
 import numpy as np
 import queue
 import struct
 import threading
+
+# Force HuggingFace Hub to use local cache only (no internet requests on startup)
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 from qwen_tts import Qwen3TTSModel
 

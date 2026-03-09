@@ -105,6 +105,29 @@ def test_workshop_plan_clamps_count(workshop_client):
     assert call_args[0][1] == 3  # count clamped from 1 to 3
 
 
+def test_workshop_plan_uses_provided_name(workshop_client):
+    """Plan endpoint uses user-provided playlist name instead of LLM-generated one."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "chill beats", "count": 2, "name": "My Custom Playlist"
+    }, headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert data["name"] == "My Custom Playlist"
+
+
+def test_workshop_plan_generates_name_when_not_provided(workshop_client):
+    """Plan endpoint generates a name via LLM when user doesn't provide one."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "chill beats", "count": 2
+    }, headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    # Name should come from the mock brain.chat_text
+    assert data["name"] == "Test Playlist Name"
+
+
 def test_workshop_replan_track(workshop_client):
     client, deps, token = workshop_client
     deps["brain"].chat_text = AsyncMock(
@@ -516,3 +539,29 @@ def test_generate_playlist_from_plan_supports_library_tracks():
     assert "'library'" in source or '"library"' in source
     # Should support dj_intros toggle
     assert "dj_intros" in source or "enable_dj_intros" in source
+
+
+def test_generate_playlist_normalizes_library_path():
+    """Verify library_path forward slashes are normalized to OS separators."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    source = inspect.getsource(PlaylistManager.generate_playlist_from_plan)
+    # Should normalize path separators for cross-platform compat
+    assert "os.sep" in source or "replace" in source
+
+
+def test_generate_playlist_detects_placeholder_titles():
+    """Verify 'New Track N' placeholder titles are not passed as planned_title."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    source = inspect.getsource(PlaylistManager.generate_playlist_from_plan)
+    # Should detect generic "New Track" placeholder pattern
+    assert "New Track" in source
+
+
+def test_workshop_page_has_playlist_name_input(workshop_client):
+    """Workshop design form should include a playlist name input."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    assert 'id="nameInput"' in res.text
+    assert "Playlist Name" in res.text

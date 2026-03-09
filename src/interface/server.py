@@ -1239,6 +1239,7 @@ async def api_workshop_plan(request: Request):
     description = data.get("description", "").strip()
     count = data.get("count", 8)
     variation = data.get("variation", 2)  # 1=Faithful, 2=Medium, 3=Creative
+    user_name = data.get("name", "").strip()
     try:
         count = max(3, min(int(count), 15))
     except (ValueError, TypeError):
@@ -1251,13 +1252,16 @@ async def api_workshop_plan(request: Request):
     if not description:
         return {"error": "A style description is required"}
 
-    # Generate playlist name
-    name_prompt = [{"role": "system",
-                    "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{description}'. Output ONLY the name, nothing else."}]
-    try:
-        name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
-    except Exception:
-        name = description[:30].title()
+    # Use user-provided name or generate one via LLM
+    if user_name:
+        name = user_name
+    else:
+        name_prompt = [{"role": "system",
+                        "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{description}'. Output ONLY the name, nothing else."}]
+        try:
+            name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
+        except Exception:
+            name = description[:30].title()
 
     # Generate artist names
     artist_prompt = [{"role": "system",
@@ -1463,7 +1467,7 @@ def api_music_library_search(request: Request, q: str = "", folder: str = ""):
         for m in matches[:30]:
             result["songs"].append({
                 "title": m.get("title", ""),
-                "rel_path": m.get("rel_path", m.get("filename", "")),
+                "rel_path": m.get("rel_path", m.get("filename", "")).replace("\\", "/"),
                 "filename": m.get("filename", ""),
                 "description": m.get("description", ""),
                 "score": round(m.get("score", 0), 2),
@@ -1482,18 +1486,19 @@ def api_music_library_search(request: Request, q: str = "", folder: str = ""):
         if not browse_dir.is_dir():
             return {"error": "Folder not found"}
 
-        # List subfolders (exclude Amina Generations)
+        # List subfolders
         for entry in sorted(browse_dir.iterdir()):
-            if entry.is_dir() and entry.name != "Amina Generations":
+            if entry.is_dir():
                 result["folders"].append(entry.name)
 
         # List songs in this folder (non-recursive)
         for entry in sorted(browse_dir.iterdir()):
             if entry.is_file() and entry.suffix.lower() == ".mp3":
-                rel = str(entry.relative_to(library_root))
-                # Look up title from index
+                rel = str(entry.relative_to(library_root)).replace("\\", "/")
+                # Look up title from index (index uses OS separators)
+                rel_os = str(entry.relative_to(library_root))
                 idx_entry = next(
-                    (e for e in music.library_index if e.get("rel_path") == rel),
+                    (e for e in music.library_index if e.get("rel_path") == rel_os),
                     None
                 )
                 title = idx_entry["title"] if idx_entry else entry.stem

@@ -238,7 +238,7 @@ def test_library_browse_root(library_client):
     data = res.json()
     assert "folders" in data
     assert "songs" in data
-    # Should list subfolders (excluding Amina Generations)
+    # Should list all subfolders
     assert "Rock" in data["folders"]
     assert "Chill" in data["folders"]
     # Should list root-level MP3s
@@ -273,3 +273,28 @@ def test_library_browse_path_traversal(library_client):
     assert res.status_code == 200
     data = res.json()
     assert "error" in data
+
+
+def test_library_search_rel_path_uses_forward_slashes(library_client):
+    """Search endpoint normalizes rel_path to forward slashes for web safety."""
+    client, token, _, mock_music = library_client
+    # Simulate Windows-style backslash rel_path from os.path.relpath
+    mock_music.search_library.return_value = [
+        {"filename": "Song.mp3", "rel_path": "Amina Generations\\AllTimeBangers\\Song.mp3",
+         "title": "Song", "description": "test", "score": 0.9},
+    ]
+    res = client.get("/api/music/library/search?q=song", headers=_h(token))
+    data = res.json()
+    assert len(data["songs"]) == 1
+    # rel_path should use forward slashes regardless of OS
+    assert "\\" not in data["songs"][0]["rel_path"]
+    assert data["songs"][0]["rel_path"] == "Amina Generations/AllTimeBangers/Song.mp3"
+
+
+def test_library_browse_rel_path_uses_forward_slashes(library_client):
+    """Browse endpoint normalizes rel_path to forward slashes for web safety."""
+    client, token, _, _ = library_client
+    res = client.get("/api/music/library/search?folder=Rock", headers=_h(token))
+    data = res.json()
+    for song in data["songs"]:
+        assert "\\" not in song["rel_path"], f"rel_path should use forward slashes: {song['rel_path']}"

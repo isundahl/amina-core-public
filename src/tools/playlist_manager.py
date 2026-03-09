@@ -684,6 +684,8 @@ Output ONLY the lines, nothing else."""}]
                 # Copy existing library song into playlist folder
                 lib_path = plan_track.get('library_path', '')
                 if lib_path:
+                    # Normalize separators (web sends forward slashes, Windows needs backslashes)
+                    lib_path = lib_path.replace("/", os.sep)
                     src_full = os.path.join(self.library_path, lib_path)
                     if os.path.exists(src_full):
                         fname = os.path.basename(src_full)
@@ -716,10 +718,16 @@ Output ONLY the lines, nothing else."""}]
                 lyrics_line = ""
                 if plan_track.get('lyrics_hint'):
                     lyrics_line = f"\nLYRICS DIRECTION: {plan_track['lyrics_hint']}"
+                # Build context prompt — omit placeholder title so LLM generates a creative one
+                has_real_title = not re.match(r'^New Track\s*\d*$', plan_track['title'], re.IGNORECASE)
+                if has_real_title:
+                    title_line = f"THIS TRACK must be titled '{plan_track['title']}' by '{plan_track['artist']}'.\n"
+                else:
+                    title_line = f"Generate a creative title for this track. The artist is '{plan_track['artist']}'.\n"
                 track_context = (
                     f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                     f"ORIGINAL USER REQUEST: {request}\n"
-                    f"THIS TRACK must be titled '{plan_track['title']}' by '{plan_track['artist']}'.\n"
+                    f"{title_line}"
                     f"Style direction for this track: {plan_track.get('style_hint', request)}{lyrics_line}\n"
                     f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
                     f"Do not drift — every verse should relate to '{request}'.\n"
@@ -728,14 +736,19 @@ Output ONLY the lines, nothing else."""}]
 
                 logger.info(f"[Workshop] Generating track {i}/{count}: {plan_track['artist']} - {plan_track['title']}...")
 
+                # Don't pass generic placeholder titles — let the LLM generate proper names
+                p_title = plan_track['title']
+                p_artist = plan_track['artist']
+                if re.match(r'^New Track\s*\d*$', p_title, re.IGNORECASE):
+                    p_title = None
                 result = await comfy_manager.generate_single_track(
                     style_context=track_context,
                     track_number=i,
                     total_tracks=count,
                     artist_names=artist_names,
                     deps=deps,
-                    planned_title=plan_track['title'],
-                    planned_artist=plan_track['artist']
+                    planned_title=p_title,
+                    planned_artist=p_artist
                 )
 
                 if result and result.get("path"):

@@ -780,13 +780,19 @@
       <h2>Design Your Playlist</h2>
       <div class="design-form">
         <div class="form-row">
-          <div class="form-group" style="flex:3">
-            <label>Style / Description</label>
-            <textarea id="descInput" rows="3" placeholder="e.g. K-Pop concept album about a teacher in Baltimore, or lo-fi hip hop chill beats for studying..."></textarea>
+          <div class="form-group" style="flex:2">
+            <label>Playlist Name</label>
+            <input id="nameInput" type="text" placeholder="e.g. Late Night Vibes, Hackathon Beats..." style="padding:8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-card);color:var(--text);font-size:14px;">
           </div>
           <div class="form-group" style="flex:0 0 80px">
             <label>Tracks</label>
             <input id="countInput" class="count-input" type="number" min="3" max="15" value="8">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:3">
+            <label>Style / Description</label>
+            <textarea id="descInput" rows="3" placeholder="e.g. K-Pop concept album about a teacher in Baltimore, or lo-fi hip hop chill beats for studying..."></textarea>
           </div>
           <div class="form-group" style="flex:0 0 180px">
             <label>Style Variation: <span id="variationLabel">Medium</span></label>
@@ -1106,6 +1112,7 @@
     const desc = document.getElementById("descInput").value.trim();
     const count = parseInt(document.getElementById("countInput").value) || 8;
     const variation = parseInt(document.getElementById("variationInput").value) || 2;
+    const userPlaylistName = document.getElementById("nameInput").value.trim();
     if (!desc) { showToast("Enter a style description first."); return; }
 
     const btn = document.getElementById("planBtn");
@@ -1113,10 +1120,12 @@
     btn.innerHTML = '<span class="spinner"></span>Planning...';
 
     try {
+      const body = { description: desc, count: count, variation: variation };
+      if (userPlaylistName) body.name = userPlaylistName;
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",
         headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ description: desc, count: count, variation: variation })
+        body: JSON.stringify(body)
       });
       const data = await resp.json();
       if (data.error) {
@@ -1227,7 +1236,7 @@
 
   function esc(s) {
     if (!s) return '';
-    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
 
   function updateActionBar() {
@@ -1809,9 +1818,10 @@
 
     if (!planData) {
       // Initialize plan if not yet created
+      const userPlaylistName = document.getElementById("nameInput") ? document.getElementById("nameInput").value.trim() : "";
       planData = {
-        name: "New Playlist",
-        description: "",
+        name: userPlaylistName || "New Playlist",
+        description: document.getElementById("descInput") ? document.getElementById("descInput").value.trim() : "",
         artist_names: [],
         tracks: []
       };

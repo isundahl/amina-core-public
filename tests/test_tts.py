@@ -65,3 +65,10 @@ class TestGenerateAudioBytes:
         engine.model.generate_custom_voice.side_effect = RuntimeError("model failed")
         result = engine.generate_audio_bytes("Hello")
         assert result == b""
+
+
+def test_tts_engine_sets_hf_hub_offline():
+    """TTS engine should set HF_HUB_OFFLINE to prevent network requests on startup."""
+    import os
+    # The tts_engine module sets this at import time via os.environ.setdefault
+    assert os.environ.get("HF_HUB_OFFLINE") == "1"
