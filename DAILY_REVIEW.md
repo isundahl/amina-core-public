@@ -1,3 +1,161 @@
+# Review - 2026-03-08 (Seventeenth Review)
+
+## Changes Made
+
+### 1. Playlist Studio Phase 2 — Library Browser, Mixed Playlists, Optional DJ Intros (Ticket e1b55d92)
+
+**New: Music Library Search/Browse API** (`src/interface/server.py`)
+- Added `GET /api/music/library/search` endpoint with two modes:
+  - **Search mode** (`?q=query`): Uses existing `music_player.search_library()`, returns top 30 matches with scores
+  - **Browse mode** (`?folder=subfolder`): Lists folders and MP3 files at a given path, path traversal protection
+- Returns `{songs: [{title, rel_path, filename, description, score}], folders: [...]}`
+
+**New: Library Browser Modal** (`src/interface/static/playlist_workshop.html`)
+- Full modal overlay with search bar and Browse button
+- Folder navigation with breadcrumb trail (clickable path segments)
+- Search results show title, description, and "Add" button per song
+- Folder view shows subfolder icons + songs (excludes "Amina Generations" from listing)
+- `addLibraryTrack()` parses "Artist - Title" pattern from filename, sets `source: "library"`
+
+**Mixed Playlist Support** (`src/tools/playlist_manager.py`)
+- `generate_playlist_from_plan()` now supports `source` field per track:
+  - `"library"` tracks: copied from music library via `shutil.copy2()` (no ComfyUI needed)
+  - `"generate"` tracks: created via ComfyUI as before
+- Library-only playlists skip composer check entirely
+- Broadcast `playlist_progress` events for both library and generated tracks
+
+**Optional DJ Intros** (all three files)
+- Toggle switch in design form: "DJ Intros (TTS hype between songs)"
+- `dj_intros` boolean flag passed through generate endpoint → playlist manager
+- When off, tracks are concatenated directly without TTS intro generation
+- Default: enabled (backward compatible)
+
+**UI Enhancements** (`playlist_workshop.html`)
+- Track cards show "Library" (teal badge) or "Compose" (purple badge) source indicator
+- Library tracks have simplified controls (no Edit/Rework, just Remove)
+- Action bar shows track count breakdown: "3 tracks (2 compose, 1 library)"
+- "Add from Library" button in both design form and action bar
+- "+ Compose Track" replaces "+ Add Track" to clarify it creates a new generated track
+- Client-side composer check before generation (shows toast instead of server error)
+
+### 2. Server Endpoint Updates
+
+- `/api/playlist/workshop/generate` now accepts `dj_intros` flag and `source` per track
+- Composer service check moved after track analysis — only requires composer if any track has `source != "library"`
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+- `DAILY_REVIEW.md`, `NOTES.md`, `src/brain/hardware_monitor.py` — modified before this session, not committed
+- `setup.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin` — deleted/moved by Ian, not committed
+- `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html` — untracked files
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **e1b55d92** (Playlist Studio Downloads) — Phase 2 DONE. Library browser, mixed playlists, optional DJ intros, single song compose. Status: **done**
+
+## Test Results
+- **500 passed, 0 failed, 3 deselected (live tests)**
+- 13 new tests added: 8 in test_playlist_workshop.py (DJ intros flag, library-only, mixed, UI elements) + 5 in test_gallery.py (library search, browse, subfolder, auth, path traversal)
+
+## Watch Items
+- **Library browser performance** — Large libraries (10k+ songs) may be slow in browse mode (iterates directory). Could add pagination if Ian reports issues.
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio bug** — Images requiring auth, ComfyUI launch button (ticket 1c37040f)
+- **Brain switching** — New ticket 50818b10 for model switching on memory/settings page
+
+## Suggested Next Steps
+1. **Test playlist studio** — Visit /playlist-studio, try searching library, adding library songs to a playlist, toggling DJ intros, and generating
+2. **Test mixed playlist** — Create playlist with both library songs and generated songs together
+3. **Image Studio bug** (ticket 1c37040f) — Fix image auth + add ComfyUI launch button
+4. **Brain switching** (ticket 50818b10) — Model selector on settings page
+5. **Workspace V2** (ticket 18b771f6) — Agentic workflow with plan + recursive execution
+
+---
+
+# Review - 2026-03-08 (Sixteenth Review)
+
+## Changes Made
+
+### 1. Fix Memory Page Auth — Profile/Personality Dropdowns Broken (NOTES.md)
+
+**Root cause:** Phase 2.7 migrated all API endpoints from `_current_user` fallback to session-token-only auth (`_get_request_user()`), but `memory.html` only sent the session token on the initial `/api/auth/status` check. All subsequent calls to `/api/memory/users`, `/api/memory/{user}`, `/api/personality/{user}`, etc. had no `x-session-token` header, so they returned "Not logged in" or empty results.
+
+**Fix:** (`src/interface/static/memory.html`)
+- Added `_authHeaders(extra)` helper that merges session token into any headers object
+- Applied auth headers to all 9 fetch calls (GET users, GET/POST/PATCH/DELETE memory facts, GET/PUT/DELETE personality)
+
+### 2. Fix Playlist Studio Auth + Past Playlists (Ticket e1b55d92)
+
+**Root cause:** Same auth issue — `playlist_workshop.html` had zero auth handling. No login redirect, no session tokens on API calls. All workshop endpoints (`/api/playlist/workshop/plan`, `replan-track`, `generate`) and gallery endpoint require session tokens.
+
+**Fixes:** (`src/interface/static/playlist_workshop.html`)
+- Added `_getSessionToken()`/`_authHeaders()` helpers + auth redirect on page load
+- Applied auth headers to all 8 API calls (gallery, composer status/toggle, plan, replan-track, generate)
+- Enhanced past playlists section: expandable track lists with individual download links per song
+- Added `togglePastTracks()` function for show/hide track details
+
+**Backend:** (`src/interface/server.py`)
+- `/api/gallery` tracks now return `{name, download_url}` objects instead of plain filenames
+- Enables per-track download links in the UI
+- Updated `tests/test_gallery.py` to handle new tracks format
+
+### 3. Reduce Song Fade-Out to 1 Second (NOTES.md)
+
+**Change:** (`src/tools/comfyui/comfy_manager.py:491`)
+- `_apply_fade_out()` `fade_duration` changed from 5 to 1 second
+- Ian requested reducing the end transition on generated playlist songs
+
+### 4. PersonaPlex Phone Ringing Effect (NOTES.md)
+
+**Feature:** (`src/interface/static/vision.html`)
+- Added `startPPRing()`/`stopPPRing()` using Web Audio API (440Hz + 480Hz dual-tone, 0.08 volume)
+- Ring pattern: 0.8s burst every 3 seconds (mimics US phone ring)
+- Starts when "Start Talking" clicked (status: "Calling..." then "Ringing...")
+- Stops when handshake received ("call answered"), disconnect, or error
+- Also triggers on prompt switch (0x04 reconnect)
+- Uses separate AudioContext to avoid interfering with PP audio pipeline
+
+## Issues Found (Not Fixed)
+
+### Ticket e1b55d92 Phase 2 — Existing Library Songs in Playlists
+Ian wants the ability to add existing songs from the music library to playlists (not just generated ones), with optional DJ intros and concatenation. This requires a library browser UI and playlist manager changes. Left as Phase 2.
+
+### Pre-existing Unstaged Changes
+- `src/brain/hardware_monitor.py` — modified before this session, not committed
+- `temp_web_audio.webm` — temporary file, not committed
+- `scripts/interview_prep.py` — untracked, not part of Amina
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **e1b55d92** (Playlist Studio Downloads) — Phase 1 done (auth fix, past playlists with per-track downloads). Status: **in-progress** (Phase 2: library songs in playlists pending)
+- NOTES.md items: memory page auth (done), fade-out reduction (done), PP phone ringing (done)
+
+## Test Results
+- **487 passed, 0 failed, 3 deselected (live tests)**
+- No new tests added this session; updated 1 existing test (gallery tracks format)
+
+## Watch Items
+- **Auth pattern consistency** — The `_authHeaders()` helper is now duplicated across memory.html, playlist_workshop.html, image_studio.html. Consider extracting to a shared JS file
+- **TTS latency** — Monitor for vLLM-Omni or flash-attn sm_120 Windows wheels
+- **Multi-user Phase 3** — Per-user tool isolation still pending
+
+## Suggested Next Steps
+1. **Test memory page** — Visit /memory after restart, verify profile dropdown loads and personality shows correctly
+2. **Test playlist studio** — Visit /playlist-studio, verify past playlists appear with download links
+3. **Test PP ringing** — Connect to PersonaPlex on vision page, verify ringing plays during load
+4. **Ticket e1b55d92 Phase 2** — Library browser for adding existing songs to playlists
+5. **Multi-user Phase 3** — Per-user tool isolation (music queue, atmosphere per-user)
+6. **Image Studio v1** — LoRA for character consistency (ticket d45ceb53)
+
+---
+
 # Review - 2026-03-08 (Fifteenth Review)
 
 ## Changes Made

@@ -1341,8 +1341,6 @@ async def api_workshop_generate(request: Request):
         return {"error": "Not logged in"}
     if not _deps:
         return {"error": "Services not ready"}
-    if not _deps.get('composer'):
-        return {"error": "Composer service is offline. Launch it first."}
 
     playlist_mgr = _deps.get('playlist')
     brain = _deps.get('brain')
@@ -1351,15 +1349,22 @@ async def api_workshop_generate(request: Request):
         return {"error": "Required services not available"}
 
     data = await request.json()
+    tracks = data.get("tracks", [])
     plan = {
         "name": data.get("name", "Workshop Playlist"),
         "request": data.get("request", ""),
         "artist_names": data.get("artist_names", ["Amina"]),
-        "tracks": data.get("tracks", [])
+        "tracks": tracks,
+        "dj_intros": data.get("dj_intros", True),
     }
 
     if not plan["tracks"]:
         return {"error": "No tracks in plan"}
+
+    # Only require composer if there are tracks to generate (not library-only)
+    has_generated = any(t.get("source") != "library" for t in tracks)
+    if has_generated and not _deps.get("composer"):
+        return {"error": "Composer service is offline. Launch it first."}
 
     import src.tools.playlist_manager as pm
     task = asyncio.create_task(
@@ -1426,6 +1431,78 @@ def api_gallery(request: Request):
 
     # Cap at 50 most recent
     result["images"] = result["images"][:50]
+
+    return result
+
+
+@app.get("/api/music/library/search")
+def api_music_library_search(request: Request, q: str = "", folder: str = ""):
+    """Search or browse the music library. Returns matching songs.
+
+    Query params:
+        q: search query (optional, returns all if empty)
+        folder: subfolder to browse (optional, relative to library root)
+    Returns: {"songs": [{title, artist, rel_path, filename, description}, ...], "folders": [...]}
+    """
+    if not _get_request_user(request):
+        return {"error": "Not logged in"}
+
+    music = _deps.get("music") if _deps else None
+    if not music:
+        return {"error": "Music service not available"}
+
+    # Ensure library is indexed
+    if not music.library_index:
+        music._scan_files()
+
+    result = {"songs": [], "folders": []}
+
+    if q.strip():
+        # Search mode — use existing search_library
+        matches = music.search_library(q.strip())
+        for m in matches[:30]:
+            result["songs"].append({
+                "title": m.get("title", ""),
+                "rel_path": m.get("rel_path", m.get("filename", "")),
+                "filename": m.get("filename", ""),
+                "description": m.get("description", ""),
+                "score": round(m.get("score", 0), 2),
+            })
+    else:
+        # Browse mode — list songs and subfolders at given path
+        library_root = Path(music.library_path)
+        browse_dir = library_root
+        if folder:
+            safe_folder = Path(folder)
+            # Prevent path traversal
+            browse_dir = (library_root / safe_folder).resolve()
+            if not str(browse_dir).startswith(str(library_root.resolve())):
+                return {"error": "Access denied"}
+
+        if not browse_dir.is_dir():
+            return {"error": "Folder not found"}
+
+        # List subfolders (exclude Amina Generations)
+        for entry in sorted(browse_dir.iterdir()):
+            if entry.is_dir() and entry.name != "Amina Generations":
+                result["folders"].append(entry.name)
+
+        # List songs in this folder (non-recursive)
+        for entry in sorted(browse_dir.iterdir()):
+            if entry.is_file() and entry.suffix.lower() == ".mp3":
+                rel = str(entry.relative_to(library_root))
+                # Look up title from index
+                idx_entry = next(
+                    (e for e in music.library_index if e.get("rel_path") == rel),
+                    None
+                )
+                title = idx_entry["title"] if idx_entry else entry.stem
+                result["songs"].append({
+                    "title": title,
+                    "rel_path": rel,
+                    "filename": entry.name,
+                    "description": idx_entry.get("description", "") if idx_entry else "",
+                })
 
     return result
 

@@ -403,3 +403,116 @@ def test_progress_event_includes_track_metadata():
     assert "track_style" in source
     assert "track_lyrics" in source
     assert '"status": "track_done"' in source or "'status': 'track_done'" in source or "track_done" in source
+
+
+# --- Phase 2 tests ---
+
+
+def test_workshop_generate_passes_dj_intros_flag(workshop_client):
+    """Generate endpoint should pass dj_intros flag to plan."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "DJ Test",
+        "request": "pop",
+        "artist_names": ["A"],
+        "tracks": [{"title": "T", "artist": "A", "style_hint": "pop", "dj_intro": ""}],
+        "dj_intros": False
+    }, headers=_h(token))
+    assert res.status_code == 200
+    call_args = deps["playlist"].generate_playlist_from_plan.call_args
+    plan = call_args[0][0]
+    assert plan["dj_intros"] is False
+
+
+def test_workshop_generate_dj_intros_default_true(workshop_client):
+    """Generate endpoint should default dj_intros to True if not provided."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Default DJ",
+        "request": "pop",
+        "artist_names": ["A"],
+        "tracks": [{"title": "T", "artist": "A", "style_hint": "pop", "dj_intro": ""}]
+    }, headers=_h(token))
+    assert res.status_code == 200
+    call_args = deps["playlist"].generate_playlist_from_plan.call_args
+    plan = call_args[0][0]
+    assert plan["dj_intros"] is True
+
+
+def test_workshop_generate_library_only_no_composer(workshop_client):
+    """Generate with only library tracks should NOT require composer."""
+    client, deps, token = workshop_client
+    import src.interface.server as server_mod
+    del server_mod._deps["composer"]
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Library Only",
+        "request": "chill",
+        "artist_names": [],
+        "tracks": [
+            {"title": "Existing Song", "artist": "Real Artist", "source": "library",
+             "library_path": "subfolder/song.mp3"}
+        ]
+    }, headers=_h(token))
+    assert res.status_code == 200
+    # Should NOT return error about composer being offline
+    data = res.json()
+    assert data.get("status") == "generating" or "error" not in data
+    server_mod._deps["composer"] = True
+
+
+def test_workshop_generate_mixed_requires_composer(workshop_client):
+    """Generate with mix of library + generated tracks requires composer."""
+    client, deps, token = workshop_client
+    import src.interface.server as server_mod
+    del server_mod._deps["composer"]
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Mixed",
+        "request": "pop",
+        "artist_names": ["A"],
+        "tracks": [
+            {"title": "Library Song", "artist": "X", "source": "library", "library_path": "a.mp3"},
+            {"title": "New Song", "artist": "A", "style_hint": "pop", "dj_intro": ""},
+        ]
+    }, headers=_h(token))
+    assert "error" in res.json()
+    server_mod._deps["composer"] = True
+
+
+def test_workshop_page_has_library_browser(workshop_client):
+    """Workshop page should include library browser modal elements."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    assert "libraryModal" in res.text
+    assert "searchLibrary" in res.text
+    assert "browseLibrary" in res.text
+    assert "addLibraryTrack" in res.text
+
+
+def test_workshop_page_has_dj_intros_toggle(workshop_client):
+    """Workshop page should include DJ intros toggle."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    assert "djIntrosToggle" in res.text
+    assert "toggleDjIntros" in res.text
+    assert "DJ Intros" in res.text
+
+
+def test_workshop_page_has_source_badges(workshop_client):
+    """Workshop page should include source badge CSS classes."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    assert "track-source-badge" in res.text
+    assert ".generate" in res.text
+    assert ".library" in res.text
+
+
+def test_generate_playlist_from_plan_supports_library_tracks():
+    """Verify generate_playlist_from_plan handles library source tracks."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    source = inspect.getsource(PlaylistManager.generate_playlist_from_plan)
+    # Should check track source field
+    assert "source" in source
+    assert "'library'" in source or '"library"' in source
+    # Should support dj_intros toggle
+    assert "dj_intros" in source or "enable_dj_intros" in source

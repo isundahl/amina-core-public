@@ -164,3 +164,112 @@ def test_workshop_has_past_playlists():
     assert "pastPlaylistsList" in content
     assert "togglePastPlaylists" in content
     assert "/api/gallery" in content
+
+
+# --- Library Search Endpoint Tests ---
+
+
+@pytest.fixture
+def library_client(tmp_path):
+    """Create a test client with a mock music player for library search testing."""
+    import src.interface.server as server_mod
+    from src.interface.server import app
+
+    original_deps = server_mod._deps
+
+    # Create session
+    original_protected = server_mod.PROTECTED_USERS.copy()
+    server_mod.PROTECTED_USERS.add("TestUser")
+    token = server_mod.create_session("TestUser")
+
+    # Create music library structure in tmp_path
+    (tmp_path / "Rock").mkdir()
+    (tmp_path / "Rock" / "Band - Song One.mp3").write_bytes(b"fake")
+    (tmp_path / "Rock" / "Band - Song Two.mp3").write_bytes(b"fake")
+    (tmp_path / "Chill").mkdir()
+    (tmp_path / "Chill" / "Artist - Relaxing.mp3").write_bytes(b"fake")
+    (tmp_path / "TopLevel.mp3").write_bytes(b"fake")
+
+    # Mock music player
+    mock_music = MagicMock()
+    mock_music.library_path = str(tmp_path)
+    mock_music.library_index = [
+        {"filename": "Band - Song One.mp3", "rel_path": "Rock/Band - Song One.mp3",
+         "title": "Song One", "description": "hard rock"},
+        {"filename": "Band - Song Two.mp3", "rel_path": "Rock/Band - Song Two.mp3",
+         "title": "Song Two", "description": "classic rock"},
+        {"filename": "Artist - Relaxing.mp3", "rel_path": "Chill/Artist - Relaxing.mp3",
+         "title": "Relaxing", "description": "lo-fi chill"},
+        {"filename": "TopLevel.mp3", "rel_path": "TopLevel.mp3",
+         "title": "Top Level Track", "description": ""},
+    ]
+    mock_music.search_library = MagicMock(return_value=[
+        {"filename": "Band - Song One.mp3", "rel_path": "Rock/Band - Song One.mp3",
+         "title": "Song One", "description": "hard rock", "score": 0.8},
+    ])
+
+    server_mod._deps = {"music": mock_music}
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, token, tmp_path, mock_music
+
+    server_mod._deps = original_deps
+    server_mod.PROTECTED_USERS = original_protected
+
+
+def test_library_search_by_query(library_client):
+    """Library search endpoint returns matching songs for a query."""
+    client, token, _, mock_music = library_client
+    res = client.get("/api/music/library/search?q=rock", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "songs" in data
+    assert len(data["songs"]) > 0
+    mock_music.search_library.assert_called_once_with("rock")
+
+
+def test_library_browse_root(library_client):
+    """Library browse returns folders and songs at root level."""
+    client, token, tmp_path, _ = library_client
+    res = client.get("/api/music/library/search", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "folders" in data
+    assert "songs" in data
+    # Should list subfolders (excluding Amina Generations)
+    assert "Rock" in data["folders"]
+    assert "Chill" in data["folders"]
+    # Should list root-level MP3s
+    root_titles = [s["title"] for s in data["songs"]]
+    assert "Top Level Track" in root_titles
+
+
+def test_library_browse_subfolder(library_client):
+    """Library browse returns songs in a subfolder."""
+    client, token, _, _ = library_client
+    res = client.get("/api/music/library/search?folder=Rock", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    filenames = [s["filename"] for s in data["songs"]]
+    assert "Band - Song One.mp3" in filenames
+    assert "Band - Song Two.mp3" in filenames
+
+
+def test_library_search_requires_auth():
+    """Library search endpoint requires authentication."""
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+    res = client.get("/api/music/library/search?q=test")
+    assert res.json()["error"] == "Not logged in"
+
+
+def test_library_browse_path_traversal(library_client):
+    """Library browse rejects path traversal attempts."""
+    client, token, _, _ = library_client
+    res = client.get("/api/music/library/search?folder=../../etc", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "error" in data

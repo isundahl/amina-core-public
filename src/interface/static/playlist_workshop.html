@@ -573,6 +573,158 @@
       h2 { font-size: 18px; }
     }
 
+    /* --- LIBRARY BROWSER MODAL --- */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      z-index: 200;
+      justify-content: center;
+      align-items: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      width: 95%;
+      max-width: 700px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-header h3 { font-size: 16px; }
+    .modal-close {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 20px;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+    .modal-close:hover { color: var(--text-main); }
+    .modal-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+    }
+    .lib-search-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .lib-search-row input {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+    }
+    .lib-search-row input:focus { border-color: var(--accent); }
+    .lib-breadcrumb {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .lib-breadcrumb span {
+      cursor: pointer;
+      color: var(--accent);
+    }
+    .lib-breadcrumb span:hover { text-decoration: underline; }
+    .lib-breadcrumb span.current { color: var(--text-main); cursor: default; }
+    .lib-breadcrumb span.current:hover { text-decoration: none; }
+    .lib-folder, .lib-song {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .lib-folder:hover { background: var(--surface-hover); border-color: rgba(255,255,255,0.12); }
+    .lib-folder-icon { margin-right: 8px; color: var(--warning); }
+    .lib-song:hover { background: var(--surface-hover); border-color: rgba(255,255,255,0.12); }
+    .lib-song-title { flex: 1; font-size: 13px; }
+    .lib-song-desc { font-size: 11px; color: var(--text-dim); margin-left: 8px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lib-add-btn {
+      padding: 4px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--accent);
+      background: transparent;
+      color: var(--accent);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s;
+      flex-shrink: 0;
+    }
+    .lib-add-btn:hover { background: var(--accent); color: white; }
+    .lib-empty { color: var(--text-dim); font-size: 13px; padding: 20px 0; text-align: center; }
+
+    /* --- TRACK SOURCE BADGES --- */
+    .track-source-badge {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .track-source-badge.generate { background: rgba(108,92,231,0.2); color: var(--accent); }
+    .track-source-badge.library { background: rgba(0,206,201,0.2); color: var(--success); }
+
+    /* --- DJ INTROS TOGGLE --- */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .toggle-label {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .toggle-switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      background: #333;
+      border-radius: 11px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .toggle-switch.on { background: var(--accent); }
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: white;
+      top: 3px;
+      left: 3px;
+      transition: transform 0.2s;
+    }
+    .toggle-switch.on::after { transform: translateX(18px); }
+
     /* --- PAST PLAYLISTS --- */
     .past-playlists {
       max-width: 720px;
@@ -642,7 +794,12 @@
               oninput="document.getElementById('variationLabel').textContent=['Faithful','Medium','Creative'][this.value-1]">
           </div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <div class="toggle-row">
+          <div class="toggle-switch on" id="djIntrosToggle" onclick="toggleDjIntros()"></div>
+          <span class="toggle-label">DJ Intros (TTS hype between songs)</span>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+          <button class="btn btn-secondary" onclick="openLibrary()">Add from Library</button>
           <button id="loadBtn" class="btn btn-secondary" onclick="loadPlanFromStorage()" style="display:none;">Load Saved Plan</button>
           <button id="planBtn" class="btn btn-primary" onclick="generatePlan()">Plan Tracklist</button>
         </div>
@@ -696,11 +853,31 @@
   <!-- STICKY BOTTOM BAR -->
   <div id="actionBar" class="action-bar" style="display:none;">
     <div class="action-bar-info" id="actionBarInfo">0 tracks planned</div>
-    <div style="display:flex;gap:8px;">
-      <button class="btn btn-secondary" onclick="addTrack()">+ Add Track</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-secondary" onclick="addTrack()">+ Compose Track</button>
+      <button class="btn btn-secondary" onclick="openLibrary()">+ Library Song</button>
       <button class="btn btn-secondary" onclick="savePlanToStorage()">Save Plan</button>
       <button class="btn btn-secondary" onclick="resetPlan()">Start Over</button>
       <button id="generateBtn" class="btn btn-success" onclick="startGeneration()">Generate Playlist</button>
+    </div>
+  </div>
+
+  <!-- LIBRARY BROWSER MODAL -->
+  <div id="libraryModal" class="modal-overlay" onclick="if(event.target===this)closeLibrary()">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Music Library</h3>
+        <button class="modal-close" onclick="closeLibrary()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="lib-search-row">
+          <input id="libSearchInput" placeholder="Search songs..." onkeydown="if(event.key==='Enter')searchLibrary()">
+          <button class="btn btn-primary btn-sm" onclick="searchLibrary()">Search</button>
+          <button class="btn btn-secondary btn-sm" onclick="browseLibrary('')">Browse</button>
+        </div>
+        <div id="libBreadcrumb" class="lib-breadcrumb"></div>
+        <div id="libResults"></div>
+      </div>
     </div>
   </div>
 
@@ -736,6 +913,15 @@
   let planData = null; // {name, description, artist_names, tracks}
   let isGenerating = false;
   let composerActive = false;
+  let djIntrosEnabled = true;
+  let libCurrentFolder = "";
+
+  // --- DJ INTROS TOGGLE ---
+  function toggleDjIntros() {
+    djIntrosEnabled = !djIntrosEnabled;
+    const toggle = document.getElementById("djIntrosToggle");
+    toggle.classList.toggle("on", djIntrosEnabled);
+  }
 
   // --- PAST PLAYLISTS ---
   let pastPlaylistsLoaded = false;
@@ -979,24 +1165,15 @@
     card.addEventListener("dragenter", onDragEnter);
     card.addEventListener("dragleave", onDragLeave);
     card.addEventListener("drop", onDrop);
-    card.innerHTML = `
-      <div class="track-num"><span class="drag-handle" title="Drag to reorder">&#9776;</span> Track ${idx + 1}</div>
-      <div class="track-main">
-        <div class="track-info-col">
-          <div class="track-title-row" id="t-title-${idx}">${esc(track.title)}</div>
-          <div class="track-artist" id="t-artist-${idx}">${esc(track.artist)}</div>
-          <div class="track-style" id="t-style-${idx}">${esc(track.style_hint)}</div>
-          <div class="track-dj" id="t-dj-${idx}">${track.dj_intro ? '"' + esc(track.dj_intro) + '"' : ''}</div>
-          <div class="track-lyrics" id="t-lyrics-${idx}">${track.lyrics_hint ? 'Lyrics: ' + esc(track.lyrics_hint) : ''}</div>
-        </div>
-        <div class="track-actions">
-          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},-1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
-          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},1)" ${idx === planData.tracks.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
-          <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
-          <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Rework</button>
-          <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>
-        </div>
-      </div>
+    const isLib = track.source === 'library';
+    const badgeClass = isLib ? 'library' : 'generate';
+    const badgeText = isLib ? 'Library' : 'Compose';
+    const editBtns = isLib
+      ? `<button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>`
+      : `<button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
+         <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Rework</button>
+         <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>`;
+    const editSection = isLib ? '' : `
       <div class="track-edit" id="edit-${idx}">
         <div class="form-row">
           <div class="form-group"><label>Title</label><input id="ei-title-${idx}" value="${esc(track.title)}"></div>
@@ -1022,7 +1199,28 @@
           <button class="btn btn-primary btn-sm" id="rw-btn-${idx}" onclick="reworkTrack(${idx})">Ask Amina</button>
           <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Cancel</button>
         </div>
+      </div>`;
+    card.innerHTML = `
+      <div class="track-num">
+        <span class="drag-handle" title="Drag to reorder">&#9776;</span>
+        Track ${idx + 1}
+        <span class="track-source-badge ${badgeClass}">${badgeText}</span>
       </div>
+      <div class="track-main">
+        <div class="track-info-col">
+          <div class="track-title-row" id="t-title-${idx}">${esc(track.title)}</div>
+          <div class="track-artist" id="t-artist-${idx}">${esc(track.artist)}</div>
+          <div class="track-style" id="t-style-${idx}">${esc(track.style_hint || '')}</div>
+          <div class="track-dj" id="t-dj-${idx}">${track.dj_intro ? '"' + esc(track.dj_intro) + '"' : ''}</div>
+          <div class="track-lyrics" id="t-lyrics-${idx}">${track.lyrics_hint ? 'Lyrics: ' + esc(track.lyrics_hint) : ''}</div>
+        </div>
+        <div class="track-actions">
+          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},-1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
+          <button class="btn btn-secondary btn-sm" onclick="moveTrack(${idx},1)" ${idx === planData.tracks.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
+          ${editBtns}
+        </div>
+      </div>
+      ${editSection}
     `;
     return card;
   }
@@ -1035,7 +1233,16 @@
   function updateActionBar() {
     const info = document.getElementById("actionBarInfo");
     const count = planData ? planData.tracks.length : 0;
-    info.textContent = `${count} track${count !== 1 ? 's' : ''} planned`;
+    if (count > 0) {
+      const libCount = planData.tracks.filter(t => t.source === 'library').length;
+      const genCount = count - libCount;
+      let parts = [];
+      if (genCount > 0) parts.push(`${genCount} compose`);
+      if (libCount > 0) parts.push(`${libCount} library`);
+      info.textContent = `${count} track${count !== 1 ? 's' : ''} (${parts.join(', ')})`;
+    } else {
+      info.textContent = '0 tracks planned';
+    }
   }
 
   // --- EDIT MODE ---
@@ -1276,10 +1483,21 @@
     }
 
     // Read edited name/artists from inputs
-    planData.name = document.getElementById("planName").value.trim() || planData.name;
-    const artistsStr = document.getElementById("planArtists").value.trim();
-    if (artistsStr) {
-      planData.artist_names = artistsStr.split(",").map(s => s.trim()).filter(Boolean);
+    const nameEl = document.getElementById("planName");
+    if (nameEl) planData.name = nameEl.value.trim() || planData.name;
+    const artistsEl = document.getElementById("planArtists");
+    if (artistsEl) {
+      const artistsStr = artistsEl.value.trim();
+      if (artistsStr) {
+        planData.artist_names = artistsStr.split(",").map(s => s.trim()).filter(Boolean);
+      }
+    }
+
+    // Check if composer is needed
+    const needsComposer = planData.tracks.some(t => t.source !== 'library');
+    if (needsComposer && !composerActive) {
+      showToast("Composer is offline. Launch it first to generate songs.");
+      return;
     }
 
     const genBtn = document.getElementById("generateBtn");
@@ -1295,7 +1513,8 @@
           name: planData.name,
           request: planData.description,
           artist_names: planData.artist_names,
-          tracks: planData.tracks
+          tracks: planData.tracks,
+          dj_intros: djIntrosEnabled
         })
       });
       const data = await resp.json();
@@ -1468,6 +1687,139 @@
     panel.dataset.playlistName = playlistName || "";
     panel.dataset.tracks = JSON.stringify(tracks);
     panel.style.display = "block";
+  }
+
+  // --- LIBRARY BROWSER ---
+  function openLibrary() {
+    document.getElementById("libraryModal").classList.add("open");
+    document.getElementById("libSearchInput").value = "";
+    document.getElementById("libResults").innerHTML = '<div class="lib-empty">Search for songs or click Browse to navigate folders.</div>';
+    document.getElementById("libBreadcrumb").innerHTML = "";
+    libCurrentFolder = "";
+  }
+
+  function closeLibrary() {
+    document.getElementById("libraryModal").classList.remove("open");
+  }
+
+  async function searchLibrary() {
+    const q = document.getElementById("libSearchInput").value.trim();
+    if (!q) { showToast("Enter a search term."); return; }
+    const results = document.getElementById("libResults");
+    results.innerHTML = '<div class="lib-empty">Searching...</div>';
+    document.getElementById("libBreadcrumb").innerHTML = "";
+    try {
+      const resp = await fetch(`/api/music/library/search?q=${encodeURIComponent(q)}`, { headers: _authHeaders() });
+      const data = await resp.json();
+      if (data.error) { results.innerHTML = `<div class="lib-empty">${esc(data.error)}</div>`; return; }
+      renderLibResults(data, true);
+    } catch (e) {
+      results.innerHTML = '<div class="lib-empty">Connection error.</div>';
+    }
+  }
+
+  async function browseLibrary(folder) {
+    libCurrentFolder = folder;
+    const results = document.getElementById("libResults");
+    results.innerHTML = '<div class="lib-empty">Loading...</div>';
+    updateBreadcrumb(folder);
+    try {
+      const url = folder
+        ? `/api/music/library/search?folder=${encodeURIComponent(folder)}`
+        : `/api/music/library/search`;
+      const resp = await fetch(url, { headers: _authHeaders() });
+      const data = await resp.json();
+      if (data.error) { results.innerHTML = `<div class="lib-empty">${esc(data.error)}</div>`; return; }
+      renderLibResults(data, false);
+    } catch (e) {
+      results.innerHTML = '<div class="lib-empty">Connection error.</div>';
+    }
+  }
+
+  function updateBreadcrumb(folder) {
+    const bc = document.getElementById("libBreadcrumb");
+    if (!folder) {
+      bc.innerHTML = '<span class="current">Music Library</span>';
+      return;
+    }
+    let html = '<span onclick="browseLibrary(\'\')">Music Library</span>';
+    const parts = folder.split(/[\\/]/);
+    for (let i = 0; i < parts.length; i++) {
+      const sub = parts.slice(0, i + 1).join("/");
+      html += ' / ';
+      if (i === parts.length - 1) {
+        html += `<span class="current">${esc(parts[i])}</span>`;
+      } else {
+        html += `<span onclick="browseLibrary('${esc(sub)}')">${esc(parts[i])}</span>`;
+      }
+    }
+    bc.innerHTML = html;
+  }
+
+  function renderLibResults(data, isSearch) {
+    const results = document.getElementById("libResults");
+    let html = "";
+
+    // Folders (only in browse mode)
+    if (!isSearch && data.folders) {
+      data.folders.forEach(f => {
+        const path = libCurrentFolder ? libCurrentFolder + "/" + f : f;
+        html += `<div class="lib-folder" onclick="browseLibrary('${esc(path)}')">
+          <span><span class="lib-folder-icon">&#128193;</span> ${esc(f)}</span>
+        </div>`;
+      });
+    }
+
+    // Songs
+    if (data.songs && data.songs.length > 0) {
+      data.songs.forEach(song => {
+        const scoreHtml = song.score ? `<span style="color:var(--text-dim);font-size:11px;margin-left:4px;">(${song.score})</span>` : '';
+        html += `<div class="lib-song">
+          <span class="lib-song-title">${esc(song.title)}${scoreHtml}</span>
+          ${song.description ? `<span class="lib-song-desc">${esc(song.description)}</span>` : ''}
+          <button class="lib-add-btn" onclick="event.stopPropagation();addLibraryTrack('${esc(song.rel_path)}','${esc(song.title)}')">Add</button>
+        </div>`;
+      });
+    } else if (!data.folders || data.folders.length === 0) {
+      html += '<div class="lib-empty">No songs found.</div>';
+    }
+
+    results.innerHTML = html;
+  }
+
+  function addLibraryTrack(relPath, title) {
+    // Extract artist from filename pattern "Artist - Title.mp3" if possible
+    let artist = "";
+    const basename = relPath.split(/[\\/]/).pop().replace(/\.mp3$/i, '');
+    const dashMatch = basename.match(/^(.+?)\s*-\s*(.+)$/);
+    if (dashMatch) {
+      artist = dashMatch[1].trim();
+      title = dashMatch[2].trim();
+    }
+
+    const newTrack = {
+      title: title,
+      artist: artist,
+      style_hint: "",
+      dj_intro: "",
+      lyrics_hint: "",
+      source: "library",
+      library_path: relPath
+    };
+
+    if (!planData) {
+      // Initialize plan if not yet created
+      planData = {
+        name: "New Playlist",
+        description: "",
+        artist_names: [],
+        tracks: []
+      };
+    }
+    planData.tracks.push(newTrack);
+    renderPlan();
+    showToast(`Added: ${title}`);
+    autoSavePlan();
   }
 
   function copyStyleGuide() {
