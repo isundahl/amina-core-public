@@ -427,6 +427,15 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Brain Model</div>
+          <div class="setting-hint">Choose which language model Amina uses. Changes take effect on next login / re-auth.</div>
+        </div>
+        <select id="brainModelSelect" onchange="saveSetting('brain_model', this.value)" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
+          <option value="">Loading...</option>
+        </select>
+      </div>
     </div>
 
     <div class="new-fact">
@@ -552,8 +561,28 @@
       if (data.error) return;
       const s = data.settings || {};
       document.getElementById('freeUseToggle').checked = s.free_use_tools !== false;
+      loadBrainModels(s.brain_model || '');
     } catch (e) {
       // silently fail
+    }
+  }
+
+  async function loadBrainModels(currentModel) {
+    const sel = document.getElementById('brainModelSelect');
+    try {
+      const res = await fetch('/api/brain/models', { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.error || !data.models) return;
+      sel.innerHTML = '';
+      data.models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.filename;
+        opt.textContent = m.filename.replace('.gguf','') + ' (' + m.size_gb + ' GB)';
+        sel.appendChild(opt);
+      });
+      if (currentModel) sel.value = currentModel;
+    } catch (e) {
+      sel.innerHTML = '<option value="">Failed to load</option>';
     }
   }
 

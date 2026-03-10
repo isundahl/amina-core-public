@@ -7,6 +7,7 @@ import pytest
 import json
 import os
 import sys
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 # Mock modules that server.py imports transitively
@@ -458,3 +459,134 @@ def test_settings_blocked_without_login(tmp_path):
 
     res = client.put("/api/settings/TestUser", json={"free_use_tools": False})
     assert res.json()["error"] == "Not logged in"
+
+
+# --- BRAIN MODEL API TESTS ---
+
+def test_brain_models_endpoint(memory_client, tmp_path):
+    """GET /api/brain/models should list GGUF files (excluding vision models)."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+
+    # Create a fake models directory with test files
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "test-brain-7b.gguf").write_bytes(b"x" * 1024)
+    (models_dir / "vision-model-VL-4b.gguf").write_bytes(b"x" * 512)
+    (models_dir / "vision.mmproj-f16.gguf").write_bytes(b"x" * 256)
+    (models_dir / "not-a-model.txt").write_bytes(b"x" * 100)
+
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    res = client.get("/api/brain/models", headers=_h(token))
+    assert res.status_code == 200
+    models = res.json()["models"]
+    filenames = [m["filename"] for m in models]
+    assert "test-brain-7b.gguf" in filenames
+    assert "vision-model-VL-4b.gguf" not in filenames
+    assert "vision.mmproj-f16.gguf" not in filenames
+    assert "not-a-model.txt" not in filenames
+    # Each model should have size_gb and chat_format
+    brain = [m for m in models if m["filename"] == "test-brain-7b.gguf"][0]
+    assert "size_gb" in brain
+    assert "chat_format" in brain
+
+    server_mod._models_dir = original
+
+
+def test_brain_models_requires_auth(tmp_path):
+    """Brain models endpoint should require authentication."""
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+    res = client.get("/api/brain/models")
+    assert res.json()["error"] == "Not logged in"
+
+
+def test_brain_model_setting_persists(memory_client):
+    """Setting brain_model via PUT should persist and be returned by GET."""
+    client, data_dir, token = memory_client
+    res = client.put("/api/settings/TestUser",
+                     json={"brain_model": "some-model-7b.gguf"},
+                     headers={**_h(token), "Content-Type": "application/json"})
+    assert res.status_code == 200
+    assert res.json()["settings"]["brain_model"] == "some-model-7b.gguf"
+
+    res = client.get("/api/settings/TestUser", headers=_h(token))
+    assert res.json()["settings"]["brain_model"] == "some-model-7b.gguf"
+
+
+def test_get_brain_model_path_default(memory_client, tmp_path):
+    """get_brain_model_path should return default model when no setting exists."""
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    default_model = models_dir / "maginum-cydoms-24b.gguf"
+    default_model.write_bytes(b"x" * 1024)
+
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    path, fmt = server_mod.get_brain_model_path("TestUser")
+    assert path.endswith("maginum-cydoms-24b.gguf")
+    assert fmt == "chatml"
+
+    server_mod._models_dir = original
+
+
+def test_get_brain_model_path_custom(memory_client, tmp_path):
+    """get_brain_model_path should return user's selected model."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "maginum-cydoms-24b.gguf").write_bytes(b"x" * 1024)
+    (models_dir / "custom-model.gguf").write_bytes(b"x" * 512)
+
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    # Set custom model
+    client.put("/api/settings/TestUser",
+               json={"brain_model": "custom-model.gguf"},
+               headers={**_h(token), "Content-Type": "application/json"})
+
+    path, fmt = server_mod.get_brain_model_path("TestUser")
+    assert path.endswith("custom-model.gguf")
+
+    server_mod._models_dir = original
+
+
+def test_get_brain_model_path_fallback(memory_client, tmp_path):
+    """get_brain_model_path should fall back to default if selected model is missing."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "maginum-cydoms-24b.gguf").write_bytes(b"x" * 1024)
+
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    # Set a model that doesn't exist on disk
+    client.put("/api/settings/TestUser",
+               json={"brain_model": "deleted-model.gguf"},
+               headers={**_h(token), "Content-Type": "application/json"})
+
+    path, fmt = server_mod.get_brain_model_path("TestUser")
+    assert path.endswith("maginum-cydoms-24b.gguf")
+
+    server_mod._models_dir = original
+
+
+def test_brain_model_selector_in_memory_html():
+    """Memory page should have a brain model dropdown in settings section."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert 'id="brainModelSelect"' in content
+    assert "brain_model" in content
+    assert "loadBrainModels" in content

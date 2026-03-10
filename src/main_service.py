@@ -585,13 +585,15 @@ async def transition_to_active(user: str, source: str = "voice"):
     else:
         amina_system_prompt = personality_text
 
-    model_path = r"C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf"
+    from src.interface.server import get_brain_model_path
+    model_path, chat_format = get_brain_model_path(user)
+    logger.info(f"   Brain model: {os.path.basename(model_path)} (format: {chat_format})")
 
     for attempt in range(3):
         try:
             deps['brain'] = AsyncLlamaCPP(
                 model_path=model_path,
-                chat_format="chatml",
+                chat_format=chat_format,
                 n_ctx=16384,
                 n_gpu_layers=99,
                 system_prompt=amina_system_prompt,

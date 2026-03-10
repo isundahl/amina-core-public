@@ -1237,7 +1237,53 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "maginum-cydoms-24b.gguf"}
+
+
+# --- BRAIN MODEL REGISTRY ---
+_models_dir = Path(__file__).parent.parent.parent / "models"
+
+# Known chat formats for specific models (default: "chatml")
+_MODEL_CHAT_FORMATS = {
+    "Qwen3.5-35B-A3B-Q6_K.gguf": "chatml",
+    "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
+}
+
+# Vision model patterns to exclude from brain model list
+_VISION_MODEL_PATTERNS = (".mmproj-", "-VL-", "-vl-")
+
+
+def list_brain_models() -> list:
+    """List available brain GGUF models (excludes vision/mmproj models)."""
+    models = []
+    if not _models_dir.exists():
+        return models
+    for f in sorted(_models_dir.iterdir()):
+        if not f.suffix == ".gguf":
+            continue
+        if any(pat in f.name for pat in _VISION_MODEL_PATTERNS):
+            continue
+        size_gb = f.stat().st_size / (1024 ** 3)
+        chat_format = _MODEL_CHAT_FORMATS.get(f.name, "chatml")
+        models.append({
+            "filename": f.name,
+            "size_gb": round(size_gb, 1),
+            "chat_format": chat_format,
+        })
+    return models
+
+
+def get_brain_model_path(user: str) -> tuple:
+    """Return (model_path, chat_format) for a user's selected brain model."""
+    settings = _load_user_settings(user)
+    model_name = settings.get("brain_model", _DEFAULT_SETTINGS["brain_model"])
+    model_path = _models_dir / model_name
+    if not model_path.exists():
+        # Fall back to default if selected model is missing
+        model_path = _models_dir / _DEFAULT_SETTINGS["brain_model"]
+        model_name = _DEFAULT_SETTINGS["brain_model"]
+    chat_format = _MODEL_CHAT_FORMATS.get(model_name, "chatml")
+    return str(model_path), chat_format
 
 
 def _settings_path(user: str) -> Path:
@@ -1289,6 +1335,15 @@ async def api_set_settings(user: str, request: Request):
             current[key] = data[key]
     _save_user_settings(user, current)
     return {"ok": True, "user": user, "settings": current}
+
+
+@app.get("/api/brain/models")
+def api_list_brain_models(request: Request):
+    """List available brain GGUF models for the model selector."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    return {"models": list_brain_models()}
 
 
 # --- PLAYLIST WORKSHOP (v3) ---
