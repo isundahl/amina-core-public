@@ -91,9 +91,52 @@ def test_concatenate_tracks_empty_list(playlist_mgr, temp_library):
 def test_concatenate_tracks_ffmpeg_failure(playlist_mgr, fake_mp3_files, temp_library):
     output_path = str(temp_library / "Amina Generations" / "fail.mp3")
 
-    with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "ffmpeg")):
+    with patch("subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=1, stderr=b"ffmpeg error")
         result = playlist_mgr._concatenate_tracks(fake_mp3_files, output_path)
 
+    assert result is False
+
+
+def test_concatenate_tracks_skips_missing_files(playlist_mgr, fake_mp3_files, temp_library):
+    """Missing files should be skipped, valid files still concatenated."""
+    output_path = str(temp_library / "Amina Generations" / "test_skip.mp3")
+    # Add a non-existent file to the list
+    mixed_paths = fake_mp3_files + [str(temp_library / "nonexistent.mp3")]
+
+    with patch("subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0)
+        result = playlist_mgr._concatenate_tracks(mixed_paths, output_path)
+
+    assert result is True
+    # Should have only written 3 valid files to the list, not 4
+    mock_run.assert_called_once()
+
+
+def test_concatenate_tracks_skips_empty_files(playlist_mgr, temp_library):
+    """Empty files should be skipped."""
+    gen_dir = temp_library / "Amina Generations"
+    # Create one valid and one empty file
+    valid = gen_dir / "valid.mp3"
+    valid.write_bytes(b"\xff\xfb\x90\x00" * 100)
+    empty = gen_dir / "empty.mp3"
+    empty.write_bytes(b"")
+
+    output_path = str(gen_dir / "test_empty.mp3")
+    with patch("subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0)
+        result = playlist_mgr._concatenate_tracks([str(valid), str(empty)], output_path)
+
+    assert result is True
+
+
+def test_concatenate_tracks_all_missing(playlist_mgr, temp_library):
+    """If all files are missing, should return False."""
+    output_path = str(temp_library / "out.mp3")
+    result = playlist_mgr._concatenate_tracks(
+        [str(temp_library / "a.mp3"), str(temp_library / "b.mp3")],
+        output_path
+    )
     assert result is False
 
 

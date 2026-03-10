@@ -321,7 +321,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     from src.interface.server import broadcast_event
 
     if 'brain' not in deps or deps['brain'] is None:
-        logger.error("Brain not loaded — cannot process request")
+        logger.error(f"Brain not loaded — cannot process request (state={_service_state.value}, brain_in_deps={'brain' in deps}, brain_val={type(deps.get('brain')).__name__})")
         await deps['router'].dispatch("I'm still loading, give me a moment and try again.", mode=source)
         if source in ("text", "web_voice"):
             await broadcast_event({"type": "stream_end"}, user=user)

@@ -9,39 +9,57 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-From you notes:
+There was one bug from when I generated a playlist of songs that were already created. Two of the songs were not included in the final playlist despite no errors and the log confirmed amina thought she had added it (these two): (DONE — added file validation: pre-concat checks for missing/empty files with logging, copy verification with size check, ffmpeg stderr capture instead of DEVNULL. If this recurs the logs will show exactly which file failed and why.)
 
-1. **Test Image Studio images** — Open Image Studio, verify past images load correctly (no auth error), verify ComfyUI button shows green/red status
+INFO:Amina.Playlist:[Workshop] Track 4/10 copied from library: Amina & The Future Beats - Electric Horizon.mp3
+...
+INFO:Amina.Playlist:[Workshop] Track 10/10 copied from library: Turtle Rap - Steady Wins the Race.mp3
 
-This works. It even seems to prevent seeing my folder on different authentication levels so that's perfect. I put an ian folder with images and was only able to access it with my profile.
+Perhaps there was something about these songs that made our copy script break? The TTS for the song is in the playlist, but the songs aren't.
 
-2. **Test chat image generation** — Generate an image via chat, verify it displays in the chat window
+I tried testing our voice mode and then de-loading persona plex, but that still doesn't work as well. I guess this can be addressed in the brain switching ticket since it might be able to use the same method. But after loading persona plex, you still can't get back to the brain: (DONE — two fixes: (1) TTS now falls back to CPU if GPU VRAM insufficient (was crashing with "device disk is invalid" from accelerate). (2) Added 3s delay between brain and TTS reload to let VRAM settle + torch.cuda.synchronize(). (3) Added diagnostic logging to brain-not-loaded error to help debug if it recurs.)
 
-This works too. I was able to generate an image via chat and it displayed in the chat window. 
-
-
-(DONE) One issue is that Amina seems to be heavily weighted to try to use tools in the chat, and even tries to use tools that aren't available. Perhaps we need to make the tool string add only when the tool is available like with the tool orchestrator:
-
+INFO:Amina.PersonaPlex:PersonaPlex server stopped.
+INFO:Amina.Router:Output Dispatch (text): PersonaPlex voice-to-voice stopped....
+INFO:Amina.Router:Output Dispatch (text): Reloading brain and TTS......
+✅ Injected CUDA Path: C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin
+INFO:Amina.Main:☀️ Transitioning to ACTIVE state for Ian...
+INFO:Amina.Brain:🧠 Initializing Llama Engine...
+INFO:Amina.Brain:   ► Path: C:\Users\Ian\Desktop\amina-core\models\maginum-cydoms-24b.gguf
+INFO:Amina.Brain:   ► Context: 16384
+INFO:Amina.Brain:   ► Flash Attention: True
+INFO:Amina.Brain:   ► Batch Size: 2048
+llama_context: n_ctx_seq (16384) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+INFO:Amina.Brain:✅ Brain Loaded Successfully.
 INFO:Amina.Memory:🧠 Switching memory context to: Ian
 INFO:Amina.Main:☀️ ACTIVE state ready.
-INFO:Amina.Main:🧠 MASTER CYCLE (text, user=Ian): System: The user Ian has just logged in. The time is evening. Greet Ian warmly but briefly (max 1 sentence).
-INFO:Amina.Main:⏱️ Context size: ~3623 chars (~905 tokens est.)
-
-[GLM] INFO:     127.0.0.1:49982 - "WebSocket /ws?session_token=e65e7593ecb94941b1b8371686867fff" [accepted]
-INFO:     connection open
-INFO:Amina.Main:⏱️ TTFT: 0.425s
-Hello, Ian.INFO:Amina.Main:⏱️ Sentence processed: 0.477s
- [WATCH]INFO:Amina.Main:🎯 TRIGGER MATCHED: [watch] (hint: watch)
-INFO:Amina.Main:🚀 Orchestrator task dispatched to background.
-INFO:Amina.Router:Output Dispatch (text): Hello, Ian....
-INFO:Amina.ToolProcessor:Orchestrator Engaged.
-   > Trigger Reply: 'Hello, Ian. [WATCH]'
-   > Tool Hint: watch
+INFO:src.outputs.tts_engine:Loading Qwen3-TTS (Local Native)...
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET /api/service/personaplex HTTP/1.1" 200 OK
+INFO:qwen_tts.core.models.configuration_qwen3_tts:speaker_encoder_config is None. Initializing talker model with default values
+INFO:qwen_tts.core.models.configuration_qwen3_tts:talker_config is None. Initializing talker model with default values
+INFO:qwen_tts.core.models.configuration_qwen3_tts:speaker_encoder_config is None. Initializing talker model with default values
+INFO:qwen_tts.core.models.configuration_qwen3_tts:code_predictor_config is None. Initializing code_predictor model with default values
+INFO:qwen_tts.core.models.configuration_qwen3_tts:code_predictor_config is None. Initializing code_predictor model with default values
+INFO:accelerate.utils.modeling:Based on the current allocation process, no modules could be assigned to the following devices due to insufficient memory:
+  - 0: 626524160 bytes required
+  - cpu: 626524160 bytes required
+These minimum requirements are specific to this allocation attempt and may vary. Consider increasing the available memory for these devices to at least the specified minimum, or adjusting the model config.
+CRITICAL:src.outputs.tts_engine:Model Load Failed: device disk is invalid
+ERROR:Amina.ServiceManager:TTS reload failed after PersonaPlex stop: device disk is invalid
+INFO:Amina.Router:Output Dispatch (text): Brain reloaded but TTS failed to load. Voice will ...
+INFO:     2601:14d:4a03:98a0::42bf:0 - "POST /api/service/personaplex HTTP/1.1" 200 OK
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET /api/service/personaplex HTTP/1.1" 200 OK
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET /api/service/personaplex HTTP/1.1" 200 OK
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET / HTTP/1.1" 200 OK
 INFO:     connection closed
-INFO:Amina.ToolProcessor:RAW TOOL OUTPUT:
-Welcome back, Ian. How can I help you this evening?
-ERROR:Amina.ToolProcessor:JSON Error: Expecting value: line 1 column 1 (char 0)
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET /api/auth/status HTTP/1.1" 200 OK
+INFO:     2601:14d:4a03:98a0::42bf:0 - "GET /chat HTTP/1.1" 200 OK
+INFO:     2601:14d:4a03:98a0::42bf:0 - "WebSocket /ws?session_token=5618beaaa9c347c8bdf5adfc25d4f73a" [accepted]
+INFO:     connection open
+INFO:     2601:14d:4a03:98a0::42bf:0 - "POST /api/chat HTTP/1.1" 200 OK
+INFO:Amina.Main:🧠 MASTER CYCLE (text, user=Ian): Hi Amina!
+INFO:Amina.Main:⏱️ Context size: ~4046 chars (~1011 tokens est.)
 
-(DONE — dynamic prompt + settings toggle) As you can see above, she tries to call watch immediately even though vision isn't active and the prompt was just asking for a greeting. I'd like it if she could call tools autonomously, like she can start vision mode all on her own, but right now she's way too tool happy. Maybe we should make a setting that allows her to start tools or not autonomously, like a free use checkbox in our memory/settings page.
+[GLM] ERROR:Amina.Main:Brain not loaded — cannot process request
+INFO:Amina.Router:Output Dispatch (text): I'm still loading, give me a moment and try again....
 
-I tested the playlist studio too. It works. I kind of want dj intros for the library songs, but I guess amina would only have access to the titles and artists. I guess we can edit them after if they are bad? Can we generate the custom intros for the added library songs too? We should have the creative slider also affect the intros but allow for the regeneration of intros. So with faithful one, she'd just make default intros, then up to creative she'd make interesting intros.

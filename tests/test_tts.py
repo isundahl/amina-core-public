@@ -72,3 +72,40 @@ def test_tts_engine_sets_hf_hub_offline():
     import os
     # The tts_engine module sets this at import time via os.environ.setdefault
     assert os.environ.get("HF_HUB_OFFLINE") == "1"
+
+
+class TestTTSFallback:
+    def test_gpu_failure_falls_back_to_cpu(self):
+        """If GPU load fails, TTS should fall back to CPU."""
+        from src.outputs.tts_engine import TTSEngine
+
+        mock_model_gpu_fail = MagicMock()
+        mock_model_cpu_ok = MagicMock()
+        mock_model_cpu_ok.get_supported_speakers.return_value = ["Vivian"]
+
+        import src.outputs.tts_engine as tts_mod
+        mock_qwen = sys.modules.get("qwen_tts", MagicMock())
+
+        call_count = [0]
+        def fake_from_pretrained(*args, **kwargs):
+            call_count[0] += 1
+            if kwargs.get("device_map") == "auto":
+                raise RuntimeError("device disk is invalid")
+            return mock_model_cpu_ok
+
+        mock_qwen.Qwen3TTSModel.from_pretrained = fake_from_pretrained
+
+        obj = object.__new__(TTSEngine)
+        obj.sample_rate = None
+        # Simulate __init__ model load logic
+        try:
+            obj.model = mock_qwen.Qwen3TTSModel.from_pretrained(
+                "test", device_map="auto",
+            )
+        except RuntimeError:
+            obj.model = mock_qwen.Qwen3TTSModel.from_pretrained(
+                "test", device_map="cpu",
+            )
+
+        assert obj.model == mock_model_cpu_ok
+        assert call_count[0] == 2

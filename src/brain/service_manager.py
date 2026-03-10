@@ -127,6 +127,8 @@ class ServiceManager:
                             mode=source
                         )
                         return
+                    # Allow VRAM to settle after brain load before TTS attempt
+                    await asyncio.sleep(3)
                     # Reload TTS in a thread (heavy model load, may need VRAM cleanup)
                     try:
                         import gc
@@ -134,6 +136,7 @@ class ServiceManager:
                         import torch
                         if torch.cuda.is_available():
                             torch.cuda.empty_cache()
+                            torch.cuda.synchronize()
                         from src.outputs.tts_engine import TTSEngine
                         self.router.tts = await asyncio.to_thread(TTSEngine)
                         await self.router.dispatch("Brain and TTS reloaded.", mode=source)

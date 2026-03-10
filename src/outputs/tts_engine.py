@@ -29,6 +29,8 @@ class TTSEngine:
         self.speaker = "Vivian"
 
         # 1. Load Model with SDPA and bfloat16
+        # Try GPU first (device_map="auto"), fall back to CPU if VRAM insufficient
+        self.sample_rate = None  # Set on first generation
         try:
             self.model = Qwen3TTSModel.from_pretrained(
                 self.model_id,
@@ -36,12 +38,20 @@ class TTSEngine:
                 dtype=torch.bfloat16,
                 attn_implementation="sdpa",
             )
-            self.sample_rate = None  # Set on first generation
-
-            logger.info(f"Model Loaded (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
-        except Exception as e:
-            logger.critical(f"Model Load Failed: {e}")
-            raise e
+            logger.info(f"Model Loaded on GPU (SDPA + bf16). Speakers: {self.model.get_supported_speakers()}")
+        except Exception as gpu_err:
+            logger.warning(f"GPU load failed ({gpu_err}), falling back to CPU...")
+            try:
+                self.model = Qwen3TTSModel.from_pretrained(
+                    self.model_id,
+                    device_map="cpu",
+                    dtype=torch.float32,
+                    attn_implementation="sdpa",
+                )
+                logger.info(f"Model Loaded on CPU (float32). Speakers: {self.model.get_supported_speakers()}")
+            except Exception as cpu_err:
+                logger.critical(f"Model Load Failed (GPU: {gpu_err}, CPU: {cpu_err})")
+                raise cpu_err
 
         # 2. Audio & Threading
         self.audio_queue = queue.Queue()

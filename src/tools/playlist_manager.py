@@ -206,11 +206,28 @@ INSTRUCTIONS:
         if not track_paths:
             return False
 
+        # Validate all input files exist and are non-empty before concat
+        valid_paths = []
+        for p in track_paths:
+            if not os.path.exists(p):
+                logger.warning(f"Concat: file missing, skipping: {os.path.basename(p)}")
+            elif os.path.getsize(p) == 0:
+                logger.warning(f"Concat: file empty, skipping: {os.path.basename(p)}")
+            else:
+                valid_paths.append(p)
+
+        if not valid_paths:
+            logger.error("Concat: no valid files to concatenate")
+            return False
+
+        if len(valid_paths) < len(track_paths):
+            logger.warning(f"Concat: {len(track_paths) - len(valid_paths)} files skipped (missing/empty)")
+
         # Build ffmpeg concat list file
         list_path = output_path + ".txt"
         try:
             with open(list_path, "w", encoding="utf-8") as f:
-                for p in track_paths:
+                for p in valid_paths:
                     # ffmpeg concat demuxer: use forward slashes, escape single quotes
                     safe = p.replace("\\", "/").replace("'", "'\\''")
                     f.write(f"file '{safe}'\n")
@@ -222,9 +239,13 @@ INSTRUCTIONS:
                 "ffmpeg", "-f", "concat", "-safe", "0",
                 "-i", list_path, "-ar", "44100", "-ac", "2", "-ab", "192k", "-y", output_path
             ]
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, startupinfo=startupinfo)
-            logger.info(f"Concatenated {len(track_paths)} tracks -> {os.path.basename(output_path)}")
+            result = subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, startupinfo=startupinfo)
+            if result.returncode != 0:
+                stderr_text = result.stderr.decode(errors='replace')[:500] if result.stderr else ""
+                logger.error(f"ffmpeg concat failed (rc={result.returncode}): {stderr_text}")
+                return False
+            logger.info(f"Concatenated {len(valid_paths)} tracks -> {os.path.basename(output_path)}")
             return True
         except Exception as e:
             logger.error(f"Failed to concatenate tracks: {e}")
@@ -688,29 +709,38 @@ Output ONLY the lines, nothing else."""}]
                     lib_path = lib_path.replace("/", os.sep)
                     src_full = os.path.join(self.library_path, lib_path)
                     if os.path.exists(src_full):
-                        fname = os.path.basename(src_full)
-                        dst_path = self._deduplicated_path(playlist_dir, fname)
-                        try:
-                            shutil.copy2(src_full, dst_path)
-                            result = {
-                                "path": dst_path,
-                                "title": plan_track.get("title", os.path.splitext(fname)[0]),
-                                "artist": plan_track.get("artist", ""),
-                                "dj_intro": plan_track.get("dj_intro", ""),
-                            }
-                            generated.append(result)
-                            logger.info(f"[Workshop] Track {i}/{count} copied from library: {fname}")
-                            await broadcast_event({
-                                "type": "playlist_progress",
-                                "playlist": safe_name,
-                                "current": i,
-                                "total": count,
-                                "status": "track_done",
-                                "track_title": plan_track.get("title", ""),
-                                "track_artist": plan_track.get("artist", "")
-                            })
-                        except Exception as e:
-                            logger.error(f"Failed to copy library track {i}: {e}")
+                        src_size = os.path.getsize(src_full)
+                        if src_size == 0:
+                            logger.warning(f"Track {i}/{count}: library file is empty: {lib_path}")
+                        else:
+                            fname = os.path.basename(src_full)
+                            dst_path = self._deduplicated_path(playlist_dir, fname)
+                            try:
+                                shutil.copy2(src_full, dst_path)
+                                # Verify copy succeeded
+                                if os.path.exists(dst_path) and os.path.getsize(dst_path) == src_size:
+                                    result = {
+                                        "path": dst_path,
+                                        "title": plan_track.get("title", os.path.splitext(fname)[0]),
+                                        "artist": plan_track.get("artist", ""),
+                                        "dj_intro": plan_track.get("dj_intro", ""),
+                                    }
+                                    generated.append(result)
+                                    logger.info(f"[Workshop] Track {i}/{count} copied from library: {fname} ({src_size} bytes)")
+                                else:
+                                    dst_size = os.path.getsize(dst_path) if os.path.exists(dst_path) else 0
+                                    logger.error(f"Track {i}/{count}: copy verification failed — src={src_size} dst={dst_size}: {fname}")
+                                await broadcast_event({
+                                    "type": "playlist_progress",
+                                    "playlist": safe_name,
+                                    "current": i,
+                                    "total": count,
+                                    "status": "track_done",
+                                    "track_title": plan_track.get("title", ""),
+                                    "track_artist": plan_track.get("artist", "")
+                                })
+                            except Exception as e:
+                                logger.error(f"Failed to copy library track {i}: {e}")
                     else:
                         logger.warning(f"Track {i}/{count}: library file not found: {lib_path}")
             else:
