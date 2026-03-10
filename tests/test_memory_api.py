@@ -402,3 +402,59 @@ def test_default_user_only_sees_own_in_user_list(tmp_path):
     assert "Ian" not in users
 
     server_mod.data_dir = original_data_dir
+
+
+# --- USER SETTINGS API TESTS ---
+
+def test_get_settings_default(memory_client):
+    """GET /api/settings/{user} should return defaults when no file exists."""
+    client, data_dir, token = memory_client
+    res = client.get("/api/settings/TestUser", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert data["user"] == "TestUser"
+    assert data["settings"]["free_use_tools"] is True
+
+
+def test_set_and_get_settings(memory_client):
+    """PUT /api/settings/{user} should save settings and GET should return them."""
+    client, data_dir, token = memory_client
+    res = client.put("/api/settings/TestUser",
+                     json={"free_use_tools": False},
+                     headers={**_h(token), "Content-Type": "application/json"})
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+    assert res.json()["settings"]["free_use_tools"] is False
+
+    # Verify file was written
+    path = data_dir / "settings_TestUser.json"
+    assert path.exists()
+
+    # Verify GET returns updated value
+    res = client.get("/api/settings/TestUser", headers=_h(token))
+    assert res.json()["settings"]["free_use_tools"] is False
+
+
+def test_settings_ignores_unknown_keys(memory_client):
+    """PUT should only accept known setting keys, ignoring others."""
+    client, _, token = memory_client
+    res = client.put("/api/settings/TestUser",
+                     json={"free_use_tools": False, "hacker_mode": True},
+                     headers={**_h(token), "Content-Type": "application/json"})
+    assert res.status_code == 200
+    settings = res.json()["settings"]
+    assert settings["free_use_tools"] is False
+    assert "hacker_mode" not in settings
+
+
+def test_settings_blocked_without_login(tmp_path):
+    """Settings endpoints should require authentication."""
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+
+    res = client.get("/api/settings/TestUser")
+    assert res.json()["error"] == "Not logged in"
+
+    res = client.put("/api/settings/TestUser", json={"free_use_tools": False})
+    assert res.json()["error"] == "Not logged in"

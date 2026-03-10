@@ -130,23 +130,29 @@ class TestBuildDynamicPrompt:
 
 
 class TestChatSystemPrompt:
+    """Tests for _build_chat_system_prompt dynamic prompt builder."""
+
+    # Full deps simulate all tools available
+    ALL_DEPS = {"music": True, "composer": True, "image_gen": True, "vision": True}
+
+    def _prompt(self, deps=None):
+        from src.main_service import _build_chat_system_prompt
+        return _build_chat_system_prompt(self.ALL_DEPS if deps is None else deps)
+
     def test_chat_prompt_mentions_playlist_modes(self):
-        """CHAT_SYSTEM_PROMPT should describe the two playlist modes."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        """Prompt should describe the two playlist modes."""
+        prompt_lower = self._prompt().lower()
         assert "library" in prompt_lower
         assert "generated" in prompt_lower or "ai-generated" in prompt_lower or "compose" in prompt_lower
 
     def test_chat_prompt_instructs_clarification(self):
-        """CHAT_SYSTEM_PROMPT should tell Amina to clarify ambiguous playlist requests."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        """Prompt should tell Amina to clarify ambiguous playlist requests."""
+        prompt_lower = self._prompt().lower()
         assert "ambiguous" in prompt_lower or "clarif" in prompt_lower or "ask" in prompt_lower
 
     def test_chat_prompt_has_specific_tool_tags(self):
-        """CHAT_SYSTEM_PROMPT should list specific tool tags like [MUSIC], [COMPOSER], etc."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        """Prompt should list specific tool tags like [MUSIC], [COMPOSER], etc."""
+        prompt_lower = self._prompt().lower()
         assert "[music]" in prompt_lower
         assert "[composer]" in prompt_lower
         assert "[playlist]" in prompt_lower
@@ -154,32 +160,59 @@ class TestChatSystemPrompt:
         assert "[atmosphere]" in prompt_lower
 
     def test_chat_prompt_forbids_json_output(self):
-        """CHAT_SYSTEM_PROMPT should explicitly tell the LLM to NOT output JSON."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        """Prompt should explicitly tell the LLM to NOT output JSON."""
+        prompt_lower = self._prompt().lower()
         assert "never output json" in prompt_lower or "never describe tool parameters" in prompt_lower
 
     def test_chat_prompt_requires_vision_context_for_seeing(self):
-        """CHAT_SYSTEM_PROMPT should tell Amina she cannot see without LIVE SCREEN CONTEXT."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        prompt_lower = CHAT_SYSTEM_PROMPT.lower()
+        """Prompt should tell Amina she cannot see without LIVE SCREEN CONTEXT."""
+        prompt_lower = self._prompt().lower()
         assert "live screen context" in prompt_lower
         assert "cannot see" in prompt_lower or "can only see" in prompt_lower
 
     def test_chat_prompt_has_no_tag_examples(self):
-        """CHAT_SYSTEM_PROMPT should have examples showing NO tag for greetings/questions."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
+        """Prompt should have examples showing NO tag for greetings/questions."""
+        prompt = self._prompt()
         # Should have greeting example without any tag
-        assert "Good morning" in CHAT_SYSTEM_PROMPT or "How are you" in CHAT_SYSTEM_PROMPT
+        assert "Good morning" in prompt or "How are you" in prompt
         # The greeting response should NOT contain any tag brackets
-        lines = CHAT_SYSTEM_PROMPT.split('\n')
+        lines = prompt.split('\n')
         greeting_responses = []
         for i, line in enumerate(lines):
-            if 'Amina:' in line and ('Good morning' in line or 'I\'m doing well' in line or 'Loud and clear' in line or 'It\'s 3:15' in line or 'bugs' in line):
+            if 'Amina:' in line and ('Good morning' in line or 'doing well' in line or 'Loud and clear' in line or '3:15' in line or 'bugs' in line):
                 greeting_responses.append(line)
         # All greeting responses should have no tags
         for resp in greeting_responses:
             assert '[' not in resp.split('Amina:')[1], f"Greeting response should not contain tags: {resp}"
+
+    def test_dynamic_prompt_omits_unavailable_tools(self):
+        """Prompt should omit tool tags for services that aren't loaded."""
+        prompt = self._prompt(deps={})  # No deps loaded
+        prompt_lower = prompt.lower()
+        # Atmosphere and search are always available (no dep key required)
+        assert "[atmosphere]" in prompt_lower
+        # Music requires 'music' dep — should be absent
+        assert "[music]" not in prompt_lower
+        # Image requires 'image_gen' dep — should be absent
+        assert "[image]" not in prompt_lower
+
+    def test_dynamic_prompt_includes_loaded_tools(self):
+        """Prompt should include tool tags for loaded services."""
+        prompt = self._prompt(deps={"music": True, "image_gen": True})
+        prompt_lower = prompt.lower()
+        assert "[music]" in prompt_lower
+        assert "[image]" in prompt_lower
+
+    def test_dynamic_prompt_no_tools_when_free_use_disabled(self):
+        """Prompt should have no tool tags when free_use_tools is disabled."""
+        from unittest.mock import patch
+        from src.main_service import _build_chat_system_prompt
+        with patch('src.interface.server._load_user_settings', return_value={"free_use_tools": False}):
+            prompt = _build_chat_system_prompt(self.ALL_DEPS, user="TestUser")
+        prompt_lower = prompt.lower()
+        assert "[music]" not in prompt_lower
+        assert "[composer]" not in prompt_lower
+        assert "no tool capabilities" in prompt_lower
 
 
 class TestToolTagDetection:
@@ -278,9 +311,10 @@ class TestComposerDecoupling:
         assert '"generate"' in prompt
 
     def test_generate_tag_in_chat_prompt(self):
-        """CHAT_SYSTEM_PROMPT should list [GENERATE] as an available tag."""
-        from src.main_service import CHAT_SYSTEM_PROMPT
-        assert "[GENERATE]" in CHAT_SYSTEM_PROMPT
+        """Dynamic prompt should list [GENERATE] when composer dep is loaded."""
+        from src.main_service import _build_chat_system_prompt
+        prompt = _build_chat_system_prompt({"composer": True})
+        assert "[GENERATE]" in prompt
 
     def test_generate_tag_in_tool_tag_map(self):
         """The TOOL_TAG_MAP source should include [generate] mapping."""

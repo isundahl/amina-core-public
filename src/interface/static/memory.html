@@ -284,6 +284,61 @@
       align-self: center;
     }
 
+    .settings-section {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+    }
+    .settings-section .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 14px;
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-label { font-size: 13px; color: var(--text-main); }
+    .setting-hint { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+    .toggle-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .toggle-switch input { opacity: 0; width: 0; height: 0; }
+    .toggle-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255,255,255,0.1);
+      border-radius: 24px;
+      transition: 0.3s;
+    }
+    .toggle-slider:before {
+      content: "";
+      position: absolute;
+      width: 18px; height: 18px;
+      left: 3px; bottom: 3px;
+      background: var(--text-dim);
+      border-radius: 50%;
+      transition: 0.3s;
+    }
+    .toggle-switch input:checked + .toggle-slider { background: var(--accent); }
+    .toggle-switch input:checked + .toggle-slider:before {
+      transform: translateX(20px);
+      background: #fff;
+    }
+
     .empty-state {
       text-align: center;
       padding: 60px 20px;
@@ -357,6 +412,20 @@
         <span class="default-badge" id="personalityBadge"></span>
         <button class="btn btn-sm btn-ghost" onclick="resetPersonality()">Reset to Default</button>
         <button class="btn btn-sm btn-primary" onclick="savePersonality()">Save Personality</button>
+      </div>
+    </div>
+
+    <div class="settings-section" id="settingsSection">
+      <div class="section-title">Settings</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Autonomous Tool Use</div>
+          <div class="setting-hint">When enabled, Amina can call tools (music, images, vision, etc.) on her own. When disabled, she will only chat.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="freeUseToggle" onchange="saveSetting('free_use_tools', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
       </div>
     </div>
 
@@ -471,6 +540,38 @@
       document.getElementById('personalityBadge').textContent = data.is_default ? 'Using default' : 'Custom';
     } catch (e) {
       // silently fail
+    }
+    loadSettings();
+  }
+
+  async function loadSettings() {
+    if (!currentUser) return;
+    try {
+      const res = await fetch('/api/settings/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.error) return;
+      const s = data.settings || {};
+      document.getElementById('freeUseToggle').checked = s.free_use_tools !== false;
+    } catch (e) {
+      // silently fail
+    }
+  }
+
+  async function saveSetting(key, value) {
+    if (!currentUser) return;
+    try {
+      const body = {};
+      body[key] = value;
+      const res = await fetch('/api/settings/' + encodeURIComponent(currentUser), {
+        method: 'PUT',
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      showToast('Setting saved');
+    } catch (e) {
+      showToast('Failed to save setting');
     }
   }
 

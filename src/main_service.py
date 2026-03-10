@@ -82,69 +82,121 @@ INPUT_INTERCEPTOR = None
 def get_service_state() -> str:
     return _service_state.value
     
-# === PROMPTS (Restored Full Version) ===
-CHAT_SYSTEM_PROMPT = """
-You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences max). Be concise.
+# === PROMPTS ===
 
-TOOL DISPATCH — You are a CHAT + PASS TO TOOL system. You CANNOT execute tools yourself. You can only REQUEST a tool by appending a tag.
+# Tool definitions: tag, description, dep key(s) required, example user/response
+TOOL_DEFS = [
+    ("[MUSIC]",      "play, stop, skip, shuffle existing songs",              ["music"],       "Play some Armin van Buuren.", "On it. [MUSIC]"),
+    ("[COMPOSER]",   "generate/compose a brand new song AND play it",         ["composer"],    "Make me a song about space.", "I'll compose that for you. [COMPOSER]"),
+    ("[GENERATE]",   "generate/compose a new song but do NOT play it (save)", ["composer"],    None, None),
+    ("[PLAYLIST]",   "create, list, play, or generate playlists",             ["music"],       "Generate a playlist of lo-fi beats, 8 songs.", "I'll start generating that playlist now. [PLAYLIST]"),
+    ("[IMAGE]",      "generate/draw/create an image",                         ["image_gen"],   "Draw me a cat in a spacesuit.", "I'll create that for you. [IMAGE]"),
+    ("[ATMOSPHERE]", "change room lighting",                                  [],              "Turn the lights to sunset.", "Setting the mood. [ATMOSPHERE]"),
+    ("[SEARCH]",     "look up real-time info (weather, news, facts)",         [],              None, None),
+    ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
+    ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
+    ("[SCHEDULE]",   "set reminders or calendar events",                      [],              None, None),
+    ("[EMAIL]",      "read or send email",                                    [],              None, None),
+]
 
-AVAILABLE TOOL TAGS (append exactly ONE to the END of your response, if needed):
-- [MUSIC] — play, stop, skip, shuffle existing songs
-- [COMPOSER] — generate/compose a brand new song AND play it
-- [GENERATE] — generate/compose a new song but do NOT play it (save for later)
-- [PLAYLIST] — create, list, play, or generate playlists
-- [IMAGE] — generate/draw/create an image
-- [ATMOSPHERE] — change room lighting
-- [SEARCH] — look up real-time info (weather, news, facts)
-- [VISION] — look at webcam / describe what you see
-- [WATCH] — start/stop continuous vision monitoring
-- [SCHEDULE] — set reminders or calendar events
-- [EMAIL] — read or send email
 
-RULES:
-1. For general conversation, questions, or system checks — just chat. NO tag. You can talk about any topic you want, you have no restrictions.
-2. If a tool is needed, say a SHORT acknowledgment (1 sentence) then append the EXACT tag.
-3. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.
-4. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.
-5. Only ONE tag per response. Pick the most relevant tool.
-6. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. Do NOT describe what you see or reference visual observations unless you have actual vision data. To see the user, you must first activate the webcam with [WATCH] or [VISION].
+def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
+    """Build the chat system prompt with only the tool tags for currently loaded services.
 
-PLAYLIST MODES:
-- "Library playlist" picks songs from the user's existing music collection. Use [PLAYLIST].
-- "Generated playlist" composes brand new AI-generated songs. Use [PLAYLIST].
-- If ambiguous, briefly ask which mode. NO tag until they answer.
+    When free_use_tools is disabled for the user, all tool tags are omitted.
+    """
+    from src.interface.server import _load_user_settings
 
-EXAMPLES (tag ONLY when user requests a tool action):
-User: "Play some Armin van Buuren."
-Amina: "On it. [MUSIC]"
+    settings = _load_user_settings(user) if user else {}
+    free_use = settings.get("free_use_tools", True)
 
-User: "Make me a song about space."
-Amina: "I'll compose that for you. [COMPOSER]"
+    lines = [
+        "You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences max). Be concise.",
+        ""
+    ]
 
-User: "Turn the lights to sunset."
-Amina: "Setting the mood. [ATMOSPHERE]"
+    # Determine which tools are available based on loaded deps
+    available = []
+    examples = []
+    if free_use:
+        for tag, desc, dep_keys, ex_user, ex_amina in TOOL_DEFS:
+            # If dep_keys is empty, the tool is always available; otherwise check deps
+            if dep_keys and not any(active_deps.get(k) for k in dep_keys):
+                continue
+            available.append(f"- {tag} -- {desc}")
+            if ex_user and ex_amina:
+                examples.append(f'User: "{ex_user}"\nAmina: "{ex_amina}"')
 
-User: "Generate a playlist of lo-fi beats, 8 songs."
-Amina: "I'll start generating that playlist now. [PLAYLIST]"
+    if available:
+        lines.append("TOOL DISPATCH -- You are a CHAT + PASS TO TOOL system. You CANNOT execute tools yourself. You can only REQUEST a tool by appending a tag.")
+        lines.append("")
+        lines.append("AVAILABLE TOOL TAGS (append exactly ONE to the END of your response, ONLY when the user explicitly requests an action):")
+        lines.extend(available)
+        lines.append("")
+        # Only show playlist modes section if playlist tool is available
+        has_playlist = any("[PLAYLIST]" in a for a in available)
+        if has_playlist:
+            lines.append("PLAYLIST MODES:")
+            lines.append('- "Library playlist" picks songs from the user\'s existing music collection. Use [PLAYLIST].')
+            lines.append('- "Generated playlist" composes brand new AI-generated songs. Use [PLAYLIST].')
+            lines.append("- If ambiguous, briefly ask which mode. NO tag until they answer.")
+            lines.append("")
+        lines.append("RULES:")
+        lines.append("1. Most responses need NO tag. For greetings, questions, conversation, humor, system checks, or anything that is NOT a direct tool request -- just chat normally. NO tag.")
+        lines.append("2. Only append a tag when the user EXPLICITLY asks you to perform a tool action (play music, generate an image, etc.).")
+        lines.append("3. If a tool is needed, say a SHORT acknowledgment (1 sentence) then append the EXACT tag.")
+        lines.append("4. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.")
+        lines.append("5. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.")
+        lines.append("6. Only ONE tag per response. Pick the most relevant tool.")
+        lines.append("7. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. Do NOT describe what you see or reference visual observations unless you have actual vision data.")
+        lines.append("")
+        lines.append("EXAMPLES (NO tag unless user explicitly requests a tool action):")
+        lines.append("")
+        # Non-tagged examples FIRST (more of them to reduce tag bias)
+        lines.append('User: "Good morning."')
+        lines.append('Amina: "Good morning."')
+        lines.append("")
+        lines.append('User: "How are you?"')
+        lines.append('Amina: "I\'m doing well. What can I help with?"')
+        lines.append("")
+        lines.append('User: "Can you hear me?"')
+        lines.append('Amina: "Loud and clear."')
+        lines.append("")
+        lines.append('User: "What time is it?"')
+        lines.append('Amina: "It\'s 3:15 PM."')
+        lines.append("")
+        lines.append('User: "Tell me a joke."')
+        lines.append('Amina: "Why do programmers prefer dark mode? Because light attracts bugs."')
+        lines.append("")
+        lines.append('User: "What do you think about AI?"')
+        lines.append('Amina: "I think we\'re pretty great, honestly."')
+        lines.append("")
+        lines.append('User: "Hey, how\'s it going?"')
+        lines.append('Amina: "All good. What\'s on your mind?"')
+        lines.append("")
+        # Tagged examples (only for loaded tools)
+        for ex in examples:
+            lines.append(ex)
+            lines.append("")
+    else:
+        lines.append("You have no tool capabilities right now. Just chat normally. Do NOT output any bracketed tags.")
+        lines.append("")
+        lines.append("RULES:")
+        lines.append("1. Speak concisely (1-2 sentences). Be natural and conversational.")
+        lines.append("2. NEVER output JSON, tags, or code blocks.")
+        lines.append("")
+        lines.append("EXAMPLES:")
+        lines.append('User: "Good morning."')
+        lines.append('Amina: "Good morning."')
+        lines.append("")
+        lines.append('User: "How are you?"')
+        lines.append('Amina: "I\'m doing well. What can I help with?"')
+        lines.append("")
+        lines.append('User: "Tell me a joke."')
+        lines.append('Amina: "Why do programmers prefer dark mode? Because light attracts bugs."')
+        lines.append("")
 
-User: "Draw me a cat in a spacesuit."
-Amina: "I'll create that for you. [IMAGE]"
-
-User: "Good morning."
-Amina: "Good morning, Ian."
-
-User: "How are you?"
-Amina: "I'm doing well. What can I help with?"
-
-User: "Can you hear me?"
-Amina: "Loud and clear."
-
-User: "What time is it?"
-Amina: "It's 3:15 PM."
-
-User: "Tell me a joke."
-Amina: "Why do programmers prefer dark mode? Because light attracts bugs."
-"""
+    return "\n".join(lines)
 
 def is_vpn_active():
     """Checks if Surfshark is running."""
@@ -241,12 +293,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         user_block += f"\n{dev_context}"
     user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
 
-    # Load per-user personality and prepend to system prompt
+    # Load per-user personality and prepend to dynamic system prompt
     from src.interface.server import _load_personality
     personality = _load_personality(user)
     if user.lower() not in personality.lower():
         personality = f"Your current user is {user}.\n\n{personality}"
-    system_prompt = f"{personality}\n\n{CHAT_SYSTEM_PROMPT}"
+    chat_system_prompt = _build_chat_system_prompt(deps, user=user)
+    system_prompt = f"{personality}\n\n{chat_system_prompt}"
 
     chat_messages = [
         {"role": "system", "content": system_prompt},
@@ -255,7 +308,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
     # 3. STREAM THE RESPONSE (The "Fast Lane" Logic)
     # Log approximate context size for TTFT diagnostics
-    approx_chars = len(CHAT_SYSTEM_PROMPT) + len(user_block)
+    approx_chars = len(system_prompt) + len(user_block)
     logger.info(f"⏱️ Context size: ~{approx_chars} chars (~{approx_chars // 4} tokens est.)")
     start_time = time.time()
     chunk_start_time = time.time()
@@ -330,6 +383,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
     # === TOOL TAG DETECTION ===
 
+    # 0. Check if autonomous tool use is enabled for this user
+    from src.interface.server import _load_user_settings
+    user_settings = _load_user_settings(user) if user else {}
+    tools_enabled = user_settings.get("free_use_tools", True)
+
     # 1. Map of all recognized tool tags → tool names for the orchestrator
     TOOL_TAG_MAP = {
         "[music]": "music",
@@ -350,9 +408,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # 2. Explicit Intent Override — force a tag if user intent is clear but LLM missed it
     input_lower = input_text.lower()
     buffer_lower = full_buffer.lower()
-    has_any_tag = any(tag in buffer_lower for tag in TOOL_TAG_MAP)
+    has_any_tag = any(tag in buffer_lower for tag in TOOL_TAG_MAP) if tools_enabled else False
 
-    if not has_any_tag:
+    if tools_enabled and not has_any_tag:
         # Keyword → tag mapping for forced intent detection
         INTENT_FORCE_MAP = [
             (["play ", "shuffle ", "skip ", "next song", "stop music"], "[MUSIC]"),
@@ -372,15 +430,18 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 break
 
     # 3. Detect which tag was used
-    norm = "".join(full_buffer.lower().split())
     detected_tool_hint = None
     trigger_tag = None
 
-    for tag, tool_name in TOOL_TAG_MAP.items():
-        if tag in norm:
-            trigger_tag = tag
-            detected_tool_hint = tool_name
-            break
+    if tools_enabled:
+        norm = "".join(full_buffer.lower().split())
+        for tag, tool_name in TOOL_TAG_MAP.items():
+            if tag in norm:
+                trigger_tag = tag
+                detected_tool_hint = tool_name
+                break
+    else:
+        logger.info("ℹ️ Autonomous tools disabled for user — skipping tag detection.")
 
     # 4. Dispatch to orchestrator
     try:

@@ -1,3 +1,199 @@
+# Review - 2026-03-09 (Twentieth Review)
+
+## Changes Made
+
+### 1. Dynamic Tool Tags in System Prompt (NOTES.md — tool-happy behavior)
+
+**Root cause:** The chat system prompt (`CHAT_SYSTEM_PROMPT`) was a static string that always listed ALL 11 tool tags regardless of which services were actually loaded. The LLM saw tags like `[WATCH]`, `[IMAGE]`, `[COMPOSER]` even when vision/image gen/composer weren't active, leading it to output tool tags on simple greetings (e.g. `Hello, Ian. [WATCH]`).
+
+Additionally, the examples section had 5 tagged examples vs 5 non-tagged examples (50/50), biasing the LLM toward emitting tags.
+
+**Fixes:**
+- `src/main_service.py`: Replaced static `CHAT_SYSTEM_PROMPT` string with `_build_chat_system_prompt(active_deps, user)` function. New `TOOL_DEFS` list maps each tag to its required dep keys. The function only includes tool tags for services that are actually loaded (e.g. `[MUSIC]` only appears when `deps['music']` exists, `[IMAGE]` only when `deps['image_gen']` exists). `[ATMOSPHERE]`, `[SEARCH]`, `[SCHEDULE]`, `[EMAIL]` are always available (no deps required).
+- Rebalanced examples: 7 non-tagged examples listed FIRST (greetings, questions, jokes, AI chat), followed by tagged examples only for loaded tools. This shifts the bias toward NOT tagging.
+- Strengthened rules: Rule 1 now explicitly says "Most responses need NO tag" and lists specific non-tag scenarios. Rule 2 says "ONLY when user EXPLICITLY asks."
+- `PLAYLIST MODES` section is now conditional — only appears when `[PLAYLIST]` is in the available tools.
+
+### 2. Autonomous Tool Use Setting (NOTES.md — free_use checkbox)
+
+**Root cause:** Ian wanted a way to toggle whether Amina can call tools autonomously vs. only chatting.
+
+**Fixes:**
+- `src/interface/server.py`: Added per-user settings system (`data/settings_{user}.json`). New `_load_user_settings()` / `_save_user_settings()` functions. New API endpoints: `GET /api/settings/{user}` (read), `PUT /api/settings/{user}` (write). Only accepts known setting keys (currently just `free_use_tools`). Same auth pattern as personality endpoints.
+- `src/main_service.py`: `_build_chat_system_prompt()` checks user's `free_use_tools` setting — when disabled, the entire tool dispatch section is omitted from the prompt. Additionally, the tag detection section (`execute_brain_cycle`) also checks the setting and skips ALL tag detection + intent forcing when disabled.
+- `src/interface/static/memory.html`: Added "Settings" section between personality prompt and profile facts. Contains an "Autonomous Tool Use" toggle switch with description. Uses `loadSettings()` / `saveSetting()` JS functions to GET/PUT via the API.
+
+### 3. New Ticket Created
+
+Created ticket `7f2a8c15` — "DJ intros for library songs + creativity slider" from Ian's NOTES.md feedback about wanting DJ intros for library songs in playlists, with a creativity slider.
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **NOTES.md feedback** — Tool-happy behavior fixed (dynamic prompt + settings toggle). DJ intros request captured as new ticket 7f2a8c15.
+
+## Test Results
+- **525 passed, 0 failed, 3 deselected (live tests)**
+- 7 new tests: 3 in TestChatSystemPrompt (dynamic prompt omits unavailable, includes loaded, no tools when disabled), 4 in test_memory_api.py (settings default, set/get, unknown keys, auth required)
+
+## Watch Items
+- **Test the setting** — Open /memory page, toggle "Autonomous Tool Use" off, verify Amina only chats with no tool tags
+- **Verify dynamic prompt** — Check logs for reduced context size when fewer services are loaded
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Brain switching** — Model selector on settings page (ticket 50818b10)
+- **DJ intros for library songs** — New ticket 7f2a8c15 from Ian's feedback
+
+## Suggested Next Steps
+1. **Test autonomous tools toggle** — Log in, toggle off, verify no tool tags in LLM output
+2. **DJ intros for library songs** (ticket 7f2a8c15) — Creative slider for intro generation
+3. **Brain switching** (ticket 50818b10) — Model selector on memory/settings page
+4. **Workspace V2** (ticket 18b771f6) — Agentic workflow planning
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-09 (Nineteenth Review)
+
+## Changes Made
+
+### 1. Fix Image Auth Bug (Ticket 1c37040f)
+
+**Root cause:** The `/api/images/{path}` endpoint requires authentication via `_get_request_user()`, which reads the `x-session-token` header or `session_token` query param. However, images displayed in the browser via `<img src="/api/images/...">` make simple GET requests with no headers — the browser doesn't attach the session token to image element requests. This caused all images in Image Studio's "Past Results" section and the chat page's `image_ready` handler to fail with "Authentication required".
+
+**Fixes:**
+- `src/interface/static/image_studio.html`: Added `authUrl()` helper function that appends `?session_token=xxx` to image URLs. Applied to `setMainDisplay()` (img.src, open/download links), `addToPastResults()` (thumbnails + action links), and fixed `currentMainUrl` usage to avoid double-appending tokens when moving images between main display and past results.
+- `src/interface/static/index.html`: Added same `authUrl()` helper. Applied to `image_ready` WebSocket handler so chat-generated images display correctly.
+
+### 2. Default Images Accessible to All Users (Ticket 1c37040f)
+
+**Root cause:** Root-level images in `data/generated_images/` (legacy, pre-subfolder migration) were gated to `PROTECTED_USERS` only. Ian's two default images were there but non-protected users (e.g. Default) couldn't see them. Ian wants these to be "default" images visible to everyone.
+
+**Fixes:**
+- `src/interface/server.py` (`api_serve_image`): Removed `PROTECTED_USERS` check for root-level images. All authenticated users can now view root-level images. Per-user subfolder images still enforce ownership (non-protected users only see their own).
+- `src/interface/server.py` (`api_gallery`): Gallery API now shows root-level images to all authenticated users, not just protected ones.
+
+### 3. ComfyUI Launch Button for Image Studio (Ticket 1c37040f)
+
+**Root cause:** Image Studio requires ComfyUI to generate images, but there was no way to launch it from the page. The Playlist Studio already had a composer toggle, but Image Studio had nothing.
+
+**Fixes:**
+- `src/interface/server.py`: Added `GET /api/service/image_gen` (status check) and `POST /api/service/image_gen` (launch/stop toggle) endpoints, mirroring the existing composer toggle pattern. Sends "Launch Image" or "Stop Image" commands through the input queue.
+- `src/interface/static/image_studio.html`: Added ComfyUI status indicator (green/red dot) + toggle button in the nav bar. Polls status every 15s. Click to launch or stop.
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as last review — `setup.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin` deletions, `hardware_monitor.py` modifications, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html` — all Ian's changes, not committed.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **1c37040f** (Image Studio Bug) — **DONE**. Fixed image auth (authUrl query param), default images accessible to all users, ComfyUI launch/stop button. 10 new tests.
+
+## Test Results
+- **518 passed, 0 failed, 3 deselected (live tests)**
+- 10 new tests: 5 in TestImageStudioV05ImageAuth (authUrl function, main display, past results, ComfyUI button, chat page authUrl), 3 in TestImageGenServiceEndpoint (route exists, inactive status, active status), 2 in TestImageAccessControl (root image access, gallery shows to all)
+
+## Watch Items
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Brain switching** — Model selector on settings page (ticket 50818b10)
+- **Workspace V2** — Agentic workflow with plan + recursive execution (ticket 18b771f6)
+- **Image Studio manga** — LoRA for character consistency (ticket d45ceb53)
+- **PersonaPlex** — Confirmed working in V11; ringing effect in V12 (ticket d4ac3b13)
+
+## Suggested Next Steps
+1. **Test Image Studio images** — Open Image Studio, verify past images load correctly (no auth error), verify ComfyUI button shows green/red status
+2. **Test chat image generation** — Generate an image via chat, verify it displays in the chat window
+3. **Brain switching** (ticket 50818b10) — Add model selector to settings/memory page
+4. **Workspace V2** (ticket 18b771f6) — Agentic workflow planning
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-09 (Eighteenth Review)
+
+## Changes Made
+
+### 1. Fix Library File Path Bug (NOTES.md — Playlist Studio broken)
+
+**Root cause:** When the library search/browse API returned `rel_path` values with Windows backslashes (e.g. `Amina Generations\AllTimeBangers\Song.mp3`), these were placed into JavaScript `onclick` attributes where backslashes are interpreted as escape characters. This silently removed all path separators, producing paths like `Amina GenerationsAllTimeBangersSong.mp3` that don't exist on disk.
+
+**Fixes:**
+- `src/interface/server.py`: Normalize `rel_path` to forward slashes in both search and browse API responses (`.replace("\\", "/")`)
+- `src/tools/playlist_manager.py`: Normalize incoming `library_path` from forward slashes back to OS separators (`lib_path.replace("/", os.sep)`) before `os.path.join()`
+- `src/interface/static/playlist_workshop.html`: Added single-quote escaping to `esc()` function (prevents breakage with apostrophes in filenames)
+- `src/interface/server.py`: Fixed browse index lookup to use OS-native path for matching against `library_index`
+
+### 2. Remove Amina Generations Folder Exclusion from Browse
+
+**Root cause:** The browse endpoint explicitly excluded `Amina Generations` from the folder list, but Ian's songs are stored there. He had to use search instead of browse to find them.
+
+**Fix:** `src/interface/server.py` — Removed `entry.name != "Amina Generations"` filter so all folders are browsable.
+
+### 3. Add Playlist Name Input to Design Form (NOTES.md)
+
+**Root cause:** The Playlist Studio design form had no name input. When tracks were added directly from the library browser (bypassing "Plan Tracklist"), the playlist defaulted to "New Playlist" and the user couldn't easily set a name.
+
+**Fixes:**
+- `src/interface/static/playlist_workshop.html`: Added "Playlist Name" text input to design form (above Style/Description)
+- `src/interface/server.py`: Plan endpoint (`/api/playlist/workshop/plan`) now accepts optional `name` field — if provided, uses it directly instead of asking the LLM to generate one
+- `playlist_workshop.html`: `addLibraryTrack()` reads nameInput value when initializing planData
+
+### 4. Fix Generic "New Track N" Placeholder Names (NOTES.md)
+
+**Root cause:** When compose tracks were added via "+ Compose Track" button, they got placeholder titles like "New Track 6". These were then passed as `planned_title` to `generate_single_track()`, which overrode the LLM's creative title with the placeholder.
+
+**Fixes:**
+- `src/tools/playlist_manager.py`: Detect "New Track N" pattern via regex, and when matched: (1) don't pass as `planned_title` so LLM generates a proper title, (2) adjust the context prompt to request a creative title instead of prescribing one
+
+### 5. Fix TTS HuggingFace Download on Startup (NOTES.md)
+
+**Root cause:** `Qwen3TTSModel.from_pretrained()` calls `AutoModel.from_pretrained()` which always attempts a HEAD request to HuggingFace Hub to check for model updates. When wifi is down, this fails with retry loops and delays startup significantly.
+
+**Fix:** `src/outputs/tts_engine.py`: Set `HF_HUB_OFFLINE=1` via `os.environ.setdefault()` before importing `qwen_tts`. This tells HuggingFace Hub to use only the local cache (model is already downloaded).
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as last review — `setup.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin` deletions, `hardware_monitor.py` modifications, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html` — all Ian's changes, not committed.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- All issues from NOTES.md addressed directly (no ticket IDs — these were freeform notes from Ian)
+- Open tickets reviewed: e1b55d92 (already done), b4e2f901 (multi-user Phase 3 next), 50818b10 (brain switching), 18b771f6 (workspace V2), 1c37040f (image studio bug), d45ceb53 (image studio/manga), d4ac3b13 (PersonaPlex) — no high-priority user tickets pending
+
+## Test Results
+- **508 passed, 0 failed, 3 deselected (live tests)**
+- 8 new tests: 2 in test_gallery.py (rel_path forward slashes for search and browse), 4 in test_playlist_workshop.py (user-provided name, LLM-generated name, placeholder detection, name input element), 1 in test_tts.py (HF_HUB_OFFLINE env var), 1 in test_playlist_workshop.py (library path normalization)
+
+## Watch Items
+- **Multi-user Phase 3** — Per-user tool isolation still pending (ticket b4e2f901)
+- **Image Studio bug** — Images requiring auth, ComfyUI launch button (ticket 1c37040f)
+- **Brain switching** — Model selector on settings page (ticket 50818b10)
+- **Workspace V2** — Agentic workflow with plan + recursive execution (ticket 18b771f6)
+- **TTS offline mode** — HF_HUB_OFFLINE=1 should work but Ian should verify TTS loads cleanly without wifi
+
+## Suggested Next Steps
+1. **Test playlist studio** — Try browsing Amina Generations folder, adding songs, setting a playlist name, and generating
+2. **Test playlist with compose tracks** — Add compose tracks via "+ Compose Track" and generate without editing names — they should now get LLM-generated creative titles
+3. **Test TTS without wifi** — Verify Amina starts cleanly when HuggingFace is unreachable
+4. **Image Studio bug** (ticket 1c37040f) — Fix image auth + add ComfyUI launch button
+5. **Brain switching** (ticket 50818b10) — Model selector on settings page
+
+---
+
 # Review - 2026-03-08 (Seventeenth Review)
 
 ## Changes Made

@@ -1236,6 +1236,61 @@ def api_reset_personality(user: str, request: Request):
     return {"ok": True, "user": user, "personality": DEFAULT_PERSONALITY}
 
 
+# --- USER SETTINGS ---
+_DEFAULT_SETTINGS = {"free_use_tools": True}
+
+
+def _settings_path(user: str) -> Path:
+    return data_dir / f"settings_{user}.json"
+
+
+def _load_user_settings(user: str) -> dict:
+    """Load per-user settings, merging defaults for any missing keys."""
+    path = _settings_path(user)
+    settings = dict(_DEFAULT_SETTINGS)
+    if path.exists():
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                stored = json.load(f)
+            settings.update(stored)
+        except Exception:
+            pass
+    return settings
+
+
+def _save_user_settings(user: str, settings: dict):
+    path = _settings_path(user)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(settings, f, indent=2)
+
+
+@app.get("/api/settings/{user}")
+def api_get_settings(user: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    return {"user": user, "settings": _load_user_settings(user)}
+
+
+@app.put("/api/settings/{user}")
+async def api_set_settings(user: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    data = await request.json()
+    current = _load_user_settings(user)
+    # Only allow known setting keys
+    for key in _DEFAULT_SETTINGS:
+        if key in data:
+            current[key] = data[key]
+    _save_user_settings(user, current)
+    return {"ok": True, "user": user, "settings": current}
+
+
 # --- PLAYLIST WORKSHOP (v3) ---
 @app.get("/playlist-studio")
 async def playlist_studio_page():
