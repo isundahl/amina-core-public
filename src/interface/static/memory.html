@@ -427,14 +427,17 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
-      <div class="setting-row">
-        <div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
           <div class="setting-label">Brain Model</div>
-          <div class="setting-hint">Choose which language model Amina uses. Changes take effect on next login / re-auth.</div>
+          <div class="setting-hint" id="brainHint">Select a model and click Swap to change live.</div>
         </div>
-        <select id="brainModelSelect" onchange="saveSetting('brain_model', this.value)" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
-          <option value="">Loading...</option>
-        </select>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="brainModelSelect" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
+            <option value="">Loading...</option>
+          </select>
+          <button class="btn btn-sm btn-primary" id="brainSwapBtn" onclick="swapBrain()">Swap</button>
+        </div>
       </div>
     </div>
 
@@ -601,6 +604,40 @@
       showToast('Setting saved');
     } catch (e) {
       showToast('Failed to save setting');
+    }
+  }
+
+  async function swapBrain() {
+    const sel = document.getElementById('brainModelSelect');
+    const model = sel.value;
+    if (!model) { showToast('No model selected'); return; }
+
+    const btn = document.getElementById('brainSwapBtn');
+    const hint = document.getElementById('brainHint');
+    btn.disabled = true;
+    btn.textContent = 'Swapping...';
+    hint.textContent = 'Unloading old model and loading new one...';
+
+    try {
+      const res = await fetch('/api/brain/swap', {
+        method: 'POST',
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ model })
+      });
+      const data = await res.json();
+      if (data.error) {
+        showToast(data.error);
+        hint.textContent = 'Swap failed: ' + data.error;
+      } else {
+        showToast('Brain swapped to ' + model.replace('.gguf',''));
+        hint.textContent = 'Active: ' + model.replace('.gguf','');
+      }
+    } catch (e) {
+      showToast('Failed to swap brain');
+      hint.textContent = 'Swap failed. Try again.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Swap';
     }
   }
 

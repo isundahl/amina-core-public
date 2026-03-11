@@ -590,3 +590,105 @@ def test_brain_model_selector_in_memory_html():
     assert 'id="brainModelSelect"' in content
     assert "brain_model" in content
     assert "loadBrainModels" in content
+
+
+# --- BRAIN SWAP API TESTS ---
+
+def test_brain_swap_endpoint_requires_auth(tmp_path):
+    """POST /api/brain/swap should require authentication."""
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+    res = client.post("/api/brain/swap", json={"model": "test.gguf"})
+    assert res.json()["error"] == "Not logged in"
+
+
+def test_brain_swap_validates_model_exists(memory_client, tmp_path):
+    """POST /api/brain/swap should reject non-existent models."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    res = client.post("/api/brain/swap",
+                      json={"model": "nonexistent.gguf"},
+                      headers={**_h(token), "Content-Type": "application/json"})
+    assert "not found" in res.json().get("error", "").lower()
+
+    server_mod._models_dir = original
+
+
+def test_brain_swap_rejects_vision_models(memory_client, tmp_path):
+    """POST /api/brain/swap should reject vision/mmproj models."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "test-VL-4b.gguf").write_bytes(b"x" * 1024)
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    res = client.post("/api/brain/swap",
+                      json={"model": "test-VL-4b.gguf"},
+                      headers={**_h(token), "Content-Type": "application/json"})
+    assert "vision" in res.json().get("error", "").lower()
+
+    server_mod._models_dir = original
+
+
+def test_brain_swap_saves_setting(memory_client, tmp_path):
+    """POST /api/brain/swap should save the new model to user settings."""
+    client, data_dir, token = memory_client
+    import src.interface.server as server_mod
+    from unittest.mock import AsyncMock, patch
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "new-brain.gguf").write_bytes(b"x" * 1024)
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    # Mock swap_brain_model since it needs llama-cpp
+    with patch("src.main_service.swap_brain_model", new_callable=AsyncMock):
+        res = client.post("/api/brain/swap",
+                          json={"model": "new-brain.gguf"},
+                          headers={**_h(token), "Content-Type": "application/json"})
+        assert res.json().get("ok") is True
+
+    # Verify setting was saved
+    settings = server_mod._load_user_settings("TestUser")
+    assert settings["brain_model"] == "new-brain.gguf"
+
+    server_mod._models_dir = original
+
+
+def test_get_brain_model_path_fallback_to_first_available(memory_client, tmp_path):
+    """get_brain_model_path should pick first available model if default is missing."""
+    import src.interface.server as server_mod
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    # No default model, only a custom one
+    (models_dir / "fallback-brain.gguf").write_bytes(b"x" * 1024)
+
+    original = server_mod._models_dir
+    server_mod._models_dir = models_dir
+
+    path, fmt = server_mod.get_brain_model_path("TestUser")
+    assert path.endswith("fallback-brain.gguf")
+    assert fmt == "chatml"
+
+    server_mod._models_dir = original
+
+
+def test_brain_swap_button_in_memory_html():
+    """Memory page should have a Swap button for brain model."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert 'id="brainSwapBtn"' in content
+    assert "swapBrain" in content
+    assert "/api/brain/swap" in content

@@ -1274,7 +1274,10 @@ def list_brain_models() -> list:
 
 
 def get_brain_model_path(user: str) -> tuple:
-    """Return (model_path, chat_format) for a user's selected brain model."""
+    """Return (model_path, chat_format) for a user's selected brain model.
+
+    Fallback chain: user setting -> default setting -> first available GGUF.
+    """
     settings = _load_user_settings(user)
     model_name = settings.get("brain_model", _DEFAULT_SETTINGS["brain_model"])
     model_path = _models_dir / model_name
@@ -1282,6 +1285,13 @@ def get_brain_model_path(user: str) -> tuple:
         # Fall back to default if selected model is missing
         model_path = _models_dir / _DEFAULT_SETTINGS["brain_model"]
         model_name = _DEFAULT_SETTINGS["brain_model"]
+    if not model_path.exists():
+        # Default model also missing (renamed?) — pick the first available brain model
+        available = list_brain_models()
+        if available:
+            model_name = available[0]["filename"]
+            model_path = _models_dir / model_name
+        # else: will fail at load time with a clear error
     chat_format = _MODEL_CHAT_FORMATS.get(model_name, "chatml")
     return str(model_path), chat_format
 
@@ -1344,6 +1354,49 @@ def api_list_brain_models(request: Request):
     if not caller:
         return {"error": "Not logged in"}
     return {"models": list_brain_models()}
+
+
+@app.post("/api/brain/swap")
+async def api_brain_swap(request: Request):
+    """Hot-swap the brain model without logout/login.
+
+    Body: {"model": "filename.gguf"}
+    Unloads the current brain, frees VRAM, loads the new model.
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    if not _deps:
+        return {"error": "Services not ready"}
+
+    data = await request.json()
+    model_name = data.get("model", "").strip()
+    if not model_name:
+        return {"error": "Model filename required"}
+
+    # Validate model exists
+    model_path = _models_dir / model_name
+    if not model_path.exists():
+        return {"error": f"Model not found: {model_name}"}
+
+    # Don't allow vision/mmproj models
+    if any(pat in model_name for pat in _VISION_MODEL_PATTERNS):
+        return {"error": "Cannot use a vision model as brain"}
+
+    # Save the setting
+    current = _load_user_settings(caller)
+    current["brain_model"] = model_name
+    _save_user_settings(caller, current)
+
+    # Perform the hot-swap
+    try:
+        from src.main_service import swap_brain_model
+        await swap_brain_model(caller)
+        return {"ok": True, "model": model_name}
+    except Exception as e:
+        logger.error(f"Brain swap failed: {e}")
+        return {"error": f"Brain swap failed: {e}"}
 
 
 # --- PLAYLIST WORKSHOP (v3) ---

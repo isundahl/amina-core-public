@@ -65,6 +65,9 @@ _handler.stream = open(sys.stderr.fileno(), mode='w', encoding='utf-8', errors='
 logging.basicConfig(level=logging.INFO, handlers=[_handler])
 logger = logging.getLogger("Amina.Main")
 
+# Make stdout Unicode-safe too (print() calls for streaming tokens can contain emoji)
+sys.stdout = open(sys.stdout.fileno(), mode='w', encoding='utf-8', errors='replace', closefd=False)
+
 # Global Container
 deps = {}
 # Runtime Flags
@@ -142,8 +145,8 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
             lines.append("- If ambiguous, briefly ask which mode. NO tag until they answer.")
             lines.append("")
         lines.append("RULES:")
-        lines.append("1. Most responses need NO tag. For greetings, questions, conversation, humor, system checks, or anything that is NOT a direct tool request -- just chat normally. NO tag.")
-        lines.append("2. Only append a tag when the user EXPLICITLY asks you to perform a tool action (play music, generate an image, etc.).")
+        lines.append("1. Most responses need NO tag. NEVER add a tag to greetings, hellos, how-are-yous, questions, conversation, humor, compliments, system checks, or anything that is NOT a direct tool request. Just chat normally.")
+        lines.append("2. Only append a tag when the user EXPLICITLY asks you to perform a tool action (e.g. 'play music', 'generate an image', 'turn on the lights'). The user must use action words.")
         lines.append("3. If a tool is needed, say a SHORT acknowledgment (1 sentence) then append the EXACT tag.")
         lines.append("4. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.")
         lines.append("5. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.")
@@ -173,6 +176,9 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("")
         lines.append('User: "Hey, how\'s it going?"')
         lines.append('Amina: "All good. What\'s on your mind?"')
+        lines.append("")
+        lines.append('User: "Hello, Amina?"')
+        lines.append('Amina: "Hey. I\'m here."')
         lines.append("")
         # Tagged examples (only for loaded tools)
         for ex in examples:
@@ -240,22 +246,28 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         await deps['memory'].switch_user(user)
 
     # 3. RETRIEVE MEMORY CONTEXT
-    mem_start = time.time()
-    try:
-        # Timeout after 2 seconds. If memory hangs, we skip it and keep talking.
-        context_str = await asyncio.wait_for(
-            deps['memory'].get_context(user, current_input=input_text),
-            timeout=2.0
-        )
-    except asyncio.TimeoutError:
-        logger.warning("⚠️ Memory retrieval timed out. Proceeding without context.")
+    # Skip memory for system/welcome messages (login greetings) — no prior context needed,
+    # and including empty context causes the brain to echo the raw context block.
+    is_system_message = input_text.strip().startswith("System:")
+    if is_system_message:
         context_str = ""
-    except Exception as e:
-        logger.error(f"⚠️ Memory Error: {e}")
-        context_str = ""
-    mem_elapsed = time.time() - mem_start
-    if mem_elapsed > 0.1:
-        logger.info(f"⏱️ Memory retrieval: {mem_elapsed:.3f}s")
+    else:
+        mem_start = time.time()
+        try:
+            # Timeout after 2 seconds. If memory hangs, we skip it and keep talking.
+            context_str = await asyncio.wait_for(
+                deps['memory'].get_context(user, current_input=input_text),
+                timeout=2.0
+            )
+        except asyncio.TimeoutError:
+            logger.warning("⚠️ Memory retrieval timed out. Proceeding without context.")
+            context_str = ""
+        except Exception as e:
+            logger.error(f"⚠️ Memory Error: {e}")
+            context_str = ""
+        mem_elapsed = time.time() - mem_start
+        if mem_elapsed > 0.1:
+            logger.info(f"⏱️ Memory retrieval: {mem_elapsed:.3f}s")
     
     # --- DYNAMIC SYSTEM STATUS ---
     active_systems = []
@@ -633,6 +645,59 @@ async def transition_to_active(user: str, source: str = "voice"):
         deps['mic'].last_amina_speech = ""
 
     logger.info("☀️ ACTIVE state ready.")
+
+
+async def swap_brain_model(user: str):
+    """Hot-swap the brain model while active. Unloads old brain, loads new one."""
+    global _service_state
+
+    if _service_state != ServiceState.ACTIVE:
+        raise RuntimeError("Cannot swap brain while not in ACTIVE state")
+
+    from src.interface.server import get_brain_model_path, _load_personality
+    model_path, chat_format = get_brain_model_path(user)
+    logger.info(f"🔄 Brain swap requested: {os.path.basename(model_path)} (format: {chat_format})")
+
+    # Unload current brain
+    if 'brain' in deps:
+        del deps['brain']
+        import gc
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize()
+        except ImportError:
+            pass
+        logger.info("🧠 Old brain unloaded, VRAM freed.")
+
+    # Small delay for VRAM to settle
+    await asyncio.sleep(1)
+
+    # Load personality
+    personality_text = _load_personality(user)
+    if user.lower() not in personality_text.lower():
+        amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
+    else:
+        amina_system_prompt = personality_text
+
+    # Load new brain
+    deps['brain'] = AsyncLlamaCPP(
+        model_path=model_path,
+        chat_format=chat_format,
+        n_ctx=16384,
+        n_gpu_layers=99,
+        system_prompt=amina_system_prompt,
+        verbose=False,
+        temperature=1.0
+    )
+
+    # Re-init memory with new brain instance
+    if 'memory' in deps:
+        deps['memory'].brain = deps['brain']
+
+    logger.info(f"✅ Brain swapped to {os.path.basename(model_path)}")
 
 
 async def idle_timeout_watcher():

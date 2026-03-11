@@ -214,6 +214,27 @@ class TestChatSystemPrompt:
         assert "[composer]" not in prompt_lower
         assert "no tool capabilities" in prompt_lower
 
+    def test_chat_prompt_has_hello_amina_example(self):
+        """Prompt should have explicit 'Hello, Amina?' example without any tag."""
+        prompt = self._prompt()
+        assert "Hello, Amina?" in prompt
+        # Find the response line and verify no tag
+        lines = prompt.split('\n')
+        for i, line in enumerate(lines):
+            if "Hello, Amina?" in line:
+                # Next line should be Amina's response
+                if i + 1 < len(lines):
+                    resp = lines[i + 1]
+                    if 'Amina:' in resp:
+                        after_amina = resp.split('Amina:')[1]
+                        assert '[' not in after_amina, f"'Hello, Amina?' response should not contain tags: {resp}"
+
+    def test_chat_prompt_rules_forbid_greeting_tags(self):
+        """Prompt rules should explicitly mention greetings and hellos as no-tag scenarios."""
+        prompt_lower = self._prompt().lower()
+        assert "greetings" in prompt_lower or "hellos" in prompt_lower
+        assert "action words" in prompt_lower or "explicitly asks" in prompt_lower
+
 
 class TestToolTagDetection:
     """Tests for the tool tag map and intent detection logic in main_service."""
@@ -322,3 +343,40 @@ class TestComposerDecoupling:
         main_path = Path(__file__).parent.parent / "src" / "main_service.py"
         code = main_path.read_text(encoding="utf-8")
         assert '"[generate]": "generate"' in code
+
+
+class TestLoginGreetingFix:
+    """Tests for the login greeting context leak fix."""
+
+    def test_welcome_message_starts_with_system(self):
+        """get_welcome_message should return a System: prefixed message."""
+        from src.main_service import get_welcome_message
+        msg = get_welcome_message("Ian")
+        assert msg.startswith("System:")
+
+    def test_system_message_skips_memory_context(self):
+        """System messages (login greetings) should skip memory retrieval."""
+        # The fix: is_system_message = input_text.strip().startswith("System:")
+        from pathlib import Path
+        main_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = main_path.read_text(encoding="utf-8")
+        assert 'is_system_message = input_text.strip().startswith("System:")' in code
+        assert "if is_system_message:" in code
+
+
+class TestStdoutEmojiSafety:
+    """Tests for stdout Unicode safety (emoji in console output)."""
+
+    def test_stdout_is_utf8_safe(self):
+        """main_service.py should reconfigure stdout with errors='replace'."""
+        from pathlib import Path
+        main_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = main_path.read_text(encoding="utf-8")
+        assert "sys.stdout = open(sys.stdout.fileno()" in code
+        assert "errors='replace'" in code
+
+    def test_swap_brain_model_function_exists(self):
+        """swap_brain_model async function should exist in main_service."""
+        import inspect
+        from src.main_service import swap_brain_model
+        assert inspect.iscoroutinefunction(swap_brain_model)
