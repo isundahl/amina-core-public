@@ -1,3 +1,230 @@
+# Review - 2026-03-11 (Twenty-Fifth Review)
+
+## Changes Made
+
+### 1. Workspace V2 (Ticket 18b771f6) -- DONE
+
+**Full agentic workspace overhaul per Ian's NOTES.md priority.**
+
+**Pre-flight Panel:**
+- Shows current brain model and whether it's agentic-capable
+- Brain swap dropdown filtered to agentic models (Qwen3.5-35B, maginum-24B, Magidonia-24B)
+- Active service list with "Deload All" button to free VRAM before workspace tasks
+- `_AGENTIC_MODELS` set in server.py identifies models >= 20B params suitable for multi-step reasoning
+- `list_brain_models()` now returns `agentic: true/false` flag per model
+
+**Planning Phase:**
+- User describes task in textarea
+- Brain generates numbered execution plan (3-10 steps) via `/api/workspace/plan`
+- Plan displayed in Execution Plan tab with checkbox-style formatting
+- Approve/Replan buttons for iteration
+
+**Execution Phase:**
+- Async agent loop (`_run_workspace_agent`) iterates through plan steps
+- Each step: asks brain LLM to generate code -> writes to sandbox -> renders HTML via Playwright -> pushes screenshots to Vision tab -> executes Python scripts
+- Real-time WebSocket state updates (active/testing/complete)
+- Markdown fence stripping for LLM output
+- Plan checklist auto-updates as steps complete
+
+**Post-Execution:**
+- Rework input appears after completion
+- User can submit feedback -> adds rework step to plan -> relaunches agent
+- Stop button cancels running agent mid-execution
+
+**API Endpoints:**
+- `GET /api/workspace/preflight` -- environment check
+- `POST /api/workspace/deload` -- unload services
+- `POST /api/workspace/plan` -- generate plan
+- `POST /api/workspace/approve` -- start execution
+- `POST /api/workspace/stop` -- cancel agent
+- `POST /api/workspace/rework` -- add rework step
+
+**Files changed:** `src/interface/server.py`, `src/interface/static/workspace.html`
+
+### 2. DJ Intros Creativity Slider (Ticket 7f2a8c15) -- DONE
+
+**Per Ian's NOTES.md priority.**
+
+**Creativity Slider:**
+- New `intro_creativity` parameter (1=Faithful, 2=Medium, 3=Creative) added to `_plan_tracklist()`
+- `_get_intro_creativity_guidance()` module function returns LLM prompt guidance per level
+  - Faithful: standard radio-style "Next up, X by Y" intros
+  - Medium: personality + flair, mentions song/artist or sets the vibe
+  - Creative: poetic, funny, dramatic, no generic phrases
+- Slider UI in Playlist Studio next to DJ Intros toggle, hidden when toggle is off
+
+**Library Track Intros:**
+- Library tracks now auto-generate DJ intros when added (if toggle is on and artist detected from filename)
+- Library track cards now have "Regen Intro" and "Edit Intro" buttons (previously only "Remove")
+- Library track edit panel includes DJ intro field
+
+**Individual Intro Regeneration:**
+- "Regen Intro" button on every track card (both library and composed)
+- New `POST /api/playlist/workshop/regenerate-intro` endpoint
+- Uses current creativity slider value
+- `generate_intro_for_track()` standalone async function for single-track intro generation
+
+**Files changed:** `src/tools/playlist_manager.py`, `src/interface/server.py`, `src/interface/static/playlist_workshop.html`
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews -- `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch -- non-breaking)
+
+## Tickets Addressed
+- **18b771f6** (Workspace V2.0) -- **DONE**. Full agentic workspace: pre-flight, planning, execution, rework.
+- **7f2a8c15** (DJ intros creativity slider) -- **DONE**. Creativity slider, library track intros, regen button.
+- **NOTES.md** -- Ian's instruction to prioritize workspace V2 and playlist ticket addressed.
+
+## Test Results
+- **570 passed, 0 failed, 3 deselected (live tests)**
+- 22 new tests in test_workspace_v2.py covering: preflight (3), deload (1), plan (3), stop (1), brain agentic flag (2), DJ intro creativity guidance (3), generate_intro_for_track (2), plan_tracklist signature (1), regenerate-intro endpoint (2), workspace HTML elements (4)
+
+## Watch Items
+- **Test workspace with agentic model** -- Swap to Qwen3.5-35B-A3B on the workspace page, describe a task, approve the plan, watch the agent execute
+- **Playwright rendering** -- The sandbox renders HTML via Playwright headless Chromium. If Chromium isn't working, screenshots will fail gracefully but the live render tab still works via srcdoc
+- **Creativity slider testing** -- Generate a playlist with all 3 creativity levels and compare intro quality
+- **CosyVoice TTS** -- Ian wants this AFTER workspace V2 and playlist ticket (both now done). Next session can start the subprocess microservice implementation
+
+## Suggested Next Steps
+1. **CosyVoice 3.0 implementation** -- Both prerequisite tickets done. Build subprocess microservice + tts_engine.py backend option
+2. **Image Studio manga** (ticket d45ceb53) -- LoRA for character consistency
+3. **Multi-user Phase 3** (ticket b4e2f901) -- Per-user tool isolation
+4. **Workspace V2.1** -- Vision model integration for screenshot verification (currently screenshots are displayed but not analyzed by the vision model)
+
+---
+
+# Review - 2026-03-11 (Twenty-Fourth Review)
+
+## Changes Made
+
+### 1. CosyVoice 3.0 TTS Evaluation (Ticket e94d76f8)
+
+**Research completed.** Ian downloaded CosyVoice 3.0 (Fun-CosyVoice3-0.5B-2512) into models/CosyVoice/ with a conda venv, created a test script (testvoice_oneshot.py), and auditioned 5 female speakers from the EARS dataset with an amina_reference.wav.
+
+**Key findings:**
+- CosyVoice 3.0: 0.5B params, **150ms streaming latency** (vs Qwen3-TTS 2-4s), zero-shot voice cloning from 3-10s reference audio, cross-lingual support (9 languages), instruct mode for emotion/speed control
+- **Cannot go in main venv** — hard dependency conflicts: torch==2.3.1 (we need nightly 2.11+cu130), transformers==4.51.3 (we pin 4.57.3), numpy==1.26.4 (we use 2.3.2), Python 3.10 (we use 3.13)
+- **Recommended approach:** Subprocess microservice (same architecture as PersonaPlex). CosyVoice runs as FastAPI server on dedicated port, Amina's tts_engine.py sends text+voice_ref over HTTP, receives audio bytes back
+- VCTK corpus (10GB of voices) enables a voice picker UI
+- Waiting for Ian's go-ahead before implementing
+
+### 2. CLAUDE.md Documentation Sync (Ticket sys00002)
+
+Updated stale entries:
+- Fixed TTS speaker name: "serena" -> "Vivian"
+- Brain model line: hardcoded path -> "Configurable per-user via /memory settings"
+- Architecture description: "JSON with tool + reply" -> "Tag-based tool dispatch"
+- Added CosyVoice 3.0 reference in TTS section
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- Safe upgrades available: accelerate 1.12->1.13, aiofiles 24.1->25.1, certifi, fastapi 0.131->0.135, yt-dlp 2026.2.21->2026.3.3, scipy 1.17.0->1.17.1, silero-vad 6.2.0->6.2.1
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+- urllib3/chardet version mismatch warning — non-breaking
+
+## Tickets Addressed
+- **e94d76f8** (TTS improvements / CosyVoice 3.0) — Evaluation complete, recommendation written, waiting for Ian's approval on subprocess approach
+- **sys00002** (Documentation sync) — CLAUDE.md updated with current state
+
+## Test Results
+- **548 passed, 0 failed, 3 deselected (live tests)** — no changes to tests this session (no code changes)
+
+## Watch Items
+- **CosyVoice 3.0 integration** — Awaiting Ian's decision. If approved, implementation follows PersonaPlex subprocess pattern (~1-2 sessions)
+- **RTX 5090 compatibility** — CosyVoice has a known GitHub issue (#1815) about RTX 50-series support. One user reported success with PyTorch 2.9.1. Ian's conda venv may need torch upgrade from 2.3.1.
+- **Brain-not-loaded mystery** — No new reports since diagnostic logging added (review 21)
+- **Tag hallucination with smaller models** — Prompt improvements from review 23 deployed, monitoring
+
+## Suggested Next Steps
+1. **CosyVoice 3.0 implementation** — If Ian approves subprocess approach, build the microservice wrapper + update tts_engine.py with CosyVoice backend option
+2. **DJ intros for library songs** (ticket 7f2a8c15) — Creativity slider for intro generation
+3. **Workspace V2** (ticket 18b771f6) — Agentic workflow planning (deload tools, brain switch, plan-then-execute)
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-10 (Twenty-Third Review)
+
+## Changes Made
+
+### 1. Live Brain Swap (NOTES.md — "brain swap live")
+
+**Problem:** Ian changed the brain model on the /memory settings page, but it required logout/login to take effect. Even after logging out and back in, the brain didn't seem to change. Ian wants to swap brains live without restarting.
+
+**Fixes:**
+- `src/main_service.py`: Added `swap_brain_model(user)` async function. Unloads current brain (del + gc.collect + CUDA cache clear), waits 1s for VRAM to settle, loads new model with correct personality and chat_format, re-links memory manager to new brain instance.
+- `src/interface/server.py`: Added `POST /api/brain/swap` endpoint — validates model exists and isn't a vision model, saves the setting, calls `swap_brain_model()`. Returns error on failure.
+- `src/interface/static/memory.html`: Replaced the brain model dropdown's `onchange` save-only behavior with a "Swap" button. Click triggers `/api/brain/swap`, shows loading state, reports success/failure. Hint text updates to show active model.
+
+### 2. Login Greeting Context Leak (NOTES.md — "Bug upon log-in")
+
+**Problem:** On login, Amina echoed back the raw memory context block (`[CURRENT SESSION]\n[12:06] User: System: The user Ian has just logged in...`) instead of generating a proper greeting. The brain was including the memory context in its response.
+
+**Root cause:** The welcome message (`System: The user Ian has just logged in...`) went through the full `execute_brain_cycle` which retrieves memory context. On a fresh login, this included empty session markers that the brain echoed back.
+
+**Fix:** `src/main_service.py` (`execute_brain_cycle`): Added `is_system_message` check — if `input_text` starts with "System:", memory context retrieval is skipped entirely. Login greetings get an empty context, so the brain only sees the system prompt + the greeting instruction.
+
+### 3. Emoji Console Crash (NOTES.md — "emoji could not be processed by our title string")
+
+**Problem:** When the 4B brain model was loaded, it used an emoji in its greeting. The `print(token, ...)` call on stdout uses the default Windows cp1252 encoding, which can't encode most emoji characters, causing a crash.
+
+**Fix:** `src/main_service.py`: Added `sys.stdout = open(sys.stdout.fileno(), mode='w', encoding='utf-8', errors='replace', closefd=False)` after the stderr handler setup. This applies the same UTF-8 + replace-on-error pattern to stdout that was already protecting stderr (the logger). Emoji that can't be displayed are replaced with `?` instead of crashing.
+
+### 4. Tag Hallucination on Greetings (NOTES.md — "[MUSIC] on Hello, Amina?")
+
+**Problem:** When Ian said "Hello, Amina?", the brain responded with `Hey Ian. [MUSIC]` despite music player not being explicitly requested. Smaller models (4B) are more prone to tag hallucination despite the balanced prompt.
+
+**Fixes:**
+- `src/main_service.py` (`_build_chat_system_prompt`): Strengthened rule 1 to explicitly list "greetings, hellos, how-are-yous" as no-tag scenarios. Rule 2 now requires "action words" in the user's message. Added explicit "Hello, Amina?" / "Hey. I'm here." no-tag example (total: 8 non-tagged examples vs loaded-tool tagged examples).
+
+### 5. Model Rename Resilience (NOTES.md — "rename our original model")
+
+**Problem:** Ian plans to rename `maginum-cydoms-24b.gguf` to something like "amina default". If the hardcoded default name no longer exists, brain loading would fail.
+
+**Fix:** `src/interface/server.py` (`get_brain_model_path`): Added 3-level fallback chain: (1) user's selected model, (2) default model name from settings, (3) first available GGUF file from `list_brain_models()`. If the default model is renamed, Amina will still find and load a brain model.
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **NOTES.md bugs** — All 5 reported issues addressed (login greeting, live brain swap, tag hallucination, emoji crash, model rename)
+- **b4e2f901** (Multi-user Phase 3) — Still in-progress, no changes this session
+
+## Test Results
+- **548 passed, 0 failed, 3 deselected (live tests)**
+- 12 new tests: brain swap endpoint (auth, validation, vision rejection, setting persistence, fallback), login greeting (system message detection, welcome message format), stdout emoji safety, prompt improvements (hello example, rule language), swap_brain_model function existence
+
+## Watch Items
+- **Test brain swap** — Open /memory, select a different model, click Swap. Verify the brain unloads and reloads without logout. Check if VRAM is properly freed between swaps (nvidia-smi).
+- **Tag hallucination with 4B model** — The prompt improvements should help, but smaller models may still occasionally hallucinate tags. Monitor with the 4B model.
+- **Model rename** — When Ian renames `maginum-cydoms-24b.gguf`, verify the fallback chain works (should auto-detect the renamed file).
+- **Brain swap + TTS interaction** — The swap only reloads the brain, not TTS. If the new model uses significantly more VRAM, TTS may run out of memory. This would need a TTS reload after brain swap.
+
+## Suggested Next Steps
+1. **Test live brain swap** — Try swapping between the 24B default and the 4B model, verify both work
+2. **Rename the default model** — Ian mentioned renaming `maginum-cydoms-24b.gguf`, test that the fallback works
+3. **DJ intros for library songs** (ticket 7f2a8c15) — Creative slider for intro generation
+4. **Workspace V2** (ticket 18b771f6) — Agentic workflow planning
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-10 (Twenty-Second Review)
 
 ## Changes Made

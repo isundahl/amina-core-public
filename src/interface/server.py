@@ -1249,6 +1249,13 @@ _MODEL_CHAT_FORMATS = {
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
 }
 
+# Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
+_AGENTIC_MODELS = {
+    "Qwen3.5-35B-A3B-Q6_K.gguf",
+    "maginum-cydoms-24b.gguf",
+    "Magidonia-24B-v4.3.gguf",
+}
+
 # Vision model patterns to exclude from brain model list
 _VISION_MODEL_PATTERNS = (".mmproj-", "-VL-", "-vl-")
 
@@ -1269,6 +1276,7 @@ def list_brain_models() -> list:
             "filename": f.name,
             "size_gb": round(size_gb, 1),
             "chat_format": chat_format,
+            "agentic": f.name in _AGENTIC_MODELS,
         })
     return models
 
@@ -1399,6 +1407,384 @@ async def api_brain_swap(request: Request):
         return {"error": f"Brain swap failed: {e}"}
 
 
+# --- WORKSPACE V2 ---
+
+# Active workspace sessions: {user: {"plan": [...], "task": asyncio.Task, "state": str}}
+_workspace_sessions = {}
+
+@app.get("/api/workspace/preflight")
+async def api_workspace_preflight(request: Request):
+    """Get workspace pre-flight info: current brain model, active services, agentic models."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    models = list_brain_models()
+    agentic_models = [m for m in models if m.get("agentic")]
+    settings = _load_user_settings(caller)
+    current_model = settings.get("brain_model", _DEFAULT_SETTINGS["brain_model"])
+    current_is_agentic = current_model in _AGENTIC_MODELS
+
+    # List active services that could be deloaded
+    active_services = []
+    if _deps:
+        for svc_name, dep_key in [("composer", "composer"), ("image_gen", "image_gen"),
+                                    ("vision", "vision"), ("personaplex", "personaplex")]:
+            if _deps.get(dep_key):
+                active_services.append(svc_name)
+
+    return {
+        "current_model": current_model,
+        "current_is_agentic": current_is_agentic,
+        "agentic_models": agentic_models,
+        "active_services": active_services,
+    }
+
+
+@app.post("/api/workspace/deload")
+async def api_workspace_deload(request: Request):
+    """Deload specified services to free VRAM for workspace mode.
+
+    Body: {"services": ["composer", "image_gen", ...]}
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+
+    data = await request.json()
+    services = data.get("services", [])
+    svc_mgr = _deps.get("service_manager")
+    if not svc_mgr:
+        return {"error": "Service manager not available"}
+
+    deloaded = []
+    for svc in services:
+        try:
+            await svc_mgr.manage_service(svc, "stop", "text")
+            deloaded.append(svc)
+        except Exception as e:
+            logger.warning(f"Failed to deload {svc}: {e}")
+
+    return {"deloaded": deloaded}
+
+
+@app.post("/api/workspace/plan")
+async def api_workspace_plan(request: Request):
+    """Ask the brain to create an execution plan for a workspace task.
+
+    Body: {"task": "description of what to build/do"}
+    Returns: {"plan": [{"step": 1, "description": "...", "status": "pending"}, ...]}
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get("brain")
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    task_desc = data.get("task", "").strip()
+    if not task_desc:
+        return {"error": "Task description required"}
+
+    plan_prompt = [{"role": "system", "content": f"""You are an AI agent planning a multi-step task. Create a clear, numbered execution plan.
+
+Task: {task_desc}
+
+RULES:
+- Break the task into 3-10 concrete, actionable steps.
+- Each step should be independently verifiable (testable or visually confirmable).
+- Include a final step for testing/verification.
+- Output ONLY numbered steps, one per line. No other text.
+- Format: NUMBER. DESCRIPTION
+
+Example:
+1. Create the HTML layout with header, sidebar, and main content area
+2. Add CSS styling for dark theme with purple accents
+3. Implement the JavaScript navigation logic
+4. Add form validation for the input fields
+5. Test all interactive elements and verify responsive layout"""}]
+
+    try:
+        raw = await brain.chat_text(plan_prompt)
+        steps = []
+        for line in raw.strip().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            # Parse "1. Description" or "1) Description"
+            match = re.match(r'^(\d+)[.\)]\s*(.+)', line)
+            if match:
+                steps.append({
+                    "step": int(match.group(1)),
+                    "description": match.group(2).strip(),
+                    "status": "pending",
+                })
+        if not steps:
+            return {"error": "Could not parse plan. Raw output: " + raw[:200]}
+
+        # Store the plan for this user's workspace session
+        _workspace_sessions[caller] = {
+            "task": task_desc,
+            "plan": steps,
+            "state": "planned",
+            "agent_task": None,
+        }
+
+        return {"plan": steps, "task": task_desc}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/api/workspace/approve")
+async def api_workspace_approve(request: Request):
+    """Approve the current plan and start execution.
+
+    Body: {"plan": [...]} (optional, to allow edits before approval)
+    Returns: {"status": "executing"}
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+
+    session = _workspace_sessions.get(caller)
+    if not session:
+        return {"error": "No active workspace plan"}
+
+    data = await request.json()
+    # Allow edited plan to replace the original
+    if "plan" in data and data["plan"]:
+        session["plan"] = data["plan"]
+
+    session["state"] = "executing"
+
+    # Launch the agent execution loop
+    agent_task = asyncio.create_task(
+        _run_workspace_agent(caller, session)
+    )
+    session["agent_task"] = agent_task
+
+    return {"status": "executing", "steps": len(session["plan"])}
+
+
+@app.post("/api/workspace/stop")
+async def api_workspace_stop(request: Request):
+    """Stop the currently running workspace agent."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    session = _workspace_sessions.get(caller)
+    if not session:
+        return {"error": "No active workspace session"}
+
+    task = session.get("agent_task")
+    if task and not task.done():
+        task.cancel()
+        session["state"] = "stopped"
+        await push_agent_state("idle", "Agent stopped by user.", caller)
+
+    return {"status": "stopped"}
+
+
+@app.post("/api/workspace/rework")
+async def api_workspace_rework(request: Request):
+    """Request a rework on the current workspace result.
+
+    Body: {"feedback": "what to change"}
+    Appends a rework step and restarts the agent.
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get("brain")
+    if not brain:
+        return {"error": "Brain not available"}
+
+    session = _workspace_sessions.get(caller)
+    if not session:
+        return {"error": "No active workspace session"}
+
+    data = await request.json()
+    feedback = data.get("feedback", "").strip()
+    if not feedback:
+        return {"error": "Feedback required"}
+
+    # Add rework step to plan
+    next_step = max((s["step"] for s in session["plan"]), default=0) + 1
+    session["plan"].append({
+        "step": next_step,
+        "description": f"REWORK: {feedback}",
+        "status": "pending",
+    })
+    session["state"] = "executing"
+
+    # Relaunch agent for the new step
+    old_task = session.get("agent_task")
+    if old_task and not old_task.done():
+        old_task.cancel()
+
+    agent_task = asyncio.create_task(
+        _run_workspace_agent(caller, session)
+    )
+    session["agent_task"] = agent_task
+
+    return {"status": "reworking", "step": next_step}
+
+
+async def _run_workspace_agent(user: str, session: dict):
+    """Execute workspace plan steps sequentially using the brain LLM.
+
+    For each step:
+    1. Ask the brain to generate code/content for the step
+    2. Write it to the sandbox
+    3. Render + screenshot if HTML
+    4. Push state updates to the workspace UI
+    """
+    brain = _deps.get("brain")
+    if not brain:
+        await push_agent_state("idle", "Brain not available.", user)
+        return
+
+    sandbox = None
+    try:
+        from src.tools.sandbox_manager import SandboxManager
+        sandbox = SandboxManager()
+    except Exception as e:
+        logger.error(f"Workspace: sandbox init failed: {e}")
+        await push_agent_state("idle", f"Sandbox error: {e}", user)
+        return
+
+    task_desc = session.get("task", "")
+    plan = session["plan"]
+    completed_work = []  # Track what we've done so far
+
+    for step_data in plan:
+        if step_data["status"] == "completed":
+            completed_work.append(f"Step {step_data['step']}: {step_data['description']} (DONE)")
+            continue
+        if session["state"] == "stopped":
+            break
+
+        step_num = step_data["step"]
+        step_desc = step_data["description"]
+
+        # Update UI state
+        step_data["status"] = "in_progress"
+        await push_agent_state("active", f"Step {step_num}: {step_desc}", user)
+
+        plan_text = "\n".join(
+            f"{'[x]' if s['status'] == 'completed' else '[ ]' if s['status'] == 'pending' else '[>]'} {s['step']}. {s['description']}"
+            for s in plan
+        )
+        await push_agent_plan(plan_text, user)
+
+        # Ask the brain to execute this step
+        context = "\n".join(completed_work) if completed_work else "(First step)"
+        exec_prompt = [{"role": "system", "content": f"""You are an AI agent executing a task step by step.
+
+TASK: {task_desc}
+
+COMPLETED SO FAR:
+{context}
+
+CURRENT STEP: {step_num}. {step_desc}
+
+Generate the code or content needed for this step. If this is an HTML/CSS/JS step, output a complete, working HTML file.
+If this is a Python step, output the Python code.
+If this is a testing step, describe what to verify.
+
+RULES:
+- Output ONLY the code/content. No explanations or markdown fences.
+- Make it complete and self-contained (include all CSS/JS inline for HTML).
+- Build on previous steps — reference files already created.
+"""}]
+
+        try:
+            result = await brain.chat_text(exec_prompt)
+            result = result.strip()
+
+            # Strip markdown fences if the LLM adds them
+            if result.startswith("```"):
+                lines = result.split("\n")
+                # Remove first line (```html or ```python etc)
+                lines = lines[1:]
+                # Remove last line if it's ```
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                result = "\n".join(lines)
+
+            # Determine file type and write to sandbox
+            is_html = result.strip().lower().startswith(("<!doctype", "<html", "<div", "<head", "<style"))
+            is_python = result.strip().startswith(("import ", "from ", "def ", "class ", "#!"))
+
+            if is_html:
+                filename = f"step_{step_num}.html"
+                sandbox.write_file(filename, result)
+                # Render and screenshot
+                try:
+                    screenshot = sandbox.render_and_screenshot(filename)
+                    if screenshot:
+                        await push_agent_vision(os.path.basename(screenshot), user)
+                except Exception as e:
+                    logger.warning(f"Workspace: render failed for step {step_num}: {e}")
+
+                # Push rendered HTML to live render tab
+                await push_render_subpage(f"/sandbox/{filename}", result, user)
+                completed_work.append(f"Step {step_num}: {step_desc} (DONE) -> {filename}")
+
+            elif is_python:
+                filename = f"step_{step_num}.py"
+                sandbox.write_file(filename, result)
+                # Execute the script
+                await push_agent_state("testing", f"Running {filename}...", user)
+                try:
+                    output = sandbox.run_python_script(filename)
+                    await push_agent_plan(
+                        plan_text + f"\n\n--- Output from {filename} ---\n{output[:1000]}",
+                        user
+                    )
+                    completed_work.append(f"Step {step_num}: {step_desc} (DONE) -> {filename}\nOutput: {output[:200]}")
+                except Exception as e:
+                    completed_work.append(f"Step {step_num}: {step_desc} (ERROR) -> {e}")
+
+            else:
+                # Generic text output (testing notes, descriptions)
+                completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nResult: {result[:200]}")
+                await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {result[:500]}"}, user)
+
+            step_data["status"] = "completed"
+
+        except asyncio.CancelledError:
+            step_data["status"] = "pending"
+            session["state"] = "stopped"
+            await push_agent_state("idle", "Agent cancelled.", user)
+            return
+        except Exception as e:
+            step_data["status"] = "pending"
+            logger.error(f"Workspace step {step_num} failed: {e}")
+            await push_agent_state("idle", f"Step {step_num} failed: {e}", user)
+            await broadcast_event({"type": "chat", "text": f"Step {step_num} error: {e}"}, user)
+            return
+
+    # All steps completed
+    session["state"] = "complete"
+    plan_text = "\n".join(
+        f"[x] {s['step']}. {s['description']}" for s in plan
+    )
+    await push_agent_plan(plan_text, user)
+    await push_agent_state("complete", "All steps completed. Review the results.", user)
+    await broadcast_event({"type": "chat", "text": "Execution complete. You can review the results or request reworks."}, user)
+
+
 # --- PLAYLIST WORKSHOP (v3) ---
 @app.get("/playlist-studio")
 async def playlist_studio_page():
@@ -1428,6 +1814,7 @@ async def api_workshop_plan(request: Request):
     description = data.get("description", "").strip()
     count = data.get("count", 8)
     variation = data.get("variation", 2)  # 1=Faithful, 2=Medium, 3=Creative
+    intro_creativity = data.get("intro_creativity", 2)  # 1=Faithful, 2=Medium, 3=Creative
     user_name = data.get("name", "").strip()
     try:
         count = max(3, min(int(count), 15))
@@ -1437,6 +1824,10 @@ async def api_workshop_plan(request: Request):
         variation = max(1, min(int(variation), 3))
     except (ValueError, TypeError):
         variation = 2
+    try:
+        intro_creativity = max(1, min(int(intro_creativity), 3))
+    except (ValueError, TypeError):
+        intro_creativity = 2
 
     if not description:
         return {"error": "A style description is required"}
@@ -1462,7 +1853,7 @@ async def api_workshop_plan(request: Request):
         artist_names = ["Amina"]
 
     # Generate tracklist plan
-    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation)
+    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation, intro_creativity=intro_creativity)
 
     return {
         "name": name,
@@ -1522,6 +1913,37 @@ Keep the format strict — pipe-separated, one line only."""}]
             return {"error": "Could not parse Amina's response", "raw": raw}
     except Exception as e:
         return {"error": str(e)}
+
+@app.post("/api/playlist/workshop/regenerate-intro")
+async def api_workshop_regenerate_intro(request: Request):
+    """Regenerate the DJ intro for a single track.
+
+    Body: {"track": {title, artist}, "intro_creativity": 2, "playlist_context": "..."}
+    Returns: {"dj_intro": "..."}
+    """
+    if not _get_request_user(request):
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    track = data.get("track", {})
+    intro_creativity = data.get("intro_creativity", 2)
+    playlist_context = data.get("playlist_context", "")
+    try:
+        intro_creativity = max(1, min(int(intro_creativity), 3))
+    except (ValueError, TypeError):
+        intro_creativity = 2
+
+    title = track.get("title", "Unknown")
+    artist = track.get("artist", "Unknown")
+
+    from src.tools.playlist_manager import generate_intro_for_track
+    intro = await generate_intro_for_track(brain, title, artist, intro_creativity, playlist_context)
+    return {"dj_intro": intro}
 
 @app.post("/api/playlist/workshop/generate")
 async def api_workshop_generate(request: Request):

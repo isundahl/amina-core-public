@@ -1,0 +1,289 @@
+# tests/test_workspace_v2.py
+"""
+Tests for Workspace V2 API endpoints and DJ intro creativity features.
+"""
+import pytest
+import json
+import sys
+from unittest.mock import patch, MagicMock, AsyncMock
+
+# Mock modules that server.py imports transitively
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
+
+def _h(token):
+    return {"x-session-token": token}
+
+
+@pytest.fixture
+def ws_client(tmp_path):
+    """Create a test client with mocked deps for workspace endpoints."""
+    import src.interface.server as server_mod
+    from src.interface.server import app
+
+    original_deps = server_mod._deps
+    original_sessions = server_mod._workspace_sessions.copy()
+
+    # Create session token
+    token = server_mod.create_session("TestUser")
+
+    # Mock brain
+    mock_brain = MagicMock()
+    mock_brain.chat_text = AsyncMock(return_value="1. Create HTML layout\n2. Add CSS styling\n3. Test the result")
+
+    # Mock service manager
+    mock_svc_mgr = MagicMock()
+    mock_svc_mgr.manage_service = AsyncMock()
+
+    server_mod._deps = {
+        "brain": mock_brain,
+        "service_manager": mock_svc_mgr,
+        "composer": True,
+        "image_gen": True,
+    }
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, server_mod, token, mock_brain
+
+    server_mod._deps = original_deps
+    server_mod._workspace_sessions = original_sessions
+
+
+# --- WORKSPACE PREFLIGHT ---
+
+def test_workspace_preflight_returns_data(ws_client):
+    client, server_mod, token, _ = ws_client
+    res = client.get("/api/workspace/preflight", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "current_model" in data
+    assert "current_is_agentic" in data
+    assert "agentic_models" in data
+    assert "active_services" in data
+
+
+def test_workspace_preflight_lists_active_services(ws_client):
+    client, server_mod, token, _ = ws_client
+    res = client.get("/api/workspace/preflight", headers=_h(token))
+    data = res.json()
+    # composer and image_gen are set in deps
+    assert "composer" in data["active_services"]
+    assert "image_gen" in data["active_services"]
+
+
+def test_workspace_preflight_requires_auth(ws_client):
+    client, _, _, _ = ws_client
+    res = client.get("/api/workspace/preflight", headers=_h("bad-token"))
+    data = res.json()
+    assert "error" in data
+
+
+# --- WORKSPACE DELOAD ---
+
+def test_workspace_deload_services(ws_client):
+    client, server_mod, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/deload",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"services": ["composer", "image_gen"]})
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "deloaded" in data
+
+
+# --- WORKSPACE PLAN ---
+
+def test_workspace_plan_generates_steps(ws_client):
+    client, server_mod, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Build a landing page"})
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "plan" in data
+    assert len(data["plan"]) == 3
+    assert data["plan"][0]["step"] == 1
+    assert data["plan"][0]["status"] == "pending"
+    assert "HTML" in data["plan"][0]["description"]
+
+
+def test_workspace_plan_requires_task(ws_client):
+    client, _, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": ""})
+    )
+    data = res.json()
+    assert "error" in data
+
+
+def test_workspace_plan_stores_session(ws_client):
+    client, server_mod, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Build a todo app"})
+    )
+    data = res.json()
+    assert "plan" in data
+    # Session should be stored
+    assert "TestUser" in server_mod._workspace_sessions
+    assert server_mod._workspace_sessions["TestUser"]["state"] == "planned"
+
+
+# --- WORKSPACE STOP ---
+
+def test_workspace_stop_no_session(ws_client):
+    client, server_mod, token, _ = ws_client
+    # No session exists yet
+    server_mod._workspace_sessions.pop("TestUser", None)
+    res = client.post(
+        "/api/workspace/stop",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({})
+    )
+    data = res.json()
+    assert "error" in data
+
+
+# --- BRAIN MODEL AGENTIC FLAG ---
+
+def test_brain_models_include_agentic_flag(ws_client):
+    client, server_mod, token, _ = ws_client
+    from src.interface.server import list_brain_models
+    models = list_brain_models()
+    # All models should have the 'agentic' key
+    for m in models:
+        assert "agentic" in m
+
+
+def test_agentic_models_set_exists():
+    from src.interface.server import _AGENTIC_MODELS
+    assert isinstance(_AGENTIC_MODELS, set)
+    assert len(_AGENTIC_MODELS) > 0
+
+
+# --- DJ INTRO CREATIVITY ---
+
+def test_intro_creativity_guidance_faithful():
+    from src.tools.playlist_manager import _get_intro_creativity_guidance
+    guidance = _get_intro_creativity_guidance(1)
+    assert "SIMPLE" in guidance or "straightforward" in guidance
+    assert "Next up" in guidance
+
+
+def test_intro_creativity_guidance_medium():
+    from src.tools.playlist_manager import _get_intro_creativity_guidance
+    guidance = _get_intro_creativity_guidance(2)
+    assert "personality" in guidance.lower() or "flair" in guidance.lower()
+
+
+def test_intro_creativity_guidance_creative():
+    from src.tools.playlist_manager import _get_intro_creativity_guidance
+    guidance = _get_intro_creativity_guidance(3)
+    assert "BIG personality" in guidance or "poetic" in guidance.lower()
+
+
+@pytest.mark.asyncio
+async def test_generate_intro_for_track():
+    from src.tools.playlist_manager import generate_intro_for_track
+    mock_brain = MagicMock()
+    mock_brain.chat_text = AsyncMock(return_value='"Let\'s vibe with this one."')
+    result = await generate_intro_for_track(mock_brain, "Test Song", "Test Artist", 2)
+    assert isinstance(result, str)
+    assert len(result) > 0
+    # Should strip surrounding quotes
+    assert not result.startswith('"')
+
+
+@pytest.mark.asyncio
+async def test_generate_intro_fallback_on_error():
+    from src.tools.playlist_manager import generate_intro_for_track
+    mock_brain = MagicMock()
+    mock_brain.chat_text = AsyncMock(side_effect=Exception("LLM down"))
+    result = await generate_intro_for_track(mock_brain, "My Song", "My Artist", 1)
+    assert "My Song" in result
+    assert "My Artist" in result
+
+
+def test_plan_tracklist_accepts_intro_creativity(ws_client):
+    """Verify _plan_tracklist signature accepts intro_creativity parameter."""
+    import inspect
+    from src.tools.playlist_manager import PlaylistManager
+    sig = inspect.signature(PlaylistManager._plan_tracklist)
+    assert "intro_creativity" in sig.parameters
+
+
+# --- REGENERATE INTRO ENDPOINT ---
+
+def test_regenerate_intro_endpoint(ws_client):
+    client, server_mod, token, mock_brain = ws_client
+    mock_brain.chat_text = AsyncMock(return_value="This track hits different.")
+    res = client.post(
+        "/api/playlist/workshop/regenerate-intro",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({
+            "track": {"title": "Night Drive", "artist": "Neon"},
+            "intro_creativity": 3,
+            "playlist_context": "synthwave vibes"
+        })
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "dj_intro" in data
+    assert len(data["dj_intro"]) > 0
+
+
+def test_regenerate_intro_requires_auth(ws_client):
+    client, _, _, _ = ws_client
+    res = client.post(
+        "/api/playlist/workshop/regenerate-intro",
+        headers={**_h("bad-token"), "Content-Type": "application/json"},
+        content=json.dumps({"track": {"title": "X", "artist": "Y"}})
+    )
+    data = res.json()
+    assert "error" in data
+
+
+# --- WORKSPACE HTML ELEMENTS ---
+
+def test_workspace_html_has_preflight(ws_client):
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    assert res.status_code == 200
+    html = res.text
+    assert "preflightPanel" in html
+    assert "Pre-flight Check" in html
+    assert "pfAgentic" in html
+
+
+def test_workspace_html_has_plan_approval(ws_client):
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "approvalSection" in html
+    assert "Approve" in html
+    assert "Replan" in html
+
+
+def test_workspace_html_has_rework(ws_client):
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "reworkSection" in html
+    assert "submitRework" in html
+
+
+def test_workspace_html_has_stop_button(ws_client):
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "stopBtn" in html
+    assert "stopAgent" in html

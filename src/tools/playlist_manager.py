@@ -11,6 +11,66 @@ import time
 logger = logging.getLogger("Amina.Playlist")
 
 
+def _get_intro_creativity_guidance(intro_creativity):
+    """Return LLM prompt guidance for DJ intro style based on creativity level."""
+    if intro_creativity <= 1:
+        return (
+            "The DJ intro is a short spoken line (6-12 words). Keep it SIMPLE and straightforward. "
+            "Use standard radio-style transitions that mention the song and artist. Examples:\n"
+            '- "Next up, Midnight Circuit by Neon Drift."\n'
+            '- "Here\'s Sunlit Frequencies from Glass Cathedral."\n'
+            '- "Coming up, Chrome Horizon by Neon Drift."\n'
+            '- "Now playing Electric Dreams by Pulse Array."'
+        )
+    elif intro_creativity >= 3:
+        return (
+            "The DJ intro is a short spoken line (6-14 words) with BIG personality and creative flair. "
+            "Be poetic, funny, dramatic, or surprising. Set the vibe with metaphors, humor, or hype. "
+            "Do NOT use generic phrases like 'up next' or 'here comes'. Examples:\n"
+            '- "This one\'s a little electronic dance with data dreams."\n'
+            '- "Buckle up, we\'re going full synthwave with Neon Drift."\n'
+            '- "Warning: this track may cause involuntary dancing."\n'
+            '- "Close your eyes. The frequencies will find you."'
+        )
+    else:
+        return (
+            "The DJ intro is a short spoken line (6-14 words) with personality and flair. "
+            "It can mention the song name or artist, or just set the vibe. "
+            "Be creative but not over-the-top. Avoid generic phrases like 'up next'. Examples:\n"
+            '- "This one\'s a little electronic dance with data dreams."\n'
+            '- "Buckle up, we\'re going full synthwave with Neon Drift."\n'
+            '- "Time to slow it down and feel the frequencies."\n'
+            '- "You asked for heat? Chrome Horizon delivers."'
+        )
+
+
+async def generate_intro_for_track(brain, track_title, track_artist, intro_creativity=2, playlist_context=""):
+    """Generate a DJ intro for a single track using the LLM.
+
+    Used for regenerating individual intros and generating intros for library tracks.
+    """
+    guidance = _get_intro_creativity_guidance(intro_creativity)
+    prompt = [{"role": "system", "content": f"""You are a radio DJ writing a short intro for a song.
+
+Song: "{track_title}" by {track_artist}
+{f"Playlist context: {playlist_context}" if playlist_context else ""}
+
+{guidance}
+
+Output ONLY the intro line, nothing else. No quotes around it."""}]
+
+    try:
+        raw = await brain.chat_text(prompt)
+        intro = raw.strip().strip('"\'')
+        # Take only first line if LLM rambles
+        if '\n' in intro:
+            intro = intro.split('\n')[0].strip()
+        return intro
+    except Exception as e:
+        logger.warning(f"Intro generation failed for '{track_title}': {e}")
+        return f"Next up, {track_title} by {track_artist}."
+
+
 class PlaylistManager:
     """Manages playlist creation, listing, and playback from the local music library."""
 
@@ -257,11 +317,12 @@ INSTRUCTIONS:
                 except Exception:
                     pass
 
-    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2):
+    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2, intro_creativity=2):
         """Pre-plan all track names, style variations, and DJ intros upfront.
 
         Args:
             variation: 1=Faithful (stay very close to reference style), 2=Medium, 3=Creative (wide variety)
+            intro_creativity: 1=Faithful (standard "Next up: X by Y"), 2=Medium, 3=Creative (fun/personality-driven)
         Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str, "lyrics_hint": str}, ...]
         """
         # Style variation guidance based on slider
@@ -280,6 +341,9 @@ INSTRUCTIONS:
         }
         style_note = variation_guidance.get(variation, variation_guidance[2])
 
+        # DJ intro creativity guidance
+        intro_guidance = _get_intro_creativity_guidance(intro_creativity)
+
         artist_pool = ", ".join(artist_names)
         plan_prompt = [{"role": "system", "content": f"""You are a music producer planning a {count}-track playlist.
 Style/vibe: {request}
@@ -292,11 +356,7 @@ Every title MUST be different. Vary the energy and tempo across tracks while res
 
 IMPORTANT for style hints: Be SPECIFIC. Instead of just "pop" write "bubbly calypso pop, steel drums, 110bpm, major key". Instead of "rock" write "driving garage rock, fuzzy guitars, 140bpm, raw energy". The style hint directly controls the music generator — vague hints produce generic music.
 
-The DJ intro is a short spoken line (6-14 words) with personality and flair. It can mention the song name or artist, or just set the vibe. Be creative — avoid generic phrases like "up next" or "here comes". Examples of good intros:
-- "This one's a little electronic dance with data dreams."
-- "Buckle up, we're going full synthwave with Neon Drift."
-- "Time to slow it down and feel the frequencies."
-- "You asked for heat? Chrome Horizon delivers."
+{intro_guidance}
 
 The lyrics hint is a brief description of what the song's lyrics should be about (10-25 words). Stay on theme with the original request.
 

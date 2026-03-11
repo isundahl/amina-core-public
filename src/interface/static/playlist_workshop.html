@@ -800,9 +800,16 @@
               oninput="document.getElementById('variationLabel').textContent=['Faithful','Medium','Creative'][this.value-1]">
           </div>
         </div>
-        <div class="toggle-row">
-          <div class="toggle-switch on" id="djIntrosToggle" onclick="toggleDjIntros()"></div>
-          <span class="toggle-label">DJ Intros (TTS hype between songs)</span>
+        <div class="toggle-row" style="flex-wrap:wrap;gap:8px 16px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="toggle-switch on" id="djIntrosToggle" onclick="toggleDjIntros()"></div>
+            <span class="toggle-label">DJ Intros (TTS hype between songs)</span>
+          </div>
+          <div id="introCreativityRow" style="display:flex;align-items:center;gap:8px;">
+            <label style="font-size:13px;color:var(--text-dim);white-space:nowrap;">Intro Style: <span id="introCreativityLabel">Medium</span></label>
+            <input id="introCreativityInput" type="range" min="1" max="3" value="2" style="width:120px;accent-color:#a855f7;"
+              oninput="document.getElementById('introCreativityLabel').textContent=['Faithful','Medium','Creative'][this.value-1]">
+          </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
           <button class="btn btn-secondary" onclick="openLibrary()">Add from Library</button>
@@ -927,6 +934,7 @@
     djIntrosEnabled = !djIntrosEnabled;
     const toggle = document.getElementById("djIntrosToggle");
     toggle.classList.toggle("on", djIntrosEnabled);
+    document.getElementById("introCreativityRow").style.display = djIntrosEnabled ? "flex" : "none";
   }
 
   // --- PAST PLAYLISTS ---
@@ -1112,6 +1120,7 @@
     const desc = document.getElementById("descInput").value.trim();
     const count = parseInt(document.getElementById("countInput").value) || 8;
     const variation = parseInt(document.getElementById("variationInput").value) || 2;
+    const introCreativity = parseInt(document.getElementById("introCreativityInput").value) || 2;
     const userPlaylistName = document.getElementById("nameInput").value.trim();
     if (!desc) { showToast("Enter a style description first."); return; }
 
@@ -1120,7 +1129,7 @@
     btn.innerHTML = '<span class="spinner"></span>Planning...';
 
     try {
-      const body = { description: desc, count: count, variation: variation };
+      const body = { description: desc, count: count, variation: variation, intro_creativity: introCreativity };
       if (userPlaylistName) body.name = userPlaylistName;
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",
@@ -1178,11 +1187,23 @@
     const badgeClass = isLib ? 'library' : 'generate';
     const badgeText = isLib ? 'Library' : 'Compose';
     const editBtns = isLib
-      ? `<button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>`
-      : `<button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
+      ? `<button class="btn btn-secondary btn-sm" onclick="regenIntro(${idx})">Regen Intro</button>
+         <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit Intro</button>
+         <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>`
+      : `<button class="btn btn-secondary btn-sm" onclick="regenIntro(${idx})">Regen Intro</button>
+         <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Edit</button>
          <button class="btn btn-secondary btn-sm" onclick="toggleRework(${idx})">Rework</button>
          <button class="btn btn-danger btn-sm" onclick="removeTrack(${idx})">Remove</button>`;
-    const editSection = isLib ? '' : `
+    const editSection = isLib ? `
+      <div class="track-edit" id="edit-${idx}">
+        <div class="form-row">
+          <div class="form-group"><label>DJ Intro</label><input id="ei-dj-${idx}" value="${esc(track.dj_intro || '')}" placeholder="Enter a custom DJ intro..."></div>
+        </div>
+        <div class="edit-actions">
+          <button class="btn btn-primary btn-sm" onclick="saveEdit(${idx})">Save</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleEdit(${idx})">Cancel</button>
+        </div>
+      </div>` : `
       <div class="track-edit" id="edit-${idx}">
         <div class="form-row">
           <div class="form-group"><label>Title</label><input id="ei-title-${idx}" value="${esc(track.title)}"></div>
@@ -1271,21 +1292,62 @@
 
   function saveEdit(idx) {
     const track = planData.tracks[idx];
-    track.title = document.getElementById(`ei-title-${idx}`).value.trim() || track.title;
-    track.artist = document.getElementById(`ei-artist-${idx}`).value.trim() || track.artist;
-    track.style_hint = document.getElementById(`ei-style-${idx}`).value.trim() || track.style_hint;
+    const isLib = track.source === 'library';
+    if (!isLib) {
+      track.title = document.getElementById(`ei-title-${idx}`).value.trim() || track.title;
+      track.artist = document.getElementById(`ei-artist-${idx}`).value.trim() || track.artist;
+      track.style_hint = document.getElementById(`ei-style-${idx}`).value.trim() || track.style_hint;
+      const lyricsEl = document.getElementById(`ei-lyrics-${idx}`);
+      if (lyricsEl) track.lyrics_hint = lyricsEl.value.trim();
+    }
     track.dj_intro = document.getElementById(`ei-dj-${idx}`).value.trim();
-    track.lyrics_hint = document.getElementById(`ei-lyrics-${idx}`).value.trim();
 
     document.getElementById(`t-title-${idx}`).textContent = track.title;
     document.getElementById(`t-artist-${idx}`).textContent = track.artist;
     document.getElementById(`t-style-${idx}`).textContent = track.style_hint;
     document.getElementById(`t-dj-${idx}`).textContent = track.dj_intro ? '"' + track.dj_intro + '"' : '';
-    document.getElementById(`t-lyrics-${idx}`).textContent = track.lyrics_hint ? 'Lyrics: ' + track.lyrics_hint : '';
+    const lyricsDisplay = document.getElementById(`t-lyrics-${idx}`);
+    if (lyricsDisplay) lyricsDisplay.textContent = track.lyrics_hint ? 'Lyrics: ' + track.lyrics_hint : '';
 
     toggleEdit(idx);
     showToast("Track updated.");
     autoSavePlan();
+  }
+
+  // --- REGENERATE DJ INTRO ---
+  async function regenIntro(idx) {
+    const track = planData.tracks[idx];
+    const introCreativity = parseInt(document.getElementById("introCreativityInput").value) || 2;
+    const djEl = document.getElementById(`t-dj-${idx}`);
+    const oldText = djEl.textContent;
+    djEl.textContent = "Generating intro...";
+    djEl.style.fontStyle = "italic";
+    try {
+      const resp = await fetch("/api/playlist/workshop/regenerate-intro", {
+        method: "POST",
+        headers: _authHeaders({"Content-Type": "application/json"}),
+        body: JSON.stringify({
+          track: { title: track.title, artist: track.artist },
+          intro_creativity: introCreativity,
+          playlist_context: planData.description || ""
+        })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showToast("Error: " + data.error);
+        djEl.textContent = oldText;
+      } else {
+        track.dj_intro = data.dj_intro;
+        djEl.textContent = data.dj_intro ? '"' + esc(data.dj_intro) + '"' : '';
+        showToast("Intro regenerated!");
+        autoSavePlan();
+      }
+    } catch (e) {
+      showToast("Connection error.");
+      djEl.textContent = oldText;
+    } finally {
+      djEl.style.fontStyle = "";
+    }
   }
 
   // --- REMOVE TRACK ---
@@ -1830,6 +1892,12 @@
     renderPlan();
     showToast(`Added: ${title}`);
     autoSavePlan();
+
+    // Auto-generate DJ intro if enabled and we have artist info
+    if (djIntrosEnabled && artist) {
+      const trackIdx = planData.tracks.length - 1;
+      regenIntro(trackIdx);
+    }
   }
 
   function copyStyleGuide() {
