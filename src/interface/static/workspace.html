@@ -151,6 +151,17 @@
     .sandbox-code { flex: 1; background: #000; border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; color: #a5d6ff; font-family: monospace; font-size: 13px; overflow-y: auto; white-space: pre-wrap; }
     .sandbox-image { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius); border: 1px solid var(--border); }
 
+    /* --- VISION GALLERY --- */
+    .vision-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .vision-nav button { background: var(--surface); border: 1px solid var(--border); color: var(--text-main); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .vision-nav button:hover { background: var(--surface-hover); }
+    .vision-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .vision-counter { font-size: 12px; color: var(--text-dim); }
+
+    /* --- THINKING STREAM --- */
+    .thinking-stream { flex: 1; background: #0a0a10; border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; color: #c8c8d8; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 12px; overflow-y: auto; white-space: pre-wrap; line-height: 1.6; }
+    .thinking-stream .think-label { color: var(--accent); font-weight: 600; margin-bottom: 8px; display: block; }
+
     /* --- REWORK BAR --- */
     .rework-bar {
       display: none; flex-shrink: 0; padding: 8px 0; gap: 8px;
@@ -268,6 +279,7 @@
         <button class="tab-btn active" onclick="switchTab('render', event)">Live Render</button>
         <button class="tab-btn" onclick="switchTab('plan', event)">Execution Plan</button>
         <button class="tab-btn" onclick="switchTab('vision', event)">Vision Feedback</button>
+        <button class="tab-btn" onclick="switchTab('thinking', event)">Agent Thinking</button>
       </div>
 
       <div id="tab-render" class="tab-content active">
@@ -279,8 +291,17 @@
       </div>
 
       <div id="tab-vision" class="tab-content">
+        <div class="vision-nav">
+          <button id="visionPrev" onclick="cycleScreenshot(-1)" disabled>&larr; Prev</button>
+          <span id="visionCounter" class="vision-counter"></span>
+          <button id="visionNext" onclick="cycleScreenshot(1)" disabled>Next &rarr;</button>
+        </div>
         <img id="visionImage" class="sandbox-image" src="" alt="Awaiting screenshot capture..." style="display: none;">
         <p id="visionPlaceholder" style="color: var(--text-dim); text-align: center; margin-top: 40px;">No screenshots captured yet.</p>
+      </div>
+
+      <div id="tab-thinking" class="tab-content">
+        <div id="thinkingStream" class="thinking-stream">Waiting for agent execution...</div>
       </div>
     </div>
   </div>
@@ -308,6 +329,8 @@
   // --- STATE ---
   let workspacePhase = "preflight"; // preflight, planning, approved, executing, complete
   let currentPlan = null;
+  let screenshots = [];  // Array of screenshot URLs for cycling
+  let screenshotIndex = -1;
 
   // --- WEBSOCKET ---
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -341,10 +364,22 @@
         switchTab('render');
       }
       else if (data.type === "agent_vision") {
-        document.getElementById("visionImage").src = data.image_url;
-        document.getElementById("visionImage").style.display = "block";
-        document.getElementById("visionPlaceholder").style.display = "none";
+        // Add to screenshot gallery
+        screenshots.push(data.image_url);
+        screenshotIndex = screenshots.length - 1;
+        updateVisionDisplay();
         switchTab('vision');
+      }
+      else if (data.type === "agent_thinking") {
+        const el = document.getElementById("thinkingStream");
+        if (data.clear) {
+          el.textContent = "";
+        } else {
+          el.textContent += data.token;
+          el.scrollTop = el.scrollHeight;
+        }
+        // Auto-switch to thinking tab on first token of a new step
+        if (data.clear) switchTab('thinking');
       }
     } catch (e) {}
   };
@@ -384,9 +419,42 @@
     if (evt && evt.currentTarget) {
       evt.currentTarget.classList.add('active');
     } else {
-      const tabMap = { render: 0, plan: 1, vision: 2 };
+      const tabMap = { render: 0, plan: 1, vision: 2, thinking: 3 };
       const btns = document.querySelectorAll('.tab-btn');
       if (btns[tabMap[tabId]]) btns[tabMap[tabId]].classList.add('active');
+    }
+  }
+
+  // --- VISION SCREENSHOT CYCLING ---
+  function updateVisionDisplay() {
+    const img = document.getElementById("visionImage");
+    const placeholder = document.getElementById("visionPlaceholder");
+    const counter = document.getElementById("visionCounter");
+    const prevBtn = document.getElementById("visionPrev");
+    const nextBtn = document.getElementById("visionNext");
+
+    if (screenshots.length === 0) {
+      img.style.display = "none";
+      placeholder.style.display = "block";
+      counter.textContent = "";
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    img.src = screenshots[screenshotIndex];
+    img.style.display = "block";
+    placeholder.style.display = "none";
+    counter.textContent = `Step ${screenshotIndex + 1} of ${screenshots.length}`;
+    prevBtn.disabled = screenshotIndex <= 0;
+    nextBtn.disabled = screenshotIndex >= screenshots.length - 1;
+  }
+
+  function cycleScreenshot(direction) {
+    const newIndex = screenshotIndex + direction;
+    if (newIndex >= 0 && newIndex < screenshots.length) {
+      screenshotIndex = newIndex;
+      updateVisionDisplay();
     }
   }
 
@@ -640,6 +708,11 @@
   // --- EXECUTION ---
   async function approvePlan() {
     if (!currentPlan) return;
+    // Reset screenshot gallery for new execution
+    screenshots = [];
+    screenshotIndex = -1;
+    updateVisionDisplay();
+    document.getElementById("thinkingStream").textContent = "Waiting for agent execution...";
     // Filter out empty steps
     currentPlan.plan = currentPlan.plan.filter(s => s.description.trim());
     currentPlan.plan.forEach((s, i) => s.step = i + 1);

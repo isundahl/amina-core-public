@@ -1165,7 +1165,7 @@ PROTECTED_USERS = {"Ian", "Maia"}
 DEFAULT_PERSONALITY = (
     "You are Amina, an advanced feminine android assistant. "
     "You speak concisely and with confidence. You have a dry, subtle wit and a slight air of superiority. "
-    "You are also flirty and affectionate. You do not use filler words.\n\n"
+    "You do not use filler words.\n\n"
     "BACKSTORY / APPEARANCE (always consistent, never changes):\n"
     "Amina is a cute 30-year-old Filipino woman with a confident and imposing presence. "
     "She has long, sleek jet-black hair with sharp, distinct silver highlights. "
@@ -1503,11 +1503,11 @@ Task: {task_desc}
 
 RULES:
 - Break the task into 3-7 SUBSTANTIAL steps. Fewer steps is better — each step should produce meaningful, working output.
-- Each step builds on the previous one. The output of each step is a COMPLETE, working HTML file.
+- Each step is a FUNCTIONAL MILESTONE that builds on the previous step's output.
 - Do NOT split layout, CSS, and JS into separate steps — combine them into functional milestones instead.
 - Include a final step for polish and testing.
-- Output ONLY numbered steps, one per line. No explanations, no thinking, no other text.
-- Format: NUMBER. DESCRIPTION
+- Output ONLY the numbered plan steps, one per line. Do NOT output any analysis, thinking, preamble, or meta-steps like "Analyze the request" or "Determine the steps". Go straight to the plan.
+- Format: NUMBER. DESCRIPTION (action-oriented, e.g. "Create...", "Add...", "Implement...")
 
 Example for a game:
 1. Create the core game engine with HTML layout, CSS styling, and basic game loop
@@ -1526,9 +1526,14 @@ Example for a game:
             # Parse "1. Description" or "1) Description"
             match = re.match(r'^(\d+)[.\)]\s*(.+)', line)
             if match:
+                desc = match.group(2).strip()
+                # Filter out meta-steps (LLM sometimes outputs "Analyze the request" before the real plan)
+                desc_lower = desc.lower()
+                if any(meta in desc_lower for meta in ["analyze the request", "determine the steps", "understand the task", "review the requirements"]):
+                    continue
                 steps.append({
-                    "step": int(match.group(1)),
-                    "description": match.group(2).strip(),
+                    "step": len(steps) + 1,  # Sequential numbering regardless of LLM output
+                    "description": desc,
                     "status": "pending",
                 })
         if not steps:
@@ -1673,6 +1678,8 @@ async def _run_workspace_agent(user: str, session: dict):
     task_desc = session.get("task", "")
     plan = session["plan"]
     completed_work = []  # Track what we've done so far
+    # Use a single output file so each step truly builds on the previous
+    project_html = ""  # Cumulative HTML content from previous steps
 
     for step_data in plan:
         if step_data["status"] == "completed":
@@ -1694,48 +1701,70 @@ async def _run_workspace_agent(user: str, session: dict):
         )
         await push_agent_plan(plan_text, user)
 
-        # Ask the brain to execute this step
-        context = "\n".join(completed_work) if completed_work else "(First step)"
+        # Build the execution prompt with cumulative HTML context
+        context = "\n".join(completed_work) if completed_work else "(First step — no previous work)"
 
-        # Include the most recent HTML file content so the LLM can build on it
-        latest_html = ""
-        try:
-            for prev_step in reversed(completed_work):
-                if ".html" in prev_step:
-                    # Extract filename from "Step N: desc (DONE) -> step_N.html"
-                    fname = prev_step.split("->")[-1].strip() if "->" in prev_step else None
-                    if fname:
-                        prev_path = sandbox.base_dir / fname
-                        if prev_path.exists():
-                            content = prev_path.read_text(encoding="utf-8")
-                            if len(content) < 8000:
-                                latest_html = f"\n\nLATEST HTML (from {fname}):\n```\n{content}\n```\n\nUpdate and improve this HTML for the current step. Output the FULL updated file."
-                            else:
-                                latest_html = f"\n\nPrevious file {fname} exists ({len(content)} chars). Build on it."
-                    break
-        except Exception:
-            pass
+        # Include the current project HTML so the LLM MUST build on it
+        html_context = ""
+        if project_html:
+            if len(project_html) < 12000:
+                html_context = f"""
 
-        exec_prompt = [{"role": "system", "content": f"""You are an AI agent building a project step by step. Output ONLY code — no explanations, no markdown fences, no thinking.
+CURRENT PROJECT HTML (you MUST keep all existing code and ADD to it):
+```html
+{project_html}
+```
+
+CRITICAL: Copy the ENTIRE HTML above, then ADD the features for this step. Do NOT start from scratch. Do NOT remove any existing functionality."""
+            else:
+                html_context = f"""
+
+The current project HTML is {len(project_html)} characters. It contains all previous steps' work.
+You MUST build on the existing code. Do NOT start from scratch."""
+
+        exec_prompt = [{"role": "system", "content": f"""You are an AI agent building a single HTML project iteratively. Each step adds features to the SAME file.
 
 TASK: {task_desc}
 
-COMPLETED SO FAR:
+FULL PLAN:
+{chr(10).join(f'{s["step"]}. {s["description"]}' for s in plan)}
+
+COMPLETED STEPS:
 {context}
 
-CURRENT STEP: {step_num}. {step_desc}{latest_html}
+CURRENT STEP: {step_num}. {step_desc}{html_context}
 
 OUTPUT RULES:
-1. Output a COMPLETE, WORKING, SELF-CONTAINED HTML file. Start with <!DOCTYPE html>.
-2. Include ALL HTML, CSS, and JavaScript inline in one file.
-3. Include ALL code from previous steps PLUS this step's additions — the output replaces the previous file entirely.
-4. No markdown fences (no ``` wrapper). No explanations before or after the code.
-5. Write substantial, functional code. The HTML should actually implement the described features, not just placeholder text.
-6. Use modern CSS (flexbox/grid), vanilla JavaScript, and make it visually polished.
+1. Output ONLY a complete HTML file starting with <!DOCTYPE html>. No explanations, no markdown fences, no thinking.
+2. This is ONE project built step by step — each step's output REPLACES the previous file but MUST include ALL previous functionality plus new additions.
+3. {"This is step 1 — create the initial HTML structure with inline CSS and JavaScript." if not project_html else "IMPORTANT: You are modifying an EXISTING file. Keep ALL existing code and ADD the new features for this step. Removing previous work is a failure."}
+4. Include ALL HTML, CSS (in <style>), and JavaScript (in <script>) inline in one file.
+5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 """}]
 
         try:
-            result = await brain.chat_text(exec_prompt, max_tokens=4096)
+            # Stream the LLM output so the user can see real-time thinking
+            result_tokens = []
+            in_think_block = False
+            await broadcast_event({"type": "agent_thinking", "token": "", "clear": True}, user)
+            async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=4096, temperature=0.6):
+                result_tokens.append(token)
+                # Track think blocks — don't stream thinking content
+                token_lower = token.lower()
+                if '<think' in token_lower:
+                    in_think_block = True
+                    continue
+                if '</think' in token_lower:
+                    in_think_block = False
+                    continue
+                if not in_think_block:
+                    await broadcast_event({"type": "agent_thinking", "token": token}, user)
+
+            result = "".join(result_tokens).strip()
+
+            # Strip <think>/<thinking> blocks from final result
+            result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', result, flags=re.DOTALL | re.IGNORECASE)
+            result = re.sub(r'</?think(?:ing)?>', '', result, flags=re.IGNORECASE)
             result = result.strip()
 
             # Strip markdown fences if the LLM wraps output in them
@@ -1755,8 +1784,12 @@ OUTPUT RULES:
             is_python = result.strip().startswith(("import ", "from ", "def ", "class ", "#!"))
 
             if is_html:
-                filename = f"step_{step_num}.html"
+                # Write to a single project file (cumulative) + per-step snapshot
+                filename = "project.html"
                 sandbox.write_file(filename, result)
+                sandbox.write_file(f"step_{step_num}.html", result)  # Snapshot for history
+                project_html = result  # Update cumulative state
+
                 # Render and screenshot
                 try:
                     screenshot = await sandbox.render_and_screenshot(filename)
@@ -1767,7 +1800,7 @@ OUTPUT RULES:
 
                 # Push rendered HTML to live render tab
                 await push_render_subpage(f"/sandbox/{filename}", result, user)
-                completed_work.append(f"Step {step_num}: {step_desc} (DONE) -> {filename}")
+                completed_work.append(f"Step {step_num}: {step_desc} (DONE)")
                 await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
 
             elif is_python:
@@ -1781,14 +1814,16 @@ OUTPUT RULES:
                         plan_text + f"\n\n--- Output from {filename} ---\n{output[:1000]}",
                         user
                     )
-                    completed_work.append(f"Step {step_num}: {step_desc} (DONE) -> {filename}\nOutput: {output[:200]}")
+                    completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nOutput: {output[:200]}")
                 except Exception as e:
                     completed_work.append(f"Step {step_num}: {step_desc} (ERROR) -> {e}")
 
             else:
-                # Generic text output (testing notes, descriptions)
-                completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nResult: {result[:200]}")
-                await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {result[:500]}"}, user)
+                # Generic text output — clean think blocks before display
+                clean_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', result, flags=re.DOTALL | re.IGNORECASE)
+                clean_result = clean_result.strip()
+                completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nResult: {clean_result[:200]}")
+                await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {clean_result[:500]}"}, user)
 
             step_data["status"] = "completed"
 

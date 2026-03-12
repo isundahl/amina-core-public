@@ -381,3 +381,102 @@ def test_workspace_step_text_min_height(ws_client):
     res = client.get("/workspace")
     html = res.text
     assert "min-height" in html
+
+
+# --- V2.3 FIXES ---
+
+def test_plan_filters_meta_steps(ws_client):
+    """Plan parser should filter out LLM meta-steps like 'Analyze the Request'."""
+    client, server_mod, token, mock_brain = ws_client
+    # Simulate LLM outputting meta-steps before the real plan
+    mock_brain.chat_text = AsyncMock(
+        return_value="1. Analyze the request\n2. Determine the steps\n1. Setup canvas\n2. Add physics\n3. Add UI"
+    )
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Build a game"})
+    )
+    data = res.json()
+    assert "plan" in data
+    # Meta-steps should be filtered, only 3 real steps remain
+    assert len(data["plan"]) == 3
+    assert data["plan"][0]["step"] == 1
+    assert "canvas" in data["plan"][0]["description"].lower()
+
+
+def test_plan_sequential_numbering(ws_client):
+    """Plan steps should be sequentially numbered regardless of LLM output."""
+    client, server_mod, token, mock_brain = ws_client
+    # Simulate LLM outputting non-sequential numbers
+    mock_brain.chat_text = AsyncMock(
+        return_value="1. First step\n5. Second step\n10. Third step"
+    )
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Do something"})
+    )
+    data = res.json()
+    assert data["plan"][0]["step"] == 1
+    assert data["plan"][1]["step"] == 2
+    assert data["plan"][2]["step"] == 3
+
+
+def test_plan_prompt_filters_meta_steps():
+    """Plan prompt in server.py should contain meta-step filter keywords."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod.api_workspace_plan)
+    assert "analyze the request" in source.lower()
+    assert "determine the steps" in source.lower()
+
+
+def test_workspace_html_has_thinking_tab(ws_client):
+    """Workspace should have an Agent Thinking tab."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "Agent Thinking" in html
+    assert "thinkingStream" in html
+    assert "tab-thinking" in html
+
+
+def test_workspace_html_has_vision_cycling(ws_client):
+    """Workspace should have prev/next buttons for vision screenshots."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "visionPrev" in html
+    assert "visionNext" in html
+    assert "cycleScreenshot" in html
+    assert "visionCounter" in html
+
+
+def test_workspace_html_has_screenshot_array(ws_client):
+    """Workspace JS should maintain a screenshots array."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "let screenshots = []" in html
+    assert "screenshotIndex" in html
+
+
+def test_stream_chat_accepts_max_tokens():
+    """stream_chat should accept max_tokens and inject_persona parameters."""
+    import inspect
+    from src.brain.llm_client import AsyncLlamaCPP
+    sig = inspect.signature(AsyncLlamaCPP.stream_chat)
+    assert "max_tokens" in sig.parameters
+    assert "inject_persona" in sig.parameters
+    assert "temperature" in sig.parameters
+
+
+def test_workspace_exec_prompt_includes_full_plan():
+    """Execution prompt should include the full plan for context."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "FULL PLAN" in source
+    assert "COMPLETED STEPS" in source
+    assert "CURRENT STEP" in source

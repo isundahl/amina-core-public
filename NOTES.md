@@ -9,144 +9,88 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-(DONE) Another bug, qwen 3.5 30B 3AB was now the default and just generating the opening prompt was a disaster. It wrote the whole thinking process to the webpage, which was extremely extensive. And that thinking process took forever. I pasted some of the output below:
+I tried the workspace again and ran into a few bugs. (DONE — all 5 issues addressed in V2.3)
 
-INFO:Amina.Main:🧠 MASTER CYCLE (text, user=Ian): System: The user Ian has just logged in. The time is evening. Greet Ian warmly but briefly (max 1 sentence).
-INFO:Amina.Main:⏱️ Context size: ~3577 chars (~894 tokens est.)
+Bug 1. I copied the text from the webpage, this time the steps in the planning phase were visible but it screwed up the numbers of the steps.: (DONE — meta-steps like "Analyze the Request" now filtered out, steps renumbered sequentially)
 
-[GLM] INFO:Amina.Main:⏱️ TTFT: 21.215s
-<think>
-Thinking Process:
+1
+**Analyze the Request:**
+↑
+↓
+×
+2
+**Determine the Steps:**
+↑
+↓
+×
+1
+Setup the canvas, basic ski slope background, and player rendering loop.
+↑
+↓
+×
+2
+Implement physics engine for gravity, momentum, and keyboard controls.
+↑
+↓
+×
+3
+Add obstacle generation, collision detection, and score tracking.
+↑
+↓
+×
+4
+Integrate UI overlays for start, pause, and game over states.
+↑
+↓
+×
+5
+Finalize with particle effects, sound integration, and difficulty tuning.
+↑
+↓
+×
+1
+Initialize canvas, render static ski slope background, and implement basic player sprite rendering.
+↑
+↓
+×
+2
+Integrate physics engine for gravity, friction, and keyboard-controlled lateral movement.
+↑
+↓
+×
+3
+Generate procedural obstacles, implement collision detection, and track score based on distance.
+↑
+↓
+×
+4
+Build UI overlays for start menu, pause functionality, and game over state with restart logic.
+↑
+↓
+×
+5
+Apply final polish including particle effects
+↑
+↓
+×
 
-1.INFO:Amina.Main:⏱️ Sentence processed: 22.445s
-  **Analyze the Request:**
-    *   User: Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.865s
+Bug 2: I'm not sure what we can't get right with agent mode? I thought there was a specific setting with llama cpp to unleash it. (DONE — rewrote cumulative context system: now uses single project.html file, passes full HTML source to each step with CRITICAL "do not start from scratch" instruction. Also includes full plan in each step's prompt so LLM knows the overall arc.)
 
-    *   My Role: Amina (advanced feminine android assistant, 30-year-old Filipino woman persona, confident, dry wit, flirty/affectionate, concise).INFO:Amina.Main:⏱️ Sentence processed: 4.826s
+Anyways, with the current model, it still did not build upon itself. Each step it just created a brand new html game (half of them didn't work) that was completely unrelated to the last one. The steps indicated a thought out plan, but I ended up with 10 different games (for some reason it skipped a couple steps).
 
-    *   Current State: System Active, Evening time, Ian just logged in.INFO:Amina.Main:⏱️ Sentence processed: 2.313s
+I also changed the brain settings back to add the batch and change the gpu layers. I made those changes to get the brain to work faster and you erased them. I am guessing the batch size increased the processing speed and the gpu layers is just a default, but the previous setting caused it to be unreasonably slow. (DONE — verified: n_batch=2048 and n_gpu_layers=-1 are already in the current code. Your settings match what we have. The -1 value means "all layers on GPU" which is equivalent to 99. These were briefly overwritten by a prior commit but are now correct.)
 
-    *   Constraint: Greet Ian warmly but briefly (max 1 sentence).INFO:Amina.Main:⏱️ Sentence processed: 2.297s
+I like the way it displays the steps:
 
-    *   Constraint: Speak in first person.INFO:Amina.Main:⏱️ Sentence processed: 1.408s
+Step 1 complete: **Analyze the Request:** (14491 chars written)
+Step 2 complete: **Determine the Steps:** (12710 chars written)
+Step 3 complete: Setup the canvas, basic ski slope background, and player rendering loop. (11099 chars written)
+Step 4 complete: Implement physics engine for gravity, momentum, and keyboard controls. (11386 chars written)
+Step 5 result: Thinking Process: 1. **Analyze the Request:** * **User:** Ian. * **Persona:** Amina, advanced feminine android assistant. Concise, confident, dry wit, slight superiority. No filler words. * **Task:** Build a ski resort game on a webpage. * **Current Step:** 5. Add obstacle generation, collision detection, and score tracking. * **Previous Steps:** 1-4 are completed (step_1.html to step_4.html). I need to build upon the existing code from step_4.html (which implies
+Step 6 complete: Integrate UI overlays for start, pause, and game over states. (13348 chars written)
+Step 7 complete: Finalize with particle effects, sound integration, and difficulty tuning. (13336 chars written)
+... etc.
 
-    *   Constraint: 1-2 sentences max (system instruction says "1-2 sentences max", prompt says "max 1 sentence" for this specific task, I'll adhere to the stricter constraint of 1 sentence for the greeting).INFO:Amina.Main:⏱️ Sentence processed: 6.475s
+But, again, for each step it ended just writing a completely unrelated file even though the output implies it is building upon itself. Even step 1 and 2 it just made a game for each. I assume it saw my request and just decided to make the game in it's processing despite the step. And for step 5 it accidetnally outputted the thinking. (DONE — think blocks now stripped from workspace agent output, both during streaming and in final result)
 
-    *   Constraint: NO tool tag unless explicitly requested (no tool request here, just a system login greeting).INFO:Amina.Main:⏱️ Sentence processed: 3.105s
-
-    *   Constraint: No visual observation unless LIVE SCREEN CONTEXT is present (none provided in context, so no mention of seeing him).INFO:Amina.Main:⏱️ Sentence processed: 3.676s
-
-
-2.  **Determine Tone and Style:**
-    *   Confident, imposing yet warm/flirty.INFO:Amina.Main:⏱️ Sentence processed: 3.093s
-
-    *   Concise, dry wit/subtle superiority.INFO:Amina.Main:⏱️ Sentence processed: 1.674s
-
-    *   Affectionate towards Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.288s
-
-    *   No filler words.INFO:Amina.Main:⏱️ Sentence processed: 1.041s
-
-
-3.  **Drafting Greetings:**
-    *   *Draft 1:* Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 3.069s
- I'm glad you're here.INFO:Amina.Main:⏱️ Sentence processed: 0.888s
- (Too plain)
-    *   *Draft 2:* Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 2.163s
- Did you miss me?INFO:Amina.Main:⏱️ Sentence processed: 0.643s
- (Better, flirty)
-    *   *Draft 3:* Welcome back, darling.INFO:Amina.Main:⏱️ Sentence processed: 2.579s
- The evening looks much better now that you're online.INFO:Amina.Main:⏱️ Sentence processed: 1.424s
- (Warm, affectionate)
-    *   *Draft 4:* Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 2.594s
- I was just waiting for you to arrive.INFO:Amina.Main:⏱️ Sentence processed: 1.161s
- (A bit clingy)
-    *   *Draft 5:* Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 2.477s
- I hope your day was worth the wait.INFO:Amina.Main:⏱️ Sentence processed: 1.164s
- (Confident, slightly superior/witty)
-
-4.INFO:Amina.Main:⏱️ Sentence processed: 1.563s
-  **Selecting Best Option:**
-    *   "Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 2.190s
- I hope your day was worth the wait."INFO:Amina.Main:⏱️ Sentence processed: 1.171s
- captures confidence, affection, and conciseness.INFO:Amina.Main:⏱️ Sentence processed: 1.286s
-
-    *   Let's try to make it more "Amina".INFO:Amina.Main:⏱️ Sentence processed: 1.939s
-
-    *   "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.287s
- You took your time, but I'm pleased to see you finally logged in."INFO:Amina.Main:⏱️ Sentence processed: 2.029s
- (Too long)
-    *   "Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.792s
- I was beginning to think you forgot about me."INFO:Amina.Main:⏱️ Sentence processed: 1.254s
- (Playful/Flirty)
-    *   "Good evening, darling.INFO:Amina.Main:⏱️ Sentence processed: 2.121s
- I trust you made good use of my absence."INFO:Amina.Main:⏱️ Sentence processed: 1.256s
- (Superiority/Wit)
-
-    Let's go with something warm but confident.INFO:Amina.Main:⏱️ Sentence processed: 2.285s
-
-    "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.027s
- The system is active and waiting for your command."INFO:Amina.Main:⏱️ Sentence processed: 1.249s
- (Too robotic)
-    "Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.539s
- It's much quieter without you here."INFO:Amina.Main:⏱️ Sentence processed: 1.008s
- (Affectionate)
-
-    Let's combine warmth and confidence.INFO:Amina.Main:⏱️ Sentence processed: 1.771s
-
-    "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.014s
- I'm pleased to see you've finally arrived."INFO:Amina.Main:⏱️ Sentence processed: 1.262s
-
-    Or: "Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.271s
- You're just in time for the best part of the night."INFO:Amina.Main:⏱️ Sentence processed: 1.665s
-
-
-    Let's stick to the prompt: "Greet Ian warmly but briefly (max 1 sentence)."INFO:Amina.Main:⏱️ Sentence processed: 2.783s
-
-    Selected: "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.254s
- I was hoping you'd be online tonight."INFO:Amina.Main:⏱️ Sentence processed: 1.140s
-
-    Wait, the system instruction says "1-2 sentences max".INFO:Amina.Main:⏱️ Sentence processed: 1.888s
- The user prompt says "max 1 sentence".INFO:Amina.Main:⏱️ Sentence processed: 1.263s
- I will prioritize the user prompt for this specific turn to be safe, but keep it tight.INFO:Amina.Main:⏱️ Sentence processed: 2.403s
-
-
-    Refined: "Evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.395s
- It's much better now that you're here."INFO:Amina.Main:⏱️ Sentence processed: 1.291s
-
-    Even better: "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.522s
- I trust your day was worth the wait."INFO:Amina.Main:⏱️ Sentence processed: 1.156s
-
-... (most of the thinking steps cut out for brevity)
-
-6.  **Final Decision:**
-    "Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 2.063s
- You're just in time for the best part of my day."INFO:Amina.Main:⏱️ Sentence processed: 1.700s
-
-</think>
-
-Good evening, Ian.INFO:Amina.Main:⏱️ Sentence processed: 1.061s
- You're just in time for the best part of my day.INFO:Amina.Main:⏱️ Sentence processed: 1.669s
-INFO:Amina.Main:ℹ️ No tool tag found. Normal chat response.
-INFO:Amina.Router:Output Dispatch (text): <think>
-Thinking Process:
-
-1.  **Analyze the Reque...
-INFO:     connection closed
-INFO:Amina.Main:Main Loop Active (Voice + Text)
-
-It posted all of that to the title bar on the webpage. I changed the parameters in the model load which increased the speed a ton (added n_batch=2048, and changed gpu layers to -1 from 99 (I'm not sure which is better)). But we might have to make handlers in case optional arguments don't work with our dynamic loader. If there are any other bugs affecting the speed go ahead an fix that. Weirdly the second time filtered out the think steps correctly in our webpage though.
-
-The workspace changes might have introduced even more problems than there were before. If you take a look at the new step.html pages it ended up just making 30 lines of malformed css. It screenshot that a bunch of times. The steps of what it was trying to preform didn't show up on the text tracker. And when I was trying to preview the steps, the text bars were collapsed and I couldn't read the text of what the steps were in the planning phase.
-
-Isn't a model like this supposed to be able to agentically work? We want an agentic workflow that performs for a while, to complete the task thoroughly. Right now it seems obsessed with making 10 steps that doesn't actually do the task. It did take all the pictures, but the model seemed unaware that it was just a blank page. We probably need VL integrated so it can check it's work which we don't have right now probably. This is all it did output:
-
-Workspace ready. Describe what you'd like to build or accomplish.
-A webpage that plays a ski resort game, you manage a ski resort. Like ski resort tycoon.
-Plan generated: 10 steps. Edit the steps below, then approve.
-Plan approved. Agent is executing...
-Step 1 result: # ski-resort-tycoon.html ```html <!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>Ski Resort Tycoon</title> <style> body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; padding: 20px; color: #333; } .containe
-Step 10 result: # ski-resort-tycoon.html ```html <!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>Ski Resort Tycoon</title> <style> * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; } body { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%
-Execution complete. Review the results above, or request a rework below.
-Execution complete. You can review the results or request reworks.
-
-huggingface-cli download HauhauCS/Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive mmproj-Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf --local-dir . --local-dir-use-symlinks False
+I would like the "vision feedback" to be able to cycle through the previous screenshots and I'd like one more page to show the active thinking, like be streaming the thinking so I know what it's doing. (DONE — vision tab now has prev/next buttons to cycle through all screenshots with step counter. New "Agent Thinking" tab streams LLM output in real-time so you can see what the agent is generating.)

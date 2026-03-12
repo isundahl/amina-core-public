@@ -77,25 +77,29 @@ class AsyncLlamaCPP:
         return messages
 
     # --- PATH 1: STREAMING CHAT ---
-    async def stream_chat(self, messages):
-        # ✅ UPDATED: Use the robust injection helper
-        messages = self._inject_system_prompt(messages)
+    async def stream_chat(self, messages, inject_persona=True, max_tokens=None, temperature=None):
+        if inject_persona:
+            messages = self._inject_system_prompt(messages)
 
-        async with self.lock: 
+        async with self.lock:
             loop = asyncio.get_running_loop()
             token_queue = asyncio.Queue()
             stop_event = threading.Event()
+            temp = temperature if temperature is not None else self.temperature
 
             def _run_stream():
                 try:
-                    stream = self.model.create_chat_completion(
-                        messages=messages,
-                        stream=True,
-                        temperature=self.temperature,
-                        top_p=0.9,
-                        min_p=0.1,      
-                        repeat_penalty=1.05
-                    )
+                    kwargs = {
+                        "messages": messages,
+                        "stream": True,
+                        "temperature": temp,
+                        "top_p": 0.9,
+                        "min_p": 0.1,
+                        "repeat_penalty": 1.05,
+                    }
+                    if max_tokens is not None:
+                        kwargs["max_tokens"] = max_tokens
+                    stream = self.model.create_chat_completion(**kwargs)
                     for chunk in stream:
                         if stop_event.is_set(): break
                         delta = chunk['choices'][0]['delta']
