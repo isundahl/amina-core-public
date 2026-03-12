@@ -480,3 +480,71 @@ def test_workspace_exec_prompt_includes_full_plan():
     assert "FULL PLAN" in source
     assert "COMPLETED STEPS" in source
     assert "CURRENT STEP" in source
+
+
+def test_plan_filters_bold_meta_steps(ws_client):
+    """Plan parser should filter bold-wrapped meta-steps like '**Adopt the Persona:**'."""
+    client, server_mod, token, mock_brain = ws_client
+    mock_brain.chat_text = AsyncMock(
+        return_value="1. **Adopt the Persona:**\n2. Create the game engine with canvas and physics\n3. Add controls and scoring\n4. **Drafting the Steps:**"
+    )
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Build a ski resort game"})
+    )
+    data = res.json()
+    assert "plan" in data
+    # Only the 2 real steps should remain
+    assert len(data["plan"]) == 2
+    assert data["plan"][0]["step"] == 1
+    assert "game engine" in data["plan"][0]["description"].lower()
+    assert data["plan"][1]["step"] == 2
+    assert "controls" in data["plan"][1]["description"].lower()
+
+
+def test_plan_strips_bold_markdown(ws_client):
+    """Plan parser should strip **bold** from step descriptions."""
+    client, server_mod, token, mock_brain = ws_client
+    mock_brain.chat_text = AsyncMock(
+        return_value="1. **Create** the game engine\n2. **Add** player controls"
+    )
+    res = client.post(
+        "/api/workspace/plan",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"task": "Build a game"})
+    )
+    data = res.json()
+    assert len(data["plan"]) == 2
+    # Bold markers should be stripped
+    assert "**" not in data["plan"][0]["description"]
+    assert "**" not in data["plan"][1]["description"]
+
+
+def test_plan_prompt_has_wrong_example():
+    """Plan prompt should include WRONG example to show LLM what NOT to do."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod.api_workspace_plan)
+    assert "WRONG" in source
+    assert "Adopt the Persona" in source
+
+
+def test_vision_model_pattern_excludes_mmproj_prefix():
+    """Vision model patterns should exclude files starting with 'mmproj-'."""
+    from src.interface.server import _VISION_MODEL_PATTERNS
+    test_name = "mmproj-Qwen3.5-35B-A3B-Uncensored-f16.gguf"
+    assert any(pat in test_name for pat in _VISION_MODEL_PATTERNS)
+
+
+def test_agentic_models_include_q5km():
+    """Agentic models set should include Q5_K_M variants."""
+    from src.interface.server import _AGENTIC_MODELS
+    assert "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf" in _AGENTIC_MODELS
+    assert "Magidonia-24B-v4.3-Q5_K_M.gguf" in _AGENTIC_MODELS
+
+
+def test_model_chat_formats_include_q5km():
+    """Chat format registry should include Q5_K_M Qwen3.5 model."""
+    from src.interface.server import _MODEL_CHAT_FORMATS
+    assert "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf" in _MODEL_CHAT_FORMATS

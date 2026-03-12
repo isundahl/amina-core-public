@@ -1,3 +1,167 @@
+# Review - 2026-03-12 (Twenty-Ninth Review)
+
+## Changes Made
+
+### 1. Workspace Plan Meta-Step Filter V2 (NOTES.md)
+
+**Problem:** Despite the V2.3 meta-step filter, Ian's workspace still shows "Adopt the Persona" and "Drafting the Steps" as plan steps. The LLM wraps these in `**bold**` markdown and uses phrasing not in the keyword list.
+
+**Root cause:** Two issues: (1) The meta-step keyword list only had 4 entries ("analyze the request", "determine the steps", "understand the task", "review the requirements") — didn't cover "adopt the persona" or "drafting the steps". (2) Bold markdown (`**text:**`) wasn't being stripped before matching, though this didn't actually block substring matching — the real issue was missing keywords.
+
+**Fixes:**
+- `src/interface/server.py` (plan parser): Added bold markdown stripping (`re.sub(r'\*\*(.+?)\*\*', ...)`) and trailing colon removal before meta-step matching. Expanded keyword list from 4 to 15 entries including: "adopt the persona", "drafting the steps", "plan the approach", "assess the situation", "identify the requirements", "break down the task", "outline the approach", "think about", "consider the", "evaluate the", "prepare the plan".
+- Rewrote the plan prompt to be more concise and forceful. Added explicit WRONG vs CORRECT examples showing "Adopt the Persona" as a bad output. Removed verbose RULES section in favor of tighter instructions with "FORBIDDEN" label.
+- Bold markdown now stripped from all step descriptions so plan UI shows clean text.
+
+### 2. Model Registry Updates (NOTES.md — Q5_K_M models)
+
+**Problem:** Ian downloaded new models: `Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf` (24G, 3G smaller than Q6_K) and `mmproj-Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf`. Also, `Magidonia-24B-v4.3.gguf` was renamed to `Magidonia-24B-v4.3-Q5_K_M.gguf` on disk.
+
+**Fixes:**
+- `_AGENTIC_MODELS`: Updated `Magidonia-24B-v4.3.gguf` → `Magidonia-24B-v4.3-Q5_K_M.gguf` (matches actual filename). Added `Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf`.
+- `_MODEL_CHAT_FORMATS`: Added entry for the new Qwen3.5 Q5_K_M model (chatml format).
+- `_VISION_MODEL_PATTERNS`: Added `"mmproj-"` prefix pattern — the new mmproj file starts with `mmproj-` (not `.mmproj-`) which wasn't caught by the existing patterns. Without this fix, the mmproj file would appear as a selectable "brain" model.
+- `_USER_DEFAULT_BRAIN`: Updated Default user's brain from `Qwen3.5-35B-A3B-Q6_K.gguf` to the Q5_K_M variant (smaller, faster).
+
+### 3. Slow Model Performance Analysis (NOTES.md)
+
+**Problem:** Ian reports the brain model is "extremely slow, like less than 1 token a second."
+
+**Analysis:** The Qwen3.5-35B-A3B-Q6_K is 27GB. With TTS (Qwen3-TTS 0.6B) also on GPU, total VRAM demand exceeds what the RTX 5090 can handle efficiently, causing layer spillover to CPU. The Q5_K_M variant at 24GB saves 3GB of VRAM, which could be the difference between full GPU inference and partial CPU offload. `flash_attn=True` is already the default in `AsyncLlamaCPP.__init__()`, so that's enabled. Other params (`n_batch=2048`, `n_gpu_layers=-1`, `n_ctx=16384`) are already optimal.
+
+**Recommendation:** Switch to the Q5_K_M variant via the /memory settings page. The Q5_K_M quantization has minimal quality loss vs Q6_K but saves 3GB VRAM. If still slow, reducing `n_ctx` from 16384 to 8192 would further reduce memory usage.
+
+## Issues Found (Not Fixed)
+
+### Workspace Agent Quality with Local Models
+The fundamental issue is that 24-35B local models struggle with reliable agentic behavior (multi-step plan-then-execute). The meta-step filter is a band-aid for the LLM's tendency to output thinking/reasoning instead of just the plan. Even with the expanded filter, new phrasings may appear. The mmproj file Ian downloaded could enable vision-enhanced workspace (the agent could check its own screenshots), but this requires significant architectural work (running brain + vision simultaneously requires VRAM management).
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **NOTES.md** — Meta-step filter expanded (15 keywords + bold stripping), model registry updated for new Q5_K_M models, slow performance diagnosed
+
+## Test Results
+- **598 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests: bold meta-step filtering, bold markdown stripping, WRONG example in prompt, mmproj- vision pattern, Q5_K_M in agentic models, Q5_K_M in chat formats
+
+## Watch Items
+- **Test workspace with Q5_K_M model** — Switch to the Q5_K_M Qwen3.5 variant on /memory, test the ski resort game plan again. The expanded filter + WRONG example should eliminate meta-steps.
+- **Performance after Q5_K_M switch** — 24GB vs 27GB should provide measurably faster inference if VRAM was the bottleneck
+- **CosyVoice TTS** — Still awaiting Ian's go-ahead on subprocess microservice approach (ticket e94d76f8)
+- **mmproj vision for workspace** — Ian downloaded mmproj for the Qwen3.5 model, could enable vision-assisted workspace agent in the future
+
+## Suggested Next Steps
+1. **Switch to Q5_K_M model** — Go to /memory settings, select the Q5_K_M variant, verify faster inference
+2. **Test workspace plan generation** — Run the ski resort game task, verify no meta-steps appear
+3. **CosyVoice 3.0 implementation** — If Ian approves, build subprocess microservice
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-12 (Twenty-Eighth Review)
+
+## Changes Made
+
+### 1. Plan Step Numbering Fix (NOTES.md Bug 1)
+
+**Problem:** When the LLM generates the execution plan, some models (notably Qwen 3.5) output "meta-steps" like "1. Analyze the Request" and "2. Determine the Steps" as a preamble before the actual plan. The plan parser captured ALL numbered lines, resulting in duplicate step numbers (1,2,1,2,3,4,5 → shown as 7 steps with confusing numbering).
+
+**Root cause:** The regex parser `r'^(\d+)[.\)]\s*(.+)'` catches any numbered line. The LLM outputs its reasoning process as numbered steps before the actual plan, and sometimes even outputs the plan multiple times (3 sets of numbered steps in Ian's case).
+
+**Fixes:**
+- `src/interface/server.py` (plan endpoint): Added meta-step keyword filter — lines containing "analyze the request", "determine the steps", "understand the task", or "review the requirements" are now silently dropped.
+- Step numbers are now assigned sequentially (`len(steps) + 1`) regardless of what number the LLM outputs. This prevents duplicate/non-sequential numbering.
+- Strengthened the plan prompt: added explicit "Do NOT output any analysis, thinking, preamble, or meta-steps" instruction with examples of what to avoid.
+
+### 2. Cumulative HTML Context Rewrite (NOTES.md Bug 2)
+
+**Problem:** Each workspace step generated a completely independent HTML file instead of building on the previous step. Ian ran a "ski resort game" task and got 10 disconnected games instead of one iteratively-improved game.
+
+**Root cause:** Two issues: (1) The previous implementation looked up previous HTML content by parsing filenames from `completed_work` strings using `->` splits — fragile and broke with naming changes. (2) Each step wrote to a separate `step_N.html` file, so the LLM received a filename reference but may not have gotten the actual content (especially if the file lookup failed silently). (3) The execution prompt was too weak — it said "include ALL code from previous steps" but didn't provide the actual code to include.
+
+**Fixes:**
+- `src/interface/server.py` (`_run_workspace_agent`): Replaced the file-lookup-based system with an in-memory `project_html` variable. All HTML steps now write to a single `project.html` file (with per-step snapshots as `step_N.html` for history). The `project_html` string is directly embedded in the execution prompt.
+- Rewrote the execution prompt entirely:
+  - Now includes the FULL PLAN (all steps) so the LLM knows the overall arc
+  - For step 1, says "create the initial HTML structure"
+  - For subsequent steps, includes a `CURRENT PROJECT HTML` section with the full source code (up to 12K chars), followed by `CRITICAL: Copy the ENTIRE HTML above, then ADD the features. Do NOT start from scratch.`
+  - Changed from "output only code" framing to "you are modifying an EXISTING file" framing
+  - Rule 3 now dynamically changes based on whether there's existing HTML
+
+### 3. Think Block Stripping in Workspace (NOTES.md Bug 5)
+
+**Problem:** Step 5 in Ian's test displayed raw thinking content: "Thinking Process: 1. **Analyze the Request:** ..."
+
+**Root cause:** The workspace agent used `chat_text()` which strips think blocks in the return value, BUT the step result broadcast to the chat used a non-HTML code path (line 1791) that showed the raw `result[:500]` without think-block cleaning. Also, `chat_text` strips `<think>` but the LLM can output thinking without XML tags (just as prose).
+
+**Fix:** Added explicit think-block regex stripping to the workspace agent's result after streaming completes. Also applied to the "generic text output" path that displays non-HTML results in the chat.
+
+### 4. Agent Thinking Tab (NOTES.md Feature Request)
+
+**Problem:** Ian wanted to see what the agent was doing in real time — "I'd like one more page to show the active thinking, like be streaming the thinking so I know what it's doing."
+
+**Implementation:**
+- `src/brain/llm_client.py`: Extended `stream_chat()` to accept `max_tokens`, `inject_persona`, and `temperature` parameters (previously hardcoded).
+- `src/interface/server.py` (`_run_workspace_agent`): Replaced `brain.chat_text()` with `brain.stream_chat()` for workspace execution. Each token is broadcast via a new `agent_thinking` WebSocket event. Think-block tokens are suppressed from the stream (tracked via `in_think_block` state). A `clear: true` event resets the display at the start of each step.
+- `src/interface/static/workspace.html`: Added "Agent Thinking" tab in the sandbox panel. Displays real-time token output in a monospace dark-themed container with auto-scroll. Auto-switches to the Thinking tab when a new step begins.
+
+### 5. Vision Screenshot Cycling (NOTES.md Feature Request)
+
+**Problem:** Ian wanted to cycle through previous screenshots — "I would like the vision feedback to be able to cycle through the previous screenshots."
+
+**Implementation:**
+- `src/interface/static/workspace.html`: Replaced single `<img>` with a screenshot gallery. Screenshots stored in a JS array. Prev/Next buttons with step counter ("Step 3 of 5"). Buttons auto-disable at boundaries. Gallery resets on new plan approval.
+
+### 6. Brain Settings Verification (NOTES.md)
+
+**Problem:** Ian said he changed `n_batch` and `gpu_layers` but they were "erased."
+
+**Finding:** Verified that the current code already has `n_batch=2048` and `n_gpu_layers=-1` (equivalent to "all layers on GPU"). These values match what Ian wanted. The `-1` value is the standard llama.cpp way to specify "all layers" — equivalent to setting it to 99 or any number >= total layers. No code changes needed.
+
+## Issues Found (Not Fixed)
+
+### Workspace Agent Quality
+While the prompting is much improved, the fundamental limitation is that the local LLM (24B-35B) may still produce inconsistent results for complex multi-step tasks. The cumulative context now gives the LLM the actual HTML to build on, but whether it faithfully extends it depends on the model's instruction-following capability. The 35B Qwen 3.5 should do better than the 24B default for this use case. Ian should test with the workspace brain swap to Qwen 3.5.
+
+### llama-cpp "agentic" mode
+Ian mentioned a specific llama-cpp setting to "unleash" agent mode. There's no standard "agent mode" in llama-cpp-python. The relevant settings we already use are: `n_batch=2048` (parallel batch processing), `n_gpu_layers=-1` (full GPU offload), `flash_attn=True` (attention optimization), `max_tokens=4096` (increased output limit for workspace). The main improvement path is better prompting and model selection, not llama-cpp settings.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **18b771f6** (Workspace V2.0) — Updated to V2.3 with all NOTES.md bug fixes
+- **NOTES.md** — All 5 reported issues addressed (plan numbering, cumulative steps, brain settings, thinking leak, vision cycling + thinking stream)
+
+## Test Results
+- **592 passed, 0 failed, 3 deselected (live tests)**
+- 8 new tests: plan meta-step filtering, sequential numbering, meta-step keywords in prompt, thinking tab HTML elements, vision cycling buttons, screenshot array state, stream_chat params, exec prompt structure
+
+## Watch Items
+- **Test workspace with Qwen 3.5** — Use the brain swap to Qwen3.5-35B-A3B, try the ski resort game again. The cumulative HTML context + improved prompts should produce a single iteratively-built game.
+- **Agent Thinking tab** — Verify the real-time streaming shows LLM output and think blocks are hidden
+- **Screenshot cycling** — Verify prev/next buttons work after a multi-step execution
+- **CosyVoice TTS** — Still awaiting Ian's go-ahead on subprocess microservice approach (ticket e94d76f8)
+
+## Suggested Next Steps
+1. **Test workspace V2.3** — Run the ski resort game task with Qwen 3.5, verify cumulative HTML and thinking stream
+2. **CosyVoice 3.0 implementation** — If Ian approves, build subprocess microservice
+3. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+4. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-11 (Twenty-Seventh Review)
 
 ## Changes Made

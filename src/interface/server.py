@@ -1240,7 +1240,7 @@ def api_reset_personality(user: str, request: Request):
 _DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "maginum-cydoms-24b.gguf"}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
-    "Default": "Qwen3.5-35B-A3B-Q6_K.gguf",
+    "Default": "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf",
 }
 
 
@@ -1250,18 +1250,20 @@ _models_dir = Path(__file__).parent.parent.parent / "models"
 # Known chat formats for specific models (default: "chatml")
 _MODEL_CHAT_FORMATS = {
     "Qwen3.5-35B-A3B-Q6_K.gguf": "chatml",
+    "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
 }
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
 _AGENTIC_MODELS = {
     "Qwen3.5-35B-A3B-Q6_K.gguf",
+    "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf",
     "maginum-cydoms-24b.gguf",
-    "Magidonia-24B-v4.3.gguf",
+    "Magidonia-24B-v4.3-Q5_K_M.gguf",
 }
 
 # Vision model patterns to exclude from brain model list
-_VISION_MODEL_PATTERNS = (".mmproj-", "-VL-", "-vl-")
+_VISION_MODEL_PATTERNS = (".mmproj-", "mmproj-", "-VL-", "-vl-")
 
 
 def list_brain_models() -> list:
@@ -1497,22 +1499,26 @@ async def api_workspace_plan(request: Request):
     if not task_desc:
         return {"error": "Task description required"}
 
-    plan_prompt = [{"role": "system", "content": f"""You are an AI agent planning a multi-step task. Create a clear, numbered execution plan.
+    plan_prompt = [{"role": "system", "content": f"""Create a numbered execution plan for this task. Output ONLY the plan steps.
 
 Task: {task_desc}
 
 RULES:
-- Break the task into 3-7 SUBSTANTIAL steps. Fewer steps is better — each step should produce meaningful, working output.
-- Each step is a FUNCTIONAL MILESTONE that builds on the previous step's output.
-- Do NOT split layout, CSS, and JS into separate steps — combine them into functional milestones instead.
-- Include a final step for polish and testing.
-- Output ONLY the numbered plan steps, one per line. Do NOT output any analysis, thinking, preamble, or meta-steps like "Analyze the request" or "Determine the steps". Go straight to the plan.
-- Format: NUMBER. DESCRIPTION (action-oriented, e.g. "Create...", "Add...", "Implement...")
+- 3-7 steps. Each step is a FUNCTIONAL MILESTONE with real output.
+- Combine layout, CSS, and JS into one step — do NOT separate them.
+- Format: NUMBER. ACTION_VERB rest of description
+- Start each step with a verb: Create, Add, Implement, Build, Design, Polish
+- FORBIDDEN: Do NOT output any preamble, analysis, persona text, thinking, or meta-commentary. Jump straight to step 1.
 
-Example for a game:
+WRONG (do NOT do this):
+1. Adopt the Persona
+2. Analyze the request
+3. Create the game engine
+
+CORRECT:
 1. Create the core game engine with HTML layout, CSS styling, and basic game loop
 2. Add player controls, collision detection, and scoring system
-3. Implement game objects, enemies or obstacles, and level progression
+3. Implement game objects, enemies, and level progression
 4. Add UI elements: menus, score display, game over screen, and restart
 5. Polish: animations, sound effects, difficulty tuning, and final testing"""}]
 
@@ -1527,9 +1533,19 @@ Example for a game:
             match = re.match(r'^(\d+)[.\)]\s*(.+)', line)
             if match:
                 desc = match.group(2).strip()
-                # Filter out meta-steps (LLM sometimes outputs "Analyze the request" before the real plan)
+                # Strip bold markdown (LLM wraps meta-steps in **bold**)
+                desc = re.sub(r'\*\*(.+?)\*\*', r'\1', desc)
+                desc = desc.strip().rstrip(':')
+                # Filter out meta-steps (LLM outputs preamble like "Adopt the Persona" before the real plan)
                 desc_lower = desc.lower()
-                if any(meta in desc_lower for meta in ["analyze the request", "determine the steps", "understand the task", "review the requirements"]):
+                _META_STEP_KEYWORDS = [
+                    "analyze the request", "determine the steps", "understand the task",
+                    "review the requirements", "adopt the persona", "drafting the steps",
+                    "plan the approach", "assess the situation", "identify the requirements",
+                    "break down the task", "outline the approach", "think about",
+                    "consider the", "evaluate the", "prepare the plan",
+                ]
+                if any(meta in desc_lower for meta in _META_STEP_KEYWORDS):
                     continue
                 steps.append({
                     "step": len(steps) + 1,  # Sequential numbering regardless of LLM output
