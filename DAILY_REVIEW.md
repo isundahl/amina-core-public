@@ -1,3 +1,147 @@
+# Review - 2026-03-11 (Twenty-Seventh Review)
+
+## Changes Made
+
+### 1. Think Block Stripping for Qwen 3.5 Models (NOTES.md)
+
+**Problem:** Qwen 3.5 35B A3B outputs `<think>...</think>` blocks containing verbose chain-of-thought reasoning (dozens of drafts, analysis steps, etc.). This was displayed raw on the web UI — both during token streaming and in the final message. The TTS also spoke the thinking content. The 21-second TTFT was partly due to the think block being generated before the actual response.
+
+**Root cause:** Three layers of filtering all missed `<think>` tags:
+1. `_clean_display_text()` in server.py only stripped `<thinking>`, not `<think>`
+2. Token streaming in `execute_brain_cycle` had no think-block filtering at all
+3. `chat_text()` in llm_client.py returned raw content including think blocks
+
+**Fixes (4 layers of defense):**
+- `src/interface/server.py` (`_clean_display_text`): Updated regex to match both `<think>` and `<thinking>` variants: `r'<think(?:ing)?>'`
+- `src/main_service.py` (`execute_brain_cycle`): Added `in_think_block` state tracking during token streaming. When inside a think block, tokens are suppressed from WebSocket `stream_token` events. Think-block content also excluded from TTS sentence processing.
+- `src/main_service.py` (clean_reply): Think blocks stripped from final reply before dispatch to router/memory.
+- `src/brain/llm_client.py` (`chat_text`): Think blocks stripped from return value — benefits ALL callers (workspace agent, playlist manager, etc.).
+
+### 2. Workspace Agent Quality Improvements (NOTES.md)
+
+**Problem:** Ian tested the workspace with Qwen 3.5 on a "ski resort game" task. Issues: (1) Agent generated 10 steps of malformed CSS, (2) step descriptions not visible in planning UI (textareas collapsed), (3) steps produced disconnected fragments instead of building iteratively, (4) max_tokens=1024 too low for full HTML pages.
+
+**Fixes:**
+- `src/brain/llm_client.py`: Added `max_tokens` parameter to `chat_text()` (default 1024, preserving backward compat). Workspace agent now passes `max_tokens=4096` for code generation steps.
+- `src/interface/server.py` (plan prompt): Reduced step count guidance from "3-10" to "3-7 SUBSTANTIAL steps". Changed example from layout/CSS/JS separation to functional milestones (game engine, controls, UI, polish). Added "Fewer steps is better" guidance.
+- `src/interface/server.py` (execution prompt): Rewrote to be more explicit — requires `<!DOCTYPE html>`, demands inline CSS/JS, emphasizes "functional code not placeholders", specifies "no markdown fences" more clearly.
+- `src/interface/server.py` (fence stripping): Improved markdown fence extraction to handle fences anywhere in output (not just at the start). Uses regex to extract content between triple-backtick fences.
+- `src/interface/server.py` (step progress): Added `chat` event broadcast after each HTML step completes, showing step number, description, and output size. Previously only non-HTML steps logged to chat.
+- `src/interface/static/workspace.html`: Step textareas changed from `rows="1"` to `rows="2"`, added `min-height: 24px` CSS, and `requestAnimationFrame` for auto-resize after DOM render (fixes collapsed textareas when parent was hidden during layout).
+
+## Issues Found (Not Fixed)
+
+### Workspace Vision Integration
+Ian noted the agent doesn't check its own screenshots — it generates HTML, takes screenshots, but never analyzes them with the vision model to verify correctness. This would require feeding screenshots back through the vision model and potentially regenerating failed steps. This is a meaningful improvement but needs architectural consideration (feedback loop, retry logic, VRAM management for running both brain + vision simultaneously).
+
+### Workspace n_batch / gpu_layers parameters
+Ian mentioned he changed `n_batch=2048` and `gpu_layers=-1` (from 99) on his Qwen 3.5 model. These are already the default values in our `AsyncLlamaCPP` constructor, so no code changes needed. The improvement Ian saw was likely from `n_batch=2048` (was already our default) being applied versus whatever default llama.cpp uses.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **NOTES.md** — Qwen 3.5 think block leak and workspace quality issues addressed
+
+## Test Results
+- **584 passed, 0 failed, 3 deselected (live tests)**
+- 8 new tests: 4 display clean (`<think>` tag variants, verbose Qwen 3.5 block), 4 workspace (chat_text max_tokens param, plan step count guidance, textarea rows, min-height CSS)
+
+## Watch Items
+- **Test Qwen 3.5 think blocks** — Login with Qwen 3.5 as default brain, verify the greeting doesn't show `<think>` content on the menu page or chat page
+- **Test workspace with Qwen 3.5** — The improved prompts + 4096 max_tokens + fence stripping should produce much better HTML output
+- **Workspace vision feedback loop** — Future enhancement: feed screenshots through vision model to self-check work quality
+- **CosyVoice TTS** — Still awaiting Ian's go-ahead on subprocess microservice approach (ticket e94d76f8)
+
+## Suggested Next Steps
+1. **Test think block fixes** — Login with Qwen 3.5, verify clean output on menu + chat pages
+2. **Test workspace improvements** — Try the ski resort game again with the improved prompts
+3. **Workspace vision integration** — Add vision model analysis of screenshots for self-checking
+4. **CosyVoice 3.0 implementation** — If Ian approves, build subprocess microservice
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-12 (Twenty-Sixth Review)
+
+## Changes Made
+
+### 1. Login Greeting Truncation Fix (NOTES.md)
+
+**Problem:** Menu page displayed "ing, Ian." instead of "Evening, Ian." after login.
+
+**Root cause:** The first `stream_token` ("Even") was sent via WebSocket broadcast BEFORE the client's WebSocket connection finished handshaking. The WS opened between the first and second tokens (visible in Ian's logs: "Even" printed, then "WebSocket accepted", then "ing, Ian."). The token was silently dropped since no clients were connected yet.
+
+**Fix:** `src/main_service.py`: Added `asyncio.sleep(0.5)` before the welcome `execute_brain_cycle` to give the menu.html WebSocket time to connect and start receiving events.
+
+### 2. Brain Swap "Not ACTIVE" Fix (NOTES.md)
+
+**Problem:** After login, attempting to swap brain models failed with "Cannot swap brain while not in ACTIVE state" even though the brain was loaded and chat worked.
+
+**Root cause:** After the welcome message, `LAST_INTERACTION` was reset to `0` (to prevent wake-word-free voice processing). This meant `time.time() - 0 ≈ 1.7 billion seconds >> 3600s idle timeout`, so the `idle_timeout_watcher` (which checks every 60s) would trigger `transition_to_background()` on its next cycle — reverting from ACTIVE back to BACKGROUND state within a minute of login.
+
+**Fix:** `src/main_service.py`: Changed `LAST_INTERACTION = 0` to `LAST_INTERACTION = time.time() - CONVERSATION_TIMEOUT - 1`. This puts it 11 seconds in the past — outside the 10s conversation window (so wake word is still required) but well inside the 1-hour idle timeout (so the system stays ACTIVE). Also improved error message to include actual state name.
+
+### 3. Default Brain for Default User (NOTES.md)
+
+**Problem:** Ian requested Qwen 3.5 35B A3B as the default brain for the Default user.
+
+**Fix:** `src/interface/server.py`: Added `_USER_DEFAULT_BRAIN` dict that maps users to their default brain model. Default user gets `Qwen3.5-35B-A3B-Q6_K.gguf`. The `get_brain_model_path()` function now checks this dict before falling back to the global default.
+
+### 4. Workspace Async Bug Fix (NOTES.md)
+
+**Problem:** `render_and_screenshot()` and `run_python_script()` are async methods but were called without `await` in `_run_workspace_agent()`. This caused "expected str, bytes or os.PathLike object, not coroutine" errors and no screenshots/renders.
+
+**Fix:** `src/interface/server.py`: Added `await` to both calls (lines ~1734 and ~1750). Playwright rendering and Python script execution should now work correctly in the workspace agent.
+
+### 5. Workspace V2.1 UI Improvements (NOTES.md)
+
+**Problem:** Planning input was constrained to a narrow left panel. Steps couldn't be edited — only replanned entirely. Steps were generated as disconnected files.
+
+**Fixes:**
+- `workspace.html`: Command panel expands to full width during planning phase (`expanded` CSS class), collapses back when execution starts. Sandbox panel hidden during planning.
+- Plan steps are now fully editable: each step renders as an inline textarea with reorder arrows (up/down), a remove button, and an "Add Step" button at the bottom. Changes sync to `currentPlan` in real-time.
+- Empty steps are filtered out before approval.
+- Task input textarea enlarged (5 rows, min-height 100px).
+- `server.py` (`_run_workspace_agent`): Agent now reads the most recent HTML file from previous steps and includes it in the prompt context, so each step builds cumulatively on previous work instead of generating disconnected files.
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- All existing warnings unchanged (urllib3/chardet version mismatch — non-breaking)
+
+## Tickets Addressed
+- **NOTES.md** — All 6 reported issues addressed (greeting truncation, brain swap, default brain, workspace async bug, workspace UI, cumulative steps)
+- **18b771f6** (Workspace V2) — Updated claude_note to V2.1 with bug fixes
+
+## Test Results
+- **576 passed, 0 failed, 3 deselected (live tests)**
+- 6 new tests: editable plan UI elements (2), user default brain override, idle timeout not immediate after login, sandbox render is async, sandbox run_python is async
+
+## Watch Items
+- **Test login greeting** — Log in and verify the full greeting appears on the menu page (not truncated)
+- **Test brain swap** — After login, try swapping brain from /memory settings page — should now work since state stays ACTIVE
+- **Test workspace with editable steps** — Generate a plan, edit/reorder/add steps, approve and execute
+- **Default user brain** — Log in as Default user and verify Qwen 3.5 35B A3B is loaded
+- **Cumulative workspace steps** — Run a multi-step workspace task and verify each HTML step builds on the previous one
+- **CosyVoice TTS** — Awaiting Ian's go-ahead on subprocess microservice approach (ticket e94d76f8)
+
+## Suggested Next Steps
+1. **Test all NOTES.md fixes** — Login, brain swap, workspace with the Qwen 3.5 model
+2. **CosyVoice 3.0 implementation** — If Ian approves, build subprocess microservice
+3. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+4. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-11 (Twenty-Fifth Review)
 
 ## Changes Made

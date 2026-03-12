@@ -1,4 +1,5 @@
 import os
+import re
 import asyncio
 import logging
 import threading
@@ -140,7 +141,7 @@ class AsyncLlamaCPP:
             return response['choices'][0]['message']['content']
 
     # --- PATH 3: TEXT SUMMARY PATH ---
-    async def chat_text(self, messages, inject_persona=True):
+    async def chat_text(self, messages, inject_persona=True, max_tokens=1024):
         if inject_persona:
             messages = self._inject_system_prompt(messages)
         async with self.lock:
@@ -148,7 +149,11 @@ class AsyncLlamaCPP:
                 return self.model.create_chat_completion(
                     messages=messages,
                     temperature=0.6,
-                    max_tokens=1024
+                    max_tokens=max_tokens
                 )
             response = await asyncio.to_thread(_run)
-            return response['choices'][0]['message']['content']
+            content = response['choices'][0]['message']['content']
+            # Strip <think>/<thinking> blocks from reasoning models (e.g. Qwen 3.5)
+            content = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', content, flags=re.DOTALL | re.IGNORECASE)
+            content = re.sub(r'</?think(?:ing)?>', '', content, flags=re.IGNORECASE)
+            return content.strip()

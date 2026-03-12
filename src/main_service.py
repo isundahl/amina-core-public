@@ -328,7 +328,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     full_buffer = "" # Holds the complete response for memory/tools
     sentence_buffer = "" # Holds chunks for Kokoro TTS
 
-    print("\n[GLM] ", end="", flush=True)    
+    print("\n[GLM] ", end="", flush=True)
 
     from src.interface.server import broadcast_event
 
@@ -338,6 +338,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         if source in ("text", "web_voice"):
             await broadcast_event({"type": "stream_end"}, user=user)
         return
+
+    # Track whether we're inside a <think> block to suppress streaming to UI
+    in_think_block = False
 
     try:
         # Stream directly using our new universal method
@@ -350,19 +353,32 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             full_buffer += token
             sentence_buffer += token
 
+            # Detect <think> / </think> boundaries in streaming tokens
+            if '<think' in full_buffer[-20:].lower() and not in_think_block:
+                # Check if we just entered a think block
+                if re.search(r'<think(?:ing)?>', full_buffer, re.IGNORECASE):
+                    in_think_block = True
+            if in_think_block and re.search(r'</think(?:ing)?>', full_buffer, re.IGNORECASE):
+                in_think_block = False
+                # Don't stream the closing tag either
+                continue
+
             # Stream tokens to web UI in real-time (for text and web_voice sources)
-            if source in ("text", "web_voice"):
+            if source in ("text", "web_voice") and not in_think_block:
                 # Don't stream tool tags to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]', token.strip()):
                     await broadcast_event({"type": "stream_token", "token": token}, user=user)
 
-            # Send completed sentences to TTS instantly
-            if any(p in token for p in ".!?"):
-                # Strip all tool tags from sentence chunk
+            # Send completed sentences to TTS instantly (skip think blocks)
+            if any(p in token for p in ".!?") and not in_think_block:
+                # Strip all tool tags and think blocks from sentence chunk
                 clean_chunk = re.sub(
                     r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
                     '', sentence_buffer
-                ).strip()
+                )
+                clean_chunk = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', clean_chunk, flags=re.DOTALL | re.IGNORECASE)
+                clean_chunk = re.sub(r'</?think(?:ing)?>', '', clean_chunk, flags=re.IGNORECASE)
+                clean_chunk = clean_chunk.strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
                     logger.info(f"⏱️ Sentence processed: {sentence_time:.3f}s")
@@ -472,8 +488,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         logger.error(f"❌ CRITICAL ERROR in Trigger Logic: {e}")
     
     # 4. Clean Reply & Archive
+    # Strip <think>/<thinking> blocks first (Qwen 3.5 reasoning models)
+    clean_reply = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', full_buffer, flags=re.DOTALL | re.IGNORECASE)
+    clean_reply = re.sub(r'</?think(?:ing)?>', '', clean_reply, flags=re.IGNORECASE)
     tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]"
-    clean_reply = re.sub(tag_pattern, "", full_buffer).strip()
+    clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
     clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()
@@ -607,7 +626,8 @@ async def transition_to_active(user: str, source: str = "voice"):
                 model_path=model_path,
                 chat_format=chat_format,
                 n_ctx=16384,
-                n_gpu_layers=99,
+                n_gpu_layers=-1,
+                n_batch=2048,
                 system_prompt=amina_system_prompt,
                 verbose=False,
                 temperature=1.0

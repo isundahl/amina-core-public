@@ -344,3 +344,40 @@ def test_sandbox_run_python_is_async():
     import asyncio
     from src.tools.sandbox_manager import SandboxManager
     assert asyncio.iscoroutinefunction(SandboxManager.run_python_script)
+
+
+# --- V2.2 FIXES ---
+
+def test_chat_text_accepts_max_tokens():
+    """chat_text should accept max_tokens parameter for workspace agent."""
+    import inspect
+    from src.brain.llm_client import AsyncLlamaCPP
+    sig = inspect.signature(AsyncLlamaCPP.chat_text)
+    assert "max_tokens" in sig.parameters
+    # Default should be 1024
+    assert sig.parameters["max_tokens"].default == 1024
+
+
+def test_workspace_plan_prompt_has_fewer_steps():
+    """Plan prompt should guide toward 3-7 steps, not 3-10."""
+    # Verify the plan prompt text in server.py source contains the guidance
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod.api_workspace_plan)
+    assert "3-7" in source
+
+
+def test_workspace_step_textarea_rows(ws_client):
+    """Step textareas should have rows=2 for readability."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert 'rows="2"' in html
+
+
+def test_workspace_step_text_min_height(ws_client):
+    """Step text CSS should have min-height to prevent collapse."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "min-height" in html

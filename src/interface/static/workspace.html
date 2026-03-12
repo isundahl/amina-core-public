@@ -167,7 +167,7 @@
       margin-bottom: 6px;
     }
     .plan-step .step-num { font-size: 13px; font-weight: 700; color: var(--accent); min-width: 24px; padding-top: 2px; }
-    .plan-step .step-text { flex: 1; font-size: 13px; color: var(--text-main); line-height: 1.5; background: transparent; border: none; outline: none; font-family: inherit; resize: none; overflow: hidden; }
+    .plan-step .step-text { flex: 1; font-size: 13px; color: var(--text-main); line-height: 1.5; background: transparent; border: none; outline: none; font-family: inherit; resize: none; overflow: hidden; min-height: 24px; }
     .plan-step .step-text:focus { border-bottom: 1px solid var(--accent); }
     .plan-step .step-actions { display: flex; gap: 4px; }
     .plan-step .step-actions button { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 4px; }
@@ -572,7 +572,7 @@
       div.dataset.index = i;
       div.innerHTML = `
         <span class="step-num">${s.step}</span>
-        <textarea class="step-text" rows="1" oninput="autoResizeStep(this); syncStepEdit(${i}, this.value)">${s.description}</textarea>
+        <textarea class="step-text" rows="2" oninput="autoResizeStep(this); syncStepEdit(${i}, this.value)">${s.description}</textarea>
         <div class="step-actions">
           <button title="Move up" onclick="moveStep(${i}, -1)">&uarr;</button>
           <button title="Move down" onclick="moveStep(${i}, 1)">&darr;</button>
@@ -580,10 +580,13 @@
         </div>
       `;
       list.appendChild(div);
-      // Auto-resize on render
-      const ta = div.querySelector(".step-text");
-      ta.style.height = "auto";
-      ta.style.height = ta.scrollHeight + "px";
+    });
+    // Auto-resize after DOM render (requestAnimationFrame ensures layout is computed)
+    requestAnimationFrame(() => {
+      list.querySelectorAll(".step-text").forEach(ta => {
+        ta.style.height = "auto";
+        ta.style.height = Math.max(ta.scrollHeight, 36) + "px";
+      });
     });
   }
 

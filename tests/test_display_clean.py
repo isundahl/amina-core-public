@@ -104,3 +104,54 @@ def test_strips_multiline_json_code_block():
     assert "```" not in result
     assert '"prompt"' not in result
     assert "album art" in result
+
+
+def test_strips_think_tags():
+    """Qwen 3.5 uses <think>...</think> instead of <thinking>."""
+    from src.interface.server import _clean_display_text
+    text = "<think>\nThinking Process:\n1. Analyze the request.\n2. Draft response.\n</think>\n\nGood evening, Ian."
+    result = _clean_display_text(text)
+    assert "<think>" not in result
+    assert "</think>" not in result
+    assert "Thinking Process" not in result
+    assert "Good evening, Ian." in result
+
+
+def test_strips_think_tags_inline():
+    from src.interface.server import _clean_display_text
+    text = "<think>quick thought</think>Hello there."
+    result = _clean_display_text(text)
+    assert "quick thought" not in result
+    assert "Hello there." in result
+
+
+def test_strips_mixed_think_and_thinking():
+    from src.interface.server import _clean_display_text
+    # Some models might mix both forms
+    text = "<think>reasoning here</think> Answer. <thinking>more reasoning</thinking> Done."
+    result = _clean_display_text(text)
+    assert "reasoning" not in result
+    assert "Answer." in result
+    assert "Done." in result
+
+
+def test_strips_verbose_qwen35_think_block():
+    """Qwen 3.5 outputs very long think blocks with numbered steps."""
+    from src.interface.server import _clean_display_text
+    text = (
+        "<think>\nThinking Process:\n\n1.  **Analyze the Request:**\n"
+        "    *   User: Ian.\n    *   My Role: Amina\n"
+        "    *   Constraint: Greet Ian warmly but briefly.\n\n"
+        "2.  **Drafting Greetings:**\n"
+        "    *   Draft 1: Good evening, Ian.\n"
+        "    *   Draft 2: Evening, Ian. Did you miss me?\n\n"
+        "6.  **Final Decision:**\n"
+        '    "Good evening, Ian. You\'re just in time."\n\n'
+        "</think>\n\n"
+        "Good evening, Ian. You're just in time for the best part of my day."
+    )
+    result = _clean_display_text(text)
+    assert "Thinking Process" not in result
+    assert "Drafting Greetings" not in result
+    assert "Final Decision" not in result
+    assert "Good evening, Ian." in result

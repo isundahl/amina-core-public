@@ -23,10 +23,10 @@ def _clean_display_text(text: str) -> str:
     Removes <thinking>...</thinking> blocks, [TOOL]/[MUSIC] etc. tags,
     JSON/code blocks (LLM tool output), and <|im_start|>/<|im_end|> chat template tokens.
     """
-    # Remove <thinking>...</thinking> blocks (including multiline)
-    text = re.sub(r'<thinking>.*?</thinking>', '', text, flags=re.DOTALL)
-    # Remove any other XML-like internal tags (e.g., <think>, </think>)
-    text = re.sub(r'</?thinking>', '', text)
+    # Remove <thinking>...</thinking> and <think>...</think> blocks (including multiline)
+    text = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', text, flags=re.DOTALL)
+    # Remove any unpaired/orphan think tags
+    text = re.sub(r'</?think(?:ing)?>', '', text)
     # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
     text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|email)\s*\]', '', text)
     # Remove fenced code blocks (```json ... ``` or ``` ... ```) — LLM tool JSON output
@@ -1502,18 +1502,19 @@ async def api_workspace_plan(request: Request):
 Task: {task_desc}
 
 RULES:
-- Break the task into 3-10 concrete, actionable steps.
-- Each step should be independently verifiable (testable or visually confirmable).
-- Include a final step for testing/verification.
-- Output ONLY numbered steps, one per line. No other text.
+- Break the task into 3-7 SUBSTANTIAL steps. Fewer steps is better — each step should produce meaningful, working output.
+- Each step builds on the previous one. The output of each step is a COMPLETE, working HTML file.
+- Do NOT split layout, CSS, and JS into separate steps — combine them into functional milestones instead.
+- Include a final step for polish and testing.
+- Output ONLY numbered steps, one per line. No explanations, no thinking, no other text.
 - Format: NUMBER. DESCRIPTION
 
-Example:
-1. Create the HTML layout with header, sidebar, and main content area
-2. Add CSS styling for dark theme with purple accents
-3. Implement the JavaScript navigation logic
-4. Add form validation for the input fields
-5. Test all interactive elements and verify responsive layout"""}]
+Example for a game:
+1. Create the core game engine with HTML layout, CSS styling, and basic game loop
+2. Add player controls, collision detection, and scoring system
+3. Implement game objects, enemies or obstacles, and level progression
+4. Add UI elements: menus, score display, game over screen, and restart
+5. Polish: animations, sound effects, difficulty tuning, and final testing"""}]
 
     try:
         raw = await brain.chat_text(plan_prompt)
@@ -1715,7 +1716,7 @@ async def _run_workspace_agent(user: str, session: dict):
         except Exception:
             pass
 
-        exec_prompt = [{"role": "system", "content": f"""You are an AI agent executing a task step by step.
+        exec_prompt = [{"role": "system", "content": f"""You are an AI agent building a project step by step. Output ONLY code — no explanations, no markdown fences, no thinking.
 
 TASK: {task_desc}
 
@@ -1724,26 +1725,27 @@ COMPLETED SO FAR:
 
 CURRENT STEP: {step_num}. {step_desc}{latest_html}
 
-Generate the code or content needed for this step. If this is an HTML/CSS/JS step, output a COMPLETE, working HTML file that includes ALL previous work plus this step's additions.
-If this is a Python step, output the Python code.
-If this is a testing step, describe what to verify.
-
-RULES:
-- Output ONLY the code/content. No explanations or markdown fences.
-- Make it complete and self-contained (include all CSS/JS inline for HTML).
-- IMPORTANT: Each HTML step must be a FULL working page — include all code from previous steps plus new additions.
+OUTPUT RULES:
+1. Output a COMPLETE, WORKING, SELF-CONTAINED HTML file. Start with <!DOCTYPE html>.
+2. Include ALL HTML, CSS, and JavaScript inline in one file.
+3. Include ALL code from previous steps PLUS this step's additions — the output replaces the previous file entirely.
+4. No markdown fences (no ``` wrapper). No explanations before or after the code.
+5. Write substantial, functional code. The HTML should actually implement the described features, not just placeholder text.
+6. Use modern CSS (flexbox/grid), vanilla JavaScript, and make it visually polished.
 """}]
 
         try:
-            result = await brain.chat_text(exec_prompt)
+            result = await brain.chat_text(exec_prompt, max_tokens=4096)
             result = result.strip()
 
-            # Strip markdown fences if the LLM adds them
-            if result.startswith("```"):
+            # Strip markdown fences if the LLM wraps output in them
+            # Handle both "```html\n...\n```" and "text before\n```html\n...\n```"
+            fence_match = re.search(r'```(?:html|css|javascript|js|python|py)?\s*\n(.*?)```', result, re.DOTALL)
+            if fence_match:
+                result = fence_match.group(1).strip()
+            elif result.startswith("```"):
                 lines = result.split("\n")
-                # Remove first line (```html or ```python etc)
-                lines = lines[1:]
-                # Remove last line if it's ```
+                lines = lines[1:]  # Remove first line (```html etc)
                 if lines and lines[-1].strip() == "```":
                     lines = lines[:-1]
                 result = "\n".join(lines)
@@ -1766,6 +1768,7 @@ RULES:
                 # Push rendered HTML to live render tab
                 await push_render_subpage(f"/sandbox/{filename}", result, user)
                 completed_work.append(f"Step {step_num}: {step_desc} (DONE) -> {filename}")
+                await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
 
             elif is_python:
                 filename = f"step_{step_num}.py"
