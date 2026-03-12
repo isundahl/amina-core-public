@@ -652,7 +652,7 @@ async def swap_brain_model(user: str):
     global _service_state
 
     if _service_state != ServiceState.ACTIVE:
-        raise RuntimeError("Cannot swap brain while not in ACTIVE state")
+        raise RuntimeError(f"Cannot swap brain while in {_service_state.value} state (need ACTIVE)")
 
     from src.interface.server import get_brain_model_path, _load_personality
     model_path, chat_format = get_brain_model_path(user)
@@ -867,11 +867,17 @@ async def run_amina():
             # Notify web clients that brain is ready
             await broadcast_event({"type": "service_state", "state": "active", "user": authenticated_user}, user=authenticated_user)
 
+            # Small delay to let the WebSocket connection finish handshaking
+            # before streaming the welcome greeting (prevents first-token loss)
+            await asyncio.sleep(0.5)
+
             # Welcome message
             welcome_prompt = get_welcome_message(authenticated_user)
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
-            # Reset conversation timer so stray voice after login requires a wake word
-            LAST_INTERACTION = 0
+            # Reset conversation timer so stray voice after login requires a wake word,
+            # but keep it recent enough that the idle_timeout_watcher (1hr) doesn't
+            # immediately transition to background (which breaks brain swap).
+            LAST_INTERACTION = time.time() - CONVERSATION_TIMEOUT - 1
             logger.info("Main Loop Active (Voice + Text)")
             continue
 

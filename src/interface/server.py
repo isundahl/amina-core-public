@@ -1238,6 +1238,10 @@ def api_reset_personality(user: str, request: Request):
 
 # --- USER SETTINGS ---
 _DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "maginum-cydoms-24b.gguf"}
+# Per-user default brain overrides — used when a user has no brain_model setting yet
+_USER_DEFAULT_BRAIN = {
+    "Default": "Qwen3.5-35B-A3B-Q6_K.gguf",
+}
 
 
 # --- BRAIN MODEL REGISTRY ---
@@ -1287,7 +1291,9 @@ def get_brain_model_path(user: str) -> tuple:
     Fallback chain: user setting -> default setting -> first available GGUF.
     """
     settings = _load_user_settings(user)
-    model_name = settings.get("brain_model", _DEFAULT_SETTINGS["brain_model"])
+    # Per-user default brain (e.g. Default user gets Qwen 3.5 35B)
+    user_default = _USER_DEFAULT_BRAIN.get(user, _DEFAULT_SETTINGS["brain_model"])
+    model_name = settings.get("brain_model", user_default)
     model_path = _models_dir / model_name
     if not model_path.exists():
         # Fall back to default if selected model is missing
@@ -1689,6 +1695,26 @@ async def _run_workspace_agent(user: str, session: dict):
 
         # Ask the brain to execute this step
         context = "\n".join(completed_work) if completed_work else "(First step)"
+
+        # Include the most recent HTML file content so the LLM can build on it
+        latest_html = ""
+        try:
+            for prev_step in reversed(completed_work):
+                if ".html" in prev_step:
+                    # Extract filename from "Step N: desc (DONE) -> step_N.html"
+                    fname = prev_step.split("->")[-1].strip() if "->" in prev_step else None
+                    if fname:
+                        prev_path = sandbox.base_dir / fname
+                        if prev_path.exists():
+                            content = prev_path.read_text(encoding="utf-8")
+                            if len(content) < 8000:
+                                latest_html = f"\n\nLATEST HTML (from {fname}):\n```\n{content}\n```\n\nUpdate and improve this HTML for the current step. Output the FULL updated file."
+                            else:
+                                latest_html = f"\n\nPrevious file {fname} exists ({len(content)} chars). Build on it."
+                    break
+        except Exception:
+            pass
+
         exec_prompt = [{"role": "system", "content": f"""You are an AI agent executing a task step by step.
 
 TASK: {task_desc}
@@ -1696,16 +1722,16 @@ TASK: {task_desc}
 COMPLETED SO FAR:
 {context}
 
-CURRENT STEP: {step_num}. {step_desc}
+CURRENT STEP: {step_num}. {step_desc}{latest_html}
 
-Generate the code or content needed for this step. If this is an HTML/CSS/JS step, output a complete, working HTML file.
+Generate the code or content needed for this step. If this is an HTML/CSS/JS step, output a COMPLETE, working HTML file that includes ALL previous work plus this step's additions.
 If this is a Python step, output the Python code.
 If this is a testing step, describe what to verify.
 
 RULES:
 - Output ONLY the code/content. No explanations or markdown fences.
 - Make it complete and self-contained (include all CSS/JS inline for HTML).
-- Build on previous steps — reference files already created.
+- IMPORTANT: Each HTML step must be a FULL working page — include all code from previous steps plus new additions.
 """}]
 
         try:
@@ -1731,7 +1757,7 @@ RULES:
                 sandbox.write_file(filename, result)
                 # Render and screenshot
                 try:
-                    screenshot = sandbox.render_and_screenshot(filename)
+                    screenshot = await sandbox.render_and_screenshot(filename)
                     if screenshot:
                         await push_agent_vision(os.path.basename(screenshot), user)
                 except Exception as e:
@@ -1747,7 +1773,7 @@ RULES:
                 # Execute the script
                 await push_agent_state("testing", f"Running {filename}...", user)
                 try:
-                    output = sandbox.run_python_script(filename)
+                    output = await sandbox.run_python_script(filename)
                     await push_agent_plan(
                         plan_text + f"\n\n--- Output from {filename} ---\n{output[:1000]}",
                         user

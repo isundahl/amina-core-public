@@ -287,3 +287,60 @@ def test_workspace_html_has_stop_button(ws_client):
     html = res.text
     assert "stopBtn" in html
     assert "stopAgent" in html
+
+
+# --- V2.1 FIXES ---
+
+def test_workspace_html_has_editable_plan(ws_client):
+    """Workspace should have editable plan steps UI."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "planStepsList" in html
+    assert "addPlanStep" in html
+    assert "removeStep" in html
+    assert "moveStep" in html
+
+
+def test_workspace_html_has_expanded_panel(ws_client):
+    """Workspace should expand command panel during planning."""
+    client, _, _, _ = ws_client
+    res = client.get("/workspace")
+    html = res.text
+    assert "expandCommandPanel" in html
+    assert "collapseCommandPanel" in html
+    assert "expanded" in html
+
+
+def test_user_default_brain_override():
+    """Default user should get Qwen 3.5 as default brain, not maginum."""
+    from src.interface.server import _USER_DEFAULT_BRAIN
+    assert "Default" in _USER_DEFAULT_BRAIN
+    assert "Qwen3.5" in _USER_DEFAULT_BRAIN["Default"]
+
+
+def test_idle_timeout_not_immediate_after_login():
+    """LAST_INTERACTION after login should be recent enough to not trigger idle timeout."""
+    import time
+    from src.main_service import IDLE_TIMEOUT, CONVERSATION_TIMEOUT
+    # Simulate the post-login value
+    last_interaction = time.time() - CONVERSATION_TIMEOUT - 1
+    idle_seconds = time.time() - last_interaction
+    # Should NOT trigger idle timeout (1 hour)
+    assert idle_seconds < IDLE_TIMEOUT
+    # SHOULD be outside conversation timeout (10s) so wake word is required
+    assert idle_seconds > CONVERSATION_TIMEOUT
+
+
+def test_sandbox_render_is_async():
+    """render_and_screenshot must be an async method."""
+    import asyncio
+    from src.tools.sandbox_manager import SandboxManager
+    assert asyncio.iscoroutinefunction(SandboxManager.render_and_screenshot)
+
+
+def test_sandbox_run_python_is_async():
+    """run_python_script must be an async method."""
+    import asyncio
+    from src.tools.sandbox_manager import SandboxManager
+    assert asyncio.iscoroutinefunction(SandboxManager.run_python_script)

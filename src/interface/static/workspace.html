@@ -59,6 +59,11 @@
       border-right: 1px solid var(--border);
       background: var(--bg-color);
       padding: 16px;
+      transition: width 0.3s ease;
+    }
+    .command-panel.expanded {
+      width: 100%;
+      border-right: none;
     }
 
     /* Agent Status Tracker */
@@ -122,7 +127,9 @@
     /* --- RIGHT PANEL: SANDBOX --- */
     .sandbox-panel {
       flex: 1; display: flex; flex-direction: column; background: var(--bg-color);
+      transition: opacity 0.3s ease;
     }
+    .sandbox-panel.hidden { display: none; }
 
     .sandbox-tabs {
       display: flex; border-bottom: 1px solid var(--border); background: var(--surface);
@@ -152,6 +159,24 @@
 
     .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 6px; }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* --- EDITABLE PLAN STEPS --- */
+    .plan-step {
+      display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      margin-bottom: 6px;
+    }
+    .plan-step .step-num { font-size: 13px; font-weight: 700; color: var(--accent); min-width: 24px; padding-top: 2px; }
+    .plan-step .step-text { flex: 1; font-size: 13px; color: var(--text-main); line-height: 1.5; background: transparent; border: none; outline: none; font-family: inherit; resize: none; overflow: hidden; }
+    .plan-step .step-text:focus { border-bottom: 1px solid var(--accent); }
+    .plan-step .step-actions { display: flex; gap: 4px; }
+    .plan-step .step-actions button { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 4px; }
+    .plan-step .step-actions button:hover { color: var(--text-main); background: var(--surface-hover); }
+    .plan-step.completed { opacity: 0.6; }
+    .plan-step.completed .step-num { color: var(--success); }
+    .plan-step.in_progress { border-color: var(--accent); }
+    .add-step-btn { width: 100%; padding: 8px; margin-top: 4px; background: transparent; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-dim); cursor: pointer; font-size: 13px; }
+    .add-step-btn:hover { border-color: var(--accent); color: var(--accent); }
   </style>
 </head>
 <body>
@@ -208,10 +233,16 @@
 
       <!-- TASK INPUT -->
       <div id="taskInputSection" style="display:none;flex-shrink:0;">
-        <textarea id="taskInput" rows="3" placeholder="Describe what you want to build or accomplish..."></textarea>
+        <textarea id="taskInput" rows="5" placeholder="Describe what you want to build or accomplish..." style="width:100%;min-height:100px;"></textarea>
         <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
           <button id="planBtn" class="btn btn-primary" onclick="generatePlan()">Generate Plan</button>
         </div>
+      </div>
+
+      <!-- EDITABLE PLAN STEPS -->
+      <div id="planStepsSection" style="display:none;flex:1;overflow-y:auto;padding:4px 0;">
+        <div id="planStepsList"></div>
+        <button class="add-step-btn" onclick="addPlanStep()">+ Add Step</button>
       </div>
 
       <!-- PLAN APPROVAL -->
@@ -457,14 +488,26 @@
     updateAgentState("preflight", "Pre-flight check complete.");
   }
 
+  // --- PANEL EXPAND / COLLAPSE ---
+  function expandCommandPanel() {
+    document.querySelector(".command-panel").classList.add("expanded");
+    document.querySelector(".sandbox-panel").classList.add("hidden");
+  }
+  function collapseCommandPanel() {
+    document.querySelector(".command-panel").classList.remove("expanded");
+    document.querySelector(".sandbox-panel").classList.remove("hidden");
+  }
+
   // --- PLANNING ---
   function startPlanning() {
     workspacePhase = "planning";
     document.getElementById("preflightPanel").style.display = "none";
     document.getElementById("chatHistory").style.display = "flex";
     document.getElementById("taskInputSection").style.display = "block";
+    expandCommandPanel();
     updateAgentState("planning", "Describe your task.");
     appendLog("Workspace ready. Describe what you'd like to build or accomplish.", "bot");
+    document.getElementById("taskInput").focus();
   }
 
   async function generatePlan() {
@@ -493,24 +536,23 @@
 
       currentPlan = data;
 
-      // Display plan in the execution plan tab
+      // Render editable plan steps
+      renderEditablePlan(data.plan);
+
+      // Also display in the execution plan tab
       const planText = data.plan.map(s =>
         `[ ] ${s.step}. ${s.description}`
       ).join("\n");
       document.getElementById("planOutput").textContent = planText;
-      switchTab('plan');
 
       // Show plan summary in chat
-      appendLog("Here's the execution plan:", "bot");
-      data.plan.forEach(s => {
-        appendLog(`  ${s.step}. ${s.description}`, "bot");
-      });
-      appendLog("Review the plan. Click 'Approve' to start, or 'Replan' to try again.", "bot");
+      appendLog(`Plan generated: ${data.plan.length} steps. Edit the steps below, then approve.`, "bot");
 
-      // Show approval buttons
+      // Show editable steps + approval buttons, hide task input
       document.getElementById("taskInputSection").style.display = "none";
+      document.getElementById("planStepsSection").style.display = "block";
       document.getElementById("approvalSection").style.display = "block";
-      updateAgentState("planning", "Plan ready. Awaiting approval.");
+      updateAgentState("planning", "Plan ready. Edit steps or approve.");
 
     } catch (e) {
       appendLog("Connection error.", "bot");
@@ -520,8 +562,73 @@
     }
   }
 
+  // --- EDITABLE PLAN ---
+  function renderEditablePlan(plan) {
+    const list = document.getElementById("planStepsList");
+    list.innerHTML = "";
+    plan.forEach((s, i) => {
+      const div = document.createElement("div");
+      div.className = `plan-step ${s.status || 'pending'}`;
+      div.dataset.index = i;
+      div.innerHTML = `
+        <span class="step-num">${s.step}</span>
+        <textarea class="step-text" rows="1" oninput="autoResizeStep(this); syncStepEdit(${i}, this.value)">${s.description}</textarea>
+        <div class="step-actions">
+          <button title="Move up" onclick="moveStep(${i}, -1)">&uarr;</button>
+          <button title="Move down" onclick="moveStep(${i}, 1)">&darr;</button>
+          <button title="Remove" onclick="removeStep(${i})">&times;</button>
+        </div>
+      `;
+      list.appendChild(div);
+      // Auto-resize on render
+      const ta = div.querySelector(".step-text");
+      ta.style.height = "auto";
+      ta.style.height = ta.scrollHeight + "px";
+    });
+  }
+
+  function autoResizeStep(el) {
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }
+
+  function syncStepEdit(index, value) {
+    if (currentPlan && currentPlan.plan[index]) {
+      currentPlan.plan[index].description = value;
+    }
+  }
+
+  function addPlanStep() {
+    if (!currentPlan) return;
+    const nextNum = currentPlan.plan.length + 1;
+    currentPlan.plan.push({ step: nextNum, description: "", status: "pending" });
+    renderEditablePlan(currentPlan.plan);
+    // Focus the new step
+    const steps = document.querySelectorAll(".step-text");
+    if (steps.length > 0) steps[steps.length - 1].focus();
+  }
+
+  function removeStep(index) {
+    if (!currentPlan) return;
+    currentPlan.plan.splice(index, 1);
+    // Renumber
+    currentPlan.plan.forEach((s, i) => s.step = i + 1);
+    renderEditablePlan(currentPlan.plan);
+  }
+
+  function moveStep(index, direction) {
+    if (!currentPlan) return;
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= currentPlan.plan.length) return;
+    const plan = currentPlan.plan;
+    [plan[index], plan[newIndex]] = [plan[newIndex], plan[index]];
+    plan.forEach((s, i) => s.step = i + 1);
+    renderEditablePlan(plan);
+  }
+
   function replan() {
     document.getElementById("approvalSection").style.display = "none";
+    document.getElementById("planStepsSection").style.display = "none";
     document.getElementById("taskInputSection").style.display = "block";
     updateAgentState("planning", "Edit your task and replan.");
     appendLog("Replanning. Modify the task description and generate a new plan.", "bot");
@@ -530,9 +637,18 @@
   // --- EXECUTION ---
   async function approvePlan() {
     if (!currentPlan) return;
+    // Filter out empty steps
+    currentPlan.plan = currentPlan.plan.filter(s => s.description.trim());
+    currentPlan.plan.forEach((s, i) => s.step = i + 1);
+    if (currentPlan.plan.length === 0) {
+      appendLog("No steps in the plan. Add at least one step.", "bot");
+      return;
+    }
 
     workspacePhase = "executing";
     document.getElementById("approvalSection").style.display = "none";
+    document.getElementById("planStepsSection").style.display = "none";
+    collapseCommandPanel();
     updateAgentState("active", "Executing plan...");
     appendLog("Plan approved. Agent is executing...", "system");
 
