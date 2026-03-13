@@ -1237,10 +1237,10 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "maginum-cydoms-24b.gguf"}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf"}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
-    "Default": "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf",
+    "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
 }
 
 
@@ -1249,17 +1249,15 @@ _models_dir = Path(__file__).parent.parent.parent / "models"
 
 # Known chat formats for specific models (default: "chatml")
 _MODEL_CHAT_FORMATS = {
-    "Qwen3.5-35B-A3B-Q6_K.gguf": "chatml",
-    "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
+    "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
+    "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
 }
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
 _AGENTIC_MODELS = {
-    "Qwen3.5-35B-A3B-Q6_K.gguf",
-    "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf",
-    "maginum-cydoms-24b.gguf",
-    "Magidonia-24B-v4.3-Q5_K_M.gguf",
+    "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
+    "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf",
 }
 
 # Vision model patterns to exclude from brain model list
@@ -1440,6 +1438,14 @@ async def api_workspace_preflight(request: Request):
                                     ("vision", "vision"), ("personaplex", "personaplex")]:
             if _deps.get(dep_key):
                 active_services.append(svc_name)
+        # Voice (TTS + CosyVoice server)
+        router = _deps.get('router')
+        if router and router.tts:
+            active_services.append("voice")
+        # Microphone (whisper/parakeet STT)
+        mic = _deps.get('mic')
+        if mic:
+            active_services.append("mic")
 
     return {
         "current_model": current_model,
@@ -1723,7 +1729,7 @@ async def _run_workspace_agent(user: str, session: dict):
         # Include the current project HTML so the LLM MUST build on it
         html_context = ""
         if project_html:
-            if len(project_html) < 12000:
+            if len(project_html) < 24000:
                 html_context = f"""
 
 CURRENT PROJECT HTML (you MUST keep all existing code and ADD to it):
@@ -1763,7 +1769,7 @@ OUTPUT RULES:
             result_tokens = []
             in_think_block = False
             await broadcast_event({"type": "agent_thinking", "token": "", "clear": True}, user)
-            async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=4096, temperature=0.6):
+            async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
                 result_tokens.append(token)
                 # Track think blocks — don't stream thinking content
                 token_lower = token.lower()

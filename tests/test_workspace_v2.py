@@ -540,11 +540,11 @@ def test_vision_model_pattern_excludes_mmproj_prefix():
 def test_agentic_models_include_q5km():
     """Agentic models set should include Q5_K_M variants."""
     from src.interface.server import _AGENTIC_MODELS
-    assert "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf" in _AGENTIC_MODELS
-    assert "Magidonia-24B-v4.3-Q5_K_M.gguf" in _AGENTIC_MODELS
+    assert "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf" in _AGENTIC_MODELS
+    assert "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf" in _AGENTIC_MODELS
 
 
 def test_model_chat_formats_include_q5km():
     """Chat format registry should include Q5_K_M Qwen3.5 model."""
     from src.interface.server import _MODEL_CHAT_FORMATS
-    assert "Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive-Q5_K_M.gguf" in _MODEL_CHAT_FORMATS
+    assert "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf" in _MODEL_CHAT_FORMATS

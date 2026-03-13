@@ -1,3 +1,90 @@
+# Review - 2026-03-13 (Thirtieth Review)
+
+## Changes Made
+
+### 1. Brain Swap Fix (NOTES.md — "still doesn't work")
+
+**Problem:** Brain swap failed with "Cannot swap brain while in background state (need ACTIVE)" even when the system appeared active.
+
+**Root cause:** The swap function had a state guard that only auto-transitioned from BACKGROUND but raised an error for any other non-ACTIVE state. The idle timeout watcher could transition the system to BACKGROUND between login and the swap attempt, or the state could be in an unexpected intermediate value.
+
+**Fix:** `src/main_service.py` (`swap_brain_model`): Replaced the `if BACKGROUND / elif not ACTIVE / raise` pattern with a simple `if not ACTIVE: transition_to_active()`. The swap now works from ANY state — it always auto-transitions first.
+
+### 2. Context Window Increase to 32768 (NOTES.md — "increase context to 32k minimum")
+
+**Problem:** Ian reported the workspace agent couldn't build on previous work because the 16384 token context window was too small for agentic multi-step coding.
+
+**Fixes:**
+- `src/brain/llm_client.py`: Default `n_ctx` changed from 16384 to 32768
+- `src/main_service.py`: Both brain initialization sites updated to `n_ctx=32768`
+- `src/interface/server.py`: Workspace agent `max_tokens` doubled from 4096 to 8192 (output), HTML context threshold raised from 12000 to 24000 chars (allows larger cumulative project files to be injected into agent context)
+
+### 3. CosyVoice TTS Integration (NOTES.md — "make the switch to cosy voice")
+
+**Problem:** Qwen3-TTS ran in-process on GPU (0.6B model), consuming ~2GB VRAM with 2-4s first-token latency. Ian wanted to switch to CosyVoice 3.0 for ~150ms latency, zero-shot voice cloning, and VRAM isolation.
+
+**Implementation (3 new files + 3 modified):**
+
+- **`scripts/cosyvoice_server.py`** (NEW): FastAPI TTS server that runs in the `amina_voice` conda env (Python 3.11, torch 2.10+cu128). Loads CosyVoice 3.0 (Fun-CosyVoice3-0.5B-2512) from local cache. Endpoints: `/tts/synthesize` (POST text -> WAV bytes), `/tts/health` (GET status), `/tts/set_voice` (POST set reference voice). Uses `amina_reference.wav` as default voice reference. Zero-shot cloning via `inference_zero_shot()`.
+
+- **`src/tools/cosyvoice_manager.py`** (NEW): Subprocess lifecycle manager (same pattern as PersonaPlex). Launches CosyVoice server on port 8999, health-checks via HTTP, handles start/stop/port-release. Detects conda env at `~/miniconda3/envs/amina_voice/python.exe`.
+
+- **`src/outputs/tts_engine.py`** (REWRITTEN): Replaced Qwen3-TTS in-process model with CosyVoice HTTP client. Same interface (`speak_stream`, `generate_audio_bytes`, `shutdown`, `flush`, `is_playing`). Audio queue + worker threads preserved for streaming playback. Output sample rate changed from 24000 to 22050 (CosyVoice native). No more `qwen_tts` import, no more GPU model loading in main process.
+
+- **`src/main_service.py`**: CosyVoiceManager imported and launched on startup before TTSEngine. Server starts first, then TTS client connects.
+
+- **`src/brain/service_manager.py`**: Voice stop/start now manages CosyVoice server lifecycle. Fixed wrong import path (`src.tools.tts_engine` -> `src.outputs.tts_engine`). PersonaPlex stop/reload updated to restart CosyVoice server. Added `mic` service stop handler.
+
+### 4. Workspace Deload Defaults (NOTES.md — "deload whisper/parakeet and tts when starting sandbox")
+
+**Problem:** Ian wanted workspace to auto-deload voice (TTS) and mic (whisper/parakeet STT) to maximize VRAM for the agentic brain.
+
+**Fixes:**
+- `src/interface/server.py` (`api_workspace_preflight`): Now includes "voice" and "mic" in the active services list when TTS/mic are running.
+- `src/brain/service_manager.py`: Added "mic" service stop handler.
+- `src/interface/static/workspace.html`: Added "Deload voice & mic on start (frees VRAM for agent)" checkbox in preflight panel, checked by default. `startPlanning()` auto-deloads voice+mic before entering planning phase if checkbox is checked.
+
+## Issues Found (Not Fixed)
+
+### CosyVoice Reference Voice Quality
+The `amina_reference.wav` file is used for zero-shot voice cloning. The quality of the output depends on the reference audio transcript matching. Currently using a generic rainbow passage transcript. Ian may need to provide the exact transcript of amina_reference.wav for best results, or select a specific speaker from the ears_dataset audition results.
+
+### qwen-tts Package Still Installed
+The qwen-tts pip package is still installed in the main venv (transformers pin depends on it). Once CosyVoice is confirmed working, Ian can `pip uninstall qwen-tts` to remove the transformers version constraint.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py`, `hardware_monitor.py`, `temp_web_audio.webm`, `test_comfy.py`, `voices.bin`, untracked files in `models/`, `scripts/`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency version changes this session
+- New CosyVoice dependency: `requests` (already installed in main venv)
+- CosyVoice runs in separate conda env — no conflicts with main venv
+
+## Tickets Addressed
+- **e94d76f8** (TTS improvements / CosyVoice 3.0) — In-progress. CosyVoice microservice built and integrated. Awaiting Ian's testing.
+- **NOTES.md** — All 4 items addressed: brain swap fix, context window increase, CosyVoice switch, workspace deload defaults.
+
+## Test Results
+- **603 passed, 0 failed, 3 deselected (live tests)**
+- 5 net new tests (8 new CosyVoice/TTS tests, 3 old Qwen3-TTS tests removed, 2 model name tests updated)
+
+## Watch Items
+- **Test CosyVoice TTS** — Start Amina, verify TTS speaks via CosyVoice (check logs for "CosyVoice server ready on port 8999"). If voice quality is poor, try different reference audio or adjust transcript.
+- **Test workspace with 32k context** — Run the ski resort game task with 32k context window. The agent should now have full access to cumulative HTML across steps.
+- **Test workspace deload** — Verify the "Deload voice & mic" checkbox in workspace preflight works (deloads on "Continue to Planning").
+- **Test brain swap** — Verify brain swap works from any state (including after idle timeout).
+- **VRAM after CosyVoice** — CosyVoice runs as a subprocess so its VRAM is managed independently. Check nvidia-smi to verify brain + CosyVoice fit comfortably.
+- **Uninstall qwen-tts** — Once CosyVoice is confirmed, `pip uninstall qwen-tts` and potentially remove transformers pin.
+
+## Suggested Next Steps
+1. **Test CosyVoice end-to-end** — Login, speak or type, verify Amina's voice sounds good
+2. **Test workspace 32k context** — Run a multi-step coding task, verify cumulative HTML
+3. **Voice picker UI** — VCTK corpus (10GB) enables per-user voice selection (future feature)
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-12 (Twenty-Ninth Review)
 
 ## Changes Made

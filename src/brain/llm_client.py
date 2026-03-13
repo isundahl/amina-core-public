@@ -31,7 +31,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=16384, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
+    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
 

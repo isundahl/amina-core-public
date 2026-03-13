@@ -233,6 +233,12 @@
             <button class="btn btn-secondary btn-sm" onclick="deloadServices()">Deload All</button>
           </div>
         </div>
+        <div class="preflight-row" id="pfDeloadVoiceRow">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-dim);">
+            <input type="checkbox" id="pfDeloadVoice" checked>
+            Deload voice &amp; mic on start (frees VRAM for agent)
+          </label>
+        </div>
         <div style="margin-top:12px;text-align:right;">
           <button id="pfContinueBtn" class="btn btn-primary" onclick="startPlanning()">Continue to Planning</button>
         </div>
@@ -567,7 +573,22 @@
   }
 
   // --- PLANNING ---
-  function startPlanning() {
+  async function startPlanning() {
+    // Deload voice & mic if checkbox is checked (frees VRAM for workspace agent)
+    if (document.getElementById("pfDeloadVoice").checked) {
+      updateAgentState("preflight", "Deloading voice & mic for workspace...");
+      try {
+        await fetch("/api/workspace/deload", {
+          method: "POST",
+          headers: _authHeaders({"Content-Type": "application/json"}),
+          body: JSON.stringify({ services: ["voice", "mic"] })
+        });
+        appendLog("Voice & mic deloaded to free VRAM.", "system");
+      } catch (e) {
+        appendLog("Warning: failed to deload voice/mic.", "system");
+      }
+    }
+
     workspacePhase = "planning";
     document.getElementById("preflightPanel").style.display = "none";
     document.getElementById("chatHistory").style.display = "flex";

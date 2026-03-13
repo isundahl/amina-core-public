@@ -1,33 +1,49 @@
 # tests/test_tts.py
-"""Unit tests for the TTS engine's generate_audio_bytes method."""
+"""Unit tests for the CosyVoice TTS HTTP client engine."""
 import io
 import struct
 import sys
 import numpy as np
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 @pytest.fixture(autouse=True)
 def mock_heavy_imports(monkeypatch):
-    """Mock qwen_tts, torch, and sounddevice so tts_engine can be imported."""
-    mock_qwen_tts = MagicMock()
-    monkeypatch.setitem(sys.modules, "qwen_tts", mock_qwen_tts)
-    monkeypatch.setitem(sys.modules, "torch", MagicMock())
+    """Mock sounddevice so tts_engine can be imported without audio hardware."""
     monkeypatch.setitem(sys.modules, "sounddevice", MagicMock())
 
 
 @pytest.fixture
 def engine():
-    """Build a TTSEngine-like object with generate_audio_bytes but no real model."""
+    """Build a TTSEngine with mocked HTTP requests."""
     from src.outputs.tts_engine import TTSEngine
 
     # Bypass __init__ by creating bare instance
     obj = object.__new__(TTSEngine)
-    obj.model = MagicMock()
-    obj.speaker = "serena"
-    obj.sample_rate = 24000
+    obj._server_url = "http://localhost:8999"
+    obj.sample_rate = 22050
+    obj.audio_queue = MagicMock()
+    obj.text_queue = MagicMock()
+    obj.stop_signal = False
+    obj._is_generating = False
     return obj
+
+
+def _make_wav_bytes(samples=100, sample_rate=22050):
+    """Build valid WAV bytes for testing."""
+    pcm = np.zeros(samples, dtype=np.int16)
+    buf = io.BytesIO()
+    data_size = samples * 2
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + data_size))
+    buf.write(b"WAVE")
+    buf.write(b"fmt ")
+    buf.write(struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16))
+    buf.write(b"data")
+    buf.write(struct.pack("<I", data_size))
+    buf.write(pcm.tobytes())
+    return buf.getvalue()
 
 
 class TestGenerateAudioBytes:
@@ -36,76 +52,81 @@ class TestGenerateAudioBytes:
         assert engine.generate_audio_bytes(None) == b""
         assert engine.generate_audio_bytes("   ") == b""
 
-    def test_returns_valid_wav(self, engine):
-        chunk1 = np.array([0.0, 0.5, -0.5], dtype=np.float32)
-        chunk2 = np.array([0.25, -0.25], dtype=np.float32)
-        engine.model.generate_custom_voice.return_value = ([chunk1, chunk2], 24000)
+    @patch("src.outputs.tts_engine.requests")
+    def test_returns_valid_wav(self, mock_requests, engine):
+        wav_bytes = _make_wav_bytes(5, 22050)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.content = wav_bytes
+        mock_requests.post.return_value = mock_resp
 
-        wav_data = engine.generate_audio_bytes("Hello world")
+        result = engine.generate_audio_bytes("Hello world")
 
-        # Validate WAV header
-        assert wav_data[:4] == b"RIFF"
-        assert wav_data[8:12] == b"WAVE"
-        assert wav_data[12:16] == b"fmt "
-        assert wav_data[36:40] == b"data"
+        assert result[:4] == b"RIFF"
+        assert result[8:12] == b"WAVE"
+        mock_requests.post.assert_called_once()
 
-        # File size field
-        file_size = struct.unpack_from("<I", wav_data, 4)[0]
-        assert file_size == len(wav_data) - 8
+    @patch("src.outputs.tts_engine.requests")
+    def test_server_error_returns_empty(self, mock_requests, engine):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 500
+        mock_resp.text = "Internal Server Error"
+        mock_requests.post.return_value = mock_resp
 
-        # Sample rate
-        sample_rate = struct.unpack_from("<I", wav_data, 24)[0]
-        assert sample_rate == 24000
+        result = engine.generate_audio_bytes("Hello")
+        assert result == b""
 
-        # Data size: 5 samples * 2 bytes each
-        data_size = struct.unpack_from("<I", wav_data, 40)[0]
-        assert data_size == 10
+    @patch("src.outputs.tts_engine.requests")
+    def test_connection_error_returns_empty(self, mock_requests, engine):
+        import requests as real_requests
+        mock_requests.ConnectionError = real_requests.ConnectionError
+        mock_requests.post.side_effect = real_requests.ConnectionError("refused")
 
-    def test_model_error_returns_empty(self, engine):
-        engine.model.generate_custom_voice.side_effect = RuntimeError("model failed")
         result = engine.generate_audio_bytes("Hello")
         assert result == b""
 
 
-def test_tts_engine_sets_hf_hub_offline():
-    """TTS engine should set HF_HUB_OFFLINE to prevent network requests on startup."""
-    import os
-    # The tts_engine module sets this at import time via os.environ.setdefault
-    assert os.environ.get("HF_HUB_OFFLINE") == "1"
+class TestSynthesizeToFloat32:
+    @patch("src.outputs.tts_engine.requests")
+    def test_converts_wav_to_float32(self, mock_requests, engine):
+        wav_bytes = _make_wav_bytes(10, 22050)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.content = wav_bytes
+        mock_requests.post.return_value = mock_resp
+
+        result = engine._synthesize_to_float32("Hello")
+        assert result is not None
+        assert result.dtype == np.float32
+        assert len(result) == 10
 
 
-class TestTTSFallback:
-    def test_gpu_failure_falls_back_to_cpu(self):
-        """If GPU load fails, TTS should fall back to CPU."""
+class TestTTSEngineInterface:
+    def test_has_required_methods(self):
+        """TTSEngine must expose the interface the rest of Amina expects."""
         from src.outputs.tts_engine import TTSEngine
+        assert hasattr(TTSEngine, "speak_stream")
+        assert hasattr(TTSEngine, "generate_audio_bytes")
+        assert hasattr(TTSEngine, "shutdown")
+        assert hasattr(TTSEngine, "flush")
 
-        mock_model_gpu_fail = MagicMock()
-        mock_model_cpu_ok = MagicMock()
-        mock_model_cpu_ok.get_supported_speakers.return_value = ["Vivian"]
+    def test_sample_rate_is_22050(self, engine):
+        """CosyVoice outputs at 22050 Hz."""
+        assert engine.sample_rate == 22050
 
-        import src.outputs.tts_engine as tts_mod
-        mock_qwen = sys.modules.get("qwen_tts", MagicMock())
 
-        call_count = [0]
-        def fake_from_pretrained(*args, **kwargs):
-            call_count[0] += 1
-            if kwargs.get("device_map") == "auto":
-                raise RuntimeError("device disk is invalid")
-            return mock_model_cpu_ok
+class TestCosyVoiceManager:
+    def test_manager_import(self):
+        from src.tools.cosyvoice_manager import CosyVoiceManager
+        mgr = CosyVoiceManager()
+        assert not mgr.running
+        assert not mgr.ready
 
-        mock_qwen.Qwen3TTSModel.from_pretrained = fake_from_pretrained
+    def test_manager_port(self):
+        from src.tools.cosyvoice_manager import COSYVOICE_PORT
+        assert COSYVOICE_PORT == 8999
 
-        obj = object.__new__(TTSEngine)
-        obj.sample_rate = None
-        # Simulate __init__ model load logic
-        try:
-            obj.model = mock_qwen.Qwen3TTSModel.from_pretrained(
-                "test", device_map="auto",
-            )
-        except RuntimeError:
-            obj.model = mock_qwen.Qwen3TTSModel.from_pretrained(
-                "test", device_map="cpu",
-            )
-
-        assert obj.model == mock_model_cpu_ok
-        assert call_count[0] == 2
+    def test_manager_url(self):
+        from src.tools.cosyvoice_manager import CosyVoiceManager
+        mgr = CosyVoiceManager()
+        assert "8999" in mgr.get_url()

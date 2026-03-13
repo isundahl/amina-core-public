@@ -90,7 +90,20 @@ class ServiceManager:
             if self.router.tts:
                 self.router.tts.shutdown()
                 self.router.tts = None
-                await self.router.dispatch("Voice engine disabled.", mode=source)
+            cosyvoice_mgr = self.deps.get('cosyvoice_manager')
+            if cosyvoice_mgr and cosyvoice_mgr.running:
+                await cosyvoice_mgr.stop()
+            await self.router.dispatch("Voice engine disabled.", mode=source)
+
+        elif name == "mic":
+            mic = self.deps.get('mic')
+            if mic:
+                try:
+                    mic.stop()
+                except Exception:
+                    pass
+                self.deps['mic'] = None
+                await self.router.dispatch("Microphone (STT) disabled.", mode=source)
 
         elif name == "personaplex":
             pp = self.deps.get('personaplex')
@@ -127,16 +140,11 @@ class ServiceManager:
                             mode=source
                         )
                         return
-                    # Allow VRAM to settle after brain load before TTS attempt
-                    await asyncio.sleep(3)
-                    # Reload TTS in a thread (heavy model load, may need VRAM cleanup)
+                    # Restart CosyVoice TTS server + client
                     try:
-                        import gc
-                        gc.collect()
-                        import torch
-                        if torch.cuda.is_available():
-                            torch.cuda.empty_cache()
-                            torch.cuda.synchronize()
+                        cosyvoice_mgr = self.deps.get('cosyvoice_manager')
+                        if cosyvoice_mgr:
+                            await cosyvoice_mgr.start()
                         from src.outputs.tts_engine import TTSEngine
                         self.router.tts = await asyncio.to_thread(TTSEngine)
                         await self.router.dispatch("Brain and TTS reloaded.", mode=source)
@@ -204,17 +212,19 @@ class ServiceManager:
 
             elif name == "voice":
                 try:
-                    # Direct Python Load
-                    await self.router.dispatch("Initializing Local Voice Engine...", mode=source)
+                    await self.router.dispatch("Initializing CosyVoice TTS...", mode=source)
 
-                    # Run loading in a thread to prevent freezing the brain
+                    # Ensure CosyVoice server is running
+                    cosyvoice_mgr = self.deps.get('cosyvoice_manager')
+                    if cosyvoice_mgr and not cosyvoice_mgr.ready:
+                        await cosyvoice_mgr.start()
+
                     def load_engine():
-                        from src.tools.tts_engine import TTSEngine
+                        from src.outputs.tts_engine import TTSEngine
                         return TTSEngine()
 
                     self.router.tts = await asyncio.to_thread(load_engine)
-
-                    await self.router.dispatch("Voice System Online (Local).", mode=source)
+                    await self.router.dispatch("Voice System Online.", mode=source)
 
                 except Exception as e:
                     logger.error(f"Failed to load voice: {e}")
@@ -248,18 +258,21 @@ class ServiceManager:
                     except ImportError:
                         pass
 
-                # Unload TTS to free more VRAM
+                # Unload TTS + stop CosyVoice server to free VRAM
                 if self.router.tts:
                     self.router.tts.shutdown()
                     self.router.tts = None
-                    import gc
-                    gc.collect()
-                    try:
-                        import torch
-                        if torch.cuda.is_available():
-                            torch.cuda.empty_cache()
-                    except ImportError:
-                        pass
+                cosyvoice_mgr = self.deps.get('cosyvoice_manager')
+                if cosyvoice_mgr and cosyvoice_mgr.running:
+                    await cosyvoice_mgr.stop()
+                import gc
+                gc.collect()
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except ImportError:
+                    pass
 
                 await self.router.dispatch("Launching PersonaPlex server (this may take a minute)...", mode=source)
                 success = await pp.start(device="cuda")

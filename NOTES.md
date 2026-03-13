@@ -9,88 +9,52 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I tried the workspace again and ran into a few bugs. (DONE — all 5 issues addressed in V2.3)
+In the thinking steps, I can see our model though the music player was active despite this being the first chat (it was not).
 
-Bug 1. I copied the text from the webpage, this time the steps in the planning phase were visible but it screwed up the numbers of the steps.: (DONE — meta-steps like "Analyze the Request" now filtered out, steps renumbered sequentially)
+*Selection:* "Good evening, Ian. I trust you're ready to make some noise tonight." (Slightly cheeky given the music system is active, but maybe too specific).
 
-1
-**Analyze the Request:**
-↑
-↓
-×
-2
-**Determine the Steps:**
-↑
-↓
-×
-1
-Setup the canvas, basic ski slope background, and player rendering loop.
-↑
-↓
-×
-2
-Implement physics engine for gravity, momentum, and keyboard controls.
-↑
-↓
-×
-3
-Add obstacle generation, collision detection, and score tracking.
-↑
-↓
-×
-4
-Integrate UI overlays for start, pause, and game over states.
-↑
-↓
-×
-5
-Finalize with particle effects, sound integration, and difficulty tuning.
-↑
-↓
-×
-1
-Initialize canvas, render static ski slope background, and implement basic player sprite rendering.
-↑
-↓
-×
-2
-Integrate physics engine for gravity, friction, and keyboard-controlled lateral movement.
-↑
-↓
-×
-3
-Generate procedural obstacles, implement collision detection, and track score based on distance.
-↑
-↓
-×
-4
-Build UI overlays for start menu, pause functionality, and game over state with restart logic.
-↑
-↓
-×
-5
-Apply final polish including particle effects
-↑
-↓
-×
+The brain swap still doesn't work for the same reason: (DONE — Removed state guard entirely. swap_brain_model() now auto-transitions to ACTIVE from ANY non-ACTIVE state. No more "Cannot swap" errors.)
 
-Bug 2: I'm not sure what we can't get right with agent mode? I thought there was a specific setting with llama cpp to unleash it. (DONE — rewrote cumulative context system: now uses single project.html file, passes full HTML source to each step with CRITICAL "do not start from scratch" instruction. Also includes full plan in each step's prompt so LLM knows the overall arc.)
+"Swap failed: Brain swap failed: Cannot swap brain while in background state (need ACTIVE)" It was active.
 
-Anyways, with the current model, it still did not build upon itself. Each step it just created a brand new html game (half of them didn't work) that was completely unrelated to the last one. The steps indicated a thought out plan, but I ended up with 10 different games (for some reason it skipped a couple steps).
+Okay, so the issue with the workspace mode is clearly the "agent" has no knowledge of the previous work. We need to read that previous work into the context so that it can incrementally improve on it's own work. It's rewriting the file from scratch every single time. And I disagree with the model not being primed for agentic coding. Qwen 3.5 is specifically marketed as a model that is used for agentic workflows and many people use it that way. We just haven't been able to yet. We need to increase the input context and the output size for the agentic workflow.
+Here is an example:
+"""I have to admit I am quite impressed. My hardware is an Nvidia Geforce RTX 3060 with 12 GB VRAM so it's quite limited. I have been "model-hopping" to see what works best for me.
+I mainly did my tests with Kilo Code but sometimes I tried Roo Code as well
+Originally I used a customized Qwen 2.5 Coder for tools calls, It was relatively fast but usually would fail doing tool calls.
 
-I also changed the brain settings back to add the batch and change the gpu layers. I made those changes to get the brain to work faster and you erased them. I am guessing the batch size increased the processing speed and the gpu layers is just a default, but the previous setting caused it to be unreasonably slow. (DONE — verified: n_batch=2048 and n_gpu_layers=-1 are already in the current code. Your settings match what we have. The -1 value means "all layers on GPU" which is equivalent to 99. These were briefly overwritten by a prior commit but are now correct.)
+Then I tested multiple Unsloth quantizations on Qwen 3 Coder. 1-bit quants would work also relatively fast but usually failed doing tool calls as well. However I've been using UD-TQ1_0 for code completion with Continue and has been quite good, better than what I experienced compared to smaller Qwen2.5 Coder models. 2-bit quants worked a little bit better (it would still fail sometimes), however it started feeling really slow and kinda unstable.
 
-I like the way it displays the steps:
+Then, similarly to my original tests with Qwen 2.5, tried this version of Qwen3, also optimized for tools (14b), my experience was significantly better but still a bit slow, I should probably have gone with 8b instead. I noticed that, these general Qwen versions that are not optimized for coding worked better for me, probably because they were smaller and would fit better, so instead of trying Qwen3-8b, I went with Qwen3.5-9b, and this is where I got really surprised.
 
-Step 1 complete: **Analyze the Request:** (14491 chars written)
-Step 2 complete: **Determine the Steps:** (12710 chars written)
-Step 3 complete: Setup the canvas, basic ski slope background, and player rendering loop. (11099 chars written)
-Step 4 complete: Implement physics engine for gravity, momentum, and keyboard controls. (11386 chars written)
-Step 5 result: Thinking Process: 1. **Analyze the Request:** * **User:** Ian. * **Persona:** Amina, advanced feminine android assistant. Concise, confident, dry wit, slight superiority. No filler words. * **Task:** Build a ski resort game on a webpage. * **Current Step:** 5. Add obstacle generation, collision detection, and score tracking. * **Previous Steps:** 1-4 are completed (step_1.html to step_4.html). I need to build upon the existing code from step_4.html (which implies
-Step 6 complete: Integrate UI overlays for start, pause, and game over states. (13348 chars written)
-Step 7 complete: Finalize with particle effects, sound integration, and difficulty tuning. (13336 chars written)
-... etc.
+Finally had the agent working for more than an hour, doing kind of significant work and capable of going on by itself without getting stuck.
 
-But, again, for each step it ended just writing a completely unrelated file even though the output implies it is building upon itself. Even step 1 and 2 it just made a game for each. I assume it saw my request and just decided to make the game in it's processing despite the step. And for step 5 it accidetnally outputted the thinking. (DONE — think blocks now stripped from workspace agent output, both during streaming and in final result)
+I know every setup is different, but if you are running on consumer hardware with limited VRAM, I think this represents amazing progress.
 
-I would like the "vision feedback" to be able to cycle through the previous screenshots and I'd like one more page to show the active thinking, like be streaming the thinking so I know what it's doing. (DONE — vision tab now has prev/next buttons to cycle through all screenshots with step counter. New "Agent Thinking" tab streams LLM output in real-time so you can see what the agent is generating.)
+TL;DR: Qwen 3.5 (9B) with 12 VRAM actually works very well for agentic calls. Unsloth-Qwen3 Coder 30B UD-TQ1_0 is good for code completion"""
+
+So this user is impressed with 3.5 9B on their rtx 3060, but we can't get agentic coding to work on the 35B model at all. I ended up switching to the 27B Q5_K_M Qwen 3.5 as a default, so now we freed up even more vram with that default. I think the context window is our main issue. If we are doing agentic steps, the model should be working on the previous code and making improvements recursively, but it isn't because we must not be inputting that. We have to utilize the context window and tools available and we need to increase the maximum output tokens again for the agentic mode. If it's creating a ski resort video game for example, it needs room to write.
+
+Here is another post:
+
+"""
+Qwen3.5-27B-IQ3_M, 5070ti 16GB, 32k context: ~50t/sDiscussion (self.LocalLLaMA)
+
+submitted 15 hours ago * by ailee43
+
+I wanted to share this one with the community, as i was surprised I got it working, and that its as performant as it is. IQ3 is generally really really bad on any model... but ive found that not to be the case on Qwen3.5 since the 27B is just so capable.
+
+My starting point was this: https://github.com/willbnu/Qwen-3.5-16G-Vram-Local but I wasnt able to fully reproduce the results seen until i configured as below.
+
+Benchmark comparison - Baseline (ctx-checkpoints=8, Q3_K_S): prompt ≈ 185.8 t/s, gen ≈ 48.3 t/s — qwen-guide/benchmark_port8004_20260311_233216.json
+
+ctx-checkpoints=0 (same model): prompt ≈ 478.3 t/s, gen ≈ 48.7 t/s — qwen-guide/benchmark_port8004_20260312_000246.json
+
+Hauhau IQ3_M locked profile (port 8004): prompt ≈ 462.7 t/s, gen ≈ 48.4 t/s — qwen-guide/benchmark_port8004_20260312_003521.json
+
+Final locked profile parameters - Model: Qwen3.5-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf - Context: 32,768 - GPU layers: 99 (all 65 layers on GPU) - KV cache types: K=iq4_nl, V=iq4_nl - Batch / UBatch: 1024 / 512 - Threads: 6 - ctx-checkpoints: 0 - Reasoning budget: 0 - Parallel: 1 - Flash attention: on - Launcher script: scripts/start_quality_locked.sh - Port: 8004
+"""
+
+We need to increase the context to 32k minimum to get that agentic memory so it can work across steps. We've got double the capabilities of a 5070 TI. (DONE — Context increased to 32768, workspace max output doubled to 8192, HTML context threshold raised to 24000 chars)
+
+Also, let's just go ahead and make the switch to cosy voice next time you get the chance, just make sure TTS is loadable and deloadable and that you delete qwen 3 TTS. I think that'll free up some VRAM. We should have a default option that deloads whisper/parakeet and tts when starting our sandbox. You can keep them, but the default check mark is when you launch workspace you deload those to maximise our compute and vram. (DONE — CosyVoice microservice built. TTS now runs as HTTP client to CosyVoice subprocess on port 8999. Qwen3-TTS replaced in tts_engine.py. TTS is loadable/deloadable. Workspace preflight has "Deload voice & mic" checkbox, checked by default. qwen-tts package can be uninstalled once you confirm CosyVoice works.)

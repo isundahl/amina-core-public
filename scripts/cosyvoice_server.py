@@ -1,0 +1,211 @@
+"""CosyVoice 3.0 TTS Microservice.
+
+Runs as a standalone FastAPI server in the amina_voice conda env.
+Exposes HTTP endpoints for text-to-speech synthesis.
+
+Usage (from amina_voice conda env):
+    python scripts/cosyvoice_server.py [--port 8999] [--host localhost]
+
+The server loads CosyVoice 3.0 (Fun-CosyVoice3-0.5B-2512) and supports:
+  - Zero-shot voice cloning from a reference WAV
+  - Pre-loaded reference voice for fast inference
+"""
+
+import argparse
+import io
+import logging
+import os
+import struct
+import sys
+import time
+
+# Add CosyVoice source to path
+COSYVOICE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
+sys.path.insert(0, COSYVOICE_DIR)
+
+# Offline mode — don't hit modelscope on startup
+os.environ["MODELSCOPE_OFFLINE"] = "True"
+
+import numpy as np
+import soundfile as sf
+import torch
+import torchaudio.transforms as T
+
+# Monkey-patch load_wav before importing CosyVoice (same fix as Ian's test script)
+import cosyvoice.utils.file_utils
+
+def safe_load_wav(wav_path, target_sr):
+    if isinstance(wav_path, torch.Tensor):
+        return wav_path
+    speech, orig_sr = sf.read(wav_path)
+    if len(speech.shape) > 1:
+        speech = speech[:, 0]
+    speech = torch.tensor(speech, dtype=torch.float32).unsqueeze(0)
+    if orig_sr != target_sr:
+        resampler = T.Resample(orig_freq=orig_sr, new_freq=target_sr)
+        speech = resampler(speech)
+    return speech
+
+cosyvoice.utils.file_utils.load_wav = safe_load_wav
+
+from cosyvoice.cli.cosyvoice import AutoModel
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [CosyVoice] %(message)s")
+logger = logging.getLogger("cosyvoice_server")
+
+# Globals
+model = None
+reference_speech = None
+reference_transcript = None
+SAMPLE_RATE = 22050  # CosyVoice output sample rate
+
+
+def load_model():
+    global model
+    model_dir = os.path.join(
+        os.path.expanduser("~"),
+        ".cache", "modelscope", "hub", "FunAudioLLM", "Fun-CosyVoice3-0.5B-2512"
+    )
+    if not os.path.isdir(model_dir):
+        logger.error(f"Model not found at {model_dir}")
+        sys.exit(1)
+    logger.info(f"Loading CosyVoice model from {model_dir}...")
+    start = time.time()
+    model = AutoModel(model_dir=model_dir)
+    logger.info(f"Model loaded in {time.time() - start:.1f}s")
+
+
+def load_reference_voice(wav_path: str, transcript: str):
+    """Pre-load a reference voice for zero-shot cloning."""
+    global reference_speech, reference_transcript
+    if not os.path.isfile(wav_path):
+        logger.warning(f"Reference voice not found: {wav_path}")
+        return False
+    reference_speech = safe_load_wav(wav_path, 16000)
+    reference_transcript = transcript
+    logger.info(f"Reference voice loaded: {wav_path}")
+    return True
+
+
+def synthesize(text: str, ref_speech=None, ref_transcript=None) -> bytes:
+    """Synthesize text to 16-bit PCM WAV bytes.
+
+    Uses zero-shot voice cloning if reference audio is provided,
+    otherwise falls back to the pre-loaded reference voice.
+    """
+    if not model:
+        raise RuntimeError("Model not loaded")
+
+    speech = ref_speech if ref_speech is not None else reference_speech
+    transcript = ref_transcript or reference_transcript
+
+    if speech is None:
+        raise RuntimeError("No reference voice loaded. Set a reference voice first.")
+
+    chunks = []
+    for chunk in model.inference_zero_shot(text, transcript, speech):
+        chunks.append(chunk["tts_speech"])
+
+    if not chunks:
+        return b""
+
+    full_audio = torch.cat(chunks, dim=1)
+    audio_np = full_audio.squeeze().cpu().numpy().astype(np.float32)
+
+    # Convert float32 [-1, 1] to int16 PCM
+    pcm = (audio_np * 32767).clip(-32768, 32767).astype(np.int16)
+
+    # Build WAV in memory
+    buf = io.BytesIO()
+    num_samples = len(pcm)
+    data_size = num_samples * 2
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + data_size))
+    buf.write(b"WAVE")
+    buf.write(b"fmt ")
+    buf.write(struct.pack("<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16))
+    buf.write(b"data")
+    buf.write(struct.pack("<I", data_size))
+    buf.write(pcm.tobytes())
+    return buf.getvalue()
+
+
+def create_app():
+    from fastapi import FastAPI, Request
+    from fastapi.responses import Response, JSONResponse
+
+    app = FastAPI(title="CosyVoice TTS Server")
+
+    @app.get("/tts/health")
+    async def health():
+        return {
+            "status": "ok" if model else "loading",
+            "has_reference": reference_speech is not None,
+            "sample_rate": SAMPLE_RATE,
+        }
+
+    @app.post("/tts/synthesize")
+    async def tts_synthesize(request: Request):
+        data = await request.json()
+        text = data.get("text", "").strip()
+        if not text:
+            return JSONResponse({"error": "No text provided"}, status_code=400)
+
+        try:
+            start = time.time()
+            wav_bytes = synthesize(text)
+            elapsed = time.time() - start
+            logger.info(f"Synthesized {len(text)} chars in {elapsed:.2f}s ({len(wav_bytes)} bytes)")
+            return Response(content=wav_bytes, media_type="audio/wav")
+        except Exception as e:
+            logger.error(f"Synthesis error: {e}")
+            return JSONResponse({"error": str(e)}, status_code=500)
+
+    @app.post("/tts/set_voice")
+    async def set_voice(request: Request):
+        """Set the reference voice from a WAV file path + transcript."""
+        data = await request.json()
+        wav_path = data.get("wav_path", "")
+        transcript = data.get("transcript", "")
+        if not wav_path:
+            return JSONResponse({"error": "No wav_path provided"}, status_code=400)
+        ok = load_reference_voice(wav_path, transcript)
+        if ok:
+            return {"status": "ok", "wav_path": wav_path}
+        return JSONResponse({"error": f"Failed to load {wav_path}"}, status_code=404)
+
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description="CosyVoice TTS Server")
+    parser.add_argument("--host", default="localhost")
+    parser.add_argument("--port", type=int, default=8999)
+    parser.add_argument("--ref-wav", default=None, help="Path to reference voice WAV")
+    parser.add_argument("--ref-transcript", default=None, help="Transcript of reference WAV")
+    args = parser.parse_args()
+
+    load_model()
+
+    # Load default reference voice if provided
+    if args.ref_wav:
+        load_reference_voice(args.ref_wav, args.ref_transcript or "")
+    else:
+        # Try default Amina reference
+        default_ref = os.path.join(COSYVOICE_DIR, "amina_reference.wav")
+        if os.path.isfile(default_ref):
+            # Use the rainbow passage as a generic transcript
+            load_reference_voice(
+                default_ref,
+                "When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+            )
+
+    app = create_app()
+
+    import uvicorn
+    logger.info(f"Starting CosyVoice server on {args.host}:{args.port}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

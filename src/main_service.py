@@ -37,6 +37,7 @@ from src.tools.web_search import WebSearch
 from src.tools.cloudflare import ensure_tunnel_running
 from src.memory.memory_manager import AsyncMemoryManager
 from src.outputs.tts_engine import TTSEngine
+from src.tools.cosyvoice_manager import CosyVoiceManager
 
 INPUT_QUEUE = asyncio.Queue()
 
@@ -625,7 +626,7 @@ async def transition_to_active(user: str, source: str = "voice"):
             deps['brain'] = AsyncLlamaCPP(
                 model_path=model_path,
                 chat_format=chat_format,
-                n_ctx=16384,
+                n_ctx=32768,
                 n_gpu_layers=-1,
                 n_batch=2048,
                 system_prompt=amina_system_prompt,
@@ -668,11 +669,13 @@ async def transition_to_active(user: str, source: str = "voice"):
 
 
 async def swap_brain_model(user: str):
-    """Hot-swap the brain model while active. Unloads old brain, loads new one."""
-    global _service_state
+    """Hot-swap the brain model. If in BACKGROUND state, transitions to ACTIVE first."""
+    global _service_state, LAST_INTERACTION
 
     if _service_state != ServiceState.ACTIVE:
-        raise RuntimeError(f"Cannot swap brain while in {_service_state.value} state (need ACTIVE)")
+        # User is making authenticated API calls — they want to be active. Transition first.
+        logger.info(f"🔄 Brain swap requested from {_service_state.value} state — activating first.")
+        await transition_to_active(user, source="text")
 
     from src.interface.server import get_brain_model_path, _load_personality
     model_path, chat_format = get_brain_model_path(user)
@@ -706,8 +709,9 @@ async def swap_brain_model(user: str):
     deps['brain'] = AsyncLlamaCPP(
         model_path=model_path,
         chat_format=chat_format,
-        n_ctx=16384,
-        n_gpu_layers=99,
+        n_ctx=32768,
+        n_batch=2048,
+        n_gpu_layers=-1,
         system_prompt=amina_system_prompt,
         verbose=False,
         temperature=1.0
@@ -717,6 +721,7 @@ async def swap_brain_model(user: str):
     if 'memory' in deps:
         deps['memory'].brain = deps['brain']
 
+    LAST_INTERACTION = time.time()
     logger.info(f"✅ Brain swapped to {os.path.basename(model_path)}")
 
 
@@ -780,6 +785,19 @@ async def run_amina():
         deps['input_interceptor'] = func
         logger.info(f"🔗 Interceptor Hook Registered: {func.__name__}")
     deps['set_interceptor'] = set_interceptor
+
+    # Launch CosyVoice TTS server (runs in separate conda env)
+    cosyvoice_mgr = CosyVoiceManager()
+    deps['cosyvoice_manager'] = cosyvoice_mgr
+    if cosyvoice_mgr.installed:
+        logger.info("Launching CosyVoice TTS server...")
+        cosyvoice_ready = await cosyvoice_mgr.start()
+        if cosyvoice_ready:
+            logger.info("CosyVoice server is ready")
+        else:
+            logger.warning("CosyVoice server failed to start. TTS may not work.")
+    else:
+        logger.warning("CosyVoice not installed. TTS will be unavailable.")
 
     tts = TTSEngine()
     deps['router'] = OutputRouter(tts, None, music_player=deps['music'])

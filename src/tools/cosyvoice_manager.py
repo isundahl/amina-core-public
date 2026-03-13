@@ -1,0 +1,206 @@
+"""CosyVoice TTS Subprocess Manager.
+
+Manages CosyVoice 3.0 as a subprocess running in a separate conda env.
+Similar pattern to PersonaPlex manager — launches a FastAPI server on port 8999.
+
+CosyVoice requires a separate env due to dependency conflicts
+(torch 2.x vs nightly, transformers 4.51 vs 4.57, numpy 1.26 vs 2.3).
+"""
+
+import asyncio
+import logging
+import os
+import socket
+import time
+from pathlib import Path
+
+logger = logging.getLogger("Amina.CosyVoice")
+
+# Paths
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+COSYVOICE_DIR = PROJECT_ROOT / "models" / "CosyVoice"
+COSYVOICE_SERVER = PROJECT_ROOT / "scripts" / "cosyvoice_server.py"
+
+# Conda env — Ian created this via miniconda
+CONDA_PYTHON = Path(os.path.expanduser("~")) / "miniconda3" / "envs" / "amina_voice" / "python.exe"
+
+COSYVOICE_PORT = 8999
+COSYVOICE_HOST = "localhost"
+
+
+class CosyVoiceManager:
+    """Manages the CosyVoice TTS subprocess lifecycle."""
+
+    def __init__(self):
+        self._process = None
+        self._ready = False
+        self._starting = False
+
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.returncode is None
+
+    @property
+    def ready(self) -> bool:
+        return self._ready and self.running
+
+    @property
+    def installed(self) -> bool:
+        """Check if conda env and CosyVoice source are available."""
+        return CONDA_PYTHON.exists() and COSYVOICE_DIR.exists()
+
+    async def start(self) -> bool:
+        """Launch CosyVoice server subprocess.
+
+        Returns True if server started and is healthy, False otherwise.
+        """
+        if self.running:
+            logger.info("CosyVoice already running.")
+            return self._ready
+
+        if not self.installed:
+            logger.error(f"CosyVoice not installed. Need conda env at {CONDA_PYTHON}")
+            return False
+
+        if self._starting:
+            logger.warning("CosyVoice start already in progress.")
+            return False
+
+        self._starting = True
+        self._ready = False
+
+        try:
+            # Check port availability
+            if self._is_port_in_use():
+                logger.warning(f"Port {COSYVOICE_PORT} in use, waiting for release...")
+                await self._wait_for_port_free(timeout=15)
+                if self._is_port_in_use():
+                    logger.error(f"Port {COSYVOICE_PORT} still in use.")
+                    return False
+
+            # Default reference voice
+            ref_wav = str(COSYVOICE_DIR / "amina_reference.wav")
+
+            cmd = [
+                str(CONDA_PYTHON),
+                str(COSYVOICE_SERVER),
+                "--host", COSYVOICE_HOST,
+                "--port", str(COSYVOICE_PORT),
+            ]
+            if os.path.isfile(ref_wav):
+                cmd.extend(["--ref-wav", ref_wav])
+
+            env = os.environ.copy()
+            env["MODELSCOPE_OFFLINE"] = "True"
+            env["PYTHONPATH"] = str(COSYVOICE_DIR)
+
+            logger.info(f"Launching CosyVoice server...")
+            self._process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+
+            # Log reader tasks
+            asyncio.create_task(self._read_output(self._process.stdout, "stdout"))
+            asyncio.create_task(self._read_output(self._process.stderr, "stderr"))
+
+            # Wait for health
+            healthy = await self._wait_for_health(timeout=120)
+            if healthy:
+                await asyncio.sleep(1)
+                if self._process and self._process.returncode is not None:
+                    logger.error(f"CosyVoice exited with code {self._process.returncode}")
+                    healthy = False
+
+            if healthy:
+                self._ready = True
+                logger.info(f"CosyVoice server ready on port {COSYVOICE_PORT}")
+            else:
+                logger.error("CosyVoice failed to become healthy.")
+                await self.stop()
+
+            return self._ready
+
+        except Exception as e:
+            logger.error(f"Failed to start CosyVoice: {e}")
+            return False
+        finally:
+            self._starting = False
+
+    async def stop(self):
+        """Stop the CosyVoice subprocess."""
+        if self._process is None:
+            return
+
+        logger.info("Stopping CosyVoice server...")
+        self._ready = False
+
+        try:
+            self._process.terminate()
+            try:
+                await asyncio.wait_for(self._process.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                logger.warning("CosyVoice did not exit gracefully, killing...")
+                self._process.kill()
+                await self._process.wait()
+        except Exception as e:
+            logger.error(f"Error stopping CosyVoice: {e}")
+        finally:
+            self._process = None
+            logger.info("CosyVoice server stopped.")
+
+        await self._wait_for_port_free(timeout=15)
+
+    @staticmethod
+    def _is_port_in_use(port: int = COSYVOICE_PORT) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            return s.connect_ex(("localhost", port)) == 0
+
+    async def _wait_for_port_free(self, timeout: int = 15):
+        start = time.time()
+        while time.time() - start < timeout:
+            if not self._is_port_in_use():
+                return
+            await asyncio.sleep(0.5)
+        logger.warning(f"Port {COSYVOICE_PORT} still in use after {timeout}s")
+
+    async def _wait_for_health(self, timeout: int = 120) -> bool:
+        import aiohttp
+        url = f"http://{COSYVOICE_HOST}:{COSYVOICE_PORT}/tts/health"
+        start = time.time()
+
+        while time.time() - start < timeout:
+            if self._process and self._process.returncode is not None:
+                logger.error(f"CosyVoice process died (code {self._process.returncode})")
+                return False
+
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url, timeout=aiohttp.ClientTimeout(total=2)) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            if data.get("status") == "ok":
+                                return True
+            except Exception:
+                pass
+
+            await asyncio.sleep(2)
+        return False
+
+    async def _read_output(self, stream, name: str):
+        try:
+            while True:
+                line = await stream.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8", errors="replace").rstrip()
+                if text:
+                    logger.info(f"[CosyVoice {name}] {text}")
+        except Exception:
+            pass
+
+    @staticmethod
+    def get_url() -> str:
+        return f"http://{COSYVOICE_HOST}:{COSYVOICE_PORT}"
