@@ -5,11 +5,9 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 import logging
 import json
-import aiohttp
 import argparse
 import time
 import psutil
-import random
 import signal
 import threading
 import re

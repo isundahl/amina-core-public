@@ -430,7 +430,7 @@ class ServiceManager:
         logger.info("⏳ Waiting for Voice Model to load...")
         while time.time() - start_time < timeout:
             try:
-                response = await asyncio.to_thread(requests.get, url)
+                response = await asyncio.to_thread(requests.get, url, timeout=10)
                 if response.status_code == 200:
                     return
             except requests.exceptions.ConnectionError:

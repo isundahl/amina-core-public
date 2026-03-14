@@ -7,10 +7,8 @@ the same interface the rest of Amina expects (speak_stream, generate_audio_bytes
 Replaces the previous Qwen3-TTS in-process engine.
 """
 
-import io
 import logging
 import queue
-import struct
 import threading
 
 import numpy as np

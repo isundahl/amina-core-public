@@ -6,10 +6,10 @@
 - **Language:** Python 3.13 (Asyncio-heavy)
 - **Server:** FastAPI + Uvicorn (Port 8000)
 - **Inference (Brain):** llama-cpp-python with local GGUF models (models/), also Ollama (Port 11434)
-- **Brain Model:** maginum-cydoms-24b.gguf (via llama-cpp-python, chatml format)
-- **Vision Model:** qwen3-uncensored-vision-8b.gguf (via llama-cpp-python, Qwen2VL/Llava handler)
+- **Brain Model:** Configurable per-user via /memory settings (default: Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf, chatml format)
+- **Vision Model:** Qwen3-VL-4B-Instruct-MAX (via llama-cpp-python, Qwen3VLChatHandler)
 - **Speech-to-Text:** faster-whisper with Silero VAD
-- **Text-to-Speech:** Qwen3-TTS-12Hz-0.6B-CustomVoice via `qwen_tts` (GPU, speaker "serena")
+- **Text-to-Speech:** CosyVoice 3.0 subprocess microservice (Port 8999, ~150ms latency, zero-shot voice cloning)
 - **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
 - **PyTorch:** Nightly 2.11+cu130 (required for RTX 5090 CUDA support)
 - **Music:** yt-dlp + ffmpeg + pygame
@@ -22,7 +22,7 @@
 - `scripts/` - Debug/test utilities, old kokoro scripts
 - `src/brain/` - LLM client, orchestrator, service manager, hw monitor
 - `src/inputs/` - microphone.py (Silero VAD + faster-whisper)
-- `src/outputs/` - tts_engine.py (Qwen3-TTS), router.py
+- `src/outputs/` - tts_engine.py (CosyVoice HTTP client), router.py
 - `src/interface/` - FastAPI server, static web UI, state management
 - `src/memory/` - memory_manager.py (Tri-Store: short-term, episodic, semantic)
 - `src/tools/` - scheduler, music, email, web search, vision, atmosphere, comfyui
@@ -32,21 +32,21 @@
 
 ## Architecture
 - Non-blocking event loop: main_service.py runs an async brain cycle, never blocks
-- Fast Pass: LLM returns JSON with tool + reply; reply spoken immediately while tool runs in background
+- Tag-based tool dispatch: LLM outputs inline tags ([MUSIC], [COMPOSER], etc.); reply spoken immediately while tool runs in background
 - Tri-Store Memory: Short-term (RAM ring buffer), Episodic (journal summaries), Semantic (profile facts)
 - Output Router: Dispatches to TTS (voice), WebSocket (UI cards), or Email based on context
 
 ## TTS Configuration (IMPORTANT)
-- Model: Qwen3-TTS-12Hz-0.6B-CustomVoice via `qwen_tts` package
-- Speaker: "serena" (custom voice, female)
-- Runs on GPU with SDPA attention and bfloat16 (device_map="auto")
-- Streaming mode: non_streaming_mode=False for chunk-by-chunk playback
-- Known latency: 2-4s first-token (autoregressive model limitation)
-- Monitor for latency improvements: vLLM-Omni, flash-attn sm_120 Windows wheels
-- NeuTTS Air files still in models/neuphonic-air-q8/ but not loaded (packages broken)
+- Model: CosyVoice 3.0 (Fun-CosyVoice3-0.5B-2512) — runs in separate conda env (amina_voice, Python 3.11, torch 2.10+cu128)
+- Architecture: Subprocess microservice on port 8999; src/outputs/tts_engine.py is HTTP client wrapper
+- Server: scripts/cosyvoice_server.py, lifecycle managed by src/tools/cosyvoice_manager.py
+- Voice: Zero-shot cloning from amina_reference.wav (custom female voice)
+- Output: 22050 Hz PCM WAV
+- Latency: ~150ms (significant improvement over previous Qwen3-TTS 2-4s first-token)
+- Previous system (Qwen3-TTS): replaced, qwen-tts package can be uninstalled
 
 ## Dependency Warnings
-- qwen-tts 0.1.1 requires transformers==4.57.3 - do NOT upgrade transformers
+- transformers PINNED at 4.57.3 - do NOT upgrade (legacy dependency chain)
 - torch, torchvision, torchaudio must all be nightly cu130 for RTX 5090
 - numpy must be less than 2.4 (numba compatibility)
 - requirements.txt is OUTDATED and needs updating

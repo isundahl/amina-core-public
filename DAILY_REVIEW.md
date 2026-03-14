@@ -1,3 +1,64 @@
+# Review - 2026-03-13 (Thirty-First Review)
+
+## Changes Made
+
+### 1. Code Quality — Unused Imports Removed
+
+- `src/outputs/tts_engine.py`: Removed `import io` and `import struct` — unused after CosyVoice rewrite (no longer parsing WAV headers with struct or using BytesIO).
+- `src/main_service.py`: Removed `import aiohttp` and `import random` — neither was used anywhere in the file. `aiohttp` was a leftover from an earlier iteration, `random` was never referenced.
+
+### 2. Missing Request Timeout Fixed
+
+- `src/brain/service_manager.py` (line 433): `requests.get(url)` in `_wait_for_voice_health()` had **no timeout**, meaning the thread could hang indefinitely if the voice server was unresponsive. Added `timeout=10` seconds. This method runs via `asyncio.to_thread()` so a hang would consume a thread pool slot permanently.
+
+### 3. CLAUDE.md Documentation Updated (Ticket sys00002)
+
+Updated 6 stale sections to reflect the CosyVoice TTS integration and current model state:
+
+- **Brain Model** (line 9): Default updated from `maginum-cydoms-24b.gguf` to `Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf`
+- **Vision Model** (line 10): Updated from `qwen3-uncensored-vision-8b.gguf (Qwen2VL/Llava handler)` to `Qwen3-VL-4B-Instruct-MAX (Qwen3VLChatHandler)`
+- **Text-to-Speech** (line 12): Updated from `Qwen3-TTS via qwen_tts (GPU)` to `CosyVoice 3.0 subprocess microservice (Port 8999)`
+- **Key Directories** (line 25): `src/outputs/` description updated from `(Qwen3-TTS)` to `(CosyVoice HTTP client)`
+- **TTS Configuration** (lines 39-47): Complete rewrite — documents CosyVoice architecture (conda env, port 8999, HTTP client, 22050 Hz, ~150ms latency), replaces old Qwen3-TTS details
+- **Dependency Warnings** (line 50): Changed `qwen-tts 0.1.1 requires transformers==4.57.3` to `transformers PINNED at 4.57.3 (legacy dependency chain)` since CosyVoice replaced qwen-tts
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), `temp_web_audio.webm` (deleted), `test_comfy.py` (deleted), `voices.bin` (deleted), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+### CosyVoice Awaiting Testing
+CosyVoice integration (from review 30) is still awaiting Ian's end-to-end test. The TTS engine, CosyVoice manager, and server script are all committed. Ian needs to run Amina and verify the voice quality and latency.
+
+## Dependency Status
+- **Safe upgrades available:** accelerate 1.12→1.13, aiofiles 24.1→25.1, certifi, charset-normalizer, fastapi 0.131→0.135, scipy 1.17.0→1.17.1, silero-vad 6.2.0→6.2.1, yt-dlp 2026.2.21→2026.3.13, onnxruntime 1.24.2→1.24.3, regex, setuptools, wandb
+- **DO NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4 for numba)
+- **Notable:** transformers 5.3.0 is available but pinned at 4.57.3; numpy 2.4.3 available but blocked by numba compat
+- urllib3/chardet version mismatch warning — non-breaking
+
+## Tickets Addressed
+- **sys00002** (Documentation sync) — CLAUDE.md updated: brain model default, vision model, TTS system (6 sections updated)
+- **sys00003** (Code quality) — Removed 4 unused imports, added missing request timeout
+
+## Test Results
+- **603 passed, 0 failed, 3 deselected (live tests)** — no regressions from changes
+
+## Watch Items
+- **CosyVoice end-to-end test** — Ian needs to start Amina and verify TTS speaks via CosyVoice. Check logs for "CosyVoice server ready on port 8999"
+- **qwen-tts uninstall** — Once CosyVoice is confirmed working, `pip uninstall qwen-tts` to remove the transformers version constraint
+- **yt-dlp update** — 2026.3.13 available (was 2026.2.21), safe to upgrade for YouTube download improvements
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation, still in-progress
+
+## Suggested Next Steps
+1. **Test CosyVoice TTS** — Run Amina, verify voice output quality and latency
+2. **Uninstall qwen-tts** — If CosyVoice works, `pip uninstall qwen-tts` and lift transformers pin
+3. **Safe dependency upgrades** — `pip install --upgrade aiofiles certifi fastapi scipy silero-vad yt-dlp`
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-13 (Thirtieth Review)
 
 ## Changes Made
