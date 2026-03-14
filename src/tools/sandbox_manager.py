@@ -24,13 +24,37 @@ class SandboxManager:
         if not self._is_safe_path(filename):
             logger.warning(f"Security blocked writing to: {filename}")
             return False
-            
+
         file_path = self.base_dir / filename
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        
+
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
         return True
+
+    def read_file(self, filename: str) -> str | None:
+        """Read a file from the sandbox. Returns None if not found or blocked."""
+        if not self._is_safe_path(filename):
+            logger.warning(f"Security blocked reading: {filename}")
+            return None
+
+        file_path = self.base_dir / filename
+        if not file_path.exists():
+            return None
+        return file_path.read_text(encoding="utf-8")
+
+    def list_files(self, subdir: str = "") -> list[str]:
+        """List files in the sandbox (or a subdirectory), relative to base_dir."""
+        target = self.base_dir / subdir if subdir else self.base_dir
+        if subdir and not self._is_safe_path(subdir):
+            return []
+        if not target.is_dir():
+            return []
+        files = []
+        for f in sorted(target.rglob("*")):
+            if f.is_file():
+                files.append(str(f.relative_to(self.base_dir)))
+        return files
 
     async def render_and_screenshot(self, filename: str) -> str | None:
         """

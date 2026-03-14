@@ -4,7 +4,6 @@ import logging
 import random
 import json
 import os
-import docker
 import requests
 import time
 
@@ -25,12 +24,6 @@ class ServiceManager:
         self.router = router
         self.flags = flags
         self.tasks = {} # Tracks background tasks (heartbeats)
-        
-        try:
-            self.docker_client = docker.from_env()
-        except Exception:
-            logger.warning("Docker not available. Voice server control will fail.")
-            self.docker_client = None
 
         # Ensure active tasks container exists in deps for global access if needed
         if 'tasks' not in self.deps:
@@ -160,7 +153,19 @@ class ServiceManager:
         try:
             if name == "vision":
                 importlib.reload(src.tools.vision) # Hot Reload
-                self.deps['vision'] = src.tools.vision.VisionSystem()
+                # Check if brain model has mmproj — if so, use brain model for vision
+                user = self.deps.get('current_user_id')
+                vision_model_path = None
+                vision_mmproj_path = None
+                if user:
+                    from src.interface.server import find_brain_mmproj
+                    vision_model_path, vision_mmproj_path = find_brain_mmproj(user)
+                    if vision_mmproj_path:
+                        logger.info(f"Brain model has mmproj — using for vision: {os.path.basename(vision_mmproj_path)}")
+                self.deps['vision'] = src.tools.vision.VisionSystem(
+                    model_path=vision_model_path,
+                    mmproj_path=vision_mmproj_path,
+                )
                 await self.router.dispatch("Vision System online (Code Reloaded).", mode=source)
 
             elif name == "scheduler":
@@ -452,20 +457,3 @@ class ServiceManager:
         except Exception as e:
             logger.error(f"❌ Failed to save security registry: {e}")
             
-    # === ADD THIS METHOD ===
-    async def _wait_for_voice_health(self, timeout=60):
-        """Polls the vLLM server until the model is loaded."""
-        url = "http://localhost:8080/v1/models"
-        start_time = time.time()
-        
-        logger.info("⏳ Waiting for Voice Model to load...")
-        while time.time() - start_time < timeout:
-            try:
-                response = await asyncio.to_thread(requests.get, url, timeout=10)
-                if response.status_code == 200:
-                    return
-            except requests.exceptions.ConnectionError:
-                pass
-            await asyncio.sleep(1) # Async sleep prevents blocking the main brain loop
-            
-        raise TimeoutError("Voice server failed to initialize.")

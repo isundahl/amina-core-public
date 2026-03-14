@@ -25,6 +25,8 @@ sys.path.insert(0, COSYVOICE_DIR)
 
 # Offline mode — don't hit modelscope on startup
 os.environ["MODELSCOPE_OFFLINE"] = "True"
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 import numpy as np
 import soundfile as sf

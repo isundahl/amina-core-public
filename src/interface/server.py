@@ -1310,6 +1310,34 @@ def get_brain_model_path(user: str) -> tuple:
     return str(model_path), chat_format
 
 
+def find_brain_mmproj(user: str) -> tuple:
+    """Check if the user's brain model has a matching mmproj file.
+
+    Returns (brain_model_path, mmproj_path) if an mmproj exists for the brain,
+    or (None, None) if the brain model doesn't have vision capability.
+    """
+    model_path_str, _ = get_brain_model_path(user)
+    model_path = Path(model_path_str)
+    if not model_path.exists():
+        return None, None
+
+    model_stem = model_path.stem
+    model_dir = model_path.parent
+
+    # Search for mmproj files that match the brain model
+    candidates = [
+        model_dir / f"mmproj-{model_stem}.gguf",
+        model_dir / f"mmproj-{model_stem}-f16.gguf",
+        model_dir / f"{model_stem}.mmproj-f16.gguf",
+        model_dir / f"{model_stem}.mmproj-Q8_0.gguf",
+        model_dir / f"{model_stem}-mmproj.gguf",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(model_path), str(candidate)
+    return None, None
+
+
 def _settings_path(user: str) -> Path:
     return data_dir / f"settings_{user}.json"
 
@@ -1721,7 +1749,7 @@ async def _run_workspace_agent(user: str, session: dict):
 (none yet)
 
 ## Files
-- project.html — main project file (cumulative)
+- (none yet — files will be created as steps are completed)
 """
     sandbox.write_file("PROJECT.md", project_md)
     session["project_dir"] = project_dir
@@ -1756,6 +1784,10 @@ async def _run_workspace_agent(user: str, session: dict):
         if project_md_path.exists():
             project_context = project_md_path.read_text(encoding="utf-8")
 
+        # Build file listing for context
+        all_files = sandbox.list_files()
+        file_listing = "\n".join(f"- {f}" for f in all_files if not f.startswith("step_")) if all_files else "(no files yet)"
+
         # Build the execution prompt with cumulative HTML context
         context = "\n".join(completed_work) if completed_work else "(First step — no previous work)"
 
@@ -1782,15 +1814,24 @@ You MUST build on the existing code. Do NOT start from scratch."""
 PROJECT CONTEXT:
 {project_context}
 
+FILES IN PROJECT:
+{file_listing}
+
 CURRENT STEP: {step_num}. {step_desc}{html_context}
 
 OUTPUT RULES:
-1. Output ONLY a complete HTML file starting with <!DOCTYPE html>. No explanations, no markdown fences, no thinking, no planning.
-2. This is ONE project built step by step — each step's output REPLACES the previous file but MUST include ALL previous functionality plus new additions.
-3. {"This is step 1 — write the initial HTML with inline CSS and JavaScript. Write CODE, not a plan." if not project_html else "IMPORTANT: You are modifying an EXISTING file. Keep ALL existing code and ADD the new features for this step. Removing previous work is a failure."}
-4. Include ALL HTML, CSS (in <style>), and JavaScript (in <script>) inline in one file.
+1. Output code directly. No explanations, no thinking, no planning.
+2. For SINGLE-FILE output: write the complete file content starting with <!DOCTYPE html> (for HTML) or import/def/class (for Python).
+3. For MULTI-FILE output: use file markers like this:
+   --- FILE: index.html ---
+   (file content here)
+   --- FILE: styles.css ---
+   (file content here)
+   --- FILE: script.js ---
+   (file content here)
+4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_html else "IMPORTANT: You are modifying EXISTING files. Keep ALL existing code and ADD the new features for this step."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
-6. Your job is to WRITE CODE for this step. The plan already exists. Do NOT re-plan or list what you will do — just do it.
+6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
 """}]
 
         try:
@@ -1830,51 +1871,90 @@ OUTPUT RULES:
                     lines = lines[:-1]
                 result = "\n".join(lines)
 
-            # Determine file type and write to sandbox
-            is_html = result.strip().lower().startswith(("<!doctype", "<html", "<div", "<head", "<style"))
-            is_python = result.strip().startswith(("import ", "from ", "def ", "class ", "#!"))
+            # Check for multi-file output (--- FILE: path --- markers)
+            file_blocks = re.split(r'^---\s*FILE:\s*(.+?)\s*---\s*$', result, flags=re.MULTILINE)
 
-            if is_html:
-                # Write to a single project file (cumulative) + per-step snapshot
-                filename = "project.html"
-                sandbox.write_file(filename, result)
-                sandbox.write_file(f"step_{step_num}.html", result)  # Snapshot for history
-                project_html = result  # Update cumulative state
+            if len(file_blocks) >= 3:
+                # Multi-file output: file_blocks = [preamble, name1, content1, name2, content2, ...]
+                files_written = []
+                html_file = None
+                for i in range(1, len(file_blocks), 2):
+                    fname = file_blocks[i].strip()
+                    fcontent = file_blocks[i + 1].strip() if i + 1 < len(file_blocks) else ""
+                    # Strip markdown fences from individual file content
+                    fence_match = re.search(r'```(?:\w+)?\s*\n(.*?)```', fcontent, re.DOTALL)
+                    if fence_match:
+                        fcontent = fence_match.group(1).strip()
+                    sandbox.write_file(fname, fcontent)
+                    files_written.append(fname)
+                    if fname.endswith(('.html', '.htm')):
+                        html_file = fname
+                        project_html = fcontent
 
-                # Render and screenshot
-                try:
-                    screenshot = await sandbox.render_and_screenshot(filename)
-                    if screenshot:
-                        await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
-                except Exception as e:
-                    logger.warning(f"Workspace: render failed for step {step_num}: {e}")
-
-                # Push rendered HTML to live render tab
-                await push_render_subpage(f"/sandbox/{project_slug}/{filename}", result, user)
-                completed_work.append(f"Step {step_num}: {step_desc} (DONE)")
-                await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
-
-            elif is_python:
-                filename = f"step_{step_num}.py"
-                sandbox.write_file(filename, result)
-                # Execute the script
-                await push_agent_state("testing", f"Running {filename}...", user)
-                try:
-                    output = await sandbox.run_python_script(filename)
-                    await push_agent_plan(
-                        plan_text + f"\n\n--- Output from {filename} ---\n{output[:1000]}",
-                        user
+                # Render the HTML file if one was written
+                if html_file:
+                    sandbox.write_file(f"step_{step_num}.html", sandbox.read_file(html_file) or "")
+                    try:
+                        screenshot = await sandbox.render_and_screenshot(html_file)
+                        if screenshot:
+                            await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
+                    except Exception as e:
+                        logger.warning(f"Workspace: render failed for step {step_num}: {e}")
+                    await push_render_subpage(
+                        f"/sandbox/{project_slug}/{html_file}",
+                        sandbox.read_file(html_file) or "",
+                        user,
                     )
-                    completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nOutput: {output[:200]}")
-                except Exception as e:
-                    completed_work.append(f"Step {step_num}: {step_desc} (ERROR) -> {e}")
+
+                completed_work.append(f"Step {step_num}: {step_desc} (DONE) — wrote {', '.join(files_written)}")
+                await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} (wrote {len(files_written)} files: {', '.join(files_written)})"}, user)
 
             else:
-                # Generic text output — clean think blocks before display
-                clean_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', result, flags=re.DOTALL | re.IGNORECASE)
-                clean_result = clean_result.strip()
-                completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nResult: {clean_result[:200]}")
-                await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {clean_result[:500]}"}, user)
+                # Single-file output — original behavior
+                is_html = result.strip().lower().startswith(("<!doctype", "<html", "<div", "<head", "<style"))
+                is_python = result.strip().startswith(("import ", "from ", "def ", "class ", "#!"))
+
+                if is_html:
+                    # Write to a single project file (cumulative) + per-step snapshot
+                    filename = "project.html"
+                    sandbox.write_file(filename, result)
+                    sandbox.write_file(f"step_{step_num}.html", result)  # Snapshot for history
+                    project_html = result  # Update cumulative state
+
+                    # Render and screenshot
+                    try:
+                        screenshot = await sandbox.render_and_screenshot(filename)
+                        if screenshot:
+                            await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
+                    except Exception as e:
+                        logger.warning(f"Workspace: render failed for step {step_num}: {e}")
+
+                    # Push rendered HTML to live render tab
+                    await push_render_subpage(f"/sandbox/{project_slug}/{filename}", result, user)
+                    completed_work.append(f"Step {step_num}: {step_desc} (DONE)")
+                    await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
+
+                elif is_python:
+                    filename = f"step_{step_num}.py"
+                    sandbox.write_file(filename, result)
+                    # Execute the script
+                    await push_agent_state("testing", f"Running {filename}...", user)
+                    try:
+                        output = await sandbox.run_python_script(filename)
+                        await push_agent_plan(
+                            plan_text + f"\n\n--- Output from {filename} ---\n{output[:1000]}",
+                            user
+                        )
+                        completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nOutput: {output[:200]}")
+                    except Exception as e:
+                        completed_work.append(f"Step {step_num}: {step_desc} (ERROR) -> {e}")
+
+                else:
+                    # Generic text output — clean think blocks before display
+                    clean_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', result, flags=re.DOTALL | re.IGNORECASE)
+                    clean_result = clean_result.strip()
+                    completed_work.append(f"Step {step_num}: {step_desc} (DONE)\nResult: {clean_result[:200]}")
+                    await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {clean_result[:500]}"}, user)
 
             step_data["status"] = "completed"
 
@@ -1884,12 +1964,11 @@ OUTPUT RULES:
                 else f"- [ ] Step {s['step']}: {s['description']}"
                 for s in plan
             )
-            files_section = "- project.html — main project file (cumulative)"
-            if any(s['status'] == 'completed' for s in plan):
-                files_section += "\n" + "\n".join(
-                    f"- step_{s['step']}.html — snapshot after step {s['step']}"
-                    for s in plan if s['status'] == 'completed'
-                )
+            # List all project files (excluding step snapshots)
+            current_files = sandbox.list_files()
+            files_section = "\n".join(
+                f"- {f}" for f in current_files if not f.startswith("step_")
+            ) or "- (no files yet)"
             updated_md = f"""# {task_desc}
 
 ## Goal

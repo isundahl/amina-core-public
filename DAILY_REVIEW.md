@@ -1,3 +1,187 @@
+# Review - 2026-03-14 (Thirty-Third Review)
+
+## Changes Made
+
+### 1. Docker Dead Code Removed (NOTES.md — "Is it attempting to use docker?")
+
+**Problem:** On startup, the log showed `WARNING:Amina.ServiceManager:Docker not available. Voice server control will fail.` Ian asked if Docker was needed.
+
+**Root cause:** Dead code. `service_manager.py` imported `docker` and called `docker.from_env()` in `__init__`, but `self.docker_client` was never used anywhere in the codebase. The warning message was misleading — voice control works fine via CosyVoice subprocess, not Docker.
+
+**Fix:** Removed `import docker`, the `docker.from_env()` call, and the `self.docker_client` attribute entirely. Also removed the legacy `_wait_for_voice_health()` method that polled a vLLM server on port 8080 — dead code from before the CosyVoice migration.
+
+### 2. CosyVoice Offline Mode Hardened (NOTES.md — modelscope network calls)
+
+**Problem:** Ian's logs showed CosyVoice making HTTPS requests to `www.modelscope.cn` for the `pengzhendong/wetext` frontend dependency during startup, despite `MODELSCOPE_OFFLINE=True` being set.
+
+**Fix:** Added `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` environment variables in both `scripts/cosyvoice_server.py` and `src/tools/cosyvoice_manager.py` (the subprocess launcher). These additional flags cover HuggingFace and Transformers library network calls that `MODELSCOPE_OFFLINE` alone doesn't suppress.
+
+**Note:** The wetext dependency may still make HEAD requests to modelscope.cn if those libraries check a different env var internally. This is non-blocking (cached copy is used) but adds ~3s to startup. Fully suppressing it would require patching the wetext/modelscope library.
+
+### 3. Brain Model mmproj Connection for Vision (NOTES.md — "connect mmproj to 27B")
+
+**Problem:** Ian wanted the 27B brain model to have vision capability using its matching `mmproj-Qwen3.5-27B-HauhauCS-Aggressive-f16.gguf` file.
+
+**Implementation:**
+- `src/tools/vision.py`: `VisionSystem.__init__` now accepts optional `model_path` and `mmproj_path` parameters. When provided, these override the hardcoded 4B vision model paths. All internal `_load_vision_model()` references updated to use instance variables.
+- `src/interface/server.py`: New `find_brain_mmproj(user)` function that checks if the user's brain model has a matching mmproj file. Searches 5 naming patterns (`mmproj-{stem}.gguf`, `mmproj-{stem}-f16.gguf`, etc.).
+- `src/brain/service_manager.py`: Vision service start now calls `find_brain_mmproj()` before creating `VisionSystem`. If the brain model has an mmproj, it passes the brain model path + mmproj path to VisionSystem instead of using the 4B default.
+
+**VRAM Note:** Running the 27B model for both brain AND vision requires loading it twice — vision will fall back to CPU since GPU VRAM will be insufficient. This gives higher-quality vision analysis than the 4B model but with CPU-speed inference.
+
+### 4. Workspace V2.5 — Multi-File Support + Sandbox Read/List (NOTES.md — "multiple files, recursively write and read")
+
+**Problem:** Workspace agent could only produce a single HTML file per step. Ian wanted it to create multiple files in a project folder, like a real coding agent.
+
+**Implementation:**
+
+**SandboxManager (`src/tools/sandbox_manager.py`):**
+- Added `read_file(filename)` — reads a file from the sandbox (with path traversal protection), returns contents or None.
+- Added `list_files(subdir="")` — recursively lists all files in the sandbox (or subdirectory), returns list of relative paths.
+- Fixed operator precedence bug in `list_files` that caused it to always return empty list.
+
+**Workspace Agent (`src/interface/server.py`):**
+- Execution prompt now includes `FILES IN PROJECT` section listing all current project files (via `sandbox.list_files()`).
+- Added multi-file output parsing: LLM can emit `--- FILE: path/to/file.ext ---` markers to create multiple files per step. Each file's content is extracted and written to the sandbox.
+- Multi-file output renders the HTML file (if any) for screenshot + live preview, and reports all files written in the chat.
+- PROJECT.md `## Files` section now dynamically lists all project files from `list_files()` instead of assuming a single `project.html`.
+- Initial PROJECT.md changed from `"project.html — main project file"` to `"(none yet)"`.
+- Single-file output path preserved for backward compatibility (HTML, Python, generic text).
+
+## Issues Found (Not Fixed)
+
+### CosyVoice wetext Network Calls
+The `pengzhendong/wetext` frontend dependency makes HEAD requests to modelscope.cn even with all offline env vars set. The cached copy is used so it doesn't block startup, but adds ~3s latency. A full fix would require patching the wetext/modelscope library to respect `MODELSCOPE_OFFLINE` for its internal `snapshot_download()` calls.
+
+### Vision + Brain VRAM Sharing
+Running the 27B brain model for both chat and vision requires loading two copies — one for the brain and one for VisionSystem. A future optimization would be to share the brain model instance for vision queries (zero extra VRAM), but this requires significant architectural changes (the brain's Llama instance would need a vision chat handler).
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades available: accelerate, aiofiles, certifi, fastapi, scipy, silero-vad, yt-dlp, onnxruntime
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+- `docker` pip package can now be uninstalled — no longer imported anywhere
+
+## Tickets Addressed
+- **NOTES.md** — All 3 items addressed (Docker warning, mmproj connection, workspace multi-file)
+- **sys00003** (Code quality) — Docker dead code removed, legacy _wait_for_voice_health removed
+- **sys00001** (Test coverage) — 14 new tests added
+- **e94d76f8** (CosyVoice TTS) — Updated status: confirmed working per Ian's logs, offline mode hardened
+
+## Test Results
+- **622 passed, 0 failed, 3 deselected (live tests)** — 14 new tests added
+- New tests: Docker removal (2), vision model params (2), brain mmproj function (2), sandbox read/list (4), workspace multi-file prompt (2), CosyVoice offline env vars (1), vision service mmproj check (1)
+
+## Watch Items
+- **Test vision with brain mmproj** — Start vision service and verify it loads the 27B model with mmproj instead of the 4B default. Check VRAM usage (will fall back to CPU if GPU full).
+- **CosyVoice offline** — Restart Amina and check if the wetext network calls are suppressed. If modelscope.cn requests still appear, the offline flags are insufficient for that library.
+- **Workspace multi-file** — Run a workspace task and test the `--- FILE: ---` multi-file output. The LLM needs to be prompted/guided to use this format.
+- **Uninstall docker pip package** — `pip uninstall docker` since it's no longer imported
+- **Uninstall qwen-tts** — CosyVoice confirmed working, can remove qwen-tts to lift transformers pin
+
+## Suggested Next Steps
+1. **Test vision with 27B mmproj** — Start vision, verify it detects and uses the brain's mmproj
+2. **Uninstall docker + qwen-tts** — Clean up unused pip packages
+3. **Workspace refinement** — Test multi-file output with the workspace agent, iterate on prompting
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-14 (Thirty-Second Review)
+
+## Changes Made
+
+### 1. Mic NoneType Crash Fix (NOTES.md — AttributeError on line 977)
+
+**Problem:** Ian reported `AttributeError: 'NoneType' object has no attribute 'last_amina_speech'` when trying to re-enable the microphone. The crash occurred at `src/main_service.py:977`.
+
+**Root cause:** When mic is stopped via service manager, `self.deps['mic'] = None` — the key still exists in deps but the value is `None`. All mic access sites used `if 'mic' in deps: deps['mic'].something` which passes the key-exists check but crashes on attribute access against `None`.
+
+**Fix:** Changed all 8 mic access sites in `main_service.py` from `if 'mic' in deps: deps['mic'].attr` to `mic = deps.get('mic'); if mic is not None: mic.attr`. Sites fixed:
+- Line 230: stop listening command
+- Line 388: last_amina_speech accumulation during voice output
+- Line 562: transition_to_background mic stop
+- Line 607: speaker gate activation
+- Line 664: mic reset during transition_to_active
+- Line 838: bridge_web_audio transcription
+- Line 892: auth gate speech buffer
+- Line 977: main loop speech buffer clear
+
+### 2. Mic Re-Enable Handler (Missing feature)
+
+**Problem:** There was no `_start_service("mic")` handler in service_manager.py. If mic was stopped (e.g. deloaded for workspace), it could never be restarted without a full Amina restart.
+
+**Fix:**
+- `src/brain/service_manager.py`: Added `elif name == "mic"` handler in `_start_service()`. Creates a new `MicrophoneListener`, wires up speaker verifier, and spawns a new `mic_producer_thread` to feed the INPUT_QUEUE.
+- `src/brain/service_manager.py`: Added mic activation handler in `handle_activation_request()` for "launch mic" / "start microphone" voice commands.
+- `src/main_service.py`: Added "mic", "microphone", and "voice" to the stop service command list (was only "vision", "email", "scheduler").
+
+### 3. CosyVoice Reference Transcript Fix (NOTES.md — "cosy voice update did not work")
+
+**Problem:** Ian reported CosyVoice didn't work. One contributing issue: the `cosyvoice_manager.py` passed `--ref-wav` but never `--ref-transcript`, so the CosyVoice server received an empty transcript for `inference_zero_shot()`. CosyVoice uses the transcript to match voice characteristics during cloning — an empty string likely produces poor or failed output.
+
+**Fix:** `src/tools/cosyvoice_manager.py`: Added `--ref-transcript` with the rainbow passage text (matching the default in `cosyvoice_server.py`). Now the reference voice always has both the audio and its transcript.
+
+**Note:** The full CosyVoice "did not work" issue may have other causes (conda env setup, missing model files, etc.) that can only be diagnosed with Ian's logs. The transcript fix addresses one clear code-level issue.
+
+### 4. Workspace V2.4 — Project Folders + Context File (NOTES.md)
+
+**Problem:** Ian wanted (1) a folder inside sandbox for the work, (2) a "claude md" file so the agent can track what it's working on, (3) use that context for previous work and goals, (4) fix step 1 defining itself as "planning" and just writing HTML.
+
+**Fixes:**
+- `src/interface/server.py` (`_run_workspace_agent`): Each workspace task now creates a named project folder (`data/sandbox/<task-slug>/`) instead of writing to the shared sandbox root. Project folder name is slugified from the task description.
+- **PROJECT.md context file**: Written at the start of execution with goal, plan, and files list. Updated after each completed step with progress checkmarks and completed work summary. Injected into the execution prompt as `PROJECT CONTEXT`.
+- **Anti-planning prompt**: Execution prompt rewritten from "You are building iteratively" to "You are an AI coding agent. You write real, working code. You do NOT plan — that is already done." Added explicit Rule 6: "Do NOT re-plan or list what you will do — just do it."
+- Screenshot and render URLs updated to include project subfolder paths.
+
+## Issues Found (Not Fixed)
+
+### CosyVoice Full Diagnosis Needed
+Ian reports CosyVoice "did not work" — the transcript fix addresses one code issue, but the root cause may be:
+1. The `amina_voice` conda env may be missing dependencies or have incorrect torch version
+2. The CosyVoice model may not be in the expected cache path (`~/.cache/modelscope/hub/FunAudioLLM/Fun-CosyVoice3-0.5B-2512`)
+3. The CosyVoice server may fail to start (check logs for `[CosyVoice stdout/stderr]` entries)
+
+**To diagnose:** Run Amina, check logs for "Launching CosyVoice TTS server..." and the subsequent health check. If CosyVoice fails to start, the logs should show why.
+
+### Microphone Disconnection
+Ian also reported "The microphone seems no longer connected to the microphone input." This may be related to the mic None crash — if the mic crashed on first use, it would remain disconnected. The NoneType fix + mic restart handler should resolve this, but it needs Ian's testing.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), `temp_web_audio.webm` (deleted), `test_comfy.py` (deleted), `voices.bin` (deleted), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades available: accelerate, aiofiles, certifi, fastapi, scipy, silero-vad, yt-dlp, onnxruntime, regex, setuptools
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+
+## Tickets Addressed
+- **NOTES.md** — All 3 reported issues addressed (mic NoneType crash, CosyVoice fix, workspace improvements)
+- **e94d76f8** (CosyVoice TTS) — Reference transcript fix applied. Still in-progress pending Ian's testing.
+
+## Test Results
+- **608 passed, 0 failed, 3 deselected (live tests)** — 5 new tests added
+- New tests: project folder creation, PROJECT.md update, anti-planning prompt, mic None safety, mic start handler
+
+## Watch Items
+- **CosyVoice end-to-end test** — Ian needs to start Amina and check logs for CosyVoice server startup. If the server doesn't start, check the conda env setup.
+- **Mic re-enable** — After stopping mic ("stop mic" or workspace deload), saying "start mic" / "launch microphone" should re-create and re-attach the mic. Test this flow.
+- **Workspace V2.4** — Test the project folder structure: run a workspace task, check `data/sandbox/<task-slug>/` for PROJECT.md and project.html.
+- **Step 1 planning issue** — The rewritten prompt should prevent the LLM from planning in step 1. Test with an agentic model.
+
+## Suggested Next Steps
+1. **Test CosyVoice** — Start Amina, verify TTS speaks. Check logs for CosyVoice server health.
+2. **Test mic stop/restart** — Say "stop mic", then "start mic", verify mic works again.
+3. **Test workspace V2.4** — Run a task, verify project folder and PROJECT.md are created.
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-13 (Thirty-First Review)
 
 ## Changes Made

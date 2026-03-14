@@ -597,3 +597,124 @@ def test_mic_start_handler_in_service_manager():
     source = inspect.getsource(ServiceManager._start_service)
     assert 'elif name == "mic"' in source
     assert "MicrophoneListener" in source
+
+
+# --- V2.5 IMPROVEMENTS ---
+
+def test_docker_removed_from_service_manager():
+    """Docker import and client should be removed — dead code."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager)
+    assert "docker" not in source.lower()
+
+
+def test_service_manager_no_docker_import():
+    """service_manager.py should not import docker."""
+    import inspect
+    import src.brain.service_manager as sm
+    source_file = inspect.getsource(sm)
+    # The 'import docker' line should be gone
+    assert "import docker" not in source_file
+
+
+def test_vision_system_accepts_model_path():
+    """VisionSystem should accept optional model_path and mmproj_path."""
+    import inspect
+    from src.tools.vision import VisionSystem
+    sig = inspect.signature(VisionSystem.__init__)
+    assert "model_path" in sig.parameters
+    assert "mmproj_path" in sig.parameters
+
+
+def test_find_brain_mmproj_exists():
+    """server.py should export find_brain_mmproj function."""
+    from src.interface.server import find_brain_mmproj
+    assert callable(find_brain_mmproj)
+
+
+def test_find_brain_mmproj_returns_tuple():
+    """find_brain_mmproj should return a 2-tuple (model_path, mmproj_path)."""
+    from src.interface.server import find_brain_mmproj
+    result = find_brain_mmproj("nonexistent_user_xyz")
+    assert isinstance(result, tuple)
+    assert len(result) == 2
+
+
+def test_sandbox_manager_has_read_file():
+    """SandboxManager should have a read_file method."""
+    from src.tools.sandbox_manager import SandboxManager
+    assert hasattr(SandboxManager, "read_file")
+
+
+def test_sandbox_manager_has_list_files():
+    """SandboxManager should have a list_files method."""
+    from src.tools.sandbox_manager import SandboxManager
+    assert hasattr(SandboxManager, "list_files")
+
+
+def test_sandbox_read_file(tmp_path):
+    """SandboxManager.read_file should return file contents."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("test.txt", "hello world")
+    content = sm.read_file("test.txt")
+    assert content == "hello world"
+
+
+def test_sandbox_read_file_missing(tmp_path):
+    """SandboxManager.read_file should return None for missing files."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    assert sm.read_file("nonexistent.txt") is None
+
+
+def test_sandbox_list_files(tmp_path):
+    """SandboxManager.list_files should list all files recursively."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("index.html", "<html></html>")
+    sm.write_file("styles/main.css", "body { }")
+    sm.write_file("js/app.js", "console.log('hi')")
+    files = sm.list_files()
+    assert len(files) == 3
+    # Path separators vary by OS — check filename substrings
+    file_str = " ".join(files)
+    assert "index.html" in file_str
+    assert "main.css" in file_str
+    assert "app.js" in file_str
+
+
+def test_workspace_exec_prompt_has_multi_file_support():
+    """Execution prompt should include multi-file output instructions."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "--- FILE:" in source
+    assert "MULTI-FILE" in source
+
+
+def test_workspace_exec_prompt_includes_file_listing():
+    """Execution prompt should include current project file listing."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "FILES IN PROJECT" in source
+    assert "file_listing" in source
+
+
+def test_cosyvoice_offline_env_vars():
+    """CosyVoice manager should set HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE."""
+    import inspect
+    from src.tools.cosyvoice_manager import CosyVoiceManager
+    source = inspect.getsource(CosyVoiceManager.start)
+    assert "HF_HUB_OFFLINE" in source
+    assert "TRANSFORMERS_OFFLINE" in source
+
+
+def test_vision_service_checks_brain_mmproj():
+    """Vision service start should check for brain model mmproj."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._start_service)
+    assert "find_brain_mmproj" in source

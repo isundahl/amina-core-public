@@ -15,8 +15,8 @@ from llama_cpp import Llama
 logger = logging.getLogger("Amina.Vision")
 
 # Default vision model — Qwen3 4B VL Unredacted MAX
-VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.i1-Q6_K.gguf"
-VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf"
+VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-MAX.i1-Q6_K.gguf"
+VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-MAX.mmproj-f16.gguf"
 
 # VRAM threshold in GB — model needs ~5.2GB + KV cache (~1.4GB at n_ctx=8192)
 VISION_VRAM_THRESHOLD_GB = 6.5
@@ -95,11 +95,14 @@ def _get_free_vram_gb() -> float | None:
 
 
 class VisionSystem:
-    def __init__(self, camera_index=0):
+    def __init__(self, camera_index=0, model_path=None, mmproj_path=None):
         self.camera_index = camera_index
         self.running = False
         self.latest_frame = None
         self.lock = threading.Lock()
+        # Allow callers to override the vision model paths
+        self._model_path = model_path or VISION_MODEL_PATH
+        self._mmproj_path = mmproj_path  # None = auto-detect via _find_mmproj
 
         # 1. HOG CAMERA (Secure Lock)
         self.cap = cv2.VideoCapture(self.camera_index)
@@ -115,23 +118,24 @@ class VisionSystem:
 
     def _load_vision_model(self):
         """Load vision GGUF with auto-detected handler. Tries GPU first, falls back to CPU."""
-        logger.info(f"Loading Vision Brain: {VISION_MODEL_PATH}...")
+        model_path = self._model_path
+        logger.info(f"Loading Vision Brain: {model_path}...")
 
-        if not os.path.exists(VISION_MODEL_PATH):
-            logger.critical(f"VISION MODEL NOT FOUND: {VISION_MODEL_PATH}")
+        if not os.path.exists(model_path):
+            logger.critical(f"VISION MODEL NOT FOUND: {model_path}")
             return None
 
-        mmproj_path = _find_mmproj(VISION_MODEL_PATH)
+        mmproj_path = self._mmproj_path or _find_mmproj(model_path)
         if not mmproj_path:
             logger.critical(
                 "VISION MODEL MMPROJ NOT FOUND. Vision models require a separate "
                 "mmproj GGUF file. Download the mmproj file and place it in "
-                f"the models/ directory. Expected near: {VISION_MMPROJ_PATH}"
+                f"the models/ directory. Expected near: {model_path}"
             )
             return None
 
         try:
-            chat_handler = _select_chat_handler(VISION_MODEL_PATH, mmproj_path)
+            chat_handler = _select_chat_handler(model_path, mmproj_path)
         except Exception as e:
             logger.critical(f"Failed to create chat handler: {e}")
             return None
@@ -145,7 +149,7 @@ class VisionSystem:
         if free_gb is None or free_gb >= VISION_VRAM_THRESHOLD_GB:
             try:
                 model = Llama(
-                    model_path=VISION_MODEL_PATH,
+                    model_path=model_path,
                     chat_handler=chat_handler,
                     n_ctx=8192,
                     n_batch=2048,
@@ -168,7 +172,7 @@ class VisionSystem:
         # CPU fallback
         try:
             model = Llama(
-                model_path=VISION_MODEL_PATH,
+                model_path=model_path,
                 chat_handler=chat_handler,
                 n_ctx=8192,
                 n_batch=2048,

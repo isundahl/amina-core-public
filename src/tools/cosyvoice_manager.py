@@ -95,6 +95,8 @@ class CosyVoiceManager:
 
             env = os.environ.copy()
             env["MODELSCOPE_OFFLINE"] = "True"
+            env["HF_HUB_OFFLINE"] = "1"
+            env["TRANSFORMERS_OFFLINE"] = "1"
             env["PYTHONPATH"] = str(COSYVOICE_DIR)
 
             logger.info(f"Launching CosyVoice server...")
