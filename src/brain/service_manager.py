@@ -230,6 +230,31 @@ class ServiceManager:
                     logger.error(f"Failed to load voice: {e}")
                     await self.router.dispatch("Critical Voice Failure.", mode=source)
 
+            elif name == "mic":
+                mic = self.deps.get('mic')
+                if mic is None:
+                    from src.inputs.microphone import MicrophoneListener
+                    new_mic = MicrophoneListener()
+                    new_mic.last_amina_speech = ""
+                    self.deps['mic'] = new_mic
+
+                    # Wire up speaker verifier if available
+                    verifier = self.deps.get('speaker_verifier')
+                    user = self.deps.get('current_user_id')
+                    if verifier and user:
+                        new_mic.speaker_verifier = verifier
+                        verifier.active_user = user
+
+                    # Re-start mic producer thread
+                    import threading
+                    loop = asyncio.get_running_loop()
+                    from src.main_service import mic_producer_thread
+                    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+
+                    await self.router.dispatch("Microphone (STT) re-enabled.", mode=source)
+                else:
+                    await self.router.dispatch("Microphone is already active.", mode=source)
+
             elif name == "personaplex":
                 # PersonaPlex needs ~16GB VRAM. Unload brain + TTS first.
                 pp = self.deps.get('personaplex')
@@ -338,6 +363,12 @@ class ServiceManager:
             if not self.deps.get('image_gen'):
                 await self.manage_service("image", "enable", source)
                 activated.append("Image Generator")
+
+        if "mic" in resp_lower or "microphone" in resp_lower:
+            mic = self.deps.get('mic')
+            if mic is None:
+                await self.manage_service("mic", "enable", source)
+                activated.append("Microphone")
 
         if "personaplex" in resp_lower or "voice to voice" in resp_lower or "voice mode" in resp_lower:
             pp = self.deps.get('personaplex')

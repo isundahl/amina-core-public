@@ -472,13 +472,13 @@ def test_stream_chat_accepts_max_tokens():
     assert "temperature" in sig.parameters
 
 
-def test_workspace_exec_prompt_includes_full_plan():
-    """Execution prompt should include the full plan for context."""
+def test_workspace_exec_prompt_includes_project_context():
+    """Execution prompt should include PROJECT.md context and current step."""
     import inspect
     import src.interface.server as server_mod
     source = inspect.getsource(server_mod._run_workspace_agent)
-    assert "FULL PLAN" in source
-    assert "COMPLETED STEPS" in source
+    assert "PROJECT CONTEXT" in source
+    assert "PROJECT.md" in source
     assert "CURRENT STEP" in source
 
 
@@ -548,3 +548,52 @@ def test_model_chat_formats_include_q5km():
     """Chat format registry should include Q5_K_M Qwen3.5 model."""
     from src.interface.server import _MODEL_CHAT_FORMATS
     assert "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf" in _MODEL_CHAT_FORMATS
+
+
+def test_workspace_creates_project_folder():
+    """Workspace agent should create a project folder with PROJECT.md."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "project_slug" in source
+    assert "PROJECT.md" in source
+    assert "sandbox.write_file" in source
+
+
+def test_workspace_project_md_updated_after_step():
+    """Workspace agent should update PROJECT.md after each completed step."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    # Should have the update block
+    assert "updated_md" in source
+    assert "completed_steps_md" in source
+
+
+def test_workspace_exec_prompt_anti_planning():
+    """Execution prompt should explicitly tell the LLM not to plan."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "do NOT re-plan" in source.lower() or "Do NOT re-plan" in source
+
+
+def test_mic_none_safe_in_main_loop():
+    """Main service should use deps.get('mic') not deps['mic'] for None safety."""
+    import inspect
+    import src.main_service as ms
+    source = inspect.getsource(ms)
+    # The old pattern "if 'mic' in deps: deps['mic']." should be replaced
+    # with "mic = deps.get('mic')" pattern
+    assert "mic = deps.get('mic')" in source
+    # Should NOT have the crash-prone pattern
+    assert "if 'mic' in deps: deps['mic'].last_amina_speech" not in source
+
+
+def test_mic_start_handler_in_service_manager():
+    """Service manager should have a mic start handler for re-enabling."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._start_service)
+    assert 'elif name == "mic"' in source
+    assert "MicrophoneListener" in source

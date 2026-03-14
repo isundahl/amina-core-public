@@ -1679,26 +1679,53 @@ async def _run_workspace_agent(user: str, session: dict):
 
     For each step:
     1. Ask the brain to generate code/content for the step
-    2. Write it to the sandbox
+    2. Write it to the sandbox project folder
     3. Render + screenshot if HTML
     4. Push state updates to the workspace UI
+    5. Update PROJECT.md with progress
     """
     brain = _deps.get("brain")
     if not brain:
         await push_agent_state("idle", "Brain not available.", user)
         return
 
+    task_desc = session.get("task", "")
+    plan = session["plan"]
+
+    # Create a project folder inside the sandbox
+    # Slug the task description for the folder name
+    project_slug = re.sub(r'[^\w\s-]', '', task_desc[:50]).strip().lower()
+    project_slug = re.sub(r'[\s]+', '-', project_slug) or "project"
+    project_dir = f"data/sandbox/{project_slug}"
+
     sandbox = None
     try:
         from src.tools.sandbox_manager import SandboxManager
-        sandbox = SandboxManager()
+        sandbox = SandboxManager(base_dir=project_dir)
     except Exception as e:
         logger.error(f"Workspace: sandbox init failed: {e}")
         await push_agent_state("idle", f"Sandbox error: {e}", user)
         return
 
-    task_desc = session.get("task", "")
-    plan = session["plan"]
+    # Write PROJECT.md — the agent's context file
+    plan_text_for_md = "\n".join(f"- [ ] Step {s['step']}: {s['description']}" for s in plan)
+    project_md = f"""# {task_desc}
+
+## Goal
+{task_desc}
+
+## Plan
+{plan_text_for_md}
+
+## Completed Steps
+(none yet)
+
+## Files
+- project.html — main project file (cumulative)
+"""
+    sandbox.write_file("PROJECT.md", project_md)
+    session["project_dir"] = project_dir
+
     completed_work = []  # Track what we've done so far
     # Use a single output file so each step truly builds on the previous
     project_html = ""  # Cumulative HTML content from previous steps
@@ -1723,6 +1750,12 @@ async def _run_workspace_agent(user: str, session: dict):
         )
         await push_agent_plan(plan_text, user)
 
+        # Read PROJECT.md for agent context
+        project_md_path = sandbox.base_dir / "PROJECT.md"
+        project_context = ""
+        if project_md_path.exists():
+            project_context = project_md_path.read_text(encoding="utf-8")
+
         # Build the execution prompt with cumulative HTML context
         context = "\n".join(completed_work) if completed_work else "(First step — no previous work)"
 
@@ -1744,24 +1777,20 @@ CRITICAL: Copy the ENTIRE HTML above, then ADD the features for this step. Do NO
 The current project HTML is {len(project_html)} characters. It contains all previous steps' work.
 You MUST build on the existing code. Do NOT start from scratch."""
 
-        exec_prompt = [{"role": "system", "content": f"""You are an AI agent building a single HTML project iteratively. Each step adds features to the SAME file.
+        exec_prompt = [{"role": "system", "content": f"""You are an AI coding agent. You write real, working code. You do NOT plan — that is already done.
 
-TASK: {task_desc}
-
-FULL PLAN:
-{chr(10).join(f'{s["step"]}. {s["description"]}' for s in plan)}
-
-COMPLETED STEPS:
-{context}
+PROJECT CONTEXT:
+{project_context}
 
 CURRENT STEP: {step_num}. {step_desc}{html_context}
 
 OUTPUT RULES:
-1. Output ONLY a complete HTML file starting with <!DOCTYPE html>. No explanations, no markdown fences, no thinking.
+1. Output ONLY a complete HTML file starting with <!DOCTYPE html>. No explanations, no markdown fences, no thinking, no planning.
 2. This is ONE project built step by step — each step's output REPLACES the previous file but MUST include ALL previous functionality plus new additions.
-3. {"This is step 1 — create the initial HTML structure with inline CSS and JavaScript." if not project_html else "IMPORTANT: You are modifying an EXISTING file. Keep ALL existing code and ADD the new features for this step. Removing previous work is a failure."}
+3. {"This is step 1 — write the initial HTML with inline CSS and JavaScript. Write CODE, not a plan." if not project_html else "IMPORTANT: You are modifying an EXISTING file. Keep ALL existing code and ADD the new features for this step. Removing previous work is a failure."}
 4. Include ALL HTML, CSS (in <style>), and JavaScript (in <script>) inline in one file.
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
+6. Your job is to WRITE CODE for this step. The plan already exists. Do NOT re-plan or list what you will do — just do it.
 """}]
 
         try:
@@ -1816,12 +1845,12 @@ OUTPUT RULES:
                 try:
                     screenshot = await sandbox.render_and_screenshot(filename)
                     if screenshot:
-                        await push_agent_vision(os.path.basename(screenshot), user)
+                        await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
                 except Exception as e:
                     logger.warning(f"Workspace: render failed for step {step_num}: {e}")
 
                 # Push rendered HTML to live render tab
-                await push_render_subpage(f"/sandbox/{filename}", result, user)
+                await push_render_subpage(f"/sandbox/{project_slug}/{filename}", result, user)
                 completed_work.append(f"Step {step_num}: {step_desc} (DONE)")
                 await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
 
@@ -1848,6 +1877,34 @@ OUTPUT RULES:
                 await broadcast_event({"type": "chat", "text": f"Step {step_num} result: {clean_result[:500]}"}, user)
 
             step_data["status"] = "completed"
+
+            # Update PROJECT.md with progress
+            completed_steps_md = "\n".join(
+                f"- [x] Step {s['step']}: {s['description']}" if s['status'] == 'completed'
+                else f"- [ ] Step {s['step']}: {s['description']}"
+                for s in plan
+            )
+            files_section = "- project.html — main project file (cumulative)"
+            if any(s['status'] == 'completed' for s in plan):
+                files_section += "\n" + "\n".join(
+                    f"- step_{s['step']}.html — snapshot after step {s['step']}"
+                    for s in plan if s['status'] == 'completed'
+                )
+            updated_md = f"""# {task_desc}
+
+## Goal
+{task_desc}
+
+## Plan
+{completed_steps_md}
+
+## Completed Steps
+{chr(10).join(completed_work)}
+
+## Files
+{files_section}
+"""
+            sandbox.write_file("PROJECT.md", updated_md)
 
         except asyncio.CancelledError:
             step_data["status"] = "pending"

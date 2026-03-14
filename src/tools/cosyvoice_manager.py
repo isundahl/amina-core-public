@@ -81,6 +81,9 @@ class CosyVoiceManager:
             # Default reference voice
             ref_wav = str(COSYVOICE_DIR / "amina_reference.wav")
 
+            # Default reference transcript (rainbow passage — matches cosyvoice_server.py fallback)
+            ref_transcript = "When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+
             cmd = [
                 str(CONDA_PYTHON),
                 str(COSYVOICE_SERVER),
@@ -88,7 +91,7 @@ class CosyVoiceManager:
                 "--port", str(COSYVOICE_PORT),
             ]
             if os.path.isfile(ref_wav):
-                cmd.extend(["--ref-wav", ref_wav])
+                cmd.extend(["--ref-wav", ref_wav, "--ref-transcript", ref_transcript])
 
             env = os.environ.copy()
             env["MODELSCOPE_OFFLINE"] = "True"

@@ -227,7 +227,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     text_lower = input_text.lower()
     if "stop listening" in text_lower or "go to sleep" in text_lower:
         await deps['router'].dispatch("Deactivating microphone.", mode=source)
-        if 'mic' in deps: deps['mic'].stop()
+        mic = deps.get('mic')
+        if mic is not None: mic.stop()
         return
 
     if "go to background" in text_lower or "enter background" in text_lower:
@@ -384,8 +385,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                     
                     if source == "voice":
                         # Local PC Speakers
-                        if 'mic' in deps: 
-                            deps['mic'].last_amina_speech = (deps['mic'].last_amina_speech or "") + " " + clean_chunk
+                        mic = deps.get('mic')
+                        if mic is not None:
+                            mic.last_amina_speech = (mic.last_amina_speech or "") + " " + clean_chunk
                         deps['router'].tts.speak_stream(clean_chunk)
                 
                     elif source == "web_voice":
@@ -557,12 +559,13 @@ async def transition_to_background():
             logger.info("🧠 Brain unloaded.")
 
     # Stop mic listener
-    if 'mic' in deps:
+    mic = deps.get('mic')
+    if mic is not None:
         try:
-            deps['mic'].stop()
+            mic.stop()
         except Exception:
             pass
-        logger.info("🎤 Microphone stopped.")
+        logger.info("Microphone stopped.")
 
     # Stop vision watcher if running
     watcher = deps.get('vision_watcher')
@@ -602,9 +605,11 @@ async def transition_to_active(user: str, source: str = "voice"):
 
     # Activate speaker gate
     verifier = deps.get('speaker_verifier')
+    mic = deps.get('mic')
     if verifier and verifier.enrolled:
         verifier.set_active_user(user)
-        deps['mic'].speaker_verifier = verifier
+        if mic is not None:
+            mic.speaker_verifier = verifier
 
     # Load personality (custom or default) from data/personality_{user}.txt
     from src.interface.server import _load_personality
@@ -660,8 +665,9 @@ async def transition_to_active(user: str, source: str = "voice"):
         raise
 
     # Mic is already running from background state (feeds INPUT_QUEUE for auth)
-    if 'mic' in deps:
-        deps['mic'].last_amina_speech = ""
+    mic = deps.get('mic')
+    if mic is not None:
+        mic.last_amina_speech = ""
 
     logger.info("☀️ ACTIVE state ready.")
 
@@ -835,9 +841,13 @@ async def run_amina():
     set_deps(deps)
 
     async def bridge_web_audio(filename):
-        text = await asyncio.to_thread(deps['mic'].transcribe_file, filename)
+        mic = deps.get('mic')
+        if mic is None:
+            logger.warning("Cannot transcribe web audio: microphone is not loaded")
+            return None
+        text = await asyncio.to_thread(mic.transcribe_file, filename)
         if text:
-            print(f"🌍 Web Input: {text}")
+            print(f"Web Input: {text}")
         return text
 
     set_transcriber(bridge_web_audio)
@@ -888,8 +898,9 @@ async def run_amina():
             # Voice login: speak "Access Granted" while brain loads
             if source == "voice":
                 msg = f"Access Granted. Welcome, {authenticated_user}."
-                if 'mic' in deps:
-                    deps['mic'].last_amina_speech = msg
+                mic = deps.get('mic')
+                if mic is not None:
+                    mic.last_amina_speech = msg
                 await deps['router'].dispatch(msg, mode=source)
 
             try:
@@ -955,7 +966,8 @@ async def run_amina():
                      await watcher.stop()
                      await deps['router'].dispatch("Vision watcher stopped.", mode=source)
                      continue
-             target = next((s for s in ["vision", "email", "scheduler"] if s in clean_lower), None)
+             target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone", "voice"] if s in clean_lower), None)
+             if target == "microphone": target = "mic"
              if target:
                  await service_mgr.manage_service(target, "disable")
                  await deps['router'].dispatch(f"Stopping {target}.", mode=source)
@@ -974,7 +986,8 @@ async def run_amina():
             if deps['router'].tts and deps['router'].tts.is_playing: deps['router'].tts.flush()
 
             # Clear the old speech buffer now that we have confirmed new user input
-            if 'mic' in deps: deps['mic'].last_amina_speech = ""
+            mic = deps.get('mic')
+            if mic is not None: mic.last_amina_speech = ""
 
             await execute_brain_cycle(text_input, source=source, user=queue_user)
 
