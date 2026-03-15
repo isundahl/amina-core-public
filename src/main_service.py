@@ -548,10 +548,15 @@ async def transition_to_background():
     logger.info("🌙 Transitioning to BACKGROUND state...")
     _service_state = ServiceState.BACKGROUND
 
-    # Unload brain (frees ~4GB VRAM)
+    # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
     if 'brain' in deps:
-        del deps['brain']
-        # Force garbage collection + CUDA cache clear to actually free VRAM
+        old_brain = deps.pop('brain')
+        if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
+            try:
+                old_brain.model.close()
+            except Exception:
+                pass
+        del old_brain
         import gc
         gc.collect()
         try:
@@ -692,9 +697,17 @@ async def swap_brain_model(user: str):
     model_path, chat_format = get_brain_model_path(user)
     logger.info(f"🔄 Brain swap requested: {os.path.basename(model_path)} (format: {chat_format})")
 
-    # Unload current brain
+    # Unload current brain — explicitly close the Llama model to free VRAM
     if 'brain' in deps:
-        del deps['brain']
+        old_brain = deps.pop('brain')
+        # Call close() on the underlying Llama model to explicitly free CUDA memory
+        if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
+            try:
+                old_brain.model.close()
+                logger.info("🧠 Llama model.close() called — CUDA memory released.")
+            except Exception as e:
+                logger.warning(f"Llama model.close() failed: {e}")
+        del old_brain
         import gc
         gc.collect()
         try:
@@ -706,8 +719,8 @@ async def swap_brain_model(user: str):
             pass
         logger.info("🧠 Old brain unloaded, VRAM freed.")
 
-    # Small delay for VRAM to settle
-    await asyncio.sleep(1)
+    # Delay for VRAM to fully settle after deallocation
+    await asyncio.sleep(3)
 
     # Load personality
     personality_text = _load_personality(user)

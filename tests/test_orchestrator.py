@@ -380,3 +380,21 @@ class TestStdoutEmojiSafety:
         import inspect
         from src.main_service import swap_brain_model
         assert inspect.iscoroutinefunction(swap_brain_model)
+
+    def test_brain_unload_calls_model_close(self):
+        """All brain unload sites should explicitly call model.close() to free CUDA memory."""
+        from pathlib import Path
+        main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
+        svc_code = (Path(__file__).parent.parent / "src" / "brain" / "service_manager.py").read_text(encoding="utf-8")
+        # swap_brain_model and transition_to_background both unload brain
+        assert "old_brain.model.close()" in main_code, "swap_brain_model should call model.close()"
+        assert main_code.count("old_brain.model.close()") >= 2, "Both swap and background should call close()"
+        # service_manager PersonaPlex brain unload
+        assert "old_brain.model.close()" in svc_code, "service_manager should call model.close()"
+
+    def test_brain_swap_delay_sufficient(self):
+        """Brain swap should have >= 3s delay for VRAM to settle after model close."""
+        from pathlib import Path
+        main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
+        # Find the swap function and check delay is >= 3
+        assert "asyncio.sleep(3)" in main_code, "Brain swap should have 3s delay for VRAM settle"

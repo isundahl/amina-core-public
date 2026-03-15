@@ -1,3 +1,133 @@
+# Review - 2026-03-15 (Thirty-Fifth Review)
+
+## Changes Made
+
+### 1. Brain Swap CUDA OOM Fix (NOTES.md — "CUDA error: out of memory")
+
+**Problem:** Ian's NOTES.md contained a log trace showing brain swap failing with `CUDA error: out of memory` when switching from the default brain to Magidonia-24B-v4.3-Q5_K_M. The error occurred during `AsyncLlamaCPP()` constructor — the new model couldn't allocate VRAM because the old model hadn't released its memory yet.
+
+**Root cause:** All brain unload sites used `del deps['brain']` which only removed the Python dict reference. This left the actual Llama C++ model object's VRAM deallocation to Python's garbage collector, which runs non-deterministically. The `gc.collect()` call triggers Python GC but doesn't guarantee the llama-cpp C++ destructor runs before `torch.cuda.empty_cache()`. The 1-second delay was insufficient for the ggml CUDA allocator to fully release.
+
+**Key insight:** The llama-cpp-python `Llama` class has an explicit `close()` method that calls `self._stack.close()` — this unwinds the context manager stack holding the ggml model and context, deterministically releasing CUDA memory. This is far more reliable than relying on `__del__` via GC.
+
+**Fix — 3 sites updated:**
+1. `src/main_service.py` (`swap_brain_model`): Now calls `old_brain.model.close()` before `del`, increased delay from 1s to 3s
+2. `src/main_service.py` (`transition_to_background`): Same `model.close()` pattern added
+3. `src/brain/service_manager.py` (PersonaPlex brain unload): Same `model.close()` pattern added
+
+All three sites now use `deps.pop('brain')` instead of `del deps['brain']` for clarity.
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades available: platformdirs 4.9.2->4.9.4, packaging 24.2->26.0, filelock 3.24.3->3.25.2, wrapt 2.1.1->2.1.2, wandb 0.25.0->0.25.1
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+- Pre-existing version conflicts remain: gradio requires aiofiles<25.0 — non-breaking
+
+## Tickets Addressed
+- **NOTES.md** — CUDA OOM brain swap error fixed (explicit model.close() + 3s delay)
+- **sys00003** (Code quality) — Brain unload hardened at all 3 sites
+
+## Test Results
+- **626 passed, 0 failed, 3 deselected (live tests)** — 2 new tests added
+- New tests: `test_brain_unload_calls_model_close` (verifies model.close() pattern in source), `test_brain_swap_delay_sufficient` (verifies 3s delay)
+
+## Watch Items
+- **Test brain swap** — Login, go to /memory, try swapping to Magidonia. The explicit close() + 3s delay should prevent CUDA OOM.
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation, still in-progress
+
+## Suggested Next Steps
+1. **Test brain swap** — Verify the CUDA OOM fix works (login, swap to Magidonia via /memory)
+2. **Uninstall docker + qwen-tts** — `pip uninstall docker qwen-tts` to clean up unused packages
+3. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+4. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-14 (Thirty-Fourth Review)
+
+## Changes Made
+
+### 1. Asyncio Fire-and-Forget Task GC Protection (Code Quality)
+
+**Problem:** Three `asyncio.create_task()` / `asyncio.ensure_future()` calls in `main_service.py` created fire-and-forget tasks without storing references. Per Python docs, the event loop only holds a weak reference to tasks — if no strong reference exists, the garbage collector can silently cancel them before completion.
+
+**Affected sites:**
+- Line 479: Tool processor dispatch via `asyncio.ensure_future(asyncio.shield(...))`
+- Line 515: Memory `add_turn()` archival via `asyncio.create_task()`
+- Line 868: Idle timeout watcher via `asyncio.create_task()`
+
+**Fix:** Added module-level `_background_tasks = set()` and applied the standard GC protection pattern at all three sites:
+```python
+task = asyncio.create_task(...)
+_background_tasks.add(task)
+task.add_done_callback(_background_tasks.discard)
+```
+
+This pattern is already used in `server.py` (line ~2210) and is documented in Python asyncio docs. The set holds strong references; the done callback auto-cleans completed tasks.
+
+### 2. CosyVoice TTS Ticket Closed (e94d76f8)
+
+Marked the TTS improvements ticket as **done**. CosyVoice 3.0 is confirmed working per Ian's logs — model loaded in 9.3s, server healthy on port 8999, TTS client connected, ~150ms latency. Full architecture: subprocess microservice (scripts/cosyvoice_server.py) + HTTP client (src/outputs/tts_engine.py) + lifecycle manager (src/tools/cosyvoice_manager.py).
+
+### 3. Safe Dependency Upgrades
+
+Updated 11 packages to latest stable versions:
+- aiofiles: 24.1.0 → 25.1.0
+- certifi: 2026.1.4 → 2026.2.25
+- charset-normalizer: 3.4.4 → 3.4.5
+- fastapi: 0.131.0 → 0.135.1
+- scipy: 1.17.0 → 1.17.1
+- silero-vad: 6.2.0 → 6.2.1
+- yt-dlp: 2026.2.21 → 2026.3.13
+- onnxruntime: 1.24.2 → 1.24.3
+- regex: 2026.2.19 → 2026.2.28
+- setuptools: 82.0.0 → 82.0.1
+- python-dotenv: 1.2.1 → 1.2.2
+
+## Issues Found (Not Fixed)
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+### aiofiles Version Conflict
+Upgraded aiofiles to 25.1.0 but gradio 6.5.1 requires `aiofiles<25.0`. This is a pre-existing pattern (gradio/nemo have strict version pins that don't match our environment) and is non-breaking since gradio isn't used in Amina's runtime path.
+
+## Dependency Status
+- 11 packages upgraded (see list above)
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+- Pre-existing version conflicts remain: gradio requires aiofiles<25.0, nemo requires fsspec==2024.12.0 — both non-breaking
+- `docker` pip package can still be uninstalled (dead code removed last session)
+- `qwen-tts` pip package can be uninstalled (CosyVoice replaced it)
+
+## Tickets Addressed
+- **e94d76f8** (TTS improvements / CosyVoice 3.0) — **DONE**. Full integration confirmed working.
+- **sys00003** (Code quality) — GC protection for 3 fire-and-forget asyncio tasks
+- **sys00001** (Test coverage) — 2 new tests for GC protection pattern
+
+## Test Results
+- **624 passed, 0 failed, 3 deselected (live tests)** — 2 new tests added
+- New tests: `_background_tasks` set exists, GC protection pattern used in source
+
+## Watch Items
+- **Uninstall docker + qwen-tts** — `pip uninstall docker qwen-tts` to clean up unused packages and potentially lift transformers pin
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation, still in-progress
+- **VCTK voice picker** — CosyVoice confirmed working, VCTK corpus available for future per-user voice selection
+
+## Suggested Next Steps
+1. **Uninstall docker + qwen-tts** — Clean up unused pip packages
+2. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+3. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+4. **VCTK voice picker** — Per-user voice selection from VCTK corpus (future feature)
+
+---
+
 # Review - 2026-03-14 (Thirty-Third Review)
 
 ## Changes Made

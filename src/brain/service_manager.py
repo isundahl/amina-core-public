@@ -274,10 +274,16 @@ class ServiceManager:
                     )
                     return
 
-                # Unload brain to free VRAM
+                # Unload brain to free VRAM — explicitly close Llama model
                 await self.router.dispatch("Unloading brain model for PersonaPlex...", mode=source)
                 if 'brain' in self.deps:
-                    del self.deps['brain']
+                    old_brain = self.deps.pop('brain')
+                    if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
+                        try:
+                            old_brain.model.close()
+                        except Exception:
+                            pass
+                    del old_brain
                     import gc
                     gc.collect()
                     try:
