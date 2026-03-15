@@ -402,3 +402,20 @@ class TestBrainConstruction:
             ms._service_state = original_state
             ms.deps.clear()
             ms.deps.update(original_deps)
+
+
+class TestBackgroundTaskGCProtection:
+    """Test that fire-and-forget asyncio tasks are GC-protected."""
+
+    def test_background_tasks_set_exists(self):
+        """_background_tasks set should exist at module level."""
+        assert hasattr(ms, '_background_tasks')
+        assert isinstance(ms._background_tasks, set)
+
+    def test_background_tasks_set_is_used_in_source(self):
+        """Verify the GC protection pattern is used in main_service.py source."""
+        import inspect
+        source = inspect.getsource(ms)
+        # Should have add + discard callback pattern
+        assert '_background_tasks.add(' in source
+        assert '_background_tasks.discard' in source

@@ -28,6 +28,9 @@ from src.tools.email_interface import EmailInterface
 from src.tools.scheduler import AsyncScheduler
 from src.tools.atmosphere import manager as atmosphere
 from src.tools.music_player import MusicPlayer
+
+# GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
+_background_tasks = set()
 from src.tools.playlist_manager import PlaylistManager
 from src.tools.vision import VisionSystem
 from src.tools.vision_watcher import VisionWatcher
@@ -476,11 +479,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     try:
         if trigger_tag:
             logger.info(f"🎯 TRIGGER MATCHED: {trigger_tag} (hint: {detected_tool_hint or 'auto'})")
-            asyncio.ensure_future(
+            task = asyncio.ensure_future(
                 asyncio.shield(
                     background_tool_processor(input_text, full_buffer, source, deps, tool_hint=detected_tool_hint, user=user)
                 )
             )
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
             logger.info("🚀 Orchestrator task dispatched to background.")
         else:
             logger.info(f"ℹ️ No tool tag found. Normal chat response.")
@@ -510,7 +515,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         await deps['router'].dispatch(clean_reply, mode=source)
 
     # 6. Archive to Memory (user-scoped)
-    asyncio.create_task(deps['memory'].add_turn(user, input_text, clean_reply))
+    mem_task = asyncio.create_task(deps['memory'].add_turn(user, input_text, clean_reply))
+    _background_tasks.add(mem_task)
+    mem_task.add_done_callback(_background_tasks.discard)
 
     # 5. CLEANUP
     while deps['router'].tts and (not deps['router'].tts.audio_queue.empty() or getattr(deps['router'].tts, 'is_playing', False)):
@@ -861,7 +868,9 @@ async def run_amina():
         logger.warning("☁️ Cloudflare tunnel not available. Local access only.")
 
     # 5. Start idle timeout watcher
-    asyncio.create_task(idle_timeout_watcher())
+    idle_task = asyncio.create_task(idle_timeout_watcher())
+    _background_tasks.add(idle_task)
+    idle_task.add_done_callback(_background_tasks.discard)
 
     # === MAIN STATE LOOP ===
     # Amina starts in BACKGROUND. Auth transitions to ACTIVE. Idle timeout returns to BACKGROUND.
