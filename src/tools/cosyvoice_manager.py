@@ -81,8 +81,8 @@ class CosyVoiceManager:
             # Default reference voice
             ref_wav = str(COSYVOICE_DIR / "amina_reference.wav")
 
-            # Default reference transcript (rainbow passage — matches cosyvoice_server.py fallback)
-            ref_transcript = "When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+            # Default reference transcript — CosyVoice 3.0 requires <|endofprompt|> token
+            ref_transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
 
             cmd = [
                 str(CONDA_PYTHON),

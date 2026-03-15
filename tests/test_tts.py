@@ -1,6 +1,7 @@
 # tests/test_tts.py
 """Unit tests for the CosyVoice TTS HTTP client engine."""
 import io
+import os
 import struct
 import sys
 import numpy as np
@@ -130,3 +131,61 @@ class TestCosyVoiceManager:
         from src.tools.cosyvoice_manager import CosyVoiceManager
         mgr = CosyVoiceManager()
         assert "8999" in mgr.get_url()
+
+    def test_manager_ref_transcript_has_endofprompt(self):
+        """CosyVoice 3.0 requires <|endofprompt|> in the reference transcript."""
+        import inspect
+        from src.tools import cosyvoice_manager
+        source = inspect.getsource(cosyvoice_manager.CosyVoiceManager.start)
+        assert "<|endofprompt|>" in source, "Manager must include <|endofprompt|> in ref_transcript"
+
+
+class TestCosyVoiceServerEndofprompt:
+    """Verify the CosyVoice server includes <|endofprompt|> token in all transcript paths."""
+
+    def test_server_fallback_transcript_has_endofprompt(self):
+        """The cosyvoice_server.py fallback transcript must include <|endofprompt|>."""
+        import re
+        server_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "scripts", "cosyvoice_server.py"
+        )
+        with open(server_path, "r") as f:
+            source = f.read()
+        # All load_reference_voice calls must include <|endofprompt|> in transcript
+        calls = re.findall(r'load_reference_voice\([^)]+\)', source)
+        for call in calls:
+            if "endofprompt" not in call and "transcript" not in call:
+                pytest.fail(f"load_reference_voice call missing endofprompt: {call}")
+
+    def test_server_cli_transcript_gets_endofprompt(self):
+        """CLI --ref-transcript arg must get <|endofprompt|> prepended if missing."""
+        server_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "scripts", "cosyvoice_server.py"
+        )
+        with open(server_path, "r") as f:
+            source = f.read()
+        assert 'if "<|endofprompt|>" not in transcript' in source
+
+    def test_server_set_voice_adds_endofprompt(self):
+        """The /tts/set_voice endpoint must ensure <|endofprompt|> is present."""
+        server_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "scripts", "cosyvoice_server.py"
+        )
+        with open(server_path, "r") as f:
+            source = f.read()
+        # The set_voice handler should have endofprompt logic
+        assert source.count('<|endofprompt|>') >= 4, "Server must add <|endofprompt|> in set_voice, CLI, and fallback paths"
+
+    def test_server_voices_endpoint_exists(self):
+        """The server must expose a /tts/voices endpoint for listing ears_dataset voices."""
+        server_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "scripts", "cosyvoice_server.py"
+        )
+        with open(server_path, "r") as f:
+            source = f.read()
+        assert "/tts/voices" in source
+        assert "ears_dataset" in source

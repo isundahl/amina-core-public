@@ -4,7 +4,6 @@ import logging
 import random
 import json
 import os
-import requests
 import time
 
 # Import your tools here so main_service doesn't have to clutter up

@@ -171,10 +171,50 @@ def create_app():
         transcript = data.get("transcript", "")
         if not wav_path:
             return JSONResponse({"error": "No wav_path provided"}, status_code=400)
+        # Ensure <|endofprompt|> token is present
+        if transcript and "<|endofprompt|>" not in transcript:
+            transcript = "<|endofprompt|>" + transcript
         ok = load_reference_voice(wav_path, transcript)
         if ok:
             return {"status": "ok", "wav_path": wav_path}
         return JSONResponse({"error": f"Failed to load {wav_path}"}, status_code=404)
+
+    @app.get("/tts/voices")
+    async def list_voices():
+        """List available voices from the ears_dataset."""
+        ears_dir = os.path.join(COSYVOICE_DIR, "ears_dataset")
+        voices = []
+        if os.path.isdir(ears_dir):
+            stats_path = os.path.join(ears_dir, "speaker_statistics.json")
+            stats = {}
+            if os.path.isfile(stats_path):
+                import json
+                with open(stats_path, "r") as f:
+                    stats = json.load(f)
+            for speaker in sorted(os.listdir(ears_dir)):
+                speaker_dir = os.path.join(ears_dir, speaker)
+                if not os.path.isdir(speaker_dir):
+                    continue
+                wavs = [f for f in os.listdir(speaker_dir) if f.endswith(".wav")]
+                info = stats.get(speaker, {})
+                voices.append({
+                    "id": speaker,
+                    "gender": info.get("gender", "unknown"),
+                    "age": info.get("age", "unknown"),
+                    "language": info.get("native language", "unknown"),
+                    "samples": len(wavs),
+                })
+        # Also include amina_reference if it exists
+        amina_ref = os.path.join(COSYVOICE_DIR, "amina_reference.wav")
+        if os.path.isfile(amina_ref):
+            voices.append({
+                "id": "amina",
+                "gender": "female",
+                "age": "30",
+                "language": "custom",
+                "samples": 1,
+            })
+        return {"voices": voices}
 
     return app
 
@@ -191,16 +231,34 @@ def main():
 
     # Load default reference voice if provided
     if args.ref_wav:
-        load_reference_voice(args.ref_wav, args.ref_transcript or "")
+        transcript = args.ref_transcript or ""
+        # CosyVoice 3.0 requires <|endofprompt|> token in the prompt_text
+        if "<|endofprompt|>" not in transcript:
+            transcript = "<|endofprompt|>" + transcript
+        load_reference_voice(args.ref_wav, transcript)
     else:
-        # Try default Amina reference
-        default_ref = os.path.join(COSYVOICE_DIR, "amina_reference.wav")
-        if os.path.isfile(default_ref):
-            # Use the rainbow passage as a generic transcript
-            load_reference_voice(
-                default_ref,
-                "When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
-            )
+        # Try default voice from ears_dataset, fall back to amina_reference.wav
+        ears_dir = os.path.join(COSYVOICE_DIR, "ears_dataset")
+        default_voice_loaded = False
+        if os.path.isdir(ears_dir):
+            # Load the first available speaker's rainbow passage
+            for speaker in sorted(os.listdir(ears_dir)):
+                speaker_dir = os.path.join(ears_dir, speaker)
+                rainbow_wav = os.path.join(speaker_dir, "rainbow_01_regular.wav")
+                if os.path.isfile(rainbow_wav):
+                    transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+                    default_voice_loaded = load_reference_voice(rainbow_wav, transcript)
+                    if default_voice_loaded:
+                        logger.info(f"Default voice loaded from ears_dataset/{speaker}")
+                    break
+
+        if not default_voice_loaded:
+            default_ref = os.path.join(COSYVOICE_DIR, "amina_reference.wav")
+            if os.path.isfile(default_ref):
+                load_reference_voice(
+                    default_ref,
+                    "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+                )
 
     app = create_app()
 
