@@ -78,11 +78,8 @@ class CosyVoiceManager:
                     logger.error(f"Port {COSYVOICE_PORT} still in use.")
                     return False
 
-            # Default reference voice
-            ref_wav = str(COSYVOICE_DIR / "amina_reference.wav")
-
-            # Default reference transcript — CosyVoice 3.0 requires <|endofprompt|> token
-            ref_transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+            # Default reference voice — prefer ears_dataset, fall back to amina_reference.wav
+            ref_wav, ref_transcript = self._find_default_voice()
 
             cmd = [
                 str(CONDA_PYTHON),
@@ -90,7 +87,7 @@ class CosyVoiceManager:
                 "--host", COSYVOICE_HOST,
                 "--port", str(COSYVOICE_PORT),
             ]
-            if os.path.isfile(ref_wav):
+            if ref_wav and os.path.isfile(ref_wav):
                 cmd.extend(["--ref-wav", ref_wav, "--ref-transcript", ref_transcript])
 
             env = os.environ.copy()
@@ -133,6 +130,46 @@ class CosyVoiceManager:
             return False
         finally:
             self._starting = False
+
+    @staticmethod
+    def _find_default_voice():
+        """Find the best default reference voice.
+
+        Priority: ears_dataset first speaker's rainbow passage, then amina_reference.wav.
+        Returns (wav_path, transcript) tuple.
+        """
+        # CosyVoice 3.0 requires <|endofprompt|> token in prompt_text
+        default_transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+
+        # Try ears_dataset first (Ian's preferred default)
+        ears_dir = COSYVOICE_DIR / "ears_dataset"
+        if ears_dir.is_dir():
+            # Load transcript from transcripts.json if available
+            transcripts_file = ears_dir / "transcripts.json"
+            transcript_text = None
+            if transcripts_file.is_file():
+                try:
+                    import json
+                    with open(transcripts_file, "r") as f:
+                        transcripts = json.load(f)
+                    transcript_text = transcripts.get("rainbow_01_regular")
+                except Exception:
+                    pass
+
+            for speaker in sorted(os.listdir(ears_dir)):
+                speaker_dir = ears_dir / speaker
+                rainbow_wav = speaker_dir / "rainbow_01_regular.wav"
+                if rainbow_wav.is_file():
+                    transcript = f"<|endofprompt|>{transcript_text}" if transcript_text else default_transcript
+                    logger.info(f"Default voice: ears_dataset/{speaker}")
+                    return str(rainbow_wav), transcript
+
+        # Fall back to amina_reference.wav
+        amina_ref = str(COSYVOICE_DIR / "amina_reference.wav")
+        if os.path.isfile(amina_ref):
+            return amina_ref, default_transcript
+
+        return None, default_transcript
 
     async def stop(self):
         """Stop the CosyVoice subprocess."""

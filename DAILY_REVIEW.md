@@ -1,3 +1,135 @@
+# Review - 2026-03-15 (Thirty-Seventh Review)
+
+## Changes Made
+
+### 1. CosyVoice Manager: Default Voice from ears_dataset (NOTES.md Follow-Up)
+
+**Problem:** Ian requested that the default CosyVoice voice be loaded from `ears_dataset` (inside `models/CosyVoice/ears_dataset/`). Review #36 added ears_dataset support to the *server*, but the *manager* (`cosyvoice_manager.py`) still hardcoded `amina_reference.wav` and always passed `--ref-wav amina_reference.wav` to the server — bypassing the server's own ears_dataset discovery logic.
+
+**Fix:**
+- Added `_find_default_voice()` static method to `CosyVoiceManager` — tries ears_dataset first (first speaker's `rainbow_01_regular.wav` with transcript from `transcripts.json`), falls back to `amina_reference.wav`
+- Updated `start()` to call `_find_default_voice()` instead of hardcoding `amina_reference.wav`
+- All paths include `<|endofprompt|>` token as required by CosyVoice 3.0
+
+**Files changed:**
+- `src/tools/cosyvoice_manager.py` — new `_find_default_voice()` method, updated `start()`
+- `tests/test_tts.py` — 2 new tests: `test_manager_find_default_voice_returns_tuple`, `test_manager_find_default_voice_prefers_ears_dataset`; updated existing `test_manager_ref_transcript_has_endofprompt` to check `_find_default_voice` instead of `start`
+- `NOTES.md` — marked ears_dataset voice loading note as (DONE)
+
+## Issues Found (Not Fixed)
+
+### Ian's hardware_monitor.py Changes
+Ian modified `src/brain/hardware_monitor.py` (unstaged) — added `pynvml` GPU monitoring, `get_user_idle_time()` (Windows `GetLastInputInfo` API), and `is_system_idle()` (combines user idle + CPU/GPU load checks). This appears to be groundwork for background task scheduling. The code looks solid — one note: the `global HAS_NVIDIA` usage in `__init__` and `is_system_idle` is correct but unconventional for class methods (could be a class attribute instead). Left as-is since it's Ian's working code.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified by Ian), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- No dependency changes this session
+- Same safe upgrades available as review #36 (filelock, platformdirs, packaging, wrapt, wandb, smmap, pytz, fonttools, imageio, kiwisolver, lightning-utilities)
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+
+## Tickets Addressed
+- **NOTES.md** — ears_dataset voice loading now applied to the manager (not just the server)
+
+## Code Quality Scan (sys00003)
+Full scan of `src/` directory:
+- **Bare `except:`**: None found in core source (only in vendor/ComfyUI dirs)
+- **Unused imports**: None found
+- **Untracked `asyncio.create_task()`**: All fire-and-forget patterns are intentional (logging, mood updates). Critical tasks properly tracked with `_background_tasks` set + done callbacks
+- **Blocking `requests` in async**: 2 files (atmosphere.py, tts_engine.py) — both correctly isolated in dedicated threads, not blocking async event loop
+
+## Test Results
+- **633 passed, 0 failed, 3 deselected (live tests)** — 2 new tests added
+- New tests: `test_manager_find_default_voice_returns_tuple`, `test_manager_find_default_voice_prefers_ears_dataset`
+
+## Watch Items
+- **Test CosyVoice with ears_dataset** — Restart Amina and verify TTS loads from ears_dataset speaker. Should log "Default voice: ears_dataset/p001" instead of using amina_reference.wav
+- **Brain swap CUDA** — Previous review's `model.close()` fix still needs testing by Ian
+- **Voice picker UI** — The `/tts/voices` endpoint is ready; future UI could let users pick from 107+ ears_dataset speakers
+- **Ian's hardware_monitor** — `is_system_idle()` suggests background task scheduling coming — may need integration into main_service.py
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation, still in-progress
+
+## Suggested Next Steps
+1. **Test CosyVoice** — Restart and verify TTS works with ears_dataset default voice
+2. **Voice picker UI** — Add voice selection dropdown to memory/settings page using `/tts/voices` API
+3. **Background task scheduling** — Integrate Ian's `is_system_idle()` into main_service.py for autonomous background tasks
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
+# Review - 2026-03-15 (Thirty-Sixth Review)
+
+## Changes Made
+
+### 1. CosyVoice `<|endofprompt|>` Assertion Fix (NOTES.md — Critical TTS Bug)
+
+**Problem:** Ian reported CosyVoice 3.0 crashing with `AssertionError: <|endofprompt|> not detected in CosyVoice3 text or prompt_text` when synthesizing DJ intros for playlists. All TTS synthesis was failing with 500 errors.
+
+**Root cause:** CosyVoice 3.0's `inference_zero_shot()` tokenizes the reference transcript (prompt_text), then asserts that token ID 151646 (`<|endofprompt|>`) is present in the concatenated prompt_text + text tensor. This token signals where the instruction/context portion ends and the speech content begins. Our reference transcript was plain text without this required token.
+
+**Fix — 4 sites updated:**
+1. `scripts/cosyvoice_server.py` (fallback default): Added `<|endofprompt|>` prefix to rainbow passage transcript
+2. `scripts/cosyvoice_server.py` (CLI `--ref-transcript`): Auto-prepends `<|endofprompt|>` if missing
+3. `scripts/cosyvoice_server.py` (`/tts/set_voice` endpoint): Auto-prepends `<|endofprompt|>` if missing
+4. `src/tools/cosyvoice_manager.py` (`start()` method): Added `<|endofprompt|>` to ref_transcript
+
+### 2. ears_dataset Voice Loading (NOTES.md — Ian's Request)
+
+Ian noted that voices for CosyVoice are inside `ears_dataset` in the CosyVoice folder and wants the default voice loaded from there.
+
+**Implementation:**
+- Default voice now loads from `ears_dataset/p001/rainbow_01_regular.wav` (first available speaker) instead of `amina_reference.wav`
+- `amina_reference.wav` used as fallback if ears_dataset is unavailable
+- ears_dataset contains 107 speakers with emotional speech recordings + transcripts
+
+### 3. `/tts/voices` API Endpoint (New)
+
+Added `GET /tts/voices` to the CosyVoice server — lists all available voices from `ears_dataset` with metadata (gender, age, language, sample count) plus the amina custom voice. This enables future voice picker UI.
+
+### 4. Code Quality: Removed Unused Import
+
+Removed unused `import requests` from `src/brain/service_manager.py`. The `requests` library was imported but never used after Docker code removal in a previous review.
+
+## Issues Found (Not Fixed)
+
+### Brain Reload CUDA Error (NOTES.md)
+Ian also reported a CUDA error when reloading the brain after switching to Magidonia-24B. This was the same issue addressed in the previous review (explicit `model.close()` at all unload sites). The fix from review #35 should resolve this — Ian needs to test the brain swap again after the `model.close()` fix.
+
+### Pre-existing Unstaged Changes
+Same as previous reviews — `setup.py` (deleted), `hardware_monitor.py` (modified), untracked files in `models/`, `scripts/interview_prep.py`, `scripts/test_comfy.py`, `src/interface/static/amina_bg.html`, `nul`.
+
+## Dependency Status
+- Upgraded 11 packages: filelock 3.24.3->3.25.2, platformdirs 4.9.2->4.9.4, packaging 24.2->26.0, wrapt 2.1.1->2.1.2, wandb 0.25.0->0.25.1, smmap 5.0.2->5.0.3, pytz 2025.2->2026.1.post1, fonttools 4.61.1->4.62.1, ImageIO 2.37.2->2.37.3, kiwisolver 1.4.9->1.5.0, lightning-utilities 0.15.2->0.15.3
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+- Pre-existing version conflicts remain: gradio requires aiofiles<25.0, lightning requires packaging<25.0, nemo requires fsspec==2024.12.0 — all non-breaking (not on runtime path)
+
+## Tickets Addressed
+- **NOTES.md** — CosyVoice `<|endofprompt|>` assertion error fixed, ears_dataset voice loading implemented
+- **sys00003** (Code quality) — Removed unused `requests` import from service_manager.py
+
+## Test Results
+- **631 passed, 0 failed, 3 deselected (live tests)** — 5 new tests added
+- New tests: `test_manager_ref_transcript_has_endofprompt`, `test_server_fallback_transcript_has_endofprompt`, `test_server_cli_transcript_gets_endofprompt`, `test_server_set_voice_adds_endofprompt`, `test_server_voices_endpoint_exists`
+
+## Watch Items
+- **Test CosyVoice TTS** — Restart Amina and try making a playlist with DJ intros. The `<|endofprompt|>` fix should resolve the assertion error.
+- **Voice picker UI** — The `/tts/voices` endpoint is ready; future UI could let users pick from 107+ ears_dataset speakers.
+- **Brain swap CUDA** — Previous review's `model.close()` fix needs testing with Magidonia swap.
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation, still in-progress
+
+## Suggested Next Steps
+1. **Test CosyVoice** — Restart and verify TTS works (say something, make a playlist with DJ intros)
+2. **Test brain swap** — Try swapping to Magidonia via /memory settings
+3. **Voice picker** — Add voice selection to memory/settings page using `/tts/voices` API
+4. **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency
+5. **Multi-user Phase 3** (ticket b4e2f901) — Per-user tool isolation
+
+---
+
 # Review - 2026-03-15 (Thirty-Fifth Review)
 
 ## Changes Made

@@ -136,8 +136,27 @@ class TestCosyVoiceManager:
         """CosyVoice 3.0 requires <|endofprompt|> in the reference transcript."""
         import inspect
         from src.tools import cosyvoice_manager
-        source = inspect.getsource(cosyvoice_manager.CosyVoiceManager.start)
+        source = inspect.getsource(cosyvoice_manager.CosyVoiceManager._find_default_voice)
         assert "<|endofprompt|>" in source, "Manager must include <|endofprompt|> in ref_transcript"
+
+    def test_manager_find_default_voice_returns_tuple(self):
+        """_find_default_voice returns (wav_path, transcript) tuple."""
+        from src.tools.cosyvoice_manager import CosyVoiceManager
+        result = CosyVoiceManager._find_default_voice()
+        assert isinstance(result, tuple)
+        assert len(result) == 2
+        wav_path, transcript = result
+        # Transcript must always contain endofprompt
+        assert "<|endofprompt|>" in transcript
+
+    def test_manager_find_default_voice_prefers_ears_dataset(self):
+        """If ears_dataset exists, it should be preferred over amina_reference.wav."""
+        from src.tools.cosyvoice_manager import CosyVoiceManager, COSYVOICE_DIR
+        ears_dir = COSYVOICE_DIR / "ears_dataset"
+        if ears_dir.is_dir():
+            wav_path, _ = CosyVoiceManager._find_default_voice()
+            assert wav_path is not None
+            assert "ears_dataset" in wav_path
 
 
 class TestCosyVoiceServerEndofprompt:
