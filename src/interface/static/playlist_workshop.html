@@ -786,7 +786,7 @@
           </div>
           <div class="form-group" style="flex:0 0 80px">
             <label>Tracks</label>
-            <input id="countInput" class="count-input" type="number" min="3" max="15" value="8">
+            <input id="countInput" class="count-input" type="number" min="3" max="30" value="8">
           </div>
         </div>
         <div class="form-row">
@@ -810,6 +810,15 @@
             <input id="introCreativityInput" type="range" min="1" max="3" value="2" style="width:120px;accent-color:#a855f7;"
               oninput="document.getElementById('introCreativityLabel').textContent=['Faithful','Medium','Creative'][this.value-1]">
           </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+          <label style="font-size:13px;color:var(--text-dim);white-space:nowrap;">Lyrics: <span id="lyricsDensityLabel">Full</span></label>
+          <select id="lyricsDensityInput" style="padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-card);color:var(--text);font-size:13px;"
+            onchange="document.getElementById('lyricsDensityLabel').textContent=this.options[this.selectedIndex].text">
+            <option value="full">Full</option>
+            <option value="sparse">Sparse</option>
+            <option value="none">Instrumental</option>
+          </select>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
           <button class="btn btn-secondary" onclick="openLibrary()">Add from Library</button>
@@ -919,6 +928,16 @@
       const res = await fetch('/api/auth/status', { headers: _authHeaders() });
       const auth = await res.json();
       if (!auth.logged_in) { window.location.href = "/"; return; }
+      // Load user's default lyrics_density setting
+      try {
+        const sRes = await fetch('/api/settings/' + encodeURIComponent(auth.user), { headers: _authHeaders() });
+        const sData = await sRes.json();
+        if (sData.settings && sData.settings.lyrics_density) {
+          const sel = document.getElementById('lyricsDensityInput');
+          sel.value = sData.settings.lyrics_density;
+          document.getElementById('lyricsDensityLabel').textContent = sel.options[sel.selectedIndex].text;
+        }
+      } catch (e) { /* ignore */ }
     } catch (e) { window.location.href = "/"; }
   })();
 
@@ -1129,7 +1148,8 @@
     btn.innerHTML = '<span class="spinner"></span>Planning...';
 
     try {
-      const body = { description: desc, count: count, variation: variation, intro_creativity: introCreativity };
+      const lyricsDensity = document.getElementById("lyricsDensityInput").value || "full";
+      const body = { description: desc, count: count, variation: variation, intro_creativity: introCreativity, lyrics_density: lyricsDensity };
       if (userPlaylistName) body.name = userPlaylistName;
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",

@@ -317,14 +317,48 @@ INSTRUCTIONS:
                 except Exception:
                     pass
 
-    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2, intro_creativity=2):
+    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2, intro_creativity=2, lyrics_density="full"):
         """Pre-plan all track names, style variations, and DJ intros upfront.
 
         Args:
             variation: 1=Faithful (stay very close to reference style), 2=Medium, 3=Creative (wide variety)
             intro_creativity: 1=Faithful (standard "Next up: X by Y"), 2=Medium, 3=Creative (fun/personality-driven)
+            lyrics_density: "full" (detailed lyrics), "sparse" (minimal lyrics), "none" (instrumental)
         Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str, "lyrics_hint": str}, ...]
         """
+        # For >10 tracks, batch planning in groups of 10 with context from previous batches
+        if count > 10:
+            return await self._plan_tracklist_batched(request, count, brain, artist_names, variation, intro_creativity, lyrics_density)
+
+        return await self._plan_tracklist_single(request, count, brain, artist_names, variation, intro_creativity, lyrics_density)
+
+    async def _plan_tracklist_batched(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density):
+        """Plan >10 tracks in batches of 10, each batch aware of previous tracks."""
+        all_tracks = []
+        remaining = count
+        batch_num = 0
+
+        while remaining > 0:
+            batch_size = min(10, remaining)
+            batch_num += 1
+
+            # Build context from previously planned tracks
+            prev_context = ""
+            if all_tracks:
+                prev_lines = [f"  {t['artist']} - {t['title']} ({t['style_hint'][:40]}...)" for t in all_tracks]
+                prev_context = f"\n\nALREADY PLANNED ({len(all_tracks)} tracks):\n" + "\n".join(prev_lines) + "\n\nDo NOT repeat any titles or styles from the above. Build on the progression."
+
+            batch = await self._plan_tracklist_single(
+                request, batch_size, brain, artist_names, variation, intro_creativity,
+                lyrics_density, prev_context=prev_context
+            )
+            all_tracks.extend(batch)
+            remaining -= batch_size
+
+        return all_tracks
+
+    async def _plan_tracklist_single(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density, prev_context=""):
+        """Plan up to 10 tracks in a single LLM call."""
         # Style variation guidance based on slider
         variation_guidance = {
             1: ("FAITHFUL mode: Stay VERY close to the original reference style. "
@@ -340,6 +374,14 @@ INSTRUCTIONS:
                 "Include 2-3 specific keywords per style hint.")
         }
         style_note = variation_guidance.get(variation, variation_guidance[2])
+
+        # Lyrics density guidance
+        lyrics_guidance = {
+            "full": "The lyrics hint should describe detailed lyrical content (10-25 words). Stay on theme with the original request.",
+            "sparse": "The lyrics hint should describe MINIMAL lyrics — just a few repeated phrases or a hook. Think ambient vocals, sparse singing. Keep hints to 5-10 words.",
+            "none": "All tracks should be INSTRUMENTAL — no vocals or lyrics. Set LYRICS_HINT to 'instrumental, no vocals' for every track.",
+        }
+        lyrics_note = lyrics_guidance.get(lyrics_density, lyrics_guidance["full"])
 
         # DJ intro creativity guidance
         intro_guidance = _get_intro_creativity_guidance(intro_creativity)
@@ -358,7 +400,7 @@ IMPORTANT for style hints: Be SPECIFIC. Instead of just "pop" write "bubbly caly
 
 {intro_guidance}
 
-The lyrics hint is a brief description of what the song's lyrics should be about (10-25 words). Stay on theme with the original request.
+{lyrics_note}{prev_context}
 
 Output EXACTLY {count} lines in this format (one per line, no numbering):
 ARTIST | TITLE | STYLE_HINT | DJ_INTRO | LYRICS_HINT
@@ -465,7 +507,7 @@ Output ONLY the lines, nothing else."""}]
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             result = subprocess.run(
-                ["ffmpeg", "-i", wav_path, "-ar", "44100", "-ac", "2", "-ab", "192k", "-y", mp3_path],
+                ["ffmpeg", "-i", wav_path, "-af", "volume=1.8", "-ar", "44100", "-ac", "2", "-ab", "192k", "-y", mp3_path],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 startupinfo=startupinfo
             )
@@ -515,7 +557,7 @@ Output ONLY the lines, nothing else."""}]
         if not deps.get('composer'):
             return "The composer service is offline. Say 'Launch Composer' first."
 
-        count = max(3, min(count, 15))
+        count = max(3, min(count, 30))
 
         # Generate a name if none provided
         if not name:

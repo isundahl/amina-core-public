@@ -676,6 +676,29 @@ async def transition_to_active(user: str, source: str = "voice"):
         logger.error(f"Dependency initialization failed after brain load: {e}")
         raise
 
+    # Apply user's voice preference (if CosyVoice is running)
+    try:
+        from src.interface.server import _load_user_settings
+        user_settings = _load_user_settings(user)
+        voice_id = user_settings.get("voice")
+        if voice_id:
+            from src.tools.cosyvoice_manager import CosyVoiceManager
+            cosyvoice_mgr = deps.get('cosyvoice_manager')
+            if cosyvoice_mgr and cosyvoice_mgr.is_running():
+                import requests as rq
+                url = CosyVoiceManager.get_url()
+                cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
+                if voice_id == "amina":
+                    wav_path = os.path.join(cosyvoice_dir, "amina_reference.wav")
+                else:
+                    wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
+                if os.path.isfile(wav_path):
+                    transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+                    rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
+                    logger.info(f"   Voice set to: {voice_id}")
+    except Exception as e:
+        logger.warning(f"Failed to apply voice setting: {e}")
+
     # Mic is already running from background state (feeds INPUT_QUEUE for auth)
     mic = deps.get('mic')
     if mic is not None:

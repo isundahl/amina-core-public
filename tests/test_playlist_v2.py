@@ -718,3 +718,118 @@ def test_playlist_download_endpoint_exists():
     from src.interface.server import app
     routes = [r.path for r in app.routes]
     assert "/api/playlist_download/{playlist_name}/{filename}" in routes
+
+
+# --- Lyrics Density Tests ---
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_lyrics_density_none_passes_instrumental(playlist_mgr):
+    """lyrics_density='none' should include instrumental guidance in the prompt."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave, driving | Intro. | instrumental, no vocals\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | Energy. | instrumental, no vocals\n"
+        "Neon Drift | Solar Wind | ambient | Chill. | instrumental, no vocals\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift"], lyrics_density="none")
+    assert len(result) == 3
+    # Verify the prompt sent to brain included instrumental guidance
+    call_args = brain.chat_text.call_args[0][0]
+    prompt_content = call_args[0]["content"]
+    assert "INSTRUMENTAL" in prompt_content or "instrumental" in prompt_content.lower()
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_lyrics_density_sparse_passes_sparse(playlist_mgr):
+    """lyrics_density='sparse' should include sparse guidance in the prompt."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave | Intro. | minimal hook\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | Energy. | repeated phrase\n"
+        "Neon Drift | Solar Wind | ambient | Chill. | whispered vocals\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift"], lyrics_density="sparse")
+    assert len(result) == 3
+    call_args = brain.chat_text.call_args[0][0]
+    prompt_content = call_args[0]["content"]
+    assert "MINIMAL" in prompt_content or "sparse" in prompt_content.lower()
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_lyrics_density_full_is_default(playlist_mgr):
+    """lyrics_density='full' (default) should include standard lyrics guidance."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value=(
+        "Neon Drift | Midnight Circuit | dark synthwave | Intro. | A hacker story.\n"
+        "Neon Drift | Chrome Horizon | upbeat retrowave | Energy. | Chasing dreams.\n"
+        "Neon Drift | Solar Wind | ambient | Chill. | Morning reflections.\n"
+    ))
+    result = await playlist_mgr._plan_tracklist("synthwave", 3, brain, ["Neon Drift"])
+    assert len(result) == 3
+    # Default should include full lyrics guidance (10-25 words)
+    call_args = brain.chat_text.call_args[0][0]
+    prompt_content = call_args[0]["content"]
+    assert "10-25 word" in prompt_content
+
+
+# --- Batched Planning Tests ---
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_batches_over_10(playlist_mgr):
+    """_plan_tracklist should batch planning when count > 10."""
+    brain = AsyncMock()
+    # First call returns 10 tracks, second call returns 2 tracks
+    brain.chat_text = AsyncMock(side_effect=[
+        "\n".join([f"Artist{i} | Track{i} | style{i} | intro{i} | lyrics{i}" for i in range(1, 11)]),
+        "\n".join([f"Artist{i} | Track{i} | style{i} | intro{i} | lyrics{i}" for i in range(11, 13)]),
+    ])
+    result = await playlist_mgr._plan_tracklist("test", 12, brain, ["ArtistA"])
+    assert len(result) == 12
+    # Should have called brain.chat_text twice (two batches)
+    assert brain.chat_text.call_count == 2
+    # Second batch prompt should contain "ALREADY PLANNED" context
+    second_call = brain.chat_text.call_args_list[1][0][0]
+    assert "ALREADY PLANNED" in second_call[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_plan_tracklist_single_batch_under_10(playlist_mgr):
+    """_plan_tracklist should NOT batch when count <= 10."""
+    brain = AsyncMock()
+    brain.chat_text = AsyncMock(return_value="\n".join(
+        [f"Artist{i} | Track{i} | style{i} | intro{i} | lyrics{i}" for i in range(1, 9)]
+    ))
+    result = await playlist_mgr._plan_tracklist("test", 8, brain, ["ArtistA"])
+    assert len(result) == 8
+    assert brain.chat_text.call_count == 1
+
+
+# --- Count Limit Tests ---
+
+def test_generate_playlist_count_max_30():
+    """generate_playlist should accept up to 30 tracks (raised from 15)."""
+    from src.tools.playlist_manager import PlaylistManager
+    # The method clamps count to max(3, min(count, 30))
+    # We just verify the constant by reading the source
+    import inspect
+    source = inspect.getsource(PlaylistManager.generate_playlist)
+    assert "min(count, 30)" in source
+
+
+# --- Voice & Settings API Tests ---
+
+def test_voice_settings_in_defaults():
+    """voice and lyrics_density should be in _DEFAULT_SETTINGS."""
+    from src.interface.server import _DEFAULT_SETTINGS
+    assert "voice" in _DEFAULT_SETTINGS
+    assert "lyrics_density" in _DEFAULT_SETTINGS
+    assert _DEFAULT_SETTINGS["voice"] == "p014"
+    assert _DEFAULT_SETTINGS["lyrics_density"] == "full"
+
+
+def test_voice_api_endpoints_exist():
+    """Voice API routes should be registered."""
+    from src.interface.server import app
+    routes = [r.path for r in app.routes]
+    assert "/api/voices" in routes
+    assert "/api/voice/switch" in routes

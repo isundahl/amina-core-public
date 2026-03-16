@@ -1237,7 +1237,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf"}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full"}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
@@ -1396,6 +1396,83 @@ def api_list_brain_models(request: Request):
     if not caller:
         return {"error": "Not logged in"}
     return {"models": list_brain_models()}
+
+
+# --- VOICE PICKER ---
+@app.get("/api/voices")
+def api_list_voices(request: Request):
+    """Proxy to CosyVoice /tts/voices endpoint — lists available voices."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    from src.tools.cosyvoice_manager import CosyVoiceManager
+    url = CosyVoiceManager.get_url()
+    try:
+        import requests as rq
+        resp = rq.get(f"{url}/tts/voices", timeout=5)
+        if resp.status_code == 200:
+            return resp.json()
+        return {"voices": [], "error": f"CosyVoice returned {resp.status_code}"}
+    except Exception:
+        return {"voices": [], "error": "CosyVoice server not reachable"}
+
+
+@app.post("/api/voice/switch")
+async def api_switch_voice(request: Request):
+    """Switch the active TTS voice.
+
+    Body: {"voice_id": "p014"}
+    Calls CosyVoice /tts/set_voice with the correct WAV path and transcript.
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    data = await request.json()
+    voice_id = data.get("voice_id", "").strip()
+    if not voice_id:
+        return {"error": "No voice_id provided"}
+
+    from src.tools.cosyvoice_manager import CosyVoiceManager
+    cosyvoice_dir = Path(__file__).parent.parent.parent / "models" / "CosyVoice"
+    url = CosyVoiceManager.get_url()
+
+    # Resolve WAV path and transcript for this voice
+    if voice_id == "amina":
+        wav_path = str(cosyvoice_dir / "amina_reference.wav")
+        transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+    else:
+        # ears_dataset speaker
+        speaker_dir = cosyvoice_dir / "ears_dataset" / voice_id
+        wav_path = str(speaker_dir / "rainbow_01_regular.wav")
+        if not os.path.isfile(wav_path):
+            return {"error": f"Voice {voice_id} not found"}
+        # Try to load transcript
+        transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+        transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
+        if transcripts_file.is_file():
+            try:
+                import json as _json
+                with open(transcripts_file, "r") as f:
+                    transcripts = _json.load(f)
+                t = transcripts.get("rainbow_01_regular")
+                if t:
+                    transcript = f"<|endofprompt|>{t}"
+            except Exception:
+                pass
+
+    try:
+        import requests as rq
+        resp = rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        if resp.status_code == 200:
+            # Save as user setting
+            settings = _load_user_settings(caller)
+            settings["voice"] = voice_id
+            _save_user_settings(caller, settings)
+            return {"ok": True, "voice": voice_id}
+        return {"error": f"CosyVoice returned {resp.status_code}: {resp.text[:200]}"}
+    except Exception as e:
+        return {"error": f"Failed to switch voice: {e}"}
 
 
 @app.post("/api/brain/swap")
@@ -2037,9 +2114,10 @@ async def api_workshop_plan(request: Request):
     count = data.get("count", 8)
     variation = data.get("variation", 2)  # 1=Faithful, 2=Medium, 3=Creative
     intro_creativity = data.get("intro_creativity", 2)  # 1=Faithful, 2=Medium, 3=Creative
+    lyrics_density = data.get("lyrics_density", "full")  # "full", "sparse", "none"
     user_name = data.get("name", "").strip()
     try:
-        count = max(3, min(int(count), 15))
+        count = max(3, min(int(count), 30))
     except (ValueError, TypeError):
         count = 8
     try:
@@ -2050,6 +2128,8 @@ async def api_workshop_plan(request: Request):
         intro_creativity = max(1, min(int(intro_creativity), 3))
     except (ValueError, TypeError):
         intro_creativity = 2
+    if lyrics_density not in ("full", "sparse", "none"):
+        lyrics_density = "full"
 
     if not description:
         return {"error": "A style description is required"}
@@ -2075,7 +2155,7 @@ async def api_workshop_plan(request: Request):
         artist_names = ["Amina"]
 
     # Generate tracklist plan
-    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation, intro_creativity=intro_creativity)
+    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation, intro_creativity=intro_creativity, lyrics_density=lyrics_density)
 
     return {
         "name": name,

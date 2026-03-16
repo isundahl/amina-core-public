@@ -439,6 +439,31 @@
           <button class="btn btn-sm btn-primary" id="brainSwapBtn" onclick="swapBrain()">Swap</button>
         </div>
       </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Voice</div>
+          <div class="setting-hint" id="voiceHint">Select a voice for Amina's TTS. Changes take effect immediately.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="voiceSelect" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
+            <option value="">Loading...</option>
+          </select>
+          <button class="btn btn-sm btn-primary" id="voiceSwapBtn" onclick="switchVoice()">Switch</button>
+        </div>
+      </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Lyrics Density (Playlists)</div>
+          <div class="setting-hint">Controls how much lyrics the playlist planner generates for new songs.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="lyricsDensitySelect" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:160px;" onchange="saveSetting('lyrics_density', this.value)">
+            <option value="full">Full Lyrics</option>
+            <option value="sparse">Sparse</option>
+            <option value="none">Instrumental</option>
+          </select>
+        </div>
+      </div>
     </div>
 
     <div class="new-fact">
@@ -565,6 +590,8 @@
       const s = data.settings || {};
       document.getElementById('freeUseToggle').checked = s.free_use_tools !== false;
       loadBrainModels(s.brain_model || '');
+      loadVoices(s.voice || 'p014');
+      document.getElementById('lyricsDensitySelect').value = s.lyrics_density || 'full';
     } catch (e) {
       // silently fail
     }
@@ -638,6 +665,64 @@
     } finally {
       btn.disabled = false;
       btn.textContent = 'Swap';
+    }
+  }
+
+  async function loadVoices(currentVoice) {
+    const sel = document.getElementById('voiceSelect');
+    try {
+      const res = await fetch('/api/voices', { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.error && !data.voices) return;
+      const voices = data.voices || [];
+      sel.innerHTML = '';
+      voices.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        const label = v.id === 'amina' ? 'Amina (Custom)' : v.id + ' (' + v.gender + ', ' + v.language + ')';
+        opt.textContent = label;
+        sel.appendChild(opt);
+      });
+      if (currentVoice) sel.value = currentVoice;
+      if (sel.value) {
+        document.getElementById('voiceHint').textContent = 'Active: ' + sel.value;
+      }
+    } catch (e) {
+      sel.innerHTML = '<option value="">CosyVoice offline</option>';
+    }
+  }
+
+  async function switchVoice() {
+    const sel = document.getElementById('voiceSelect');
+    const voiceId = sel.value;
+    if (!voiceId) { showToast('No voice selected'); return; }
+
+    const btn = document.getElementById('voiceSwapBtn');
+    const hint = document.getElementById('voiceHint');
+    btn.disabled = true;
+    btn.textContent = 'Switching...';
+    hint.textContent = 'Loading new voice...';
+
+    try {
+      const res = await fetch('/api/voice/switch', {
+        method: 'POST',
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ voice_id: voiceId })
+      });
+      const data = await res.json();
+      if (data.error) {
+        showToast(data.error);
+        hint.textContent = 'Switch failed: ' + data.error;
+      } else {
+        showToast('Voice switched to ' + voiceId);
+        hint.textContent = 'Active: ' + voiceId;
+      }
+    } catch (e) {
+      showToast('Failed to switch voice');
+      hint.textContent = 'Switch failed. Try again.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Switch';
     }
   }
 
