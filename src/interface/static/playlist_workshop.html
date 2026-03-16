@@ -1149,7 +1149,7 @@
 
     try {
       const lyricsDensity = document.getElementById("lyricsDensityInput").value || "full";
-      const body = { description: desc, count: count, variation: variation, intro_creativity: introCreativity, lyrics_density: lyricsDensity };
+      const body = { description: desc, count: count, variation: variation, intro_creativity: introCreativity, lyrics_density: lyricsDensity, dj_intros: djIntrosEnabled };
       if (userPlaylistName) body.name = userPlaylistName;
       const resp = await fetch("/api/playlist/workshop/plan", {
         method: "POST",
@@ -1605,7 +1605,8 @@
           request: planData.description,
           artist_names: planData.artist_names,
           tracks: planData.tracks,
-          dj_intros: djIntrosEnabled
+          dj_intros: djIntrosEnabled,
+          lyrics_density: document.getElementById("lyricsDensityInput").value || "full"
         })
       });
       const data = await resp.json();

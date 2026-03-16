@@ -565,3 +565,141 @@ def test_workshop_page_has_playlist_name_input(workshop_client):
     res = client.get("/playlist-studio")
     assert 'id="nameInput"' in res.text
     assert "Playlist Name" in res.text
+
+
+# --- Lyrics density + DJ intros planning fix tests ---
+
+
+def test_workshop_generate_passes_lyrics_density(workshop_client):
+    """Generate endpoint should pass lyrics_density to plan."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Instrumental Test",
+        "request": "ambient soundscapes",
+        "artist_names": ["Ambient A"],
+        "tracks": [{"title": "T", "artist": "A", "style_hint": "ambient", "dj_intro": ""}],
+        "lyrics_density": "none"
+    }, headers=_h(token))
+    assert res.status_code == 200
+    call_args = deps["playlist"].generate_playlist_from_plan.call_args
+    plan = call_args[0][0]
+    assert plan["lyrics_density"] == "none"
+
+
+def test_workshop_generate_lyrics_density_default(workshop_client):
+    """Generate endpoint should default lyrics_density to 'full' if not provided."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/generate", json={
+        "name": "Default Lyrics",
+        "request": "pop",
+        "artist_names": ["A"],
+        "tracks": [{"title": "T", "artist": "A", "style_hint": "pop", "dj_intro": ""}]
+    }, headers=_h(token))
+    assert res.status_code == 200
+    call_args = deps["playlist"].generate_playlist_from_plan.call_args
+    plan = call_args[0][0]
+    assert plan["lyrics_density"] == "full"
+
+
+def test_workshop_plan_passes_dj_intros_to_planner(workshop_client):
+    """Plan endpoint should pass dj_intros flag to _plan_tracklist."""
+    client, deps, token = workshop_client
+    res = client.post("/api/playlist/workshop/plan", json={
+        "description": "ambient", "count": 3, "dj_intros": False
+    }, headers=_h(token))
+    assert res.status_code == 200
+    call_args = deps["playlist"]._plan_tracklist.call_args
+    assert call_args[1].get("dj_intros") is False
+
+
+def test_generate_single_track_accepts_lyrics_density():
+    """Verify generate_single_track accepts lyrics_density parameter."""
+    import inspect
+    from src.tools.comfyui.comfy_manager import generate_single_track
+    sig = inspect.signature(generate_single_track)
+    assert "lyrics_density" in sig.parameters
+    assert sig.parameters["lyrics_density"].default == "full"
+
+
+def test_generate_single_track_instrumental_forces_lyrics():
+    """When lyrics_density='none', producer prompt should instruct INSTRUMENTAL."""
+    import inspect
+    from src.tools.comfyui.comfy_manager import generate_single_track
+    source = inspect.getsource(generate_single_track)
+    # Should contain instrumental override logic
+    assert 'lyrics_density == "none"' in source
+    assert 'lyrics = "instrumental"' in source
+
+
+def test_generate_playlist_accepts_lyrics_density():
+    """Verify generate_playlist accepts lyrics_density parameter."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    sig = inspect.signature(PlaylistManager.generate_playlist)
+    assert "lyrics_density" in sig.parameters
+    assert sig.parameters["lyrics_density"].default == "full"
+
+
+def test_generate_playlist_from_plan_reads_lyrics_density():
+    """Verify generate_playlist_from_plan reads lyrics_density from plan dict."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    source = inspect.getsource(PlaylistManager.generate_playlist_from_plan)
+    assert "lyrics_density" in source
+
+
+def test_plan_tracklist_accepts_dj_intros():
+    """Verify _plan_tracklist accepts dj_intros parameter."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    sig = inspect.signature(PlaylistManager._plan_tracklist)
+    assert "dj_intros" in sig.parameters
+    assert sig.parameters["dj_intros"].default is True
+
+
+def test_process_request_accepts_user():
+    """Verify process_request accepts user parameter for per-user settings."""
+    from src.tools.playlist_manager import PlaylistManager
+    import inspect
+    sig = inspect.signature(PlaylistManager.process_request)
+    assert "user" in sig.parameters
+
+
+def test_cosyvoice_reference_not_rainbow():
+    """CosyVoice should use short neutral sentences, NOT the rainbow passage."""
+    from src.tools.cosyvoice_manager import CosyVoiceManager
+    import inspect
+    source = inspect.getsource(CosyVoiceManager._find_default_voice)
+    # Should use emo_neutral_sentences, not rainbow_01_regular
+    assert "emo_neutral_sentences" in source
+    assert "rainbow_01_regular" not in source
+
+
+def test_cosyvoice_server_no_rainbow_default():
+    """CosyVoice server startup should use short neutral sentences."""
+    import inspect
+    # Read the server script source
+    with open("scripts/cosyvoice_server.py", "r") as f:
+        source = f.read()
+    # The default voice path should use emo_neutral_sentences
+    assert "emo_neutral_sentences.wav" in source
+    # Should NOT hardcode the long rainbow passage as default transcript
+    # (the fallback transcript is shortened)
+    assert "That wall in the living room" in source
+
+
+def test_workshop_sends_lyrics_density_on_generate(workshop_client):
+    """Workshop HTML should send lyrics_density in the generate request."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    assert "lyrics_density" in res.text
+    # The generate JS body should include lyrics_density
+    assert "lyricsDensityInput" in res.text
+
+
+def test_workshop_sends_dj_intros_on_plan(workshop_client):
+    """Workshop HTML should send dj_intros flag in the plan request."""
+    client, _, token = workshop_client
+    res = client.get("/playlist-studio")
+    # Plan request body should include dj_intros
+    assert "dj_intros: djIntrosEnabled" in res.text

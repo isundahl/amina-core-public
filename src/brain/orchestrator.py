@@ -311,7 +311,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         if 'playlist' in deps:
             tool_result = await deps['playlist'].process_request(
                 args=tool_args, brain=deps['brain'], router=deps['router'],
-                source=source, music_player=deps['music'], deps=deps
+                source=source, music_player=deps['music'], deps=deps, user=user
             )
         else:
             tool_result = "Playlist system is not available."

@@ -139,7 +139,8 @@ class CosyVoiceManager:
         Returns (wav_path, transcript) tuple.
         """
         # CosyVoice 3.0 requires <|endofprompt|> token in prompt_text
-        default_transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+        # Use short neutral sentences (avoids long rainbow passage leaking into short TTS outputs)
+        default_transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
 
         # Try ears_dataset first (Ian's preferred default)
         ears_dir = COSYVOICE_DIR / "ears_dataset"
@@ -152,17 +153,17 @@ class CosyVoiceManager:
                     import json
                     with open(transcripts_file, "r") as f:
                         transcripts = json.load(f)
-                    transcript_text = transcripts.get("rainbow_01_regular")
+                    transcript_text = transcripts.get("emo_neutral_sentences")
                 except Exception:
                     pass
 
             for speaker in sorted(os.listdir(ears_dir)):
                 speaker_dir = ears_dir / speaker
-                rainbow_wav = speaker_dir / "rainbow_01_regular.wav"
-                if rainbow_wav.is_file():
+                ref_wav = speaker_dir / "emo_neutral_sentences.wav"
+                if ref_wav.is_file():
                     transcript = f"<|endofprompt|>{transcript_text}" if transcript_text else default_transcript
                     logger.info(f"Default voice: ears_dataset/{speaker}")
-                    return str(rainbow_wav), transcript
+                    return str(ref_wav), transcript
 
         # Fall back to amina_reference.wav
         amina_ref = str(COSYVOICE_DIR / "amina_reference.wav")

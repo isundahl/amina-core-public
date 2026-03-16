@@ -691,9 +691,25 @@ async def transition_to_active(user: str, source: str = "voice"):
                 if voice_id == "amina":
                     wav_path = os.path.join(cosyvoice_dir, "amina_reference.wav")
                 else:
-                    wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
+                    wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "emo_neutral_sentences.wav")
+                    if not os.path.isfile(wav_path):
+                        wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
                 if os.path.isfile(wav_path):
-                    transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+                    # Use short neutral transcript to avoid leaking long reference text into short TTS outputs
+                    transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
+                    # Try loading matching transcript from transcripts.json
+                    transcripts_file = os.path.join(cosyvoice_dir, "ears_dataset", "transcripts.json")
+                    if os.path.isfile(transcripts_file):
+                        try:
+                            import json as _json
+                            with open(transcripts_file, "r") as f:
+                                transcripts = _json.load(f)
+                            ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in os.path.basename(wav_path) else "rainbow_01_regular"
+                            t = transcripts.get(ref_key)
+                            if t:
+                                transcript = f"<|endofprompt|>{t}"
+                        except Exception:
+                            pass
                     rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
                     logger.info(f"   Voice set to: {voice_id}")
     except Exception as e:

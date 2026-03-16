@@ -665,14 +665,40 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
     
 async def generate_single_track(style_context: str, track_number: int, total_tracks: int,
                                   artist_names: list, deps: dict,
-                                  planned_title: str = None, planned_artist: str = None) -> dict:
+                                  planned_title: str = None, planned_artist: str = None,
+                                  lyrics_density: str = "full") -> dict:
     """Generate a single track for playlist v2. Returns dict with path, title, artist or None on failure.
 
     Unlike compose_and_play(), this waits for completion and does NOT play the result.
     If planned_title/planned_artist are provided, those are used for the filename
     regardless of what the LLM generates (prevents duplicate names).
+
+    Args:
+        lyrics_density: "full" (detailed lyrics), "sparse" (minimal), "none" (instrumental)
     """
     artist_pool = ", ".join(artist_names) if artist_names else "a fictional artist"
+
+    # Adapt lyrics instructions based on density setting
+    if lyrics_density == "none":
+        lyrics_instructions = """3. **LYRICS**: This is an INSTRUMENTAL track. Do NOT write any lyrics or vocals.
+           - Output ONLY the word "instrumental" between LYRICS_START and LYRICS_END.
+           - Do NOT include any verse, chorus, hook, or vocal content."""
+    elif lyrics_density == "sparse":
+        lyrics_instructions = """3. **LYRICS** (Minimal Vocals):
+           - Write MINIMAL lyrics — just a short hook or 2-4 repeated phrases. Think ambient vocals, sparse singing.
+           - STRICT LIMIT: Maximum 4-6 lines total. Less is more.
+           - Use performance tags: e.g., [Hook - whispered], [Chorus - soft].
+           - Or write "instrumental" for no lyrics."""
+    else:
+        lyrics_instructions = """3. **LYRICS** (The Temporal Script):
+           - CRITICAL: Lyrics MUST directly relate to the playlist's theme/topic as described in the user request. Every verse should stay on topic. Do NOT write generic lyrics that ignore the requested subject matter.
+           - Control the timeline using concise, single-word performance tags: e.g., [Verse 1 - calm], [Chorus - powerful].
+           - STRICT LIMIT: Maximum of 16 lines of lyrics total to fit the duration.
+           - Maintain strict syllable discipline (6-10 syllables per line).
+           - Use UPPERCASE for high intensity/shouting, and (parentheses) for background vocals.
+           - Separate every structural section with a blank line.
+           - Or write "instrumental" for no lyrics."""
+
     producer_prompt = [
         {"role": "system", "content": f"""You are an expert Music Producer creating track {track_number} of {total_tracks} for a cohesive playlist.
 
@@ -687,14 +713,7 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
            - Use comma-separated tags or rich natural language. Emphasize texture words.
            - Be DETAILED and SPECIFIC — describe the exact sound, instruments, production techniques, vocal style, and atmosphere. Generic one-liners like "chill beats" are not enough.
            - Do NOT include BPM or Key here.
-        3. **LYRICS** (The Temporal Script):
-           - CRITICAL: Lyrics MUST directly relate to the playlist's theme/topic as described in the user request. Every verse should stay on topic. Do NOT write generic lyrics that ignore the requested subject matter.
-           - Control the timeline using concise, single-word performance tags: e.g., [Verse 1 - calm], [Chorus - powerful].
-           - STRICT LIMIT: Maximum of 16 lines of lyrics total to fit the duration.
-           - Maintain strict syllable discipline (6-10 syllables per line).
-           - Use UPPERCASE for high intensity/shouting, and (parentheses) for background vocals.
-           - Separate every structural section with a blank line.
-           - Or write "instrumental" for no lyrics.
+        {lyrics_instructions}
         4. **DURATION**: Target length in seconds (maximum 120).
 
         ### FORMAT:
@@ -725,6 +744,9 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
         artist = planned_artist or plan.get("artist", artist_names[0] if artist_names else "Amina")
         style = plan.get("style", "")
         lyrics = plan.get("lyrics", "instrumental")
+        # Force instrumental when lyrics_density is "none" regardless of LLM output
+        if lyrics_density == "none":
+            lyrics = "instrumental"
         duration = min(int(plan.get("duration", 120)), 120)
 
         logger.info(f"🎹 PLAYLIST TRACK {track_number}: {artist} - {title}")

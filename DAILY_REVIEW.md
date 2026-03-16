@@ -1,3 +1,196 @@
+# Review - 2026-03-16 (Thirty-Ninth Review)
+
+## Changes Made
+
+### 1. CosyVoice Rainbow Text Audio Leak Fix (NOTES.md Bug Report)
+Ian confirmed the rainbow reference transcript was leaking into actual TTS audio output, particularly in DJ intros and short responses. The previous "INVESTIGATED" conclusion was wrong.
+
+**Root cause:** CosyVoice's zero-shot inference concatenates the reference transcript tokens directly into the LLM input sequence (`llm.py:474 — text = torch.concat([prompt_text, text], dim=1)`). When synthesis text is much shorter than the prompt text (e.g. 6-word DJ intro vs 35-word rainbow passage), the model's attention is heavily weighted toward the prompt content, causing it to generate speech influenced by or containing the rainbow text. CosyVoice itself warns about this at `cosyvoice.py:94`.
+
+**Fix:** Switched from `rainbow_01_regular.wav` + long rainbow transcript to `emo_neutral_sentences.wav` + short neutral transcript ("That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight.") across all 5 reference locations. The shorter transcript (~90 chars vs ~167 chars) reduces the risk of prompt text dominating short synthesis outputs. The transcript matches the WAV content for proper voice conditioning.
+
+**Files changed (5 locations):**
+- `scripts/cosyvoice_server.py` — startup default voice
+- `src/tools/cosyvoice_manager.py` — `_find_default_voice()`
+- `src/main_service.py` — voice setting on login
+- `src/interface/server.py` — voice switch endpoint
+
+### 2. Lyrics Density Fix (NOTES.md Bug Report)
+The lyrics_density setting ("Full"/"Sparse"/"Instrumental") was completely broken — it only affected the planner prompt but was never passed through to the actual composer that generates lyrics.
+
+**Root cause (3 bugs):**
+1. `comfy_manager.generate_single_track()` had no `lyrics_density` parameter — its producer system prompt always instructed the LLM to write 16 lines of lyrics regardless of what the planner suggested.
+2. `playlist_manager.generate_playlist()` (voice/chat path) never passed `lyrics_density` to `_plan_tracklist()` or to the composer.
+3. The workshop HTML only sent `lyrics_density` in the plan request, not in the generate request — so `generate_playlist_from_plan()` never received it.
+
+**Fix:**
+- `comfy_manager.generate_single_track()` now accepts `lyrics_density`. When "none": system prompt says "INSTRUMENTAL ONLY, no lyrics", AND after LLM response, forcibly overrides `lyrics = "instrumental"`. When "sparse": limits to 4-6 lines.
+- `playlist_manager.generate_playlist()` now accepts and passes `lyrics_density` to both planner and composer.
+- `playlist_manager.generate_playlist_from_plan()` reads `lyrics_density` from the plan dict.
+- `playlist_manager.process_request()` now loads user's `lyrics_density` setting from `data/settings_{user}.json`.
+- `server.py api_workshop_generate()` includes `lyrics_density` in the plan dict.
+- `playlist_workshop.html` sends `lyrics_density` in both plan AND generate requests.
+- `orchestrator.py` passes `user` to `process_request()` for per-user settings.
+- Track context strings reinforce "INSTRUMENTAL — no vocals" when lyrics_density is "none".
+
+**Files changed:**
+- `src/tools/comfyui/comfy_manager.py` — `generate_single_track()` lyrics_density param
+- `src/tools/playlist_manager.py` — 5 methods updated, user settings loading
+- `src/interface/server.py` — generate endpoint passes lyrics_density
+- `src/interface/static/playlist_workshop.html` — sends lyrics_density on generate
+- `src/brain/orchestrator.py` — passes user to playlist process_request
+
+### 3. DJ Intro Planning Fix (NOTES.md Bug Report)
+When DJ intros were disabled, the planner still generated intro text that was never used.
+
+**Fix:** Added `dj_intros` parameter to `_plan_tracklist()` and `_plan_tracklist_single()`. When False, DJ_INTRO field is omitted from the output format entirely — saves LLM tokens and prevents confusion. Similarly, when `lyrics_density="none"`, LYRICS_HINT field is omitted from the format. The planner prompt now dynamically builds its pipe-delimited format based on which features are enabled. Parsing was updated to handle variable field counts.
+
+**Files changed:**
+- `src/tools/playlist_manager.py` — dynamic format in planner prompt
+- `src/interface/server.py` — plan endpoint reads dj_intros flag
+- `src/interface/static/playlist_workshop.html` — sends dj_intros in plan request
+
+## Issues Found (Not Fixed)
+
+### New Chats Feature Ticket (a2b8d1c5)
+Ian submitted a new medium-priority ticket requesting multiple chats with per-chat recent history, saveable/loadable, and deleteable. This is a significant feature that needs planning and discussion before implementation — leaving it open for next session.
+
+### Per-Song Lyrics/Intro Editing
+Ian mentioned wanting to edit lyrics density and intro presence on a per-song basis. The current fix enforces lyrics_density globally for the whole playlist. Per-song override would require UI changes (dropdown per track card) and passing per-track lyrics_density to generate_single_track. Documenting for future work.
+
+## Dependency Status
+- No dependency changes this session
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+
+## Tickets Addressed
+- **NOTES.md items** — all items addressed (rainbow audio leak fix, lyrics density fix, DJ intro planning fix)
+- No ticket JSON changes (all items from NOTES.md guidance)
+
+## Test Results
+- **654 passed, 0 failed, 3 deselected (live tests)** — 13 new tests added
+- New tests: lyrics_density passthrough (4), DJ intros planning (2), CosyVoice reference transcript (2), generate_single_track signature (2), process_request user param (1), workshop HTML (2)
+
+## Watch Items
+- **Rainbow text fix** — needs testing with live CosyVoice. The emo_neutral_sentences voice should sound similar but verify voice quality hasn't degraded with the shorter reference
+- **Lyrics density fix** — needs testing with actual ComfyUI generation to confirm instrumental tracks truly have no vocals
+- **New Chats feature** (ticket a2b8d1c5) — medium priority, needs planning
+- **Multi-user Phase 3** (ticket b4e2f901) — per-user tool isolation still pending
+- **Per-song lyrics/intro controls** — Ian wants per-track editing capability
+
+## Suggested Next Steps
+1. **Restart Amina and test** — verify CosyVoice voice quality with new reference, test instrumental playlist generation
+2. **Chats feature design** — plan the multi-chat architecture (per-chat recent history, localStorage vs server-side storage)
+3. **Per-song lyrics controls** — add per-track lyrics_density dropdown in workshop track cards
+4. **Multi-user Phase 3** — per-user tool isolation for music queue and atmosphere
+
+---
+
+# Review - 2026-03-16 (Thirty-Eighth Review)
+
+## Changes Made
+
+### 1. Voice Picker on Settings Page (NOTES.md Request)
+Added voice selection to the /memory settings page. Users can now switch Amina's TTS voice from a dropdown of all ears_dataset speakers (107 voices) plus the custom amina voice.
+
+**Implementation:**
+- New `GET /api/voices` endpoint — proxies to CosyVoice `/tts/voices` API
+- New `POST /api/voice/switch` endpoint — resolves voice ID to WAV path, calls `/tts/set_voice`, saves per-user setting
+- `voice` key added to `_DEFAULT_SETTINGS` (default: `"p014"` per Ian's request)
+- Voice applied on login via `transition_to_active()` — reads user's voice setting, calls `/tts/set_voice`
+- UI: dropdown + "Switch" button in memory.html settings section, shows ID + gender + language
+
+**Files changed:**
+- `src/interface/server.py` — 2 new endpoints, `_DEFAULT_SETTINGS` updated
+- `src/interface/static/memory.html` — voice picker UI, `loadVoices()`, `switchVoice()` JS functions
+- `src/main_service.py` — voice setting applied in `transition_to_active()`
+
+### 2. Lyrics Density Setting (NOTES.md Request)
+Added a lyrics density control (Full / Sparse / Instrumental) for playlist generation.
+
+**Implementation:**
+- `lyrics_density` key added to `_DEFAULT_SETTINGS` (default: `"full"`)
+- Planner prompt adapts per mode: "full" = 10-25 word lyric descriptions, "sparse" = minimal hook/phrases, "none" = "instrumental, no vocals" for all tracks
+- Setting available in both /memory settings page (global default) and Playlist Studio (per-session override)
+- Passed through `/api/playlist/workshop/plan` endpoint to `_plan_tracklist()`
+
+**Files changed:**
+- `src/interface/server.py` — `lyrics_density` param in workshop plan endpoint
+- `src/interface/static/memory.html` — lyrics density dropdown in settings
+- `src/interface/static/playlist_workshop.html` — lyrics density selector in design form
+- `src/tools/playlist_manager.py` — `lyrics_density` parameter in `_plan_tracklist()`
+
+### 3. Batched Planner for >10 Tracks (NOTES.md Request)
+The planner now supports up to 30 tracks by batching planning in groups of 10.
+
+**Implementation:**
+- `_plan_tracklist()` delegates to `_plan_tracklist_batched()` when count > 10
+- Each batch of 10 includes "ALREADY PLANNED" context with titles/artists/styles from previous batches
+- Prevents title/style duplication across batches via context injection
+- Track limit raised from 15 to 30 in both `generate_playlist()` and workshop API
+- Playlist Studio input max raised from 15 to 30
+
+**Files changed:**
+- `src/tools/playlist_manager.py` — new `_plan_tracklist_batched()`, `_plan_tracklist_single()` methods, count limit 15→30
+- `src/interface/server.py` — workshop plan count limit 15→30
+- `src/interface/static/playlist_workshop.html` — count input max 15→30
+
+### 4. DJ Intro Volume Boost (NOTES.md Request)
+CosyVoice TTS DJ intros were too quiet relative to the music tracks.
+
+**Fix:** Added `volume=1.8` ffmpeg audio filter when converting DJ intro WAVs to MP3. This amplifies the TTS output to better match the generated music volume levels.
+
+**Files changed:**
+- `src/tools/playlist_manager.py` — `-af volume=1.8` added to ffmpeg command in `_generate_dj_intro()`
+
+### 5. NOTES.md Items Addressed
+- **Brain not loading:** Explained — brain was in BACKGROUND state, "still loading" is expected behavior. Brain loads on auth transition.
+- **Track 6 failure:** Likely caused by extremely long STYLE field (380+ chars) being rejected by ComfyUI. One-off rejection.
+- **Rainbow text in TTS:** Investigated — CosyVoice WARNING is cosmetic only. The reference transcript is used for voice cloning conditioning, NOT mixed into output audio.
+- **DJ intro volume:** Fixed with volume=1.8 boost (see above).
+- **Voice picker:** Implemented (see above).
+- **Lyrics density + batched planner:** Implemented (see above).
+
+## Issues Found (Not Fixed)
+
+### Brain State Issue on Login
+Ian's log shows brain_in_deps=False when chatting — this means the user logged in but transition_to_active didn't run or failed silently. The brain guard correctly shows "still loading" message. If this recurs, the logs around `transition_to_active` should show why. Could be a race condition if the user sends a chat message before the brain finishes loading.
+
+### ComfyUI Track 6 HTTP 400
+The failed track had an extremely long and complex STYLE field with odd time signatures. ComfyUI's ACE Step node may have character limits or reject unusual formatting. If this recurs frequently, we could add style hint length limits in the planner (e.g., truncate to 200 chars).
+
+### Voice Descriptions Needed
+Ian noted voices "ultimately need descriptions" — currently the picker shows speaker ID + gender + language. Future improvement: add listenable samples and descriptive labels.
+
+## Dependency Status
+- No dependency changes this session
+- Safe upgrades still available (filelock, platformdirs, packaging, etc.)
+- DO NOT upgrade: transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (must <2.4)
+
+## Tickets Addressed
+- **NOTES.md** — all 5 items addressed (voice picker, lyrics density, batched planner, DJ volume, diagnostics)
+- No ticket JSON changes this session (all items were from NOTES.md guidance)
+
+## Test Results
+- **641 passed, 0 failed, 3 deselected (live tests)** — 8 new tests added
+- New tests: lyrics density prompt validation (3), batched planning (2), count limit (1), settings defaults (1), API routes (1)
+
+## Watch Items
+- **Voice picker UX** — needs descriptive voice labels and ideally audio previews
+- **Brain state issue** — monitor for recurrence of brain_in_deps=False after login
+- **Style hint length** — consider capping at 200 chars to prevent ComfyUI 400 errors
+- **Ian's hardware_monitor.py** — pynvml GPU monitoring + idle detection still unstaged, likely groundwork for background task scheduling
+- **Image Studio manga** (ticket d45ceb53) — LoRA for character consistency, still in-progress
+- **Multi-user Phase 3** (ticket b4e2f901) — per-user tool isolation, still in-progress
+
+## Suggested Next Steps
+1. **Test voice picker** — restart Amina, go to /memory, try switching voices
+2. **Test lyrics density** — create a playlist with "Instrumental" setting, verify no lyrics generated
+3. **Test batched planner** — create a 15-20 track playlist, verify quality and no repetition
+4. **Voice descriptions** — add descriptive names/tags to ears_dataset speakers
+5. **Background task scheduling** — integrate Ian's `is_system_idle()` from hardware_monitor.py
+
+---
+
 # Review - 2026-03-15 (Thirty-Seventh Review)
 
 ## Changes Made

@@ -317,22 +317,23 @@ INSTRUCTIONS:
                 except Exception:
                     pass
 
-    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2, intro_creativity=2, lyrics_density="full"):
+    async def _plan_tracklist(self, request, count, brain, artist_names, variation=2, intro_creativity=2, lyrics_density="full", dj_intros=True):
         """Pre-plan all track names, style variations, and DJ intros upfront.
 
         Args:
             variation: 1=Faithful (stay very close to reference style), 2=Medium, 3=Creative (wide variety)
             intro_creativity: 1=Faithful (standard "Next up: X by Y"), 2=Medium, 3=Creative (fun/personality-driven)
             lyrics_density: "full" (detailed lyrics), "sparse" (minimal lyrics), "none" (instrumental)
+            dj_intros: Whether to generate DJ intros (False omits them from planning)
         Returns list of dicts: [{"title": str, "artist": str, "style_hint": str, "dj_intro": str, "lyrics_hint": str}, ...]
         """
         # For >10 tracks, batch planning in groups of 10 with context from previous batches
         if count > 10:
-            return await self._plan_tracklist_batched(request, count, brain, artist_names, variation, intro_creativity, lyrics_density)
+            return await self._plan_tracklist_batched(request, count, brain, artist_names, variation, intro_creativity, lyrics_density, dj_intros)
 
-        return await self._plan_tracklist_single(request, count, brain, artist_names, variation, intro_creativity, lyrics_density)
+        return await self._plan_tracklist_single(request, count, brain, artist_names, variation, intro_creativity, lyrics_density, dj_intros=dj_intros)
 
-    async def _plan_tracklist_batched(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density):
+    async def _plan_tracklist_batched(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density, dj_intros=True):
         """Plan >10 tracks in batches of 10, each batch aware of previous tracks."""
         all_tracks = []
         remaining = count
@@ -350,14 +351,14 @@ INSTRUCTIONS:
 
             batch = await self._plan_tracklist_single(
                 request, batch_size, brain, artist_names, variation, intro_creativity,
-                lyrics_density, prev_context=prev_context
+                lyrics_density, prev_context=prev_context, dj_intros=dj_intros
             )
             all_tracks.extend(batch)
             remaining -= batch_size
 
         return all_tracks
 
-    async def _plan_tracklist_single(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density, prev_context=""):
+    async def _plan_tracklist_single(self, request, count, brain, artist_names, variation, intro_creativity, lyrics_density, prev_context="", dj_intros=True):
         """Plan up to 10 tracks in a single LLM call."""
         # Style variation guidance based on slider
         variation_guidance = {
@@ -376,15 +377,49 @@ INSTRUCTIONS:
         style_note = variation_guidance.get(variation, variation_guidance[2])
 
         # Lyrics density guidance
+        include_lyrics = lyrics_density != "none"
         lyrics_guidance = {
             "full": "The lyrics hint should describe detailed lyrical content (10-25 words). Stay on theme with the original request.",
             "sparse": "The lyrics hint should describe MINIMAL lyrics — just a few repeated phrases or a hook. Think ambient vocals, sparse singing. Keep hints to 5-10 words.",
-            "none": "All tracks should be INSTRUMENTAL — no vocals or lyrics. Set LYRICS_HINT to 'instrumental, no vocals' for every track.",
+            "none": "All tracks are INSTRUMENTAL — no vocals or lyrics.",
         }
         lyrics_note = lyrics_guidance.get(lyrics_density, lyrics_guidance["full"])
 
-        # DJ intro creativity guidance
-        intro_guidance = _get_intro_creativity_guidance(intro_creativity)
+        # Build format based on what fields are needed
+        # Always include ARTIST | TITLE | STYLE_HINT, optionally DJ_INTRO and LYRICS_HINT
+        fields = ["ARTIST", "TITLE", "STYLE_HINT"]
+        example_fields_1 = ["Neon Drift", "Midnight Circuit", "dark synthwave, driving bass, 130bpm energy"]
+        example_fields_2 = ["Glass Cathedral", "Sunlit Frequencies", "ambient chillwave, soft pads, dreamy"]
+        example_fields_3 = ["Neon Drift", "Chrome Horizon", "upbeat retrowave, arpeggiated synths, euphoric"]
+
+        if dj_intros:
+            # DJ intro creativity guidance
+            intro_guidance = _get_intro_creativity_guidance(intro_creativity)
+            fields.append("DJ_INTRO")
+            example_fields_1.append("Buckle up, this one hits different after dark.")
+            example_fields_2.append("Let's slow it down and ride the frequencies.")
+            example_fields_3.append("You wanted energy? Here it is, turned to eleven.")
+        else:
+            intro_guidance = ""
+
+        if include_lyrics:
+            fields.append("LYRICS_HINT")
+            example_fields_1.append("A hacker navigating neon-lit virtual reality, searching for freedom in the code.")
+            example_fields_2.append("Peaceful morning reflections on a quiet beach, letting go of yesterday.")
+            example_fields_3.append("Racing through a futuristic city at night, chasing dreams of electric glory.")
+
+        format_line = " | ".join(fields)
+        example_1 = " | ".join(example_fields_1)
+        example_2 = " | ".join(example_fields_2)
+        example_3 = " | ".join(example_fields_3)
+
+        # Build the description of what to create
+        field_desc_parts = ["UNIQUE titles, artist assignments, brief style/mood hints"]
+        if dj_intros:
+            field_desc_parts.append("a short DJ intro")
+        if include_lyrics:
+            field_desc_parts.append("a lyrics hint")
+        field_desc = ", ".join(field_desc_parts)
 
         artist_pool = ", ".join(artist_names)
         plan_prompt = [{"role": "system", "content": f"""You are a music producer planning a {count}-track playlist.
@@ -393,7 +428,7 @@ Available artists: {artist_pool}
 
 {style_note}
 
-Create a tracklist with UNIQUE titles, artist assignments, brief style/mood hints, a short DJ intro, and a lyrics hint for each track.
+Create a tracklist with {field_desc} for each track.
 Every title MUST be different. Vary the energy and tempo across tracks while respecting the variation mode above.
 
 IMPORTANT for style hints: Be SPECIFIC. Instead of just "pop" write "bubbly calypso pop, steel drums, 110bpm, major key". Instead of "rock" write "driving garage rock, fuzzy guitars, 140bpm, raw energy". The style hint directly controls the music generator — vague hints produce generic music.
@@ -403,12 +438,12 @@ IMPORTANT for style hints: Be SPECIFIC. Instead of just "pop" write "bubbly caly
 {lyrics_note}{prev_context}
 
 Output EXACTLY {count} lines in this format (one per line, no numbering):
-ARTIST | TITLE | STYLE_HINT | DJ_INTRO | LYRICS_HINT
+{format_line}
 
 Example output:
-Neon Drift | Midnight Circuit | dark synthwave, driving bass, 130bpm energy | Buckle up, this one hits different after dark. | A hacker navigating neon-lit virtual reality, searching for freedom in the code.
-Glass Cathedral | Sunlit Frequencies | ambient chillwave, soft pads, dreamy | Let's slow it down and ride the frequencies. | Peaceful morning reflections on a quiet beach, letting go of yesterday.
-Neon Drift | Chrome Horizon | upbeat retrowave, arpeggiated synths, euphoric | You wanted energy? Here it is, turned to eleven. | Racing through a futuristic city at night, chasing dreams of electric glory.
+{example_1}
+{example_2}
+{example_3}
 
 Output ONLY the lines, nothing else."""}]
 
@@ -416,27 +451,39 @@ Output ONLY the lines, nothing else."""}]
             raw = await brain.chat_text(plan_prompt)
             tracks = []
             seen_titles = set()
+            # Determine expected field count based on what we asked for
+            expected_fields = 3  # ARTIST | TITLE | STYLE_HINT always present
+            field_idx_dj = None
+            field_idx_lyrics = None
+            if dj_intros:
+                field_idx_dj = expected_fields
+                expected_fields += 1
+            if include_lyrics:
+                field_idx_lyrics = expected_fields
+                expected_fields += 1
+
             for line in raw.strip().splitlines():
                 line = line.strip()
                 if not line or '|' not in line:
                     continue
                 parts = [p.strip() for p in line.split('|')]
-                if len(parts) >= 5:
-                    artist, title, style_hint, dj_intro, lyrics_hint = parts[0], parts[1], parts[2], parts[3], parts[4]
-                elif len(parts) >= 4:
-                    artist, title, style_hint, dj_intro = parts[0], parts[1], parts[2], parts[3]
-                    lyrics_hint = ""
-                elif len(parts) >= 3:
-                    artist, title, style_hint = parts[0], parts[1], parts[2]
-                    dj_intro = ""
-                    lyrics_hint = ""
-                elif len(parts) == 2:
-                    artist, title = parts[0], parts[1]
-                    style_hint = request
-                    dj_intro = ""
-                    lyrics_hint = ""
-                else:
+                if len(parts) < 2:
                     continue
+                artist = parts[0]
+                title = parts[1]
+                style_hint = parts[2] if len(parts) > 2 else request
+                dj_intro_val = ""
+                lyrics_hint_val = "instrumental, no vocals" if lyrics_density == "none" else ""
+
+                if field_idx_dj is not None and len(parts) > field_idx_dj:
+                    dj_intro_val = parts[field_idx_dj]
+                if field_idx_lyrics is not None and len(parts) > field_idx_lyrics:
+                    lyrics_hint_val = parts[field_idx_lyrics]
+
+                # Fallback: if LLM outputs 5 fields regardless (full format), parse them
+                if len(parts) >= 5 and field_idx_dj is None and field_idx_lyrics is None:
+                    dj_intro_val = parts[3]
+                    lyrics_hint_val = parts[4]
                 # Strip numbering artifacts like "1." or "1)"
                 title = re.sub(r'^\d+[\.\)]\s*', '', title).strip()
                 artist = re.sub(r'^\d+[\.\)]\s*', '', artist).strip()
@@ -446,7 +493,7 @@ Output ONLY the lines, nothing else."""}]
                 if title.lower() in seen_titles:
                     title = f"{title} ({len(tracks) + 1})"
                 seen_titles.add(title.lower())
-                tracks.append({"title": title, "artist": artist, "style_hint": style_hint, "dj_intro": dj_intro, "lyrics_hint": lyrics_hint})
+                tracks.append({"title": title, "artist": artist, "style_hint": style_hint, "dj_intro": dj_intro_val, "lyrics_hint": lyrics_hint_val})
                 if len(tracks) >= count:
                     break
 
@@ -533,7 +580,7 @@ Output ONLY the lines, nothing else."""}]
             logger.warning(f"DJ intro generation failed for track {track_number}: {e}")
             return None
 
-    async def generate_playlist(self, request, count, name, brain, router, deps, source):
+    async def generate_playlist(self, request, count, name, brain, router, deps, source, lyrics_density="full"):
         """Generate a playlist of AI-created songs using the composer.
 
         Pre-plans all track names/styles upfront for uniqueness, then generates
@@ -547,6 +594,7 @@ Output ONLY the lines, nothing else."""}]
             router: Output router
             deps: Dependency dict (must include 'composer')
             source: 'voice' or 'text'
+            lyrics_density: "full" (detailed lyrics), "sparse" (minimal), "none" (instrumental)
 
         Returns:
             dict with playlist info or error string
@@ -581,7 +629,7 @@ Output ONLY the lines, nothing else."""}]
             artist_names = ["Amina"]
 
         # Pre-plan all tracks upfront for unique names and varied styles
-        track_plan = await self._plan_tracklist(request, count, brain, artist_names)
+        track_plan = await self._plan_tracklist(request, count, brain, artist_names, lyrics_density=lyrics_density)
         logger.info(f"📋 Tracklist planned: {[f'{t['artist']} - {t['title']}' for t in track_plan]}")
 
         playlist_dir = os.path.join(self.playlists_dir, safe_name)
@@ -603,15 +651,22 @@ Output ONLY the lines, nothing else."""}]
         for i in range(1, count + 1):
             plan = track_plan[i - 1]
             lyrics_line = ""
-            if plan.get('lyrics_hint'):
+            if lyrics_density == "none":
+                lyrics_line = "\nLYRICS DIRECTION: INSTRUMENTAL — no vocals or lyrics whatsoever."
+            elif plan.get('lyrics_hint'):
                 lyrics_line = f"\nLYRICS DIRECTION: {plan['lyrics_hint']}"
+            lyrics_importance = ""
+            if lyrics_density != "none":
+                lyrics_importance = (
+                    f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
+                    f"Do not drift — every verse should relate to '{request}'.\n"
+                )
             track_context = (
                 f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                 f"ORIGINAL USER REQUEST: {request}\n"
                 f"THIS TRACK must be titled '{plan['title']}' by '{plan['artist']}'.\n"
                 f"Style direction for this track: {plan['style_hint']}{lyrics_line}\n"
-                f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
-                f"Do not drift — every verse should relate to '{request}'.\n"
+                f"{lyrics_importance}"
                 f"Make this track distinct from the others in the playlist while keeping the theme."
             )
 
@@ -635,7 +690,8 @@ Output ONLY the lines, nothing else."""}]
                 artist_names=artist_names,
                 deps=deps,
                 planned_title=plan['title'],
-                planned_artist=plan['artist']
+                planned_artist=plan['artist'],
+                lyrics_density=lyrics_density
             )
 
             if result and result.get("path"):
@@ -745,7 +801,8 @@ Output ONLY the lines, nothing else."""}]
         tracks are copied into the playlist folder. DJ intros are optional.
 
         Args:
-            plan: dict with 'name', 'request', 'artist_names', 'tracks', 'dj_intros' (bool)
+            plan: dict with 'name', 'request', 'artist_names', 'tracks', 'dj_intros' (bool),
+                  'lyrics_density' (str, optional)
                   where tracks is a list of {title, artist, style_hint, dj_intro, source?, library_path?}
             brain: LLM client
             router: Output router
@@ -760,6 +817,7 @@ Output ONLY the lines, nothing else."""}]
         artist_names = plan.get('artist_names', ['Amina'])
         track_plan = plan.get('tracks', [])
         enable_dj_intros = plan.get('dj_intros', True)
+        lyrics_density = plan.get('lyrics_density', 'full')
         count = len(track_plan)
 
         if count < 1:
@@ -848,7 +906,9 @@ Output ONLY the lines, nothing else."""}]
             else:
                 # Generate track via ComfyUI
                 lyrics_line = ""
-                if plan_track.get('lyrics_hint'):
+                if lyrics_density == "none":
+                    lyrics_line = "\nLYRICS DIRECTION: INSTRUMENTAL — no vocals or lyrics whatsoever."
+                elif plan_track.get('lyrics_hint'):
                     lyrics_line = f"\nLYRICS DIRECTION: {plan_track['lyrics_hint']}"
                 # Build context prompt — omit placeholder title so LLM generates a creative one
                 has_real_title = not re.match(r'^New Track\s*\d*$', plan_track['title'], re.IGNORECASE)
@@ -856,13 +916,18 @@ Output ONLY the lines, nothing else."""}]
                     title_line = f"THIS TRACK must be titled '{plan_track['title']}' by '{plan_track['artist']}'.\n"
                 else:
                     title_line = f"Generate a creative title for this track. The artist is '{plan_track['artist']}'.\n"
+                lyrics_importance = ""
+                if lyrics_density != "none":
+                    lyrics_importance = (
+                        f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
+                        f"Do not drift — every verse should relate to '{request}'.\n"
+                    )
                 track_context = (
                     f"Generate track {i} of {count} for a playlist called '{safe_name}'.\n"
                     f"ORIGINAL USER REQUEST: {request}\n"
                     f"{title_line}"
                     f"Style direction for this track: {plan_track.get('style_hint', request)}{lyrics_line}\n"
-                    f"IMPORTANT: The lyrics MUST stay on topic with the original request above. "
-                    f"Do not drift — every verse should relate to '{request}'.\n"
+                    f"{lyrics_importance}"
                     f"Make this track distinct from the others in the playlist while keeping the theme."
                 )
 
@@ -880,7 +945,8 @@ Output ONLY the lines, nothing else."""}]
                     artist_names=artist_names,
                     deps=deps,
                     planned_title=p_title,
-                    planned_artist=p_artist
+                    planned_artist=p_artist,
+                    lyrics_density=lyrics_density
                 )
 
                 if result and result.get("path"):
@@ -978,7 +1044,7 @@ Output ONLY the lines, nothing else."""}]
             "concat_path": concat_path if concat_ok else None
         }
 
-    async def process_request(self, args, brain, router, source, music_player, deps=None):
+    async def process_request(self, args, brain, router, source, music_player, deps=None, user=None):
         """Main entry point from the orchestrator.
 
         Args:
@@ -987,6 +1053,7 @@ Output ONLY the lines, nothing else."""}]
             router: Output router for speech
             source: 'voice' or 'text'
             music_player: The MusicPlayer instance
+            user: Username for loading per-user settings (lyrics_density, etc.)
         """
         action = args.get('action', 'create')
         name = args.get('name', '')
@@ -1094,10 +1161,23 @@ Output ONLY the lines, nothing else."""}]
             except (ValueError, TypeError):
                 count = 5
 
+            # Load user's lyrics_density preference
+            lyrics_density = "full"
+            if user:
+                try:
+                    settings_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", f"settings_{user}.json")
+                    if os.path.isfile(settings_path):
+                        with open(settings_path, "r") as f:
+                            user_settings = json.load(f)
+                        lyrics_density = user_settings.get("lyrics_density", "full")
+                except Exception:
+                    pass
+
             # Fire-and-forget: runs in background, reports progress via WebSocket
             task = asyncio.create_task(self.generate_playlist(
                 request=description, count=count, name=name,
-                brain=brain, router=router, deps=deps, source=source
+                brain=brain, router=router, deps=deps, source=source,
+                lyrics_density=lyrics_density
             ))
             PlaylistManager._background_tasks.add(task)
             task.add_done_callback(PlaylistManager._background_tasks.discard)

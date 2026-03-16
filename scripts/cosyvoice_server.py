@@ -241,13 +241,24 @@ def main():
         ears_dir = os.path.join(COSYVOICE_DIR, "ears_dataset")
         default_voice_loaded = False
         if os.path.isdir(ears_dir):
-            # Load the first available speaker's rainbow passage
+            # Use short neutral sentences (avoids long rainbow passage leaking into short TTS outputs)
+            # Load transcript from transcripts.json if available
+            transcript_text = None
+            transcripts_file = os.path.join(ears_dir, "transcripts.json")
+            if os.path.isfile(transcripts_file):
+                try:
+                    with open(transcripts_file, "r") as f:
+                        ts = json.load(f)
+                    transcript_text = ts.get("emo_neutral_sentences")
+                except Exception:
+                    pass
+
             for speaker in sorted(os.listdir(ears_dir)):
                 speaker_dir = os.path.join(ears_dir, speaker)
-                rainbow_wav = os.path.join(speaker_dir, "rainbow_01_regular.wav")
-                if os.path.isfile(rainbow_wav):
-                    transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
-                    default_voice_loaded = load_reference_voice(rainbow_wav, transcript)
+                ref_wav = os.path.join(speaker_dir, "emo_neutral_sentences.wav")
+                if os.path.isfile(ref_wav):
+                    transcript = f"<|endofprompt|>{transcript_text}" if transcript_text else "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
+                    default_voice_loaded = load_reference_voice(ref_wav, transcript)
                     if default_voice_loaded:
                         logger.info(f"Default voice loaded from ears_dataset/{speaker}")
                     break
@@ -257,7 +268,7 @@ def main():
             if os.path.isfile(default_ref):
                 load_reference_voice(
                     default_ref,
-                    "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow."
+                    "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry."
                 )
 
     app = create_app()

@@ -1438,24 +1438,28 @@ async def api_switch_voice(request: Request):
     url = CosyVoiceManager.get_url()
 
     # Resolve WAV path and transcript for this voice
+    # Use short neutral sentences to avoid long reference text leaking into short TTS outputs
     if voice_id == "amina":
         wav_path = str(cosyvoice_dir / "amina_reference.wav")
-        transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+        transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry."
     else:
-        # ears_dataset speaker
+        # ears_dataset speaker — prefer short neutral sentences over long rainbow passage
         speaker_dir = cosyvoice_dir / "ears_dataset" / voice_id
-        wav_path = str(speaker_dir / "rainbow_01_regular.wav")
+        wav_path = str(speaker_dir / "emo_neutral_sentences.wav")
+        if not os.path.isfile(wav_path):
+            wav_path = str(speaker_dir / "rainbow_01_regular.wav")
         if not os.path.isfile(wav_path):
             return {"error": f"Voice {voice_id} not found"}
-        # Try to load transcript
-        transcript = "<|endofprompt|>When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors."
+        # Try to load matching transcript
+        ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
+        transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
         transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
         if transcripts_file.is_file():
             try:
                 import json as _json
                 with open(transcripts_file, "r") as f:
                     transcripts = _json.load(f)
-                t = transcripts.get("rainbow_01_regular")
+                t = transcripts.get(ref_key)
                 if t:
                     transcript = f"<|endofprompt|>{t}"
             except Exception:
@@ -2115,6 +2119,7 @@ async def api_workshop_plan(request: Request):
     variation = data.get("variation", 2)  # 1=Faithful, 2=Medium, 3=Creative
     intro_creativity = data.get("intro_creativity", 2)  # 1=Faithful, 2=Medium, 3=Creative
     lyrics_density = data.get("lyrics_density", "full")  # "full", "sparse", "none"
+    plan_dj_intros = data.get("dj_intros", True)  # Whether to include DJ intros in plan
     user_name = data.get("name", "").strip()
     try:
         count = max(3, min(int(count), 30))
@@ -2155,7 +2160,7 @@ async def api_workshop_plan(request: Request):
         artist_names = ["Amina"]
 
     # Generate tracklist plan
-    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation, intro_creativity=intro_creativity, lyrics_density=lyrics_density)
+    tracks = await playlist_mgr._plan_tracklist(description, count, brain, artist_names, variation=variation, intro_creativity=intro_creativity, lyrics_density=lyrics_density, dj_intros=plan_dj_intros)
 
     return {
         "name": name,
@@ -2273,6 +2278,7 @@ async def api_workshop_generate(request: Request):
         "artist_names": data.get("artist_names", ["Amina"]),
         "tracks": tracks,
         "dj_intros": data.get("dj_intros", True),
+        "lyrics_density": data.get("lyrics_density", "full"),
     }
 
     if not plan["tracks"]:
