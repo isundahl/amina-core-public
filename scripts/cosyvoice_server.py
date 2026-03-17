@@ -89,15 +89,24 @@ def load_model():
     logger.info(f"Model loaded in {time.time() - start:.1f}s")
 
 
-def load_reference_voice(wav_path: str, transcript: str):
-    """Pre-load a reference voice for zero-shot cloning."""
+def load_reference_voice(wav_path: str, transcript: str, max_duration: float = 5.0):
+    """Pre-load a reference voice for zero-shot cloning.
+
+    Truncates the reference WAV to max_duration seconds to prevent audio bleed
+    (CosyVoice's zero-shot encoder bleeds tail-end reference audio into short outputs).
+    """
     global reference_speech, reference_transcript
     if not os.path.isfile(wav_path):
         logger.warning(f"Reference voice not found: {wav_path}")
         return False
     reference_speech = safe_load_wav(wav_path, 16000)
+    # Truncate to max_duration seconds (16000 samples/sec at 16kHz)
+    max_samples = int(max_duration * 16000)
+    if reference_speech.shape[-1] > max_samples:
+        logger.info(f"Truncating reference WAV from {reference_speech.shape[-1] / 16000:.1f}s to {max_duration}s")
+        reference_speech = reference_speech[..., :max_samples]
     reference_transcript = transcript
-    logger.info(f"Reference voice loaded: {wav_path}")
+    logger.info(f"Reference voice loaded: {wav_path} ({reference_speech.shape[-1] / 16000:.1f}s)")
     return True
 
 
@@ -250,10 +259,11 @@ def main():
         load_reference_voice(args.ref_wav, transcript)
     else:
         # Try default voice from ears_dataset, fall back to amina_reference.wav
+        # Prefer p014 (female American English) over alphabetical p001 (male German)
+        PREFERRED_DEFAULT = "p014"
         ears_dir = os.path.join(COSYVOICE_DIR, "ears_dataset")
         default_voice_loaded = False
         if os.path.isdir(ears_dir):
-            # Use short neutral sentences (avoids long rainbow passage leaking into short TTS outputs)
             # Load transcript from transcripts.json if available
             transcript_text = None
             transcripts_file = os.path.join(ears_dir, "transcripts.json")
@@ -265,17 +275,25 @@ def main():
                 except Exception:
                     pass
 
-            for speaker in sorted(os.listdir(ears_dir)):
-                speaker_dir = os.path.join(ears_dir, speaker)
-                ref_wav = os.path.join(speaker_dir, "emo_neutral_sentences.wav")
-                if os.path.isfile(ref_wav):
-                    # Use only the first sentence to prevent prompt text leaking into short TTS outputs
-                    short_transcript = transcript_text.split(". ")[0] + "." if transcript_text else "That wall in the living room is white."
-                    transcript = f"<|endofprompt|>{short_transcript}"
-                    default_voice_loaded = load_reference_voice(ref_wav, transcript)
-                    if default_voice_loaded:
-                        logger.info(f"Default voice loaded from ears_dataset/{speaker}")
-                    break
+            # Use only the first sentence to prevent prompt text leaking
+            short_transcript = transcript_text.split(". ")[0] + "." if transcript_text else "That wall in the living room is white."
+            transcript = f"<|endofprompt|>{short_transcript}"
+
+            # Try preferred speaker first (p014), then fall back to first available
+            preferred_wav = os.path.join(ears_dir, PREFERRED_DEFAULT, "emo_neutral_sentences.wav")
+            if os.path.isfile(preferred_wav):
+                default_voice_loaded = load_reference_voice(preferred_wav, transcript)
+                if default_voice_loaded:
+                    logger.info(f"Default voice loaded from ears_dataset/{PREFERRED_DEFAULT}")
+            else:
+                for speaker in sorted(os.listdir(ears_dir)):
+                    speaker_dir = os.path.join(ears_dir, speaker)
+                    ref_wav = os.path.join(speaker_dir, "emo_neutral_sentences.wav")
+                    if os.path.isfile(ref_wav):
+                        default_voice_loaded = load_reference_voice(ref_wav, transcript)
+                        if default_voice_loaded:
+                            logger.info(f"Default voice loaded from ears_dataset/{speaker}")
+                        break
 
         if not default_voice_loaded:
             default_ref = os.path.join(COSYVOICE_DIR, "amina_reference.wav")

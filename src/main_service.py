@@ -787,9 +787,16 @@ async def swap_brain_model(user: str):
         temperature=1.0
     )
 
-    # Re-init memory with new brain instance
-    if 'memory' in deps:
-        deps['memory'].brain = deps['brain']
+    # Re-create memory manager with new brain instance (attribute reassignment alone
+    # is insufficient — the old manager's internal state may reference stale brain data)
+    try:
+        from src.interface.server import set_memory_manager
+        deps['memory'] = AsyncMemoryManager(deps['brain'])
+        await deps['memory'].switch_user(user)
+        set_memory_manager(deps['memory'])
+        logger.info(f"Memory manager re-created for {user} with new brain instance.")
+    except Exception as e:
+        logger.error(f"Failed to re-create memory manager after brain swap: {e}")
 
     LAST_INTERACTION = time.time()
     logger.info(f"✅ Brain swapped to {os.path.basename(model_path)}")
@@ -977,14 +984,6 @@ async def run_amina():
             from src.interface.server import broadcast_event
             await broadcast_event({"type": "service_state", "state": "activating", "user": authenticated_user}, user=authenticated_user)
 
-            # Voice login: speak "Access Granted" while brain loads
-            if source == "voice":
-                msg = f"Access Granted. Welcome, {authenticated_user}."
-                mic = deps.get('mic')
-                if mic is not None:
-                    mic.last_amina_speech = msg
-                await deps['router'].dispatch(msg, mode=source)
-
             try:
                 await transition_to_active(authenticated_user, source)
             except Exception as e:
@@ -992,6 +991,15 @@ async def run_amina():
                 await broadcast_event({"type": "service_state", "state": "error", "user": authenticated_user}, user=authenticated_user)
                 await deps['router'].dispatch(f"Brain failed to load: {e}", mode=source)
                 continue
+
+            # Voice login: speak "Access Granted" AFTER transition_to_active
+            # (transition applies user's voice preference — speaking before causes wrong voice)
+            if source == "voice":
+                msg = f"Access Granted. Welcome, {authenticated_user}."
+                mic = deps.get('mic')
+                if mic is not None:
+                    mic.last_amina_speech = msg
+                await deps['router'].dispatch(msg, mode=source)
 
             # Notify web clients that brain is ready
             await broadcast_event({"type": "service_state", "state": "active", "user": authenticated_user}, user=authenticated_user)
@@ -1016,6 +1024,7 @@ async def run_amina():
             continue
 
         text_input, source, queue_user = await INPUT_QUEUE.get()
+        logger.info(f"📥 ACTIVE queue recv: source={source}, user={queue_user}, text={text_input[:80]!r}")
 
         # Skip sentinels that leak into ACTIVE section
         if text_input == "__brain_swap_sentinel__":

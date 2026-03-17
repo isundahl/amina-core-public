@@ -131,18 +131,20 @@ class CosyVoiceManager:
         finally:
             self._starting = False
 
+    # Preferred default voice — p014 is female American English (Ian's choice)
+    PREFERRED_DEFAULT_SPEAKER = "p014"
+
     @staticmethod
     def _find_default_voice():
         """Find the best default reference voice.
 
-        Priority: ears_dataset first speaker's rainbow passage, then amina_reference.wav.
+        Priority: preferred speaker (p014) > first available > amina_reference.wav.
         Returns (wav_path, transcript) tuple.
         """
         # CosyVoice 3.0 requires <|endofprompt|> token in prompt_text
-        # Use short neutral sentences (avoids long rainbow passage leaking into short TTS outputs)
-        default_transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
+        default_transcript = "<|endofprompt|>That wall in the living room is white."
 
-        # Try ears_dataset first (Ian's preferred default)
+        # Try ears_dataset
         ears_dir = COSYVOICE_DIR / "ears_dataset"
         if ears_dir.is_dir():
             # Load transcript from transcripts.json if available
@@ -157,11 +159,25 @@ class CosyVoiceManager:
                 except Exception:
                     pass
 
+            # Use only first sentence of transcript to prevent prompt text leaking
+            if transcript_text:
+                first_sentence = transcript_text.split(". ")[0] + "."
+                transcript = f"<|endofprompt|>{first_sentence}"
+            else:
+                transcript = default_transcript
+
+            # Prefer p014 (female American English) over alphabetical p001 (male German)
+            preferred = ears_dir / CosyVoiceManager.PREFERRED_DEFAULT_SPEAKER
+            preferred_wav = preferred / "emo_neutral_sentences.wav"
+            if preferred_wav.is_file():
+                logger.info(f"Default voice: ears_dataset/{CosyVoiceManager.PREFERRED_DEFAULT_SPEAKER}")
+                return str(preferred_wav), transcript
+
+            # Fall back to first available speaker
             for speaker in sorted(os.listdir(ears_dir)):
                 speaker_dir = ears_dir / speaker
                 ref_wav = speaker_dir / "emo_neutral_sentences.wav"
                 if ref_wav.is_file():
-                    transcript = f"<|endofprompt|>{transcript_text}" if transcript_text else default_transcript
                     logger.info(f"Default voice: ears_dataset/{speaker}")
                     return str(ref_wav), transcript
 
