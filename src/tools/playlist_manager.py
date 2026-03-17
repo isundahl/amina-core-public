@@ -10,6 +10,31 @@ import time
 
 logger = logging.getLogger("Amina.Playlist")
 
+# Max chars for a playlist folder name (leaves room for path prefix)
+_MAX_PLAYLIST_NAME_LEN = 80
+
+def _sanitize_playlist_name(name: str, fallback: str = "New Playlist") -> str:
+    """Sanitize a playlist name for use as a Windows folder name.
+
+    Strips Windows-illegal chars, limits length, and falls back to a default
+    if the result is empty or clearly LLM narration (too long, multi-sentence).
+    """
+    # Strip Windows-illegal chars
+    safe = re.sub(r'[<>:"/\\|?*\r\n]', '', name).strip()
+    # Collapse multiple spaces
+    safe = re.sub(r'\s+', ' ', safe)
+    # Strip leading/trailing dots (Windows filesystem quirk)
+    safe = safe.strip('. ')
+    # If the name looks like LLM narration (multiple sentences or very long), reject it
+    if len(safe) > _MAX_PLAYLIST_NAME_LEN:
+        # Try to extract a short title-like portion (before first sentence end)
+        title_match = re.search(r'^([^.!?]{3,60})', safe)
+        if title_match:
+            safe = title_match.group(1).strip()
+        else:
+            safe = safe[:_MAX_PLAYLIST_NAME_LEN].rsplit(' ', 1)[0].strip()
+    return safe or fallback
+
 
 def _get_intro_creativity_guidance(intro_creativity):
     """Return LLM prompt guidance for DJ intro style based on creativity level."""
@@ -111,9 +136,7 @@ class PlaylistManager:
             dict with name, path, song_count, and copied list
         """
         # Sanitize folder name
-        safe_name = re.sub(r'[<>:"/\\|?*]', '', name).strip()
-        if not safe_name:
-            safe_name = "New Playlist"
+        safe_name = _sanitize_playlist_name(name, "New Playlist")
 
         playlist_dir = os.path.join(self.playlists_dir, safe_name)
         os.makedirs(playlist_dir, exist_ok=True)
@@ -617,7 +640,7 @@ Output ONLY the lines, nothing else."""}]
                 name = request[:30].title()
 
         # Sanitize folder name
-        safe_name = re.sub(r'[<>:"/\\|?*]', '', name).strip() or "Generated Playlist"
+        safe_name = _sanitize_playlist_name(name, "Generated Playlist")
 
         # Generate 1-3 artist names for consistency
         artist_prompt = [{"role": "system",
@@ -828,9 +851,16 @@ Output ONLY the lines, nothing else."""}]
         if has_generated and not deps.get('composer'):
             return "The composer service is offline. Say 'Launch Composer' first."
 
-        safe_name = re.sub(r'[<>:"/\\|?*]', '', name).strip() or "Workshop Playlist"
+        safe_name = _sanitize_playlist_name(name, "Workshop Playlist")
         playlist_dir = os.path.join(self.playlists_dir, safe_name)
-        os.makedirs(playlist_dir, exist_ok=True)
+        try:
+            os.makedirs(playlist_dir, exist_ok=True)
+        except OSError as e:
+            logger.error(f"Failed to create playlist dir '{safe_name}': {e}")
+            # Fall back to a generic timestamped name
+            safe_name = f"Playlist_{int(time.time())}"
+            playlist_dir = os.path.join(self.playlists_dir, safe_name)
+            os.makedirs(playlist_dir, exist_ok=True)
 
         await router.dispatch(
             f"Starting playlist generation: '{safe_name}' — {count} tracks.",

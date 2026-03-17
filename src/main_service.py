@@ -204,6 +204,11 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append('Amina: "Why do programmers prefer dark mode? Because light attracts bugs."')
         lines.append("")
 
+    # Action narration control
+    if not settings.get("action_narration", False):
+        lines.append("IMPORTANT: Do NOT use action narration or roleplay actions (e.g. *smiles*, *tilts head*, *eyes flicker*). Respond in direct speech only. No asterisk actions.")
+        lines.append("")
+
     return "\n".join(lines)
 
 def is_vpn_active():
@@ -695,9 +700,9 @@ async def transition_to_active(user: str, source: str = "voice"):
                     if not os.path.isfile(wav_path):
                         wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
                 if os.path.isfile(wav_path):
-                    # Use short neutral transcript to avoid leaking long reference text into short TTS outputs
-                    transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
-                    # Try loading matching transcript from transcripts.json
+                    # Use only first sentence of transcript to prevent prompt text
+                    # leaking into short TTS outputs (CosyVoice LLM uses prompt_text as conditioning)
+                    transcript = "<|endofprompt|>That wall in the living room is white."
                     transcripts_file = os.path.join(cosyvoice_dir, "ears_dataset", "transcripts.json")
                     if os.path.isfile(transcripts_file):
                         try:
@@ -707,7 +712,8 @@ async def transition_to_active(user: str, source: str = "voice"):
                             ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in os.path.basename(wav_path) else "rainbow_01_regular"
                             t = transcripts.get(ref_key)
                             if t:
-                                transcript = f"<|endofprompt|>{t}"
+                                first_sentence = t.split(". ")[0] + "."
+                                transcript = f"<|endofprompt|>{first_sentence}"
                         except Exception:
                             pass
                     rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
@@ -727,7 +733,8 @@ async def swap_brain_model(user: str):
     """Hot-swap the brain model. If in BACKGROUND state, transitions to ACTIVE first."""
     global _service_state, LAST_INTERACTION
 
-    if _service_state != ServiceState.ACTIVE:
+    was_background = (_service_state != ServiceState.ACTIVE)
+    if was_background:
         # User is making authenticated API calls — they want to be active. Transition first.
         logger.info(f"🔄 Brain swap requested from {_service_state.value} state — activating first.")
         await transition_to_active(user, source="text")
@@ -786,6 +793,14 @@ async def swap_brain_model(user: str):
 
     LAST_INTERACTION = time.time()
     logger.info(f"✅ Brain swapped to {os.path.basename(model_path)}")
+
+    # If we just transitioned from BACKGROUND, the main loop may be stuck at
+    # INPUT_QUEUE.get() inside the AUTH GATE. Inject a sentinel so it unblocks
+    # and re-checks _service_state (now ACTIVE), falling through to the ACTIVE
+    # section on the next iteration.
+    if was_background:
+        await INPUT_QUEUE.put(("__brain_swap_sentinel__", "text", user))
+        logger.info("Injected sentinel to unblock main loop from AUTH GATE.")
 
 
 async def idle_timeout_watcher():
@@ -940,6 +955,12 @@ async def run_amina():
         # --- AUTH GATE (Background → Active) ---
         if _service_state == ServiceState.BACKGROUND:
             text_input, source, _queue_user = await INPUT_QUEUE.get()
+
+            # Sentinel from swap_brain_model() — state is already ACTIVE, skip auth
+            if text_input == "__brain_swap_sentinel__":
+                logger.info("Main loop: received brain swap sentinel, advancing to ACTIVE mode.")
+                continue
+
             clean = text_input.lower()
 
             # Check auth keywords
@@ -995,6 +1016,11 @@ async def run_amina():
             continue
 
         text_input, source, queue_user = await INPUT_QUEUE.get()
+
+        # Skip sentinels that leak into ACTIVE section
+        if text_input == "__brain_swap_sentinel__":
+            continue
+
         clean_lower = text_input.lower()
 
         # --- A. INTERCEPTOR CHECK ---

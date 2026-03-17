@@ -451,18 +451,15 @@
           <button class="btn btn-sm btn-primary" id="voiceSwapBtn" onclick="switchVoice()">Switch</button>
         </div>
       </div>
-      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
-        <div style="flex:1;min-width:200px;">
-          <div class="setting-label">Lyrics Density (Playlists)</div>
-          <div class="setting-hint">Controls how much lyrics the playlist planner generates for new songs.</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Action Narration</div>
+          <div class="setting-hint">When enabled, Amina may use roleplay-style narration (*smiles*, *tilts head*). Disable for direct chat only.</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <select id="lyricsDensitySelect" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:160px;" onchange="saveSetting('lyrics_density', this.value)">
-            <option value="full">Full Lyrics</option>
-            <option value="sparse">Sparse</option>
-            <option value="none">Instrumental</option>
-          </select>
-        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="actionNarrationToggle" onchange="saveSetting('action_narration', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
       </div>
     </div>
 
@@ -591,7 +588,7 @@
       document.getElementById('freeUseToggle').checked = s.free_use_tools !== false;
       loadBrainModels(s.brain_model || '');
       loadVoices(s.voice || 'p014');
-      document.getElementById('lyricsDensitySelect').value = s.lyrics_density || 'full';
+      document.getElementById('actionNarrationToggle').checked = s.action_narration === true;
     } catch (e) {
       // silently fail
     }

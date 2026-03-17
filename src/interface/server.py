@@ -1237,7 +1237,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full"}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
@@ -1441,7 +1441,7 @@ async def api_switch_voice(request: Request):
     # Use short neutral sentences to avoid long reference text leaking into short TTS outputs
     if voice_id == "amina":
         wav_path = str(cosyvoice_dir / "amina_reference.wav")
-        transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry."
+        transcript = "<|endofprompt|>That wall in the living room is white."
     else:
         # ears_dataset speaker — prefer short neutral sentences over long rainbow passage
         speaker_dir = cosyvoice_dir / "ears_dataset" / voice_id
@@ -1450,9 +1450,10 @@ async def api_switch_voice(request: Request):
             wav_path = str(speaker_dir / "rainbow_01_regular.wav")
         if not os.path.isfile(wav_path):
             return {"error": f"Voice {voice_id} not found"}
-        # Try to load matching transcript
+        # Load transcript, but truncate to first sentence only to prevent prompt text
+        # leaking into short TTS outputs (CosyVoice LLM uses prompt_text as conditioning)
         ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
-        transcript = "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
+        transcript = "<|endofprompt|>That wall in the living room is white."
         transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
         if transcripts_file.is_file():
             try:
@@ -1461,7 +1462,9 @@ async def api_switch_voice(request: Request):
                     transcripts = _json.load(f)
                 t = transcripts.get(ref_key)
                 if t:
-                    transcript = f"<|endofprompt|>{t}"
+                    # Use only first sentence to minimize leakage
+                    first_sentence = t.split(". ")[0] + "."
+                    transcript = f"<|endofprompt|>{first_sentence}"
             except Exception:
                 pass
 

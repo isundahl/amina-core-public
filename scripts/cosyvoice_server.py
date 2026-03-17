@@ -28,6 +28,18 @@ os.environ["MODELSCOPE_OFFLINE"] = "True"
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
+# Monkey-patch modelscope.snapshot_download to use local cache only (wetext calls it
+# on every startup even with MODELSCOPE_OFFLINE=True, triggering HEAD requests).
+# Must patch BEFORE wetext is imported (happens inside CosyVoice frontend init).
+_WETEXT_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "modelscope", "hub", "pengzhendong", "wetext")
+import modelscope
+_orig_snapshot_download = modelscope.snapshot_download
+def _offline_snapshot_download(model_id, *args, **kwargs):
+    if "wetext" in model_id and os.path.isdir(_WETEXT_CACHE):
+        return _WETEXT_CACHE
+    return _orig_snapshot_download(model_id, *args, **kwargs)
+modelscope.snapshot_download = _offline_snapshot_download
+
 import numpy as np
 import soundfile as sf
 import torch
@@ -257,7 +269,9 @@ def main():
                 speaker_dir = os.path.join(ears_dir, speaker)
                 ref_wav = os.path.join(speaker_dir, "emo_neutral_sentences.wav")
                 if os.path.isfile(ref_wav):
-                    transcript = f"<|endofprompt|>{transcript_text}" if transcript_text else "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."
+                    # Use only the first sentence to prevent prompt text leaking into short TTS outputs
+                    short_transcript = transcript_text.split(". ")[0] + "." if transcript_text else "That wall in the living room is white."
+                    transcript = f"<|endofprompt|>{short_transcript}"
                     default_voice_loaded = load_reference_voice(ref_wav, transcript)
                     if default_voice_loaded:
                         logger.info(f"Default voice loaded from ears_dataset/{speaker}")
@@ -268,7 +282,7 @@ def main():
             if os.path.isfile(default_ref):
                 load_reference_voice(
                     default_ref,
-                    "<|endofprompt|>That wall in the living room is white. There is one more piece of bread in the pantry."
+                    "<|endofprompt|>That wall in the living room is white."
                 )
 
     app = create_app()
