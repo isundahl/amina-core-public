@@ -1839,8 +1839,9 @@ async def _run_workspace_agent(user: str, session: dict):
     session["project_dir"] = project_dir
 
     completed_work = []  # Track what we've done so far
-    # Use a single output file so each step truly builds on the previous
-    project_html = ""  # Cumulative HTML content from previous steps
+    # Track ALL project file contents so each step builds on the full project
+    project_files = {}  # {filename: content} — cumulative state of all project files
+    project_html = ""  # Cumulative HTML content (primary HTML file)
 
     for step_data in plan:
         if step_data["status"] == "completed":
@@ -1875,23 +1876,28 @@ async def _run_workspace_agent(user: str, session: dict):
         # Build the execution prompt with cumulative HTML context
         context = "\n".join(completed_work) if completed_work else "(First step — no previous work)"
 
-        # Include the current project HTML so the LLM MUST build on it
+        # Include ALL current project files so the LLM builds on them
         html_context = ""
-        if project_html:
-            if len(project_html) < 24000:
+        if project_files:
+            # Build context with all file contents
+            total_chars = sum(len(v) for v in project_files.values())
+            if total_chars < 24000:
+                file_sections = []
+                for fname, fcontent in project_files.items():
+                    ext = fname.rsplit('.', 1)[-1] if '.' in fname else 'text'
+                    file_sections.append(f"--- {fname} ---\n```{ext}\n{fcontent}\n```")
+                all_files_text = "\n\n".join(file_sections)
                 html_context = f"""
 
-CURRENT PROJECT HTML (you MUST keep all existing code and ADD to it):
-```html
-{project_html}
-```
+CURRENT PROJECT FILES (you MUST keep all existing code and ADD to it):
+{all_files_text}
 
-CRITICAL: Copy the ENTIRE HTML above, then ADD the features for this step. Do NOT start from scratch. Do NOT remove any existing functionality."""
+CRITICAL: When outputting files, include the ENTIRE contents of each file you modify (with your additions). Do NOT start from scratch. Do NOT remove any existing functionality. If a file does not need changes for this step, you do NOT need to output it."""
             else:
                 html_context = f"""
 
-The current project HTML is {len(project_html)} characters. It contains all previous steps' work.
-You MUST build on the existing code. Do NOT start from scratch."""
+The current project has {len(project_files)} files totaling {total_chars} characters. It contains all previous steps' work.
+You MUST build on the existing code. Do NOT start from scratch. Only output files that need changes."""
 
         exec_prompt = [{"role": "system", "content": f"""You are an AI coding agent. You write real, working code. You do NOT plan — that is already done.
 
@@ -1913,7 +1919,7 @@ OUTPUT RULES:
    (file content here)
    --- FILE: script.js ---
    (file content here)
-4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_html else "IMPORTANT: You are modifying EXISTING files. Keep ALL existing code and ADD the new features for this step."}
+4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
 """}]
@@ -1971,6 +1977,9 @@ OUTPUT RULES:
                         fcontent = fence_match.group(1).strip()
                     sandbox.write_file(fname, fcontent)
                     files_written.append(fname)
+                    # Track ALL files for cumulative context
+                    if not fname.startswith("step_") and fname != "PROJECT.md":
+                        project_files[fname] = fcontent
                     if fname.endswith(('.html', '.htm')):
                         html_file = fname
                         project_html = fcontent
@@ -2004,6 +2013,7 @@ OUTPUT RULES:
                     sandbox.write_file(filename, result)
                     sandbox.write_file(f"step_{step_num}.html", result)  # Snapshot for history
                     project_html = result  # Update cumulative state
+                    project_files[filename] = result  # Track for context
 
                     # Render and screenshot
                     try:

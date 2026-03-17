@@ -703,6 +703,38 @@ def test_workspace_exec_prompt_includes_file_listing():
     assert "file_listing" in source
 
 
+def test_workspace_multi_file_context_tracking():
+    """Workspace agent should track ALL project files (not just HTML) for context."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    # project_files dict must exist for tracking all files
+    assert "project_files" in source
+    # Must update project_files in multi-file path
+    assert "project_files[fname]" in source
+    # Context builder should iterate project_files
+    assert "project_files.values()" in source
+
+
+def test_workspace_context_includes_all_file_types():
+    """Workspace context should pass CSS/JS content, not just HTML."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    # Context should show all files, not just project_html
+    assert "CURRENT PROJECT FILES" in source
+    # Should include file extension for syntax highlighting
+    assert "ext" in source
+
+
+def test_workspace_incremental_modification_prompt():
+    """Workspace prompt should tell agent to only output changed files."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "unchanged files will be kept as-is" in source
+
+
 def test_cosyvoice_offline_env_vars():
     """CosyVoice manager should set HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE."""
     import inspect

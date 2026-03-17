@@ -763,17 +763,38 @@
   ppMicBtn.addEventListener("touchstart", (e) => { e.preventDefault(); ppMicActive = true; ppMicBtn.classList.add("recording"); });
   ppMicBtn.addEventListener("touchend", (e) => { e.preventDefault(); if (ppMicMode === "ptt") { ppMicActive = false; ppMicBtn.classList.remove("recording"); } });
 
-  // --- AUDIO PLAYBACK ---
+  // --- AUDIO PLAYBACK (sequential queue) ---
   let audioContext = null;
-  function playAudioBlob(blob) {
+  const _vAudioQueue = [];
+  let _vAudioPlaying = false;
+
+  function _getVAudioCtx() {
     if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    return audioContext;
+  }
+
+  async function _playNextVAudio() {
+    if (_vAudioPlaying || _vAudioQueue.length === 0) return;
+    _vAudioPlaying = true;
+    const buf = _vAudioQueue.shift();
+    try {
+      const ctx = _getVAudioCtx();
+      const decoded = await ctx.decodeAudioData(buf);
+      const src = ctx.createBufferSource();
+      src.buffer = decoded;
+      src.connect(ctx.destination);
+      src.onended = () => { _vAudioPlaying = false; _playNextVAudio(); };
+      src.start();
+    } catch (e) {
+      _vAudioPlaying = false;
+      _playNextVAudio();
+    }
+  }
+
+  function playAudioBlob(blob) {
     blob.arrayBuffer().then(buf => {
-      audioContext.decodeAudioData(buf, (decoded) => {
-        const src = audioContext.createBufferSource();
-        src.buffer = decoded;
-        src.connect(audioContext.destination);
-        src.start();
-      });
+      _vAudioQueue.push(buf);
+      _playNextVAudio();
     }).catch(() => {});
   }
 
