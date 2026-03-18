@@ -325,6 +325,14 @@
   const session = getStoredSession();
   if (!session || !session.token) { window.location.href = "/"; }
   const sessionToken = session ? session.token : null;
+  // Redirect to login if brain is in background
+  (async function checkBrainState() {
+    try {
+      const r = await fetch("/api/service/state");
+      const s = await r.json();
+      if (s.state === "BACKGROUND") { window.location.href = "/"; }
+    } catch (e) { /* server unreachable, stay on page */ }
+  })();
 
   function _authHeaders(extra) {
     const h = {"x-session-token": sessionToken};

@@ -405,6 +405,16 @@
         });
         const data = await res.json();
         if (data.logged_in) {
+          // Check if brain is active — if background, show login to re-activate
+          try {
+            const stateRes = await fetch("/api/service/state");
+            const stateData = await stateRes.json();
+            if (stateData.state === "BACKGROUND") {
+              // Session valid but brain not loaded — show login to re-activate
+              document.getElementById("loginOverlay").classList.remove("hidden");
+              return;
+            }
+          } catch (e) { /* can't check state, assume active */ }
           showMenu(data.user, true);
           return;
         }

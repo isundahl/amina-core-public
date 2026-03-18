@@ -928,6 +928,12 @@
       const res = await fetch('/api/auth/status', { headers: _authHeaders() });
       const auth = await res.json();
       if (!auth.logged_in) { window.location.href = "/"; return; }
+      // Redirect to login if brain is in background
+      try {
+        const stateRes = await fetch("/api/service/state");
+        const stateData = await stateRes.json();
+        if (stateData.state === "BACKGROUND") { window.location.href = "/"; return; }
+      } catch (e) { /* server unreachable, continue */ }
       // Load user's default lyrics_density setting
       try {
         const sRes = await fetch('/api/settings/' + encodeURIComponent(auth.user), { headers: _authHeaders() });

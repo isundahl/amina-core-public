@@ -609,6 +609,14 @@
   if (!stored || !stored.token) {
     window.location.href = "/";
   }
+  // Redirect to login if brain is in background
+  (async function checkBrainState() {
+    try {
+      const r = await fetch("/api/service/state");
+      const s = await r.json();
+      if (s.state === "BACKGROUND") { window.location.href = "/"; }
+    } catch (e) { /* server unreachable, stay on page */ }
+  })();
 
   // --- WEBSOCKET ---
   function connectWs() {

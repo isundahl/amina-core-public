@@ -520,6 +520,12 @@
       showToast('Failed to check auth status');
       return;
     }
+    // Redirect to login if brain is in background
+    try {
+      const stateRes = await fetch("/api/service/state");
+      const stateData = await stateRes.json();
+      if (stateData.state === "BACKGROUND") { window.location.href = "/"; return; }
+    } catch (e) { /* server unreachable, continue */ }
 
     try {
       const res = await fetch('/api/memory/users', { headers: _authHeaders() });

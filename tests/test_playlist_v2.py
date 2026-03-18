@@ -833,3 +833,34 @@ def test_voice_api_endpoints_exist():
     routes = [r.path for r in app.routes]
     assert "/api/voices" in routes
     assert "/api/voice/switch" in routes
+
+
+def test_dj_intro_tts_unavailable_logs_warning():
+    """When TTS is not available, _generate_dj_intro should log at WARNING, not DEBUG."""
+    import inspect
+    from src.tools.playlist_manager import PlaylistManager
+    source = inspect.getsource(PlaylistManager._generate_dj_intro)
+    # The TTS unavailable path should use logger.warning, not logger.debug
+    assert "logger.warning" in source
+    assert 'TTS not available' in source
+
+
+def test_dj_intro_loop_has_summary_log():
+    """generate_playlist_from_plan should log a summary of DJ intro generation."""
+    import inspect
+    from src.tools.playlist_manager import PlaylistManager
+    source = inspect.getsource(PlaylistManager.generate_playlist_from_plan)
+    assert "DJ intros:" in source
+    assert "intro_count" in source
+
+
+def test_brain_state_check_in_subpages():
+    """All sub-pages should check /api/service/state and redirect if BACKGROUND."""
+    pages = ['index.html', 'vision.html', 'workspace.html', 'image_studio.html',
+             'memory.html', 'playlist_workshop.html']
+    static_dir = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static')
+    for page in pages:
+        with open(os.path.join(static_dir, page), 'r', encoding='utf-8') as f:
+            content = f.read()
+        assert '/api/service/state' in content, f"{page} missing brain state check"
+        assert 'BACKGROUND' in content, f"{page} missing BACKGROUND redirect"

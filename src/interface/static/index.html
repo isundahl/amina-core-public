@@ -330,11 +330,17 @@
     return url + sep + 'session_token=' + encodeURIComponent(sessionToken);
   }
 
-  // Check stored session on load — redirect to menu if not logged in
-  (function initSession() {
+  // Check stored session on load — redirect to menu if not logged in or brain not active
+  (async function initSession() {
     const stored = getStoredSession();
     if (stored && stored.token) {
       storeSession(stored.token, stored.user);
+      // Check if brain is active — redirect to login if in background
+      try {
+        const r = await fetch("/api/service/state");
+        const s = await r.json();
+        if (s.state === "BACKGROUND") { window.location.href = "/"; return; }
+      } catch (e) { /* server unreachable, stay on page */ }
     } else {
       window.location.href = "/";
     }

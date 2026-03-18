@@ -465,6 +465,14 @@
     sessionToken = parsed && parsed.token ? parsed.token : null;
     if (!sessionToken) { window.location.href = '/'; }
   } catch (e) { window.location.href = '/'; }
+  // Redirect to login if brain is in background
+  (async function checkBrainState() {
+    try {
+      const r = await fetch("/api/service/state");
+      const s = await r.json();
+      if (s.state === "BACKGROUND") { window.location.href = "/"; }
+    } catch (e) { /* server unreachable, stay on page */ }
+  })();
 
   function _authHeaders() { return { 'x-session-token': sessionToken }; }
   /** Append session_token query param so <img src="..."> can authenticate */

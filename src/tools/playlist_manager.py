@@ -554,7 +554,7 @@ Output ONLY the lines, nothing else."""}]
         if tts:
             tts = getattr(tts, 'tts', None)
         if not tts or not hasattr(tts, 'generate_audio_bytes'):
-            logger.debug(f"DJ intro skipped for track {track_number}: TTS not available")
+            logger.warning(f"DJ intro skipped for track {track_number}: TTS not available")
             return None
 
         if not intro_text:
@@ -753,6 +753,7 @@ Output ONLY the lines, nothing else."""}]
 
         # Generate DJ intros and interleave with tracks for the full mix
         mix_parts = []
+        intro_count = 0
         for idx, track in enumerate(generated):
             intro_path = await self._generate_dj_intro(
                 track.get("title", ""), track.get("artist", ""),
@@ -761,7 +762,11 @@ Output ONLY the lines, nothing else."""}]
             )
             if intro_path:
                 mix_parts.append(intro_path)
+                intro_count += 1
             mix_parts.append(track["path"])
+        logger.info(f"DJ intros: generated {intro_count}/{len(generated)} intros")
+        if intro_count == 0:
+            logger.warning("All DJ intros failed — check CosyVoice TTS availability")
 
         # Concatenate all parts (intros + tracks) into one file
         concat_filename = f"{safe_name} (Full Mix).mp3"
@@ -1013,6 +1018,7 @@ Output ONLY the lines, nothing else."""}]
         # DJ intros + concatenation (only if enabled)
         mix_parts = []
         if enable_dj_intros:
+            intro_count = 0
             for idx, track in enumerate(generated):
                 intro_path = await self._generate_dj_intro(
                     track.get("title", ""), track.get("artist", ""),
@@ -1021,8 +1027,13 @@ Output ONLY the lines, nothing else."""}]
                 )
                 if intro_path:
                     mix_parts.append(intro_path)
+                    intro_count += 1
                 mix_parts.append(track["path"])
+            logger.info(f"DJ intros: generated {intro_count}/{len(generated)} intros")
+            if intro_count == 0:
+                logger.warning("All DJ intros failed — check CosyVoice TTS availability")
         else:
+            logger.info("DJ intros disabled for this playlist")
             mix_parts = [track["path"] for track in generated]
 
         concat_filename = f"{safe_name} (Full Mix).mp3"
