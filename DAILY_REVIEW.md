@@ -1,3 +1,181 @@
+# Review - 2026-03-18 (Forty-Third Review)
+
+## Changes Made
+
+### 1. DJ Intros Silent Failure Fix (NOTES.md)
+Ian reported: "I selected medium on the DJ intros but the playlist are making zero intros." No errors in the log.
+
+**Root cause analysis:** The DJ intros code path has multiple silent failure modes in `_generate_dj_intro()`:
+- If TTS is unavailable (router.tts is None or missing generate_audio_bytes), it logged at **DEBUG** level (invisible in normal INFO logs) and returned None silently
+- If TTS returned empty audio bytes, it logged a warning but continued
+- If ffmpeg conversion failed, it logged a warning and returned None
+- The calling code (`generate_playlist_from_plan`) checked `if intro_path:` and silently skipped the intro
+
+The most likely cause for Ian's case: CosyVoice TTS was either not running or failed to respond during the generation. Since the log was at DEBUG level, the "TTS not available" message was invisible.
+
+**Fix:**
+- Upgraded TTS unavailable log from `logger.debug` to `logger.warning` (line 557)
+- Added summary log after DJ intro loop: `"DJ intros: generated X/Y intros"` — visible at INFO level
+- Added zero-intro warning: `"All DJ intros failed — check CosyVoice TTS availability"`
+- Applied to both `generate_playlist` (voice path) and `generate_playlist_from_plan` (workshop path)
+- Added "DJ intros disabled for this playlist" log when toggle is off
+
+**Files:** `src/tools/playlist_manager.py`
+
+### 2. Brain State Redirect — All Pages (NOTES.md)
+Ian requested: "We should somehow force all the pages to reroute to the login page if a brain isn't loaded."
+
+**Fix:** All 7 web pages now check `/api/service/state` on load. If the brain is in BACKGROUND state, the page redirects to `/` (menu/login):
+- **Sub-pages** (chat, vision, workspace, image studio, memory, playlist studio): check service state after session validation, redirect if BACKGROUND
+- **Menu page**: if session is valid but brain is in BACKGROUND, shows the login overlay instead of the menu cards — user re-authenticates to trigger `transition_to_active()` which loads brain, TTS, etc.
+
+**Files:** `src/interface/static/index.html`, `vision.html`, `workspace.html`, `image_studio.html`, `memory.html`, `playlist_workshop.html`, `menu.html`
+
+### 3. Multi-Chat Feature V1 (Ticket a2b8d1c5)
+Ian requested: "We need a feature to have multiple chats... save the recent history per chat... delete chat function."
+
+**Implementation:**
+
+**Memory Manager** (`src/memory/memory_manager.py`):
+- Added `current_chat_id` property (default: "default")
+- Chat index stored in `data/chats_{user}.json` — list of `{id, title, created, updated}`
+- Each user auto-gets a "General" default chat on first load
+- `create_chat(title)`: generates UUID-based ID, adds to index, switches to new chat
+- `switch_chat(id)`: saves current recent to `recent_{user}_{chatId}.json`, loads target chat's recent
+- `delete_chat(id)`: removes from index + deletes recent file, switches to remaining chat. Cannot delete last chat.
+- `rename_chat(id, title)`: updates title in index
+- `add_turn()`: updates chat's `updated` timestamp, auto-titles "New Chat" from first message
+- `switch_user()`: resets chat state, loads new user's chat index
+
+**Server API** (`src/interface/server.py`):
+- `GET /api/chats` — list chats + active chat ID
+- `POST /api/chats` — create new chat
+- `POST /api/chats/{id}/switch` — switch active chat
+- `DELETE /api/chats/{id}` — delete chat
+- `PUT /api/chats/{id}` — rename chat
+- `/api/auth/status` now returns `active_chat` field
+
+**Chat UI** (`src/interface/static/index.html`):
+- Collapsible sidebar (slides from left, like ChatGPT/Claude)
+- "Chats" button in nav opens sidebar
+- Chat list with title + relative time ("2h ago", "Yesterday")
+- "New Chat" button creates empty chat and switches to it
+- Per-chat rename (pencil icon) and delete (x icon) on hover
+- localStorage uses per-chat keys: `amina_chat_history_{chatId}`
+- Legacy key migration: existing `amina_chat_history` auto-migrates to `amina_chat_history_default`
+- Mobile responsive: sidebar goes full-width on small screens
+
+**Also fixed:** `/api/chat` POST was missing session token header (pre-existing auth bug)
+
+**Design decisions:**
+- Journal and profile remain **global** per user (cross-chat) — per ticket spec
+- Recent history is **per-chat** — each chat has isolated conversation context
+- No change to INPUT_QUEUE format — chat ID is tracked server-side per user
+- Visual context remains global (not per-chat) — appropriate since screenshots are device-level
+
+**Files:** `src/memory/memory_manager.py`, `src/interface/server.py`, `src/interface/static/index.html`, `tests/test_chats.py` (new)
+
+## Issues Found (Not Fixed)
+
+- **DJ intro root cause still uncertain:** The logging improvements will reveal the exact failure path next time Ian generates a playlist with DJ intros. If CosyVoice is down during generation, the new WARNING log will make it clear. If the toggle was actually off, the "disabled" log will show it.
+- **Chat deletion doesn't remove journal entries:** Journal entries that were archived from a deleted chat remain in the global journal. This is by design (journals are searchable long-term memory), but the ticket mentioned "deletes the memories made from that chat." Journal entries don't track which chat they came from, so untangling them would require a chat_id tag in journal entries — future enhancement if needed.
+- **Vision context is global:** When switching chats, the vision context (what Amina sees on screen) persists. This is correct for now (it's device-level), but could be confusing if chats have different contexts.
+
+## Dependency Status
+No dependency changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **a2b8d1c5** (Chats feature) — Done. Multi-chat V1 with full CRUD, sidebar UI, per-chat history, 18 tests.
+
+## NOTES.md Items Addressed
+1. DJ intros zero intros → Fixed (upgraded silent debug log to warning, added summary counts)
+2. Brain state redirect → Done (all pages redirect to login when brain is in BACKGROUND)
+
+## Test Results
+**678 passed, 0 failed** (up from 657 — 3 brain state/DJ intro tests + 18 chat tests)
+
+## Watch Items
+- Test the multi-chat feature by: opening /chat, clicking "Chats" button, creating a new chat, sending messages, switching back, verifying each chat has its own history
+- Test chat deletion: create a chat, send messages, delete it, verify it disappears and history is gone
+- Test brain state redirect: let brain go to background, try to access any page — should redirect to menu with login overlay
+- DJ intros: next playlist generation with intros enabled will show whether the issue was TTS availability or something else, thanks to the new WARNING-level logging
+
+## Suggested Next Steps
+- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
+# Review - 2026-03-17 (Forty-Second Review)
+
+## Changes Made
+
+### 1. TTS Audio Overlap Fix — Sequential Playback Queue (NOTES.md)
+Ian reported: Both TTS sentences ("Loud and clear." + "What can I do for you today?") played simultaneously on phone.
+
+**Root cause:** Both `index.html` and `vision.html` had no audio queuing. When two WAV chunks arrived over WebSocket in quick succession:
+- `index.html` created a **new AudioContext** for every blob and called `source.start(0)` — both started at time 0, playing simultaneously
+- `vision.html` reused one AudioContext but still called `src.start()` immediately — concurrent playback
+
+**Fix:** Added a sequential audio queue to both pages:
+- Single persistent AudioContext (not recreated per chunk)
+- `_audioQueue` array buffers incoming chunks
+- `_playNextAudio()` plays one chunk at a time, using `src.onended` callback to trigger the next
+- If a decode error occurs, the queue advances to the next chunk (no stall)
+
+**Files:** `src/interface/static/index.html`, `src/interface/static/vision.html`
+
+**RE: Latency (5s):** This breaks down as brain TTFT 2.9s (model thinking time) + CosyVoice synthesis 3.2s for 15-char text. CosyVoice warns "synthesis text too short than prompt text" — very short texts take disproportionately long. The second sentence (28 chars) only took 1.6s. This is inherent to CosyVoice's zero-shot architecture, not something we can optimize on our end. Brain TTFT depends on model choice (HauhauCS-Aggressive 27B is much larger than the Mistral 3 variant Ian compared against).
+
+### 2. Workspace Multi-File Context Fix (Ticket 70e54a14)
+Ian reported: "It seems to rewrite the file with every step too. It'd be nice if it could start with the base files it created and just add on or fix errors."
+
+**Root cause:** The workspace agent only tracked `project_html` (the last HTML file written). In multi-file output mode (index.html + styles.css + script.js), CSS and JS file contents were **completely lost** between steps. The next step's prompt only included the HTML — no styles, no scripts. The LLM had no choice but to regenerate everything from scratch because it couldn't see what CSS/JS already existed.
+
+**Fix:**
+- Added `project_files = {}` dict that tracks ALL project file contents (HTML, CSS, JS, etc.)
+- Multi-file output handler now updates `project_files[fname] = fcontent` for every file written (excluding step snapshots and PROJECT.md)
+- Single-file output handler also updates `project_files`
+- Context builder passes ALL file contents to the next step's prompt (up to 24K char threshold), with syntax-highlighted code blocks per file
+- Prompt updated: tells LLM to only output files that need changes, unchanged files will be kept as-is
+- Added 3 new tests verifying multi-file tracking, all-file-type context, and incremental modification instruction
+
+**Files:** `src/interface/server.py`, `tests/test_workspace_v2.py`
+
+## Issues Found (Not Fixed)
+
+- **CosyVoice short text penalty:** Very short synthesis texts (< reference transcript length) have significantly worse RTF (0.84 vs 0.44 for longer text). This is a known CosyVoice behavior documented in their warning message. No server-side fix possible — it's the model's internal LLM conditioning behavior.
+- **Workspace could benefit from error detection:** Currently if Playwright render shows a blank page or JS errors, the agent doesn't know. A future improvement could capture console.log/error from Playwright and feed it back to the agent for self-correction.
+- **Workspace large project threshold (24K chars):** When project files exceed 24K total chars, the agent only gets a summary instead of full code. This could cause regressions on larger projects. May need to increase threshold or switch to a diff-based approach.
+
+## Dependency Status
+No dependency changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **70e54a14** (Workspace improvements) — Set to in-progress. Fixed the critical multi-file context loss bug that caused rewrites from scratch. Further improvements pending (error detection, visual diff).
+
+## NOTES.md Items Addressed
+1. TTS simultaneous streaming → Fixed (browser-side audio queue with sequential playback)
+2. TTS latency (~5s) → Documented (brain TTFT 2.9s + CosyVoice short-text penalty, not fixable server-side)
+
+## Test Results
+**657 passed, 0 failed** (up from 654 — 3 new workspace tests)
+
+## Watch Items
+- Test the audio queue fix on phone — sentences should now play one after another, not simultaneously
+- Test workspace with a multi-file project (e.g. "create a calculator app with separate HTML, CSS, JS") — should now preserve CSS/JS between steps
+- CosyVoice latency for short texts remains an issue. If it's too slow for greetings, could try batching short sentences together before synthesis
+- Chats feature (ticket a2b8d1c5) ready to start — conversation history UI
+
+## Suggested Next Steps
+- Workspace error detection: capture Playwright console errors, feed to agent for self-correction
+- Chats feature (ticket a2b8d1c5) — multiple conversation threads with per-chat history
+- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-17 (Forty-First Review)
 
 ## Changes Made
