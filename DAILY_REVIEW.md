@@ -1,3 +1,42 @@
+# Review - 2026-03-18 (Forty-Fourth Review)
+
+## Changes Made
+
+### 1. GC Protection for Fire-and-Forget Tasks in memory_manager.py
+Three `asyncio.create_task()` calls in `add_turn()` were missing GC protection — the tasks for saving the chats index, extracting facts, and archiving conversation chunks could be silently garbage-collected under memory pressure, causing data loss without any error. Added `_background_tasks` class-level set with `add_done_callback(discard)` pattern, matching the established pattern in `main_service.py`.
+
+**Files:** `src/memory/memory_manager.py`
+
+### 2. Duplicate Import Cleanup in server.py
+Removed redundant `import re` at line 420 inside `api_personaplex_generate_prompts()` — `re` was already imported at module level (line 15).
+
+**Files:** `src/interface/server.py`
+
+## Issues Found (Not Fixed)
+- **hardware_monitor.py has uncommitted new methods:** `get_user_idle_time()` and `is_system_idle()` are defined but not called anywhere yet. These appear to be infrastructure for future background task gating (deferring heavy operations when user is active). Windows-specific (ctypes.windll). Not wired into the main loop yet — will be useful for future idle-aware scheduling.
+- **Multi-user Phase 3** (ticket b4e2f901): per-user tool isolation still pending. No new guidance from Ian.
+- **Workspace improvements** (ticket 70e54a14): multi-file context fix was done last session. Further improvements (error detection/retry, visual diff) still pending. No new guidance from Ian.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **sys00003** (Code quality) — Updated: asyncio GC protection fix + duplicate import removal.
+
+## Test Results
+**678 passed, 0 failed** (unchanged — fixes were code quality, no new tests needed)
+
+## Watch Items
+- hardware_monitor.py new methods: uncommitted, potentially useful for idle-aware background scheduling
+- Multi-user Phase 3 and Workspace improvements await Ian's guidance
+
+## Suggested Next Steps
+- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-18 (Forty-Third Review)
 
 ## Changes Made

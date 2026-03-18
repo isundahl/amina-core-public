@@ -12,6 +12,9 @@ from src.brain.hardware_monitor import HardwareMonitor
 logger = logging.getLogger("Amina.Memory")
 
 class AsyncMemoryManager:
+    # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
+    _background_tasks = set()
+
     def __init__(self, brain_client):
         self.brain = brain_client
         self.data_dir = os.path.join(os.path.dirname(__file__), '../../data')
@@ -449,17 +452,23 @@ class AsyncMemoryManager:
                 if chat["id"] == self.current_chat_id and chat["title"] == "New Chat":
                     chat["title"] = user_text[:40].strip()
                     break
-        asyncio.create_task(self._save_chats_index_async())
+        t1 = asyncio.create_task(self._save_chats_index_async())
+        self._background_tasks.add(t1)
+        t1.add_done_callback(self._background_tasks.discard)
 
         # Fact Extraction (Disabled for Guest)
         if len(user_text.split()) > 3 and not self.guest_mode:
-            asyncio.create_task(self._extract_facts(user_id, user_text))
+            t2 = asyncio.create_task(self._extract_facts(user_id, user_text))
+            self._background_tasks.add(t2)
+            t2.add_done_callback(self._background_tasks.discard)
 
         # Archiving (Disabled for Guest)
         if len(self.recent) > 15 and not self.guest_mode:
             chunk = self.recent[:self.archive_batch_size]
             self.recent = self.recent[self.archive_batch_size:]
-            asyncio.create_task(self._archive_chunk(chunk))
+            t3 = asyncio.create_task(self._archive_chunk(chunk))
+            self._background_tasks.add(t3)
+            t3.add_done_callback(self._background_tasks.discard)
 
         await self._save_async()
 

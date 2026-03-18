@@ -417,7 +417,6 @@ async def api_personaplex_generate_prompts(request: Request):
         prompts = []
         for line in lines:
             # Strip leading number + dot/paren
-            import re
             cleaned = re.sub(r"^\d+[\.\)\-:\s]+", "", line).strip()
             if cleaned and len(cleaned) > 10:
                 prompts.append(cleaned)
