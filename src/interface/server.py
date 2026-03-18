@@ -215,7 +215,10 @@ def image_studio_page():
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)
-    return {"logged_in": user is not None, "user": user}
+    active_chat = None
+    if user and _deps and _deps.get("memory"):
+        active_chat = _deps["memory"].get_active_chat_id()
+    return {"logged_in": user is not None, "user": user, "active_chat": active_chat}
 
 @app.post("/api/auth/login")
 async def api_auth_login(request: Request):
@@ -1024,6 +1027,82 @@ async def api_chat(request: Request):
         await _input_queue.put((text, "text", user))
         return {"status": "queued", "text": text}
     return {"status": "error", "message": "Queue not linked or empty text"}
+
+# --- CHATS API ---
+
+@app.get("/api/chats")
+async def api_list_chats(request: Request):
+    """List all chats for the current user."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    return {"chats": mem.list_chats(), "active": mem.get_active_chat_id()}
+
+
+@app.post("/api/chats")
+async def api_create_chat(request: Request):
+    """Create a new chat. Body: {"title": "..."}"""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    data = await request.json()
+    title = data.get("title", "New Chat").strip() or "New Chat"
+    chat = await mem.create_chat(title)
+    return {"chat": chat}
+
+
+@app.post("/api/chats/{chat_id}/switch")
+async def api_switch_chat(chat_id: str, request: Request):
+    """Switch to a different chat."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    await mem.switch_chat(chat_id)
+    return {"status": "switched", "active": chat_id}
+
+
+@app.delete("/api/chats/{chat_id}")
+async def api_delete_chat(chat_id: str, request: Request):
+    """Delete a chat. Cannot delete the last remaining chat."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    ok = await mem.delete_chat(chat_id)
+    if not ok:
+        return {"error": "Cannot delete the last chat"}
+    return {"status": "deleted", "active": mem.get_active_chat_id()}
+
+
+@app.put("/api/chats/{chat_id}")
+async def api_rename_chat(chat_id: str, request: Request):
+    """Rename a chat. Body: {"title": "..."}"""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    data = await request.json()
+    title = data.get("title", "").strip()
+    if not title:
+        return {"error": "Title required"}
+    ok = await mem.rename_chat(chat_id, title)
+    if not ok:
+        return {"error": "Chat not found"}
+    return {"status": "renamed"}
+
 
 # --- MEMORY API ---
 data_dir = Path(__file__).parent.parent.parent / "data"

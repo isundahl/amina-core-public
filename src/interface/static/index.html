@@ -254,21 +254,144 @@
       margin-left: 8px;
     }
 
+    /* --- CHAT SIDEBAR --- */
+    .chats-btn {
+      color: var(--text-dim);
+      font-size: 13px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .chats-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+
+    .chat-sidebar {
+      position: fixed;
+      top: 0; left: 0;
+      width: 280px;
+      height: 100vh;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+    }
+    .chat-sidebar.open { transform: translateX(0); }
+
+    .sidebar-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 199;
+      display: none;
+    }
+    .sidebar-overlay.visible { display: block; }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-header h3 { font-size: 14px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
+    .sidebar-close {
+      background: none; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer;
+      padding: 4px 8px; border-radius: 4px;
+    }
+    .sidebar-close:hover { color: var(--text-main); background: var(--surface-hover); }
+
+    .new-chat-btn {
+      margin: 12px 16px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--accent);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .new-chat-btn:hover { background: var(--accent-glow); border-color: var(--accent); }
+
+    .chat-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 8px;
+    }
+
+    .chat-item {
+      display: flex;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+      margin-bottom: 2px;
+      gap: 8px;
+    }
+    .chat-item:hover { background: var(--surface-hover); }
+    .chat-item.active { background: var(--accent-glow); border: 1px solid rgba(108,92,231,0.3); }
+    .chat-item-info { flex: 1; min-width: 0; }
+    .chat-item-title {
+      font-size: 13px;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chat-item-time {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+    .chat-item-actions {
+      display: flex;
+      gap: 4px;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .chat-item:hover .chat-item-actions { opacity: 1; }
+    .chat-action-btn {
+      background: none; border: none; color: var(--text-dim); cursor: pointer;
+      font-size: 12px; padding: 4px 6px; border-radius: 4px;
+    }
+    .chat-action-btn:hover { color: var(--text-main); background: rgba(255,255,255,0.08); }
+    .chat-action-btn.delete:hover { color: var(--danger); }
+
     @media (max-width: 600px) {
       .chat-container { padding: 10px 12px 0 12px; }
       .msg { max-width: 90%; }
+      .chat-sidebar { width: 100%; }
     }
   </style>
 </head>
 <body>
 
   <div class="nav">
-    <div class="nav-title"><span>Amina</span> Chat</div>
+    <div class="nav-title">
+      <button class="chats-btn" onclick="toggleSidebar()" title="Chat History">Chats</button>
+    </div>
     <div class="nav-right">
       <div class="status-dot" id="statusDot" title="Connected"></div>
       <span class="login-user-label" id="userLabel"></span>
       <a href="/" class="nav-link">Menu</a>
     </div>
+  </div>
+
+  <!-- Chat Sidebar -->
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+  <div class="chat-sidebar" id="chatSidebar">
+    <div class="sidebar-header">
+      <h3>Chats</h3>
+      <button class="sidebar-close" onclick="toggleSidebar()">&times;</button>
+    </div>
+    <button class="new-chat-btn" onclick="createNewChat()">+ New Chat</button>
+    <div class="chat-list" id="chatList"></div>
   </div>
 
   <div class="chat-container">
@@ -341,10 +464,157 @@
         const s = await r.json();
         if (s.state === "BACKGROUND") { window.location.href = "/"; return; }
       } catch (e) { /* server unreachable, stay on page */ }
+      // Load active chat ID from server
+      try {
+        const authRes = await fetch("/api/auth/status", { headers: _authHeaders() });
+        const authData = await authRes.json();
+        if (authData.active_chat) activeChatId = authData.active_chat;
+      } catch (e) { /* use default */ }
     } else {
       window.location.href = "/";
     }
   })();
+
+  function _authHeaders(extra) {
+    const h = {};
+    if (sessionToken) h["x-session-token"] = sessionToken;
+    if (extra) Object.assign(h, extra);
+    return h;
+  }
+
+  // --- CHAT SIDEBAR ---
+  let activeChatId = "default";
+  let chatsList = [];
+
+  function toggleSidebar() {
+    const sb = document.getElementById("chatSidebar");
+    const ov = document.getElementById("sidebarOverlay");
+    sb.classList.toggle("open");
+    ov.classList.toggle("visible");
+    if (sb.classList.contains("open")) loadChats();
+  }
+
+  async function loadChats() {
+    try {
+      const res = await fetch("/api/chats", { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.error) return;
+      chatsList = data.chats || [];
+      activeChatId = data.active || "default";
+      renderChatList();
+    } catch (e) {}
+  }
+
+  function relativeTime(isoStr) {
+    if (!isoStr) return "";
+    const diff = (Date.now() - new Date(isoStr).getTime()) / 1000;
+    if (diff < 60) return "just now";
+    if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+    if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+    if (diff < 604800) return Math.floor(diff / 86400) + "d ago";
+    return new Date(isoStr).toLocaleDateString();
+  }
+
+  function renderChatList() {
+    const list = document.getElementById("chatList");
+    list.innerHTML = "";
+    chatsList.forEach(c => {
+      const div = document.createElement("div");
+      div.className = "chat-item" + (c.id === activeChatId ? " active" : "");
+      div.innerHTML = `
+        <div class="chat-item-info" onclick="switchChat('${c.id}')">
+          <div class="chat-item-title">${c.title.replace(/</g,'&lt;')}</div>
+          <div class="chat-item-time">${relativeTime(c.updated)}</div>
+        </div>
+        <div class="chat-item-actions">
+          <button class="chat-action-btn" onclick="renameChat(event,'${c.id}','${c.title.replace(/'/g,"\\'")}')" title="Rename">&#9998;</button>
+          <button class="chat-action-btn delete" onclick="deleteChat(event,'${c.id}')" title="Delete">&times;</button>
+        </div>`;
+      list.appendChild(div);
+    });
+  }
+
+  async function createNewChat() {
+    try {
+      const res = await fetch("/api/chats", {
+        method: "POST",
+        headers: _authHeaders({"Content-Type": "application/json"}),
+        body: JSON.stringify({ title: "New Chat" })
+      });
+      const data = await res.json();
+      if (data.chat) {
+        activeChatId = data.chat.id;
+        // Save current chat history, clear display, update storage key
+        clearChatDisplay();
+        await loadChats();
+        toggleSidebar();
+      }
+    } catch (e) { logStatus("Failed to create chat"); }
+  }
+
+  async function switchChat(chatId) {
+    if (chatId === activeChatId) { toggleSidebar(); return; }
+    try {
+      const res = await fetch(`/api/chats/${chatId}/switch`, {
+        method: "POST",
+        headers: _authHeaders()
+      });
+      const data = await res.json();
+      if (data.status === "switched") {
+        activeChatId = chatId;
+        clearChatDisplay();
+        loadChatHistory();
+        await loadChats();
+        toggleSidebar();
+      }
+    } catch (e) { logStatus("Failed to switch chat"); }
+  }
+
+  async function deleteChat(event, chatId) {
+    event.stopPropagation();
+    if (chatsList.length <= 1) { logStatus("Cannot delete the last chat"); return; }
+    if (!confirm("Delete this chat?")) return;
+    try {
+      const res = await fetch(`/api/chats/${chatId}`, {
+        method: "DELETE",
+        headers: _authHeaders()
+      });
+      const data = await res.json();
+      if (data.status === "deleted") {
+        // If we deleted the active chat, clear and load the new active
+        if (chatId === activeChatId) {
+          activeChatId = data.active;
+          clearChatDisplay();
+          loadChatHistory();
+        }
+        // Remove localStorage for the deleted chat
+        localStorage.removeItem(CHAT_STORAGE_KEY + "_" + chatId);
+        await loadChats();
+      }
+    } catch (e) { logStatus("Failed to delete chat"); }
+  }
+
+  async function renameChat(event, chatId, currentTitle) {
+    event.stopPropagation();
+    const newTitle = prompt("Rename chat:", currentTitle);
+    if (!newTitle || newTitle.trim() === currentTitle) return;
+    try {
+      await fetch(`/api/chats/${chatId}`, {
+        method: "PUT",
+        headers: _authHeaders({"Content-Type": "application/json"}),
+        body: JSON.stringify({ title: newTitle.trim() })
+      });
+      await loadChats();
+    } catch (e) { logStatus("Failed to rename chat"); }
+  }
+
+  function clearChatDisplay() {
+    const box = document.getElementById("chatHistory");
+    box.innerHTML = '<div class="msg sys">Secure Tunnel Established.</div>';
+    lastAudioState = null;
+    lastImageState = null;
+    streamingDiv = null;
+  }
 
   // --- STATUS TOAST ---
   let statusTimer = null;
@@ -363,6 +633,10 @@
   const CHAT_STORAGE_KEY = "amina_chat_history";
   const CHAT_MAX_MESSAGES = 100;
 
+  function _chatKey() {
+    return CHAT_STORAGE_KEY + "_" + activeChatId;
+  }
+
   function saveChatHistory() {
     try {
       const box = document.getElementById("chatHistory");
@@ -375,7 +649,7 @@
       });
       // Keep only last N messages
       const trimmed = msgs.slice(-CHAT_MAX_MESSAGES);
-      localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
+      localStorage.setItem(_chatKey(), JSON.stringify({
         messages: trimmed,
         lastAudio: lastAudioState,
         lastImage: lastImageState,
@@ -389,7 +663,16 @@
 
   function loadChatHistory() {
     try {
-      const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+      // Try per-chat key first, fall back to legacy key for migration
+      let raw = localStorage.getItem(_chatKey());
+      if (!raw && activeChatId === "default") {
+        raw = localStorage.getItem(CHAT_STORAGE_KEY);
+        if (raw) {
+          // Migrate legacy key to per-chat key
+          localStorage.setItem(_chatKey(), raw);
+          localStorage.removeItem(CHAT_STORAGE_KEY);
+        }
+      }
       if (!raw) return;
       const saved = JSON.parse(raw);
       // Only restore if less than 24 hours old
@@ -491,7 +774,7 @@
     try {
       await fetch("/api/chat", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: _authHeaders({"Content-Type": "application/json"}),
         body: JSON.stringify({ text: text }),
       });
     } catch (e) { appendLog("Connection Error", "sys"); }

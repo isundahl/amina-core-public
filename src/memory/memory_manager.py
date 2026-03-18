@@ -3,7 +3,8 @@ import os
 import datetime
 import asyncio
 import logging
-import re 
+import re
+import uuid
 from typing import List, Dict
 
 from src.brain.hardware_monitor import HardwareMonitor
@@ -27,15 +28,18 @@ class AsyncMemoryManager:
         self.current_user = "Ian" # Default
         self.guest_mode = False
         self.admin_mode = False
-        
+        self.current_chat_id = "default"
+
         # State containers
         self.visual_context = None
         self.recent = []
         self.profile = {}
+        self.chats_index = []  # [{id, title, created, updated}]
 
         # Load default user immediately
         self._refresh_paths()
         self._load_all_sync()
+        self._load_chats_index()
 
     # --- PROFILE FACT HELPERS ---
     @staticmethod
@@ -72,30 +76,164 @@ class AsyncMemoryManager:
         self.recent_file = os.path.join(self.data_dir, f"recent_{self.current_user}.json")
         self.profile_file = os.path.join(self.data_dir, f"profile_{self.current_user}.json")
         self.journal_file = os.path.join(self.data_dir, f"journal_{self.current_user}.json")
+        self.chats_index_file = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+
+    def _chat_recent_file(self, chat_id):
+        """Return the path for a specific chat's recent turns."""
+        if chat_id == "default":
+            return os.path.join(self.data_dir, f"recent_{self.current_user}.json")
+        return os.path.join(self.data_dir, f"recent_{self.current_user}_{chat_id}.json")
+
+    def _load_chats_index(self):
+        """Load the chat index for the current user."""
+        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        if os.path.exists(path):
+            try:
+                with open(path, "r") as f:
+                    self.chats_index = json.load(f)
+            except Exception:
+                self.chats_index = []
+        else:
+            self.chats_index = []
+        # Ensure a default chat exists
+        if not self.chats_index:
+            self.chats_index = [{
+                "id": "default",
+                "title": "General",
+                "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "updated": datetime.datetime.now(datetime.timezone.utc).isoformat()
+            }]
+            self._save_chats_index_sync()
+
+    def _save_chats_index_sync(self):
+        """Save the chat index synchronously."""
+        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        with open(path, "w") as f:
+            json.dump(self.chats_index, f, indent=2)
+
+    async def _save_chats_index_async(self):
+        """Save the chat index asynchronously."""
+        loop = asyncio.get_running_loop()
+        data = list(self.chats_index)
+        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        def write():
+            with open(path, "w") as f:
+                json.dump(data, f, indent=2)
+        await loop.run_in_executor(None, write)
+
+    def list_chats(self):
+        """Return the list of chats for the current user."""
+        return list(self.chats_index)
+
+    def get_active_chat_id(self):
+        """Return the current active chat ID."""
+        return self.current_chat_id
+
+    async def create_chat(self, title="New Chat"):
+        """Create a new chat and switch to it. Returns the new chat's metadata."""
+        chat_id = uuid.uuid4().hex[:8]
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        chat = {"id": chat_id, "title": title, "created": now, "updated": now}
+        self.chats_index.append(chat)
+        await self._save_chats_index_async()
+        # Switch to the new chat (saves current chat's recent first)
+        await self.switch_chat(chat_id)
+        return chat
+
+    async def switch_chat(self, chat_id):
+        """Switch to a different chat. Saves current chat's recent, loads target."""
+        if chat_id == self.current_chat_id:
+            return
+        # Verify chat exists
+        if not any(c["id"] == chat_id for c in self.chats_index):
+            logger.warning(f"Chat {chat_id} not found in index")
+            return
+        # Save current chat's recent to its own file
+        if not self.guest_mode:
+            current_path = self._chat_recent_file(self.current_chat_id)
+            r_data = self.recent.copy()
+            with open(current_path, "w") as f:
+                json.dump(r_data, f, indent=2)
+
+        # Load target chat's recent
+        self.current_chat_id = chat_id
+        target_path = self._chat_recent_file(chat_id)
+        if os.path.exists(target_path):
+            try:
+                with open(target_path, "r") as f:
+                    self.recent = json.load(f)
+            except Exception:
+                self.recent = []
+        else:
+            self.recent = []
+        # Update the main recent_file to point to the active chat
+        self.recent_file = target_path
+        logger.info(f"Switched to chat: {chat_id} ({len(self.recent)} turns)")
+
+    async def delete_chat(self, chat_id):
+        """Delete a chat. Cannot delete the last remaining chat. Returns True on success."""
+        if len(self.chats_index) <= 1:
+            return False
+        # Remove from index
+        self.chats_index = [c for c in self.chats_index if c["id"] != chat_id]
+        await self._save_chats_index_async()
+        # Delete the recent file
+        recent_path = self._chat_recent_file(chat_id)
+        if os.path.exists(recent_path):
+            try:
+                os.remove(recent_path)
+            except Exception as e:
+                logger.warning(f"Failed to delete chat file: {e}")
+        # If the deleted chat was the active one, switch to the first remaining
+        if self.current_chat_id == chat_id:
+            self.current_chat_id = self.chats_index[0]["id"]
+            target_path = self._chat_recent_file(self.current_chat_id)
+            if os.path.exists(target_path):
+                try:
+                    with open(target_path, "r") as f:
+                        self.recent = json.load(f)
+                except Exception:
+                    self.recent = []
+            else:
+                self.recent = []
+            self.recent_file = target_path
+        return True
+
+    async def rename_chat(self, chat_id, new_title):
+        """Rename a chat. Returns True on success."""
+        for chat in self.chats_index:
+            if chat["id"] == chat_id:
+                chat["title"] = new_title
+                await self._save_chats_index_async()
+                return True
+        return False
 
     async def switch_user(self, user_id: str):
         """Hot-swaps memory contexts without restarting."""
-        logger.info(f"🧠 Switching memory context to: {user_id}")
-        
+        logger.info(f"Switching memory context to: {user_id}")
+
         # 1. Save previous user state (if allowed)
         if not self.guest_mode:
             await self._save_async()
-            
+
         # 2. Reset State
         self.current_user = user_id
         self.recent = []
         self.profile = {}
         self.guest_mode = (user_id == "Guest")
         self.admin_mode = (user_id == "Admin")
-        
+        self.current_chat_id = "default"
+        self.chats_index = []
+
         # 3. Load New State
         if self.guest_mode:
-            logger.info("👻 Guest Mode: Memory is ephemeral.")
+            logger.info("Guest Mode: Memory is ephemeral.")
             # Do NOT load from disk. Start fresh.
         else:
             self._refresh_paths()
             self._load_all_sync()
-            
+            self._load_chats_index()
+
             # Admin Special: Pre-load merged profiles?
             # We handle Admin merging dynamically in get_context()
 
@@ -292,19 +430,33 @@ class AsyncMemoryManager:
             return "(Error loading profile)"
 
     async def add_turn(self, user_id: str, user_text: str, ai_text: str):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         turn = {
-            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "timestamp": now,
             "user": user_text,
             "ai": ai_text
         }
         self.recent.append(turn)
+
+        # Update chat's timestamp in index
+        for chat in self.chats_index:
+            if chat["id"] == self.current_chat_id:
+                chat["updated"] = now
+                break
+        # Auto-title: if this is the first turn and chat has generic title
+        if len(self.recent) == 1:
+            for chat in self.chats_index:
+                if chat["id"] == self.current_chat_id and chat["title"] == "New Chat":
+                    chat["title"] = user_text[:40].strip()
+                    break
+        asyncio.create_task(self._save_chats_index_async())
 
         # Fact Extraction (Disabled for Guest)
         if len(user_text.split()) > 3 and not self.guest_mode:
             asyncio.create_task(self._extract_facts(user_id, user_text))
 
         # Archiving (Disabled for Guest)
-        if len(self.recent) > 15 and not self.guest_mode: 
+        if len(self.recent) > 15 and not self.guest_mode:
             chunk = self.recent[:self.archive_batch_size]
             self.recent = self.recent[self.archive_batch_size:]
             asyncio.create_task(self._archive_chunk(chunk))

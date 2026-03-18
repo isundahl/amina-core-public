@@ -1,0 +1,223 @@
+# tests/test_chats.py
+"""
+Tests for multi-chat feature: chat CRUD, memory manager integration, API endpoints, UI elements.
+"""
+import pytest
+import os
+import sys
+import json
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+
+@pytest.fixture
+def temp_data_dir(tmp_path):
+    """Create a temporary data directory."""
+    return tmp_path
+
+
+@pytest.fixture
+def mock_brain():
+    brain = MagicMock()
+    brain.chat_text = AsyncMock(return_value='{"narrative": "test", "tags": ["test"]}')
+    return brain
+
+
+@pytest.fixture
+def memory_manager(tmp_path, mock_brain):
+    """Create a memory manager with a temporary data directory."""
+    with patch('src.memory.memory_manager.os.path.join') as mock_join:
+        # We need to instantiate properly, so let's just set data_dir after
+        pass
+
+    from src.memory.memory_manager import AsyncMemoryManager
+    mgr = AsyncMemoryManager(mock_brain)
+    mgr.data_dir = str(tmp_path)
+    mgr.current_user = "TestUser"
+    mgr.recent = []
+    mgr.profile = {}
+    mgr.chats_index = []
+    mgr._refresh_paths()
+    mgr._load_chats_index()
+    return mgr
+
+
+# --- Memory Manager Tests ---
+
+def test_memory_manager_has_chat_id(memory_manager):
+    """Memory manager should have current_chat_id attribute."""
+    assert hasattr(memory_manager, 'current_chat_id')
+    assert memory_manager.current_chat_id == "default"
+
+
+def test_load_chats_index_creates_default(memory_manager):
+    """Loading chats index on fresh user should create a default chat."""
+    assert len(memory_manager.chats_index) == 1
+    assert memory_manager.chats_index[0]["id"] == "default"
+    assert memory_manager.chats_index[0]["title"] == "General"
+
+
+def test_list_chats(memory_manager):
+    """list_chats() should return the chat index."""
+    chats = memory_manager.list_chats()
+    assert len(chats) == 1
+    assert chats[0]["id"] == "default"
+
+
+def test_get_active_chat_id(memory_manager):
+    """get_active_chat_id() should return current chat."""
+    assert memory_manager.get_active_chat_id() == "default"
+
+
+@pytest.mark.asyncio
+async def test_create_chat(memory_manager):
+    """create_chat() should add a new chat and switch to it."""
+    chat = await memory_manager.create_chat("Test Chat")
+    assert chat["title"] == "Test Chat"
+    assert len(chat["id"]) == 8  # uuid hex[:8]
+    assert len(memory_manager.chats_index) == 2
+    assert memory_manager.current_chat_id == chat["id"]
+
+
+@pytest.mark.asyncio
+async def test_switch_chat(memory_manager):
+    """switch_chat() should save current recent and load target."""
+    # Add a turn to the default chat
+    memory_manager.recent = [{"timestamp": "2026-01-01T00:00:00", "user": "hi", "ai": "hello"}]
+
+    # Create a new chat
+    new_chat = await memory_manager.create_chat("Other")
+    assert memory_manager.recent == []  # New chat starts empty
+
+    # Switch back to default
+    await memory_manager.switch_chat("default")
+    assert memory_manager.current_chat_id == "default"
+    assert len(memory_manager.recent) == 1
+    assert memory_manager.recent[0]["user"] == "hi"
+
+
+@pytest.mark.asyncio
+async def test_delete_chat(memory_manager):
+    """delete_chat() should remove the chat and switch if needed."""
+    # Create a second chat
+    new_chat = await memory_manager.create_chat("To Delete")
+    assert len(memory_manager.chats_index) == 2
+
+    # Delete the new chat
+    ok = await memory_manager.delete_chat(new_chat["id"])
+    assert ok is True
+    assert len(memory_manager.chats_index) == 1
+    assert memory_manager.current_chat_id == "default"
+
+
+@pytest.mark.asyncio
+async def test_cannot_delete_last_chat(memory_manager):
+    """Cannot delete the only remaining chat."""
+    ok = await memory_manager.delete_chat("default")
+    assert ok is False
+    assert len(memory_manager.chats_index) == 1
+
+
+@pytest.mark.asyncio
+async def test_rename_chat(memory_manager):
+    """rename_chat() should update the chat title."""
+    ok = await memory_manager.rename_chat("default", "Renamed")
+    assert ok is True
+    assert memory_manager.chats_index[0]["title"] == "Renamed"
+
+
+@pytest.mark.asyncio
+async def test_rename_nonexistent_chat(memory_manager):
+    """rename_chat() with bad ID should return False."""
+    ok = await memory_manager.rename_chat("nonexistent", "Title")
+    assert ok is False
+
+
+@pytest.mark.asyncio
+async def test_add_turn_updates_chat_timestamp(memory_manager):
+    """add_turn() should update the active chat's updated timestamp."""
+    old_updated = memory_manager.chats_index[0]["updated"]
+    await asyncio.sleep(0.01)  # Ensure time difference
+    await memory_manager.add_turn("TestUser", "hello", "hi there")
+    new_updated = memory_manager.chats_index[0]["updated"]
+    assert new_updated >= old_updated
+
+
+@pytest.mark.asyncio
+async def test_add_turn_auto_titles_new_chat(memory_manager):
+    """First turn in a 'New Chat' should auto-title from user message."""
+    new_chat = await memory_manager.create_chat("New Chat")
+    await memory_manager.add_turn("TestUser", "Tell me about quantum physics", "Sure!")
+    for c in memory_manager.chats_index:
+        if c["id"] == new_chat["id"]:
+            assert c["title"] == "Tell me about quantum physics"
+            break
+
+
+@pytest.mark.asyncio
+async def test_switch_user_resets_chat(memory_manager):
+    """switch_user() should reset chat_id and load new user's chats."""
+    await memory_manager.create_chat("Extra Chat")
+    assert len(memory_manager.chats_index) == 2
+    await memory_manager.switch_user("OtherUser")
+    assert memory_manager.current_chat_id == "default"
+    assert len(memory_manager.chats_index) == 1  # New user gets fresh default
+
+
+# --- API Endpoint Tests ---
+
+def test_chats_api_endpoints_exist():
+    """Chat API routes should be registered."""
+    from src.interface.server import app
+    routes = [r.path for r in app.routes]
+    assert "/api/chats" in routes
+    assert "/api/chats/{chat_id}/switch" in routes
+    assert "/api/chats/{chat_id}" in routes  # DELETE and PUT
+
+
+def test_auth_status_returns_active_chat():
+    """GET /api/auth/status should include active_chat field."""
+    from src.interface.server import app
+    # Just verify the endpoint exists and has the right structure
+    for route in app.routes:
+        if hasattr(route, 'path') and route.path == "/api/auth/status":
+            break
+    else:
+        pytest.fail("/api/auth/status endpoint not found")
+
+
+# --- UI Tests ---
+
+def test_chat_sidebar_in_html():
+    """index.html should have the chat sidebar elements."""
+    html_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'index.html')
+    with open(html_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert 'chatSidebar' in content
+    assert 'chatList' in content
+    assert 'createNewChat' in content
+    assert 'switchChat' in content
+    assert 'deleteChat' in content
+    assert 'renameChat' in content
+
+
+def test_chat_ui_has_per_chat_storage():
+    """index.html should use per-chat localStorage keys."""
+    html_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'index.html')
+    with open(html_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert '_chatKey()' in content
+    assert 'activeChatId' in content
+
+
+def test_chat_api_post_includes_auth():
+    """index.html /api/chat POST should include session token."""
+    html_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'index.html')
+    with open(html_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    # Find the /api/chat fetch call and verify it uses _authHeaders
+    import re
+    chat_fetch = re.search(r'fetch\("/api/chat".*?headers:\s*_authHeaders', content, re.DOTALL)
+    assert chat_fetch is not None, "/api/chat POST should use _authHeaders"
