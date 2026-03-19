@@ -103,7 +103,7 @@ class TestPersonaPlexServiceManager:
         with patch.object(sm, 'manage_service', new_callable=AsyncMock) as mock_manage:
             activated = await sm.handle_activation_request("launch personaplex")
             assert "PersonaPlex" in activated
-            mock_manage.assert_called_once_with("personaplex", "enable", None)
+            mock_manage.assert_called_once_with("personaplex", "enable", None, user=None)
 
     @pytest.mark.asyncio
     async def test_activation_request_voice_mode(self):

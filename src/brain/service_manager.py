@@ -18,27 +18,184 @@ from src.tools.personaplex_manager import PersonaPlexManager
 logger = logging.getLogger("Amina.ServiceManager")
 
 class ServiceManager:
+    # VRAM-heavy services that can only run one-at-a-time or conflict with each other
+    VRAM_SERVICES = {"composer", "image_gen", "personaplex"}
+
     def __init__(self, deps, router, flags):
         self.deps = deps
         self.router = router
         self.flags = flags
         self.tasks = {} # Tracks background tasks (heartbeats)
 
+        # === Phase 3: Service ownership tracking ===
+        # Maps service_name → {"user": str, "started": float}
+        self._service_owners = {}
+        # Pending deload requests: request_id → {requester, service, requested_service, owner, timestamp}
+        self._pending_requests = {}
+
         # Ensure active tasks container exists in deps for global access if needed
         if 'tasks' not in self.deps:
             self.deps['tasks'] = self.tasks
 
-    async def manage_service(self, service_name, action, source=None):
-        """Handles starting, stopping, and HOT-RELOADING services."""
+    # --- Service Ownership API ---
+
+    def set_owner(self, service_name: str, user: str):
+        """Record which user owns a running VRAM-heavy service."""
+        if service_name in self.VRAM_SERVICES:
+            self._service_owners[service_name] = {"user": user, "started": time.time()}
+            logger.info(f"Service owner: {service_name} → {user}")
+
+    def clear_owner(self, service_name: str):
+        """Remove ownership when a service is stopped."""
+        removed = self._service_owners.pop(service_name, None)
+        if removed:
+            logger.info(f"Service owner cleared: {service_name} (was {removed['user']})")
+
+    def get_owner(self, service_name: str) -> str | None:
+        """Get the user who owns a running service, or None."""
+        entry = self._service_owners.get(service_name)
+        return entry["user"] if entry else None
+
+    def get_all_owners(self) -> dict:
+        """Return {service: user} for all owned VRAM services."""
+        return {k: v["user"] for k, v in self._service_owners.items()}
+
+    def get_vram_conflicts(self, requested_service: str, requester: str) -> list:
+        """Check if launching requested_service would conflict with another user's
+        active VRAM-heavy service. Returns list of (service, owner) conflicts."""
+        conflicts = []
+        for svc, info in self._service_owners.items():
+            if info["user"] != requester and svc != requested_service:
+                # PersonaPlex conflicts with everything (needs brain+TTS VRAM freed)
+                if requested_service == "personaplex" or svc == "personaplex":
+                    conflicts.append((svc, info["user"]))
+        return conflicts
+
+    async def request_deload(self, requester: str, requested_service: str,
+                             blocking_service: str, owner: str) -> str:
+        """Send a deload permission request to the owner via WebSocket.
+        Returns a request_id that can be used to respond."""
+        import uuid
+        request_id = str(uuid.uuid4())[:8]
+        self._pending_requests[request_id] = {
+            "requester": requester,
+            "requested_service": requested_service,
+            "blocking_service": blocking_service,
+            "owner": owner,
+            "timestamp": time.time(),
+        }
+        # Send popup to owner's WebSocket clients
+        from src.interface.server import broadcast_event
+        await broadcast_event({
+            "type": "service_deload_request",
+            "request_id": request_id,
+            "requester": requester,
+            "requested_service": requested_service,
+            "blocking_service": blocking_service,
+            "message": f"{requester} wants to use {requested_service}. "
+                       f"This requires stopping your {blocking_service}. Allow?",
+        }, user=owner)
+        logger.info(f"Deload request {request_id}: {requester} wants {requested_service}, "
+                     f"blocked by {owner}'s {blocking_service}")
+        return request_id
+
+    async def respond_to_deload(self, request_id: str, approved: bool, source=None):
+        """Handle owner's response to a deload request."""
+        req = self._pending_requests.pop(request_id, None)
+        if not req:
+            logger.warning(f"Deload request {request_id} not found or expired")
+            return False
+
+        requester = req["requester"]
+        requested_service = req["requested_service"]
+        blocking_service = req["blocking_service"]
+        owner = req["owner"]
+
+        from src.interface.server import broadcast_event
+
+        if approved:
+            logger.info(f"Deload approved by {owner}: stopping {blocking_service} for {requester}")
+            # Stop the blocking service
+            await self._stop_service(blocking_service, source)
+            self.clear_owner(blocking_service)
+            # Notify requester they can proceed
+            await broadcast_event({
+                "type": "service_deload_approved",
+                "request_id": request_id,
+                "service": requested_service,
+                "message": f"{owner} approved. Starting {requested_service}...",
+            }, user=requester)
+            # Start the requested service and assign ownership
+            await self._start_service(requested_service, source)
+            self.set_owner(requested_service, requester)
+            return True
+        else:
+            logger.info(f"Deload denied by {owner}: {requester} cannot use {requested_service}")
+            await broadcast_event({
+                "type": "service_deload_denied",
+                "request_id": request_id,
+                "service": requested_service,
+                "message": f"{owner} declined. {blocking_service} remains active.",
+            }, user=requester)
+            return False
+
+    def cleanup_expired_requests(self, max_age: float = 120.0):
+        """Remove pending deload requests older than max_age seconds."""
+        now = time.time()
+        expired = [rid for rid, req in self._pending_requests.items()
+                   if now - req["timestamp"] > max_age]
+        for rid in expired:
+            self._pending_requests.pop(rid, None)
+        if expired:
+            logger.info(f"Cleaned up {len(expired)} expired deload requests")
+
+    async def manage_service(self, service_name, action, source=None, user=None):
+        """Handles starting, stopping, and HOT-RELOADING services.
+        user param identifies who is requesting the service change."""
         service_name = service_name.lower()
-        
+        # Resolve user from deps if not passed explicitly
+        if user is None:
+            user = self.deps.get('current_user_id')
+
         # --- STOPPING ---
         if action in ["disable", "stop", "end"]:
             await self._stop_service(service_name, source)
+            self.clear_owner(service_name)
 
         # --- STARTING ---
         elif action in ["enable", "start", "launch"]:
+            # Check VRAM conflicts with other users' services
+            if service_name in self.VRAM_SERVICES and user:
+                self.cleanup_expired_requests()
+                conflicts = self.get_vram_conflicts(service_name, user)
+                if conflicts:
+                    # Check if owner is inactive (use LAST_INTERACTION from main_service)
+                    for blocking_svc, owner in conflicts:
+                        try:
+                            from src.main_service import LAST_INTERACTION, CONVERSATION_TIMEOUT
+                            owner_idle_time = time.time() - LAST_INTERACTION
+                            if owner_idle_time > CONVERSATION_TIMEOUT * 6:
+                                # Owner has been idle for >60s, auto-reclaim
+                                logger.info(f"Auto-reclaiming {blocking_svc} from idle user {owner} "
+                                           f"(idle {owner_idle_time:.0f}s) for {user}")
+                                await self._stop_service(blocking_svc, source)
+                                self.clear_owner(blocking_svc)
+                            else:
+                                # Owner is active — send permission popup
+                                await self.request_deload(
+                                    user, service_name, blocking_svc, owner)
+                                from src.interface.server import broadcast_event
+                                await broadcast_event({
+                                    "type": "chat",
+                                    "text": f"Waiting for {owner} to approve stopping {blocking_svc}...",
+                                }, user=user)
+                                return  # Don't start yet — wait for approval
+                        except ImportError:
+                            pass  # In tests, main_service may not be importable
+
             await self._start_service(service_name, source)
+            if service_name in self.VRAM_SERVICES and user:
+                self.set_owner(service_name, user)
 
     async def _stop_service(self, name, source=None):
         if name == "vision" and 'vision' in self.deps:
@@ -329,7 +486,7 @@ class ServiceManager:
             logger.error(f"Failed to hot-reload {name}: {e}")
             await self.router.dispatch(f"Critical error starting {name}: {e}", mode=source)
 
-    async def handle_activation_request(self, text, source=None):
+    async def handle_activation_request(self, text, source=None, user=None):
         """Parses text for service keywords and triggers logic."""
         resp_lower = text.lower().strip()
         activated = []
@@ -366,24 +523,24 @@ class ServiceManager:
 
         if "composer" in resp_lower or "studio" in resp_lower or "make music" in resp_lower:
             if not self.deps.get('composer'):
-                await self.manage_service("composer", "enable", source)
+                await self.manage_service("composer", "enable", source, user=user)
                 activated.append("Composer")
 
         if "image" in resp_lower and "vision" not in resp_lower:
             if not self.deps.get('image_gen'):
-                await self.manage_service("image", "enable", source)
+                await self.manage_service("image", "enable", source, user=user)
                 activated.append("Image Generator")
 
         if "mic" in resp_lower or "microphone" in resp_lower:
             mic = self.deps.get('mic')
             if mic is None:
-                await self.manage_service("mic", "enable", source)
+                await self.manage_service("mic", "enable", source, user=user)
                 activated.append("Microphone")
 
         if "personaplex" in resp_lower or "voice to voice" in resp_lower or "voice mode" in resp_lower:
             pp = self.deps.get('personaplex')
             if not pp or not pp.running:
-                await self.manage_service("personaplex", "enable", source)
+                await self.manage_service("personaplex", "enable", source, user=user)
                 activated.append("PersonaPlex")
 
         return activated

@@ -453,6 +453,22 @@
     return url + sep + 'session_token=' + encodeURIComponent(sessionToken);
   }
 
+  async function respondDeload(requestId, approved, msgEl) {
+    try {
+      const resp = await fetch('/api/service/deload-response', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+        body: JSON.stringify({ request_id: requestId, approved })
+      });
+      const data = await resp.json();
+      if (msgEl) {
+        msgEl.innerHTML = `<strong>Service Request</strong><br>${approved ? 'Approved' : 'Denied'}. ${data.error || ''}`;
+      }
+    } catch (e) {
+      console.error('Deload response error:', e);
+    }
+  }
+
   // Check stored session on load — redirect to menu if not logged in or brain not active
   (async function initSession() {
     const stored = getStoredSession();
@@ -997,6 +1013,22 @@
           }
           box.scrollTop = box.scrollHeight;
         }
+      } else if (data.type === "service_deload_request") {
+        // Another user wants to use a service that conflicts with ours
+        const box = document.getElementById("chatHistory");
+        const div = document.createElement("div");
+        div.className = "msg bot";
+        div.innerHTML = `<strong>Service Request</strong><br>${escapeHtml(data.message)}<br><br>` +
+          `<button onclick="respondDeload('${data.request_id}', true, this.parentElement)" ` +
+          `style="background:var(--accent,#6c5ce7);color:#fff;border:none;padding:6px 16px;border-radius:6px;cursor:pointer;margin-right:8px;">Allow</button>` +
+          `<button onclick="respondDeload('${data.request_id}', false, this.parentElement)" ` +
+          `style="background:#555;color:#fff;border:none;padding:6px 16px;border-radius:6px;cursor:pointer;">Deny</button>`;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      } else if (data.type === "service_deload_approved") {
+        appendLog(data.message || "Service request approved.", "sys");
+      } else if (data.type === "service_deload_denied") {
+        appendLog(data.message || "Service request denied.", "sys");
       } else if (data.type === "image_ready") {
         const box = document.getElementById("chatHistory");
         const div = document.createElement("div");

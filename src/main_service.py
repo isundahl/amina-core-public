@@ -20,13 +20,11 @@ from src.brain.llm_client import AsyncLlamaCPP
 from src.brain.orchestrator import background_tool_processor
 from src.brain.service_manager import ServiceManager
 from src.inputs.microphone import MicrophoneListener
-from src.inputs.microphone import USER_IS_SPEAKING
 from src.inputs.speaker_id import SpeakerVerifier
 from src.interface.server import app, push_card
 from src.outputs.router import OutputRouter
 from src.tools.email_interface import EmailInterface
 from src.tools.scheduler import AsyncScheduler
-from src.tools.atmosphere import manager as atmosphere
 from src.tools.music_player import MusicPlayer
 
 # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
@@ -334,7 +332,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     chunk_start_time = time.time()
     first_token_time = None 
     full_buffer = "" # Holds the complete response for memory/tools
-    sentence_buffer = "" # Holds chunks for Kokoro TTS
+    sentence_buffer = "" # Holds chunks for TTS sentence streaming (voice source only)
+    web_voice_buffer = "" # Accumulates full response for web_voice (CosyVoice handles larger text faster)
 
     print("\n[GLM] ", end="", flush=True)
 
@@ -390,29 +389,51 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
                     logger.info(f"⏱️ Sentence processed: {sentence_time:.3f}s")
-                    
+
                     if source == "voice":
-                        # Local PC Speakers
+                        # Local PC Speakers — stream per-sentence (non-blocking queue, good TTFA)
                         mic = deps.get('mic')
                         if mic is not None:
                             mic.last_amina_speech = (mic.last_amina_speech or "") + " " + clean_chunk
                         deps['router'].tts.speak_stream(clean_chunk)
-                
-                    elif source == "web_voice":
-                        wav_data = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, clean_chunk)
 
-                        # 2. Push to the Web Client (scoped to requesting user)
-                        from src.interface.server import push_audio_chunk
-                        if wav_data:
-                            await push_audio_chunk(wav_data, user=user)
+                    elif source == "web_voice":
+                        # Accumulate for batch synthesis after streaming (CosyVoice is faster with longer text)
+                        web_voice_buffer += (" " if web_voice_buffer else "") + clean_chunk
 
                     elif source == "text":
                         pass
-                    
-                    sentence_buffer = "" 
+
+                    sentence_buffer = ""
                     chunk_start_time = time.time()
 
     except Exception as e: logger.error(f"❌ STREAM ERROR: {e}")
+
+    # Flush any remaining sentence_buffer (text that didn't end with .!?)
+    if sentence_buffer.strip():
+        remainder = re.sub(
+            r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+            '', sentence_buffer
+        )
+        remainder = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', remainder, flags=re.DOTALL | re.IGNORECASE)
+        remainder = re.sub(r'</?think(?:ing)?>', '', remainder, flags=re.IGNORECASE)
+        remainder = remainder.strip()
+        if len(remainder) > 3:
+            if source == "voice":
+                mic = deps.get('mic')
+                if mic is not None:
+                    mic.last_amina_speech = (mic.last_amina_speech or "") + " " + remainder
+                deps['router'].tts.speak_stream(remainder)
+            elif source == "web_voice":
+                web_voice_buffer += (" " if web_voice_buffer else "") + remainder
+
+    # For web_voice: synthesize the full response in one CosyVoice call (faster than per-sentence)
+    if source == "web_voice" and web_voice_buffer.strip():
+        logger.info(f"⏱️ Web voice batch synthesis: {len(web_voice_buffer)} chars")
+        wav_data = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, web_voice_buffer)
+        from src.interface.server import push_audio_chunk
+        if wav_data:
+            await push_audio_chunk(wav_data, user=user)
 
     # Signal end of token stream to web UI (scoped to requesting user)
     if source in ("text", "web_voice"):
@@ -1050,7 +1071,7 @@ async def run_amina():
 
         # --- B. SERVICE COMMANDS ---
         if "launch " in clean_lower or "start " in clean_lower:
-             active = await service_mgr.handle_activation_request(clean_lower)
+             active = await service_mgr.handle_activation_request(clean_lower, source=source, user=queue_user)
              if active:
                  await deps['router'].dispatch(f"Initializing {', '.join(active)}.", mode=source)
                  continue
@@ -1062,10 +1083,11 @@ async def run_amina():
                      await watcher.stop()
                      await deps['router'].dispatch("Vision watcher stopped.", mode=source)
                      continue
-             target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone", "voice"] if s in clean_lower), None)
+             target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone",
+                                        "voice", "composer", "image", "personaplex"] if s in clean_lower), None)
              if target == "microphone": target = "mic"
              if target:
-                 await service_mgr.manage_service(target, "disable")
+                 await service_mgr.manage_service(target, "disable", user=queue_user)
                  await deps['router'].dispatch(f"Stopping {target}.", mode=source)
                  continue
 

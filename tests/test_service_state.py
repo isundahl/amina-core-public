@@ -362,7 +362,7 @@ class TestActivationGuards:
 
         with patch.object(mgr, 'manage_service', new_callable=AsyncMock) as mock_ms:
             activated = await mgr.handle_activation_request("launch image")
-        mock_ms.assert_called_once_with("image", "enable", None)
+        mock_ms.assert_called_once_with("image", "enable", None, user=None)
         assert "Image Generator" in activated
 
 

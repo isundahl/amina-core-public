@@ -1,3 +1,73 @@
+# Review - 2026-03-19 (Forty-Sixth Review)
+
+## Changes Made
+
+### 1. Multi-User Phase 3.1 — Service Ownership & VRAM Conflict Resolution (Ticket b4e2f901)
+Per Ian's NOTES.md guidance: "We need to make sure that separate users don't try to load separate tools that crash the system. We have to have some sort of VRAM gate."
+
+**Service Ownership Tracking** (`src/brain/service_manager.py`):
+- New `_service_owners` dict tracks which user owns each VRAM-heavy service (composer, image_gen, personaplex)
+- `set_owner()`, `clear_owner()`, `get_owner()`, `get_all_owners()` methods
+- `manage_service()` now automatically sets ownership on start, clears on stop
+- `handle_activation_request()` now accepts and passes `user` parameter
+
+**VRAM Conflict Detection**:
+- `get_vram_conflicts()` detects when a user requests a service that would conflict with another user's active service (PersonaPlex conflicts with everything since it needs brain+TTS VRAM)
+- Auto-reclaim: if the blocking service's owner has been idle for >60 seconds, their service is automatically stopped and the new user takes over
+- Permission popup: if the owner is active, a WebSocket `service_deload_request` event is sent to them with Allow/Deny buttons
+
+**Permission Popup Flow**:
+- `request_deload()` creates a pending request and sends WebSocket event to the owner
+- `respond_to_deload()` processes the owner's response — approved stops blocking service + starts requested one, denied notifies requester
+- `cleanup_expired_requests()` removes stale requests after 2 minutes
+- New chat UI handler in `index.html` shows inline Allow/Deny buttons when a deload request arrives
+- `respondDeload()` JS function sends response to new `POST /api/service/deload-response` endpoint
+
+**API Endpoints** (`src/interface/server.py`):
+- `GET /api/service/owners` — returns `{service: owner_user}` for all VRAM services
+- `POST /api/service/deload-response` — owner approves/denies deload request
+- All existing service status endpoints (`/api/service/composer`, `/api/service/image_gen`, `/api/service/personaplex`) now include `"owner"` field
+- PersonaPlex toggle now passes `user` through and returns `"waiting_approval"` status if blocked
+
+**Bug Fix — Missing Stop Targets** (`src/main_service.py`):
+- The stop command handler in the main loop only matched vision, email, scheduler, mic, and voice. "Stop Composer", "Stop Image", and "Stop PersonaPlex" fell through to the brain cycle instead of being handled as service commands. Added composer, image, and personaplex to the target list.
+
+**Files:** `src/brain/service_manager.py`, `src/interface/server.py`, `src/interface/static/index.html`, `src/main_service.py`, `tests/test_service_ownership.py` (new), `tests/test_personaplex.py`, `tests/test_service_state.py`
+
+### 2. Dead Import Cleanup (Ticket sys00003)
+- Removed `StreamingResponse` from server.py (imported but never used)
+- Removed `USER_IS_SPEAKING` from main_service.py (imported but never used)
+- Removed `atmosphere` manager alias from main_service.py (imported but never used — "atmosphere" string literals in regexes and dicts don't need the import)
+
+**Files:** `src/interface/server.py`, `src/main_service.py`
+
+## Issues Found (Not Fixed)
+- **Phase 3.2 still needed**: per-user music queue isolation and atmosphere per-user are not yet implemented. Currently if Ian starts playing music and Maia tries to play something different, there's no user isolation for the music player or Hue lights.
+- **Deload popup only on chat page**: The deload permission popup is only visible on the chat page (index.html). If the owner is on the PersonaPlex or Playlist Studio page, they won't see it. A future improvement could add a global notification banner across all pages via a shared main WebSocket connection.
+- **Workspace improvements** (ticket 70e54a14): error detection/retry still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **b4e2f901** (Multi-user support) — Phase 3.1 DONE. Service ownership tracking + VRAM conflict resolution with auto-reclaim and permission popup.
+- **sys00003** (Code quality) — 3 dead imports removed, stop command targets expanded.
+
+## Test Results
+**699 passed, 0 failed** (up from 678 — 21 new service ownership tests)
+
+## Watch Items
+- Test the VRAM conflict flow: have Ian start composer, then have Maia try to start PersonaPlex. If Ian is idle (>60s since last interaction), Maia should auto-claim. If Ian is active, Ian should see an Allow/Deny popup in the chat page.
+- The auto-reclaim threshold is `CONVERSATION_TIMEOUT * 6` (60 seconds). This may need tuning — too aggressive could interrupt an active session, too conservative could block Maia unnecessarily.
+- PersonaPlex page and other sub-pages don't show deload popups. Consider adding a lightweight global notification system.
+
+## Suggested Next Steps
+- Multi-user Phase 3.2 — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-18 (Forty-Fifth Review)
 
 ## Changes Made

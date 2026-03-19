@@ -1,6 +1,6 @@
 from fastapi import FastAPI, WebSocket, Request
 from starlette.websockets import WebSocketDisconnect
-from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
@@ -277,7 +277,9 @@ def api_composer_status():
     """Check if the composer (music generation) service is running."""
     if not _deps:
         return {"active": False}
-    return {"active": bool(_deps.get('composer'))}
+    sm = _deps.get('service_manager')
+    owner = sm.get_owner("composer") if sm else None
+    return {"active": bool(_deps.get('composer')), "owner": owner}
 
 @app.post("/api/service/composer")
 async def api_composer_toggle(request: Request):
@@ -303,7 +305,9 @@ def api_image_gen_status():
     """Check if the image generation service is running."""
     if not _deps:
         return {"active": False}
-    return {"active": bool(_deps.get('image_gen'))}
+    sm = _deps.get('service_manager')
+    owner = sm.get_owner("image_gen") if sm else None
+    return {"active": bool(_deps.get('image_gen')), "owner": owner}
 
 @app.post("/api/service/image_gen")
 async def api_image_gen_toggle(request: Request):
@@ -334,11 +338,14 @@ def api_personaplex_status():
     if pp is None:
         from src.tools.personaplex_manager import PersonaPlexManager
         return {"active": False, "installed": PersonaPlexManager().installed, "ready": False}
+    sm = _deps.get('service_manager')
+    owner = sm.get_owner("personaplex") if sm else None
     return {
         "active": pp.running,
         "ready": pp.ready,
         "installed": pp.installed,
         "voices": pp.get_voices(),
+        "owner": owner,
     }
 
 @app.post("/api/service/personaplex")
@@ -362,19 +369,68 @@ async def api_personaplex_toggle(request: Request):
         return {"error": "Service manager not available"}
 
     if action in ("launch", "start"):
-        await sm.manage_service("personaplex", "enable", "text")
+        await sm.manage_service("personaplex", "enable", "text", user=user)
         pp = _deps.get('personaplex')
         if pp and pp.ready:
             return {"status": "running", "ready": True}
         elif pp and pp.running:
             return {"status": "starting", "ready": False}
         else:
+            # Could be waiting for deload approval
+            if sm._pending_requests:
+                return {"status": "waiting_approval", "ready": False}
             return {"status": "failed", "ready": False}
     elif action in ("stop", "disable"):
-        await sm.manage_service("personaplex", "stop", "text")
+        await sm.manage_service("personaplex", "stop", "text", user=user)
         return {"status": "stopped"}
 
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
+
+# --- SERVICE OWNERSHIP (Multi-user Phase 3) ---
+
+@app.get("/api/service/owners")
+def api_service_owners():
+    """Get which user owns each VRAM-heavy service."""
+    if not _deps:
+        return {"owners": {}}
+    sm = _deps.get('service_manager')
+    if not sm:
+        return {"owners": {}}
+    return {"owners": sm.get_all_owners()}
+
+
+@app.post("/api/service/deload-response")
+async def api_deload_response(request: Request):
+    """Owner responds to a deload request (approve/deny).
+
+    Body: {"request_id": "abc123", "approved": true}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    sm = _deps.get('service_manager')
+    if not sm:
+        return {"error": "Service manager not available"}
+
+    data = await request.json()
+    request_id = data.get("request_id")
+    approved = data.get("approved", False)
+
+    if not request_id:
+        return {"error": "request_id is required"}
+
+    # Verify the responding user is the owner of the blocking service
+    pending = sm._pending_requests.get(request_id)
+    if not pending:
+        return {"error": "Request not found or expired"}
+    if pending["owner"] != user:
+        return {"error": "Only the service owner can respond"}
+
+    result = await sm.respond_to_deload(request_id, approved, source="text")
+    return {"approved": approved, "executed": result}
 
 
 @app.post("/api/service/personaplex/generate-prompts")
