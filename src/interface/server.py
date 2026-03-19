@@ -186,10 +186,10 @@ def tickets_page():
 
 @app.get("/memory")
 @app.get("/settings")
-def memory_page():
-    page_file = static_path / "memory.html"
+def settings_page():
+    page_file = static_path / "settings.html"
     if not page_file.exists():
-        return HTMLResponse("<h1>Error: memory.html not found.</h1>")
+        return HTMLResponse("<h1>Error: settings.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/workspace")
@@ -197,6 +197,13 @@ def workspace_page():
     page_file = static_path / "workspace.html"
     if not page_file.exists():
         return HTMLResponse("<h1>Error: workspace.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
+@app.get("/live")
+def live_page():
+    page_file = static_path / "live.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: live.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/vision")

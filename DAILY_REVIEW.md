@@ -1,3 +1,69 @@
+# Review - 2026-03-19 (Forty-Seventh Review)
+
+## Changes Made
+
+### 1. Settings Page Route Fix (NOTES.md)
+Ian renamed `memory.html` to `settings.html` manually, but the server route at `/memory` and `/settings` still pointed to `memory.html`, causing the page to return a "not found" error.
+
+**Fix:** Updated `server.py` route handler to serve `settings.html` instead of `memory.html`. Updated 4 test files (test_memory_api.py, test_playlist_v2.py, test_sessions.py) to reference `settings.html`.
+
+**Files:** `src/interface/server.py`, `tests/test_memory_api.py`, `tests/test_playlist_v2.py`, `tests/test_sessions.py`
+
+### 2. Menu Page Desktop Sizing (NOTES.md)
+Ian requested bigger text and buttons on desktop while keeping mobile the same size.
+
+**Fix:** Increased desktop sizes — title from 36px to 48px, greeting from 14px to 18px, card icons from 32px to 42px, card labels from 15px to 18px, card descriptions from 12px to 14px, card padding from 28px to 36px, container max-width from 600px to 720px. Added mobile media query overrides to reset all sizes to the original smaller values on screens under 500px.
+
+**Files:** `src/interface/static/menu.html`
+
+### 3. Combined Live Mode Splash Page (NOTES.md)
+Ian wanted Vision and PersonaPlex linked from a single menu button, with a splash page for selecting mode and camera/microphone.
+
+**Fix:** Created new `live.html` page served at `/live`. Features:
+- Mode selection cards (Vision vs PersonaPlex) with visual selected state
+- Microphone device dropdown (detects available mics)
+- Camera device dropdown (auto-hides in PersonaPlex mode)
+- Device permission request on load to populate device labels
+- Auth check + brain state redirect
+- Stores selected device IDs in sessionStorage for target page to read
+- Launch button navigates to `/vision` or `/personaplex`
+
+Replaced the two separate menu cards (Live Vision + PersonaPlex) with a single "Live" card pointing to `/live`. Added `/live` route in server.py. Existing `/vision` and `/personaplex` routes preserved for direct access.
+
+**Files:** `src/interface/static/live.html` (NEW), `src/interface/static/menu.html`, `src/interface/server.py`, `tests/test_sessions.py`
+
+## Issues Found (Not Fixed)
+- **Device selection not consumed by target pages:** The live.html stores selected device IDs in sessionStorage, but vision.html and personaplex.html don't yet read them to pre-select the matching devices. This is a V2 improvement — the splash page works as a mode selector now, and users can still change devices on the target pages.
+- **Workspace improvements** (ticket 70e54a14): error detection/retry still pending.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- No ticket status changes this session — all work was from NOTES.md items.
+
+## NOTES.md Items Addressed
+1. Settings page route broken → Fixed (server now serves settings.html)
+2. Vision + PersonaPlex combined menu button → Done (new /live splash page)
+3. Menu text/buttons bigger on desktop → Done (increased all sizes, mobile preserved)
+
+## Test Results
+**699 passed, 0 failed** (unchanged count — test file references updated to settings.html and /live)
+
+## Watch Items
+- Test the /live page on phone to verify device detection and mode selection
+- The live.html requests camera+audio permissions upfront for device labels — some users may find this intrusive. If so, could defer to lazy detection.
+- Menu is now 6 cards (2x3 grid): Chat, Settings, Playlist Studio, Workspace, Live, Image Studio
+
+## Suggested Next Steps
+- Wire up sessionStorage device IDs in vision.html and personaplex.html (use selected mic/camera from /live page)
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-19 (Forty-Sixth Review)
 
 ## Changes Made

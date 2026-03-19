@@ -79,7 +79,7 @@
     .login-error { color: var(--danger); font-size: 12px; margin-top: 8px; }
 
     /* --- MAIN MENU --- */
-    #menuContainer { display: none; text-align: center; width: 100%; max-width: 600px; padding: 20px; }
+    #menuContainer { display: none; text-align: center; width: 100%; max-width: 720px; padding: 20px; }
     #menuContainer.visible { display: block; }
 
     .menu-header {
@@ -87,20 +87,20 @@
     }
     .menu-header h1 {
       color: var(--accent);
-      font-size: 36px;
-      letter-spacing: 3px;
+      font-size: 48px;
+      letter-spacing: 4px;
       text-transform: uppercase;
       font-weight: 700;
     }
     .menu-header .user-greeting {
       color: var(--text-dim);
-      font-size: 14px;
-      margin-top: 6px;
-      min-height: 20px;
+      font-size: 18px;
+      margin-top: 10px;
+      min-height: 24px;
     }
     .menu-header .user-greeting.streaming {
       color: var(--text-main);
-      font-size: 15px;
+      font-size: 19px;
     }
 
     .status-dot {
@@ -133,7 +133,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 28px 20px;
+      padding: 36px 24px;
       cursor: pointer;
       transition: all 0.2s;
       text-decoration: none;
@@ -141,7 +141,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
     .menu-card:hover {
       background: var(--surface-hover);
@@ -150,16 +150,16 @@
       box-shadow: 0 4px 20px var(--accent-glow);
     }
     .menu-card .card-icon {
-      font-size: 32px;
+      font-size: 42px;
       line-height: 1;
     }
     .menu-card .card-label {
-      font-size: 15px;
+      font-size: 18px;
       font-weight: 600;
       letter-spacing: 0.5px;
     }
     .menu-card .card-desc {
-      font-size: 12px;
+      font-size: 14px;
       color: var(--text-dim);
       line-height: 1.4;
     }
@@ -192,9 +192,14 @@
     @media (max-width: 500px) {
       body { justify-content: flex-start; padding-top: 40px; }
       .menu-grid { grid-template-columns: 1fr; }
-      .menu-card { padding: 22px 16px; }
+      .menu-card { padding: 22px 16px; gap: 10px; }
+      .menu-card .card-icon { font-size: 32px; }
+      .menu-card .card-label { font-size: 15px; }
+      .menu-card .card-desc { font-size: 12px; }
       .menu-header h1 { font-size: 28px; }
-      #menuContainer { padding: 16px; }
+      .menu-header .user-greeting { font-size: 14px; }
+      .menu-header .user-greeting.streaming { font-size: 15px; }
+      #menuContainer { padding: 16px; max-width: 600px; }
     }
   </style>
 </head>
@@ -244,16 +249,10 @@
         <div class="card-desc">Sandbox & agent tools</div>
       </a>
 
-      <a class="menu-card" href="/vision">
+      <a class="menu-card" href="/live">
         <div class="card-icon">&#128064;</div>
-        <div class="card-label">Live Vision</div>
-        <div class="card-desc">Screen & camera vision</div>
-      </a>
-
-      <a class="menu-card" href="/personaplex">
-        <div class="card-icon">&#127908;</div>
-        <div class="card-label">PersonaPlex</div>
-        <div class="card-desc">Voice-to-voice chat</div>
+        <div class="card-label">Live</div>
+        <div class="card-desc">Vision, voice &amp; PersonaPlex</div>
       </a>
 
       <a class="menu-card" href="/image-studio">

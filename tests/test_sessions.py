@@ -272,10 +272,10 @@ def test_login_skips_queue_when_already_active():
     server_mod._sessions.update(original_sessions)
 
 
-def test_memory_page_has_tickets_link():
-    """Memory page header includes a link to the task board."""
+def test_settings_page_has_tickets_link():
+    """Settings page header includes a link to the task board."""
     from pathlib import Path
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html"
     content = html_path.read_text(encoding="utf-8")
     assert '/tickets' in content
     assert 'Task Board' in content
@@ -312,17 +312,17 @@ def test_vision_page_has_ws_connection():
     assert "stream_token" in content
 
 
-def test_menu_links_to_vision():
-    """Menu page links to /vision (not disabled)."""
+def test_menu_links_to_live():
+    """Menu page links to /live (not disabled)."""
     from pathlib import Path
     html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
     content = html_path.read_text(encoding="utf-8")
-    assert 'href="/vision"' in content
+    assert 'href="/live"' in content
     # Should not be in a disabled card
     lines = content.split("\n")
     for i, line in enumerate(lines):
-        if 'href="/vision"' in line:
-            assert "disabled" not in line, "Vision link should not be disabled"
+        if 'href="/live"' in line:
+            assert "disabled" not in line, "Live link should not be disabled"
 
 
 def test_menu_shows_brain_welcome_on_login():

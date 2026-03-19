@@ -583,9 +583,9 @@ def test_get_brain_model_path_fallback(memory_client, tmp_path):
     server_mod._models_dir = original
 
 
-def test_brain_model_selector_in_memory_html():
-    """Memory page should have a brain model dropdown in settings section."""
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+def test_brain_model_selector_in_settings_html():
+    """Settings page should have a brain model dropdown in settings section."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html"
     content = html_path.read_text(encoding="utf-8")
     assert 'id="brainModelSelect"' in content
     assert "brain_model" in content
@@ -685,9 +685,9 @@ def test_get_brain_model_path_fallback_to_first_available(memory_client, tmp_pat
     server_mod._models_dir = original
 
 
-def test_brain_swap_button_in_memory_html():
-    """Memory page should have a Swap button for brain model."""
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "memory.html"
+def test_brain_swap_button_in_settings_html():
+    """Settings page should have a Swap button for brain model."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html"
     content = html_path.read_text(encoding="utf-8")
     assert 'id="brainSwapBtn"' in content
     assert "swapBrain" in content

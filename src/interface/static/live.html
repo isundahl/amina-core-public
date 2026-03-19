@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina - Live</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      display: flex;
+      align-items: center;
+      padding: 12px 20px;
+      gap: 16px;
+      z-index: 10;
+    }
+    .nav a { color: var(--text-dim); text-decoration: none; font-size: 13px; }
+    .nav a:hover { color: var(--text-main); }
+    .nav .title { color: var(--accent); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+
+    .container {
+      text-align: center;
+      width: 100%;
+      max-width: 600px;
+      padding: 20px;
+    }
+
+    .container h1 {
+      color: var(--accent);
+      font-size: 32px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .container .subtitle {
+      color: var(--text-dim);
+      font-size: 14px;
+      margin-bottom: 36px;
+    }
+
+    /* --- MODE CARDS --- */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .mode-card {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: var(--radius);
+      padding: 32px 20px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .mode-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .mode-card.selected {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+    .mode-card .mode-icon { font-size: 40px; line-height: 1; }
+    .mode-card .mode-label { font-size: 17px; font-weight: 600; }
+    .mode-card .mode-desc { font-size: 12px; color: var(--text-dim); line-height: 1.4; }
+
+    /* --- DEVICE SELECTORS --- */
+    .device-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 24px;
+      text-align: left;
+    }
+    .device-section h3 {
+      font-size: 13px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 14px;
+    }
+    .device-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .device-row:last-child { margin-bottom: 0; }
+    .device-row label {
+      font-size: 13px;
+      color: var(--text-dim);
+      min-width: 80px;
+      flex-shrink: 0;
+    }
+    .device-row select {
+      flex: 1;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+    }
+    .device-row select:focus { border-color: var(--accent); }
+    .device-row .no-device {
+      color: var(--text-dim);
+      font-size: 13px;
+      font-style: italic;
+    }
+
+    /* --- LAUNCH BUTTON --- */
+    .launch-btn {
+      width: 100%;
+      max-width: 320px;
+      padding: 14px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      letter-spacing: 0.5px;
+    }
+    .launch-btn:hover { background: var(--accent-hover); }
+    .launch-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    @media (max-width: 500px) {
+      .mode-grid { grid-template-columns: 1fr; }
+      .mode-card { padding: 24px 16px; }
+      .container h1 { font-size: 24px; }
+      .device-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .device-row label { min-width: unset; }
+      .device-row select { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <a href="/">Menu</a>
+    <span class="title">Live Mode</span>
+  </div>
+
+  <div class="container">
+    <h1>Live Mode</h1>
+    <div class="subtitle">Choose a mode and configure your devices</div>
+
+    <div class="mode-grid">
+      <div class="mode-card selected" id="modeVision" onclick="selectMode('vision')">
+        <div class="mode-icon">&#128064;</div>
+        <div class="mode-label">Vision</div>
+        <div class="mode-desc">Screen &amp; camera analysis with voice chat</div>
+      </div>
+      <div class="mode-card" id="modePersonaPlex" onclick="selectMode('personaplex')">
+        <div class="mode-icon">&#127908;</div>
+        <div class="mode-label">PersonaPlex</div>
+        <div class="mode-desc">Full-duplex voice-to-voice conversation</div>
+      </div>
+    </div>
+
+    <div class="device-section">
+      <h3>Devices</h3>
+      <div class="device-row">
+        <label>Microphone</label>
+        <select id="micSelect"><option value="">Detecting...</option></select>
+      </div>
+      <div class="device-row" id="cameraRow">
+        <label>Camera</label>
+        <select id="cameraSelect"><option value="">Detecting...</option></select>
+      </div>
+    </div>
+
+    <button class="launch-btn" id="launchBtn" onclick="launch()">Launch Vision</button>
+  </div>
+
+<script>
+  const SESSION_KEY = "amina_session";
+  let selectedMode = "vision";
+
+  function getStoredSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+
+  function selectMode(mode) {
+    selectedMode = mode;
+    document.getElementById("modeVision").classList.toggle("selected", mode === "vision");
+    document.getElementById("modePersonaPlex").classList.toggle("selected", mode === "personaplex");
+    document.getElementById("launchBtn").textContent = mode === "vision" ? "Launch Vision" : "Launch PersonaPlex";
+    // Camera row only relevant for Vision mode
+    document.getElementById("cameraRow").style.display = mode === "vision" ? "flex" : "none";
+  }
+
+  function launch() {
+    // Store selected devices in sessionStorage so the target page can read them
+    const micId = document.getElementById("micSelect").value;
+    const camId = document.getElementById("cameraSelect").value;
+    sessionStorage.setItem("amina_live_mic", micId);
+    sessionStorage.setItem("amina_live_camera", camId);
+    if (selectedMode === "vision") {
+      window.location.href = "/vision";
+    } else {
+      window.location.href = "/personaplex";
+    }
+  }
+
+  async function detectDevices() {
+    try {
+      // Request permission first (needed to get device labels)
+      await navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(s => {
+        s.getTracks().forEach(t => t.stop());
+      }).catch(() => {
+        // Try audio only
+        return navigator.mediaDevices.getUserMedia({ audio: true }).then(s => {
+          s.getTracks().forEach(t => t.stop());
+        }).catch(() => {});
+      });
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+
+      // Microphones
+      const micSelect = document.getElementById("micSelect");
+      const mics = devices.filter(d => d.kind === "audioinput");
+      micSelect.innerHTML = "";
+      if (mics.length === 0) {
+        micSelect.innerHTML = '<option value="">No microphones found</option>';
+      } else {
+        mics.forEach((mic, i) => {
+          const opt = document.createElement("option");
+          opt.value = mic.deviceId;
+          opt.textContent = mic.label || ("Microphone " + (i + 1));
+          micSelect.appendChild(opt);
+        });
+      }
+
+      // Cameras
+      const cameraSelect = document.getElementById("cameraSelect");
+      const cams = devices.filter(d => d.kind === "videoinput");
+      cameraSelect.innerHTML = "";
+      if (cams.length === 0) {
+        cameraSelect.innerHTML = '<option value="">No cameras found</option>';
+      } else {
+        cams.forEach((cam, i) => {
+          const opt = document.createElement("option");
+          opt.value = cam.deviceId;
+          opt.textContent = cam.label || ("Camera " + (i + 1));
+          cameraSelect.appendChild(opt);
+        });
+      }
+    } catch (e) {
+      document.getElementById("micSelect").innerHTML = '<option value="">Permission denied</option>';
+      document.getElementById("cameraSelect").innerHTML = '<option value="">Permission denied</option>';
+    }
+  }
+
+  // Auth check + brain state check
+  (async function init() {
+    const stored = getStoredSession();
+    if (!stored || !stored.token) { window.location.href = "/"; return; }
+    try {
+      const res = await fetch("/api/auth/status", { headers: { "x-session-token": stored.token } });
+      const data = await res.json();
+      if (!data.logged_in) { window.location.href = "/"; return; }
+    } catch (e) { window.location.href = "/"; return; }
+    try {
+      const stateRes = await fetch("/api/service/state");
+      const stateData = await stateRes.json();
+      if (stateData.state === "BACKGROUND") { window.location.href = "/"; return; }
+    } catch (e) { /* assume active */ }
+
+    detectDevices();
+  })();
+</script>
+
+</body>
+</html>
