@@ -174,15 +174,15 @@ class TestPersonaPlexEndpoints:
 
 
 class TestVisionPageVoiceMode:
-    """Test vision.html has Voice-to-Voice UI elements."""
+    """Test personaplex.html has Voice-to-Voice UI elements (moved from vision.html)."""
 
     @pytest.fixture
     def vision_html(self):
-        html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "vision.html"
+        html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "personaplex.html"
         return html_path.read_text(encoding="utf-8")
 
     def test_voice_toggle_button(self, vision_html):
-        assert 'id="btnVoice"' in vision_html
+        assert 'id="ppLaunchBtn"' in vision_html
 
     def test_voice_panel_element(self, vision_html):
         assert 'id="voicePanel"' in vision_html
@@ -207,7 +207,8 @@ class TestVisionPageVoiceMode:
         assert 'id="ppTranscript"' in vision_html
 
     def test_mode_toggle_includes_voice(self, vision_html):
-        assert "setMode('voice')" in vision_html
+        """PersonaPlex page should have mic mode toggle (PTT/always-on)."""
+        assert "mic-mode-toggle" in vision_html
 
     def test_ws_personaplex_url(self, vision_html):
         assert "/ws/personaplex" in vision_html
@@ -335,7 +336,7 @@ class TestPersonaPlexV3Features:
 
     @pytest.fixture
     def vision_html(self):
-        html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "vision.html"
+        html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "personaplex.html"
         return html_path.read_text(encoding="utf-8")
 
     def test_pcm_playback_function(self, vision_html):
@@ -446,7 +447,7 @@ class TestPersonaPlexV4Fixes:
 
     @pytest.fixture
     def vision_html(self):
-        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+        return Path("src/interface/static/personaplex.html").read_text(encoding="utf-8")
 
     def test_voice_panel_scrollable(self, vision_html):
         """Voice panel should be scrollable on mobile."""
@@ -470,7 +471,7 @@ class TestPersonaPlexV5Fixes:
 
     @pytest.fixture
     def vision_html(self):
-        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+        return Path("src/interface/static/personaplex.html").read_text(encoding="utf-8")
 
     def test_voice_names_in_js(self, vision_html):
         """Voice name map should be in JS for prompt prepend."""
@@ -499,7 +500,7 @@ class TestPersonaPlexV5Fixes:
 
     def test_mode_toggle_mobile_padding(self, vision_html):
         """Mode toggle buttons should have compact padding on mobile."""
-        assert "mode-toggle button" in vision_html
+        assert "mic-mode-toggle button" in vision_html
 
 
 class TestPersonaPlexV6Fixes:
@@ -507,7 +508,7 @@ class TestPersonaPlexV6Fixes:
 
     @pytest.fixture
     def vision_html(self):
-        return Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+        return Path("src/interface/static/personaplex.html").read_text(encoding="utf-8")
 
     def test_script_processor_buffer_power_of_2(self, vision_html):
         """ScriptProcessorNode buffer size must be a power of 2 (spec requirement)."""
@@ -625,7 +626,7 @@ class TestPersonaPlexV7Fixes:
 
     def test_pp_frame_size_is_power_of_2(self):
         """ScriptProcessorNode buffer size must be power of 2."""
-        source = Path("src/interface/static/vision.html").read_text(encoding="utf-8")
+        source = Path("src/interface/static/personaplex.html").read_text(encoding="utf-8")
         import re
         match = re.search(r'PP_FRAME_SIZE\s*=\s*(\d+)', source)
         assert match, "PP_FRAME_SIZE not found"

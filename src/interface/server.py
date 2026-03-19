@@ -185,6 +185,7 @@ def tickets_page():
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/memory")
+@app.get("/settings")
 def memory_page():
     page_file = static_path / "memory.html"
     if not page_file.exists():
@@ -203,6 +204,13 @@ def vision_page():
     page_file = static_path / "vision.html"
     if not page_file.exists():
         return HTMLResponse("<h1>Error: vision.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
+@app.get("/personaplex")
+def personaplex_page():
+    page_file = static_path / "personaplex.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: personaplex.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
 @app.get("/image-studio")
@@ -425,6 +433,63 @@ async def api_personaplex_generate_prompts(request: Request):
         return {"prompts": prompts[:4]}
     except Exception as e:
         logger.error(f"Failed to generate persona prompts: {e}")
+        return {"error": str(e)}
+
+
+# --- VISION FRAME UPLOAD (for browser camera) ---
+@app.post("/api/vision/frame")
+async def api_vision_frame(request: Request):
+    """Accept a JPEG frame from the browser camera and feed it to the vision watcher.
+
+    Body: raw JPEG bytes (Content-Type: image/jpeg)
+    Returns: {"ok": true} or {"description": "..."} if analysis produced a result.
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    watcher = _deps.get("vision_watcher")
+    vision = _deps.get("vision")
+    if not watcher or not vision:
+        return {"error": "Vision system not available"}
+
+    try:
+        body = await request.body()
+        if not body or len(body) < 100:
+            return {"error": "No image data"}
+
+        from PIL import Image
+        import io
+        image = Image.open(io.BytesIO(body)).convert("RGB")
+
+        # Feed into change detection
+        changed = watcher._has_changed(image)
+        should_analyze = changed or watcher.mode == "active"
+
+        if should_analyze and vision.vision_model:
+            description = await watcher._analyze_frame(vision, image)
+            if description and description != watcher._last_analysis:
+                watcher._last_analysis = description
+                import datetime, time as _time
+                watcher._last_analysis_time = _time.time()
+                ts = datetime.datetime.now().strftime("%H:%M:%S")
+                entry = description
+                watcher._vision_history.append((ts, entry))
+                if len(watcher._vision_history) > watcher.MAX_VISION_HISTORY:
+                    watcher._vision_history = watcher._vision_history[-watcher.MAX_VISION_HISTORY:]
+
+                context_lines = ["[Camera - Browser]"]
+                for entry_ts, entry_desc in watcher._vision_history:
+                    context_lines.append(f"[{entry_ts}] {entry_desc}")
+                await watcher.memory.update_visual_context("\n".join(context_lines))
+
+                await broadcast_event({"type": "vision_update", "description": description, "window": "Browser Camera", "timestamp": ts})
+                return {"ok": True, "description": description}
+        return {"ok": True}
+    except Exception as e:
+        logger.error(f"Vision frame error: {e}")
         return {"error": str(e)}
 
 

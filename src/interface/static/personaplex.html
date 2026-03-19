@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina - PersonaPlex</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #050505;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* --- NAV --- */
+    .nav { display: flex; align-items: center; padding: 12px 20px; gap: 16px; }
+    .nav a { color: var(--text-dim); text-decoration: none; font-size: 13px; }
+    .nav a:hover { color: var(--text-main); }
+    .nav .title { color: var(--accent); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+    .nav .spacer { flex: 1; }
+
+    /* --- VOICE PANEL --- */
+    .voice-panel {
+      position: absolute;
+      top: 10px;
+      left: 16px;
+      background: rgba(26, 26, 36, 0.95);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      max-width: 360px;
+      max-height: calc(100vh - 80px);
+      overflow-y: auto;
+      font-size: 12px;
+      color: var(--text-dim);
+      backdrop-filter: blur(8px);
+      z-index: 10;
+      scrollbar-width: thin;
+      scrollbar-color: var(--accent) transparent;
+    }
+    .voice-panel::-webkit-scrollbar { width: 4px; }
+    .voice-panel::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 2px; }
+    .voice-panel .vp-collapse {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 16px;
+      cursor: pointer;
+      padding: 2px 6px;
+      line-height: 1;
+    }
+    .voice-panel .vp-collapse:hover { color: var(--text-main); }
+    .voice-panel.collapsed { max-height: none; overflow: visible; }
+    .voice-panel.collapsed .vp-body { display: none; }
+    .voice-panel.collapsed .vp-collapse::after { content: ""; }
+    .voice-panel .vp-title {
+      color: var(--accent);
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .voice-panel label {
+      display: block;
+      margin: 8px 0 4px;
+      color: var(--text-dim);
+      font-size: 11px;
+    }
+    .voice-panel select, .voice-panel input, .voice-panel textarea {
+      width: 100%;
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-main);
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    .voice-panel textarea { resize: vertical; min-height: 50px; }
+    .voice-panel .vp-status {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      text-align: center;
+    }
+    .voice-panel .vp-status.ready { background: rgba(0, 206, 201, 0.15); color: var(--success); }
+    .voice-panel .vp-status.loading { background: rgba(254, 202, 87, 0.15); color: var(--warning); }
+    .voice-panel .vp-status.error { background: rgba(255, 107, 107, 0.15); color: var(--danger); }
+    .voice-panel .vp-status.off { background: var(--surface); color: var(--text-dim); }
+    .vp-btn {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .vp-btn.launch { background: var(--accent); color: #fff; }
+    .vp-btn.launch:hover { background: var(--accent-hover); }
+    .vp-btn.stop { background: var(--danger); color: #fff; }
+    .vp-btn.stop:hover { background: #e05555; }
+    .vp-btn.connect { background: var(--success); color: #000; }
+    .vp-btn.connect:hover { background: #00b5b0; }
+    .vp-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .pp-card {
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-bottom: 4px;
+      font-size: 11px;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.2s;
+      line-height: 1.4;
+    }
+    .pp-card:hover { border-color: var(--accent); color: var(--text-main); }
+    .pp-card.selected { border-color: var(--accent); background: var(--accent-glow); color: var(--text-main); }
+    .mic-mode-toggle {
+      display: flex;
+      gap: 0;
+      margin-top: 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .mic-mode-toggle button {
+      flex: 1;
+      background: var(--bg-color);
+      border: none;
+      color: var(--text-dim);
+      padding: 5px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .mic-mode-toggle button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .mic-mode-toggle button:hover:not(.active) { color: var(--text-main); }
+
+    /* --- PP TRANSCRIPT --- */
+    .pp-transcript {
+      position: absolute;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(90%, 600px);
+      max-height: 140px;
+      overflow-y: auto;
+      text-align: center;
+      scrollbar-width: none;
+    }
+    .pp-transcript::-webkit-scrollbar { display: none; }
+    .transcript-line {
+      padding: 4px 0;
+      font-size: 15px;
+      line-height: 1.5;
+      opacity: 0;
+      animation: fade-in 0.3s forwards;
+    }
+    .transcript-line.bot { color: var(--text-main); }
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- MAIN LAYOUT --- */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* --- ORB --- */
+    .orb-container {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .orb {
+      width: min(30vw, 200px);
+      height: min(30vw, 200px);
+      border-radius: 50%;
+      transition: all 1.5s ease-in-out;
+      box-shadow: 0 0 50px rgba(255, 255, 255, 0.1);
+    }
+    .orb.neutral {
+      background: radial-gradient(circle, #ffffff 10%, #aaaaaa 80%);
+      box-shadow: 0 0 60px rgba(255, 255, 255, 0.4);
+    }
+    .orb.voice-active {
+      background: radial-gradient(circle, #a78bfa 20%, #4c1d95 90%);
+      box-shadow: 0 0 80px rgba(167, 139, 250, 0.6);
+      animation: voice-breathe 3s ease-in-out infinite;
+    }
+    .orb.voice-speaking {
+      background: radial-gradient(circle, #c4b5fd 15%, #6d28d9 80%);
+      box-shadow: 0 0 120px rgba(196, 181, 253, 0.8);
+    }
+    .orb.idle {
+      background: radial-gradient(circle, #555555 10%, #222222 80%);
+      box-shadow: 0 0 30px rgba(255, 255, 255, 0.1);
+    }
+    @keyframes voice-breathe {
+      0%, 100% { transform: scale(0.97); opacity: 0.75; }
+      50% { transform: scale(1.03); opacity: 1; }
+    }
+
+    .mood-label {
+      text-align: center;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    /* --- MIC BUTTON --- */
+    .mic-bar {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .mic-btn {
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      color: var(--text-dim);
+      font-size: 22px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mic-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .mic-btn.recording {
+      border-color: var(--danger);
+      background: rgba(255, 107, 107, 0.15);
+      color: var(--danger);
+      animation: pulse-mic 1s infinite alternate;
+    }
+    @keyframes pulse-mic {
+      0% { box-shadow: 0 0 0 0 rgba(255, 107, 107, 0.4); }
+      100% { box-shadow: 0 0 0 12px rgba(255, 107, 107, 0); }
+    }
+    .mic-hint {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* --- STATUS --- */
+    .status-bar {
+      position: absolute;
+      bottom: 24px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .status-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text-dim);
+    }
+    .status-dot.connected { background: var(--success); }
+    .status-dot.disconnected { background: var(--danger); }
+
+    @media (max-width: 600px) {
+      .nav { padding: 10px 12px; gap: 8px; }
+      .nav .title { font-size: 12px; letter-spacing: 0.5px; }
+      .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
+      .mic-btn { width: 48px; height: 48px; font-size: 18px; }
+      .voice-panel {
+        left: 8px;
+        right: 8px;
+        top: 8px;
+        max-width: none;
+        max-height: calc(100vh - 100px);
+        padding: 12px;
+      }
+      .voice-panel select, .voice-panel input, .voice-panel textarea {
+        font-size: 16px; /* Prevents iOS zoom on focus */
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- NAV -->
+  <div class="nav">
+    <a href="/">Menu</a>
+    <span class="title">PersonaPlex</span>
+    <span class="spacer"></span>
+  </div>
+
+  <!-- MAIN AREA -->
+  <div class="main">
+    <!-- ORB -->
+    <div class="orb-container">
+      <div id="orb" class="orb neutral"></div>
+    </div>
+    <div id="moodLabel" class="mood-label">idle</div>
+
+    <!-- VOICE PANEL -->
+    <div class="voice-panel" id="voicePanel">
+      <button class="vp-collapse" onclick="toggleVoicePanel()" title="Collapse/Expand">&#9650;</button>
+      <div class="vp-title">PersonaPlex Voice-to-Voice</div>
+      <div id="ppStatus" class="vp-status off">Not running</div>
+      <div class="vp-body">
+
+      <label>Voice</label>
+      <select id="ppVoice">
+        <optgroup label="Natural Female (conversational)">
+          <option value="NATF0">Lyra - calm, simple, robotic</option>
+          <option value="NATF1" selected>Amina - warm, friendly, casual</option>
+          <option value="NATF2">Elena - clear, balanced, mature</option>
+          <option value="NATF3">Elise - soft, gentle, robotic</option>
+        </optgroup>
+        <optgroup label="Natural Male (conversational)">
+          <option value="NATM0">Kai - steady, robotic, surfer</option>
+          <option value="NATM1">Aadavan - warm, grounded, indian</option>
+          <option value="NATM2">Amiri - clear, neutral, deep pitch</option>
+          <option value="NATM3">Arthur - calm, nasaly, lower-tone</option>
+        </optgroup>
+        <optgroup label="Variety Female (expressive)">
+          <option value="VARF0">Mimi - robotic, animated, high-pitch</option>
+          <option value="VARF1">Devika - indian, boy-ish, fast-paced</option>
+          <option value="VARF2">Juliet - british, narrator, smooth</option>
+          <option value="VARF3">Vesper - dramatic, monotone, robotic</option>
+          <option value="VARF4">Svetlana - mature, characterful, soft</option>
+        </optgroup>
+        <optgroup label="Variety Male (expressive)">
+          <option value="VARM0">Dash - simple, excited, younger</option>
+          <option value="VARM1">Kenzo - deep, resonant, asian</option>
+          <option value="VARM2">Dimitri - animated, east-europe, engaging</option>
+          <option value="VARM3">Malo - smooth, robust, pacific</option>
+          <option value="VARM4">Vacek - nerdy, monotone, east-europe</option>
+        </optgroup>
+      </select>
+
+      <label>Persona Prompt</label>
+      <div id="ppPromptWorkshop">
+        <div id="ppStyleInput" style="display:flex; gap:6px; margin-bottom:6px;">
+          <input id="ppStyleDesc" placeholder="Describe a style (or leave blank for random)" style="flex:1;">
+          <button class="vp-btn launch" style="width:auto; margin:0; padding:6px 10px; font-size:11px;" onclick="generatePrompts()">Generate</button>
+        </div>
+        <div id="ppPromptCards" style="display:none; margin-bottom:6px;"></div>
+        <textarea id="ppPrompt" placeholder="Select a generated prompt above, or write your own." style="min-height:40px;">You enjoy having a good conversation.</textarea>
+      </div>
+
+      <label>Microphone Mode</label>
+      <div class="mic-mode-toggle">
+        <button id="btnPTT" class="active" onclick="setPPMicMode('ptt')">Push to Talk</button>
+        <button id="btnAlwaysOn" onclick="setPPMicMode('always')">Always On</button>
+      </div>
+
+      <button id="ppLaunchBtn" class="vp-btn launch" onclick="togglePersonaPlex()">Launch PersonaPlex</button>
+      <button id="ppConnectBtn" class="vp-btn connect" onclick="togglePPConnection()" disabled style="display:none; margin-top:6px;">Start Talking</button>
+      <button id="ppSwitchPromptBtn" class="vp-btn launch" style="display:none; margin-top:6px; font-size:11px;" onclick="switchPPPrompt()">Switch Prompt</button>
+      </div><!-- .vp-body -->
+    </div>
+
+    <!-- PP TRANSCRIPT -->
+    <div class="pp-transcript" id="ppTranscript"></div>
+
+    <!-- MIC (PTT) -->
+    <div class="mic-bar" id="ppMicBar" style="display:none;">
+      <button class="mic-btn" id="ppMicBtn" title="Hold to talk">&#127908;</button>
+      <span class="mic-hint" id="ppMicHint">Hold to talk</span>
+    </div>
+
+    <!-- STATUS -->
+    <div class="status-bar">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Checking...</span>
+    </div>
+  </div>
+
+<script>
+  const SESSION_KEY = "amina_session";
+
+  function getStoredSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+
+  // --- AUTH CHECK ---
+  const stored = getStoredSession();
+  if (!stored || !stored.token) {
+    window.location.href = "/";
+  }
+  // Redirect to login if brain is in background
+  (async function checkBrainState() {
+    try {
+      const r = await fetch("/api/service/state");
+      const s = await r.json();
+      if (s.state === "BACKGROUND") { window.location.href = "/"; }
+    } catch (e) { /* server unreachable, stay on page */ }
+  })();
+
+  // --- PERSONAPLEX PROMPT WORKSHOP ---
+  async function generatePrompts() {
+    const style = document.getElementById("ppStyleDesc").value.trim();
+    const cardsDiv = document.getElementById("ppPromptCards");
+    cardsDiv.style.display = "block";
+    cardsDiv.innerHTML = '<div style="color:var(--text-dim);font-size:11px;text-align:center;padding:8px;">Generating prompts...</div>';
+
+    try {
+      const resp = await fetch("/api/service/personaplex/generate-prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ style: style || "random" })
+      });
+      const data = await resp.json();
+      if (data.error) {
+        cardsDiv.innerHTML = `<div style="color:var(--danger);font-size:11px;padding:4px;">${data.error}</div>`;
+        return;
+      }
+      cardsDiv.innerHTML = "";
+      (data.prompts || []).forEach((p, i) => {
+        const card = document.createElement("div");
+        card.className = "pp-card";
+        card.textContent = p;
+        card.onclick = () => {
+          document.querySelectorAll(".pp-card").forEach(c => c.classList.remove("selected"));
+          card.classList.add("selected");
+          document.getElementById("ppPrompt").value = p;
+        };
+        cardsDiv.appendChild(card);
+      });
+    } catch (e) {
+      cardsDiv.innerHTML = '<div style="color:var(--danger);font-size:11px;padding:4px;">Failed to generate prompts</div>';
+    }
+  }
+
+  // --- PERSONAPLEX ---
+  const PP_VOICE_NAMES = {
+    "NATF0": "Lyra", "NATF1": "Amina", "NATF2": "Elena", "NATF3": "Elise",
+    "NATM0": "Kai", "NATM1": "Aadavan", "NATM2": "Amiri", "NATM3": "Arthur",
+    "VARF0": "Mimi", "VARF1": "Devika", "VARF2": "Juliet", "VARF3": "Vesper", "VARF4": "Svetlana",
+    "VARM0": "Dash", "VARM1": "Kenzo", "VARM2": "Dimitri", "VARM3": "Malo", "VARM4": "Vacek"
+  };
+  let ppWs = null;
+  let ppConnected = false;
+  let ppAudioContext = null;
+  let ppMediaStream = null;
+  let ppMicMode = "ptt";
+  let ppMicActive = false;
+  let ppAudioWorklet = null;
+  let ppMicSource = null;
+  let ppPlaybackTime = 0;
+  let ppAnalyser = null;
+  let ppOrbAnimFrame = null;
+  let ppRingInterval = null;
+  let ppRingCtx = null;
+
+  // PTT mic button events
+  const ppMicBtn = document.getElementById("ppMicBtn");
+  ppMicBtn.addEventListener("mousedown", () => { ppMicActive = true; ppMicBtn.classList.add("recording"); });
+  ppMicBtn.addEventListener("mouseup", () => { if (ppMicMode === "ptt") { ppMicActive = false; ppMicBtn.classList.remove("recording"); } });
+  ppMicBtn.addEventListener("mouseleave", () => { if (ppMicMode === "ptt") { ppMicActive = false; ppMicBtn.classList.remove("recording"); } });
+  ppMicBtn.addEventListener("touchstart", (e) => { e.preventDefault(); ppMicActive = true; ppMicBtn.classList.add("recording"); });
+  ppMicBtn.addEventListener("touchend", (e) => { e.preventDefault(); if (ppMicMode === "ptt") { ppMicActive = false; ppMicBtn.classList.remove("recording"); } });
+
+  async function checkPersonaPlexStatus() {
+    try {
+      const resp = await fetch("/api/service/personaplex", {
+        headers: { "x-session-token": stored.token }
+      });
+      const data = await resp.json();
+      updatePPStatus(data);
+    } catch (e) {
+      setPPStatus("error", "Cannot check status");
+    }
+  }
+
+  function updatePPStatus(data) {
+    const launchBtn = document.getElementById("ppLaunchBtn");
+    const connectBtn = document.getElementById("ppConnectBtn");
+
+    if (data.ready) {
+      setPPStatus("ready", "PersonaPlex ready");
+      launchBtn.textContent = "Stop PersonaPlex";
+      launchBtn.className = "vp-btn stop";
+      connectBtn.style.display = "block";
+      connectBtn.disabled = false;
+      document.getElementById("statusDot").className = "status-dot connected";
+      document.getElementById("statusText").textContent = "Ready";
+    } else if (data.active) {
+      setPPStatus("loading", "Starting up...");
+      launchBtn.disabled = true;
+      connectBtn.style.display = "none";
+      document.getElementById("statusDot").className = "status-dot disconnected";
+      document.getElementById("statusText").textContent = "Loading...";
+    } else if (!data.installed) {
+      setPPStatus("error", "Venv not set up (see NOTES.md)");
+      launchBtn.disabled = true;
+      connectBtn.style.display = "none";
+    } else {
+      setPPStatus("off", "Not running");
+      launchBtn.textContent = "Launch PersonaPlex";
+      launchBtn.className = "vp-btn launch";
+      launchBtn.disabled = false;
+      connectBtn.style.display = "none";
+      document.getElementById("statusDot").className = "status-dot disconnected";
+      document.getElementById("statusText").textContent = "Stopped";
+    }
+  }
+
+  function setPPStatus(cls, text) {
+    const el = document.getElementById("ppStatus");
+    el.className = "vp-status " + cls;
+    el.textContent = text;
+  }
+
+  async function togglePersonaPlex() {
+    const launchBtn = document.getElementById("ppLaunchBtn");
+    const pp = await fetch("/api/service/personaplex", {
+      headers: { "x-session-token": stored.token }
+    }).then(r => r.json());
+
+    if (pp.ready || pp.active) {
+      if (ppWs) disconnectPP();
+      launchBtn.disabled = true;
+      setPPStatus("loading", "Stopping...");
+      await fetch("/api/service/personaplex", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ action: "stop" })
+      });
+      await checkPersonaPlexStatus();
+    } else {
+      launchBtn.disabled = true;
+      setPPStatus("loading", "Launching (unloading brain, loading 7B model)...");
+      await fetch("/api/service/personaplex", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-session-token": stored.token },
+        body: JSON.stringify({ action: "launch" })
+      });
+      pollPPReady();
+    }
+  }
+
+  function pollPPReady() {
+    const interval = setInterval(async () => {
+      try {
+        const resp = await fetch("/api/service/personaplex", {
+          headers: { "x-session-token": stored.token }
+        });
+        const data = await resp.json();
+        updatePPStatus(data);
+        if (data.ready || (!data.active && !data.installed)) {
+          clearInterval(interval);
+        }
+      } catch (e) {
+        clearInterval(interval);
+      }
+    }, 3000);
+  }
+
+  function togglePPConnection() {
+    if (ppConnected) {
+      disconnectPP();
+    } else {
+      connectPP();
+    }
+  }
+
+  // --- PHONE RING EFFECT ---
+  function startPPRing() {
+    stopPPRing();
+    try {
+      ppRingCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+    } catch (e) { return; }
+    function playBurst() {
+      if (!ppRingCtx) return;
+      const osc1 = ppRingCtx.createOscillator();
+      const osc2 = ppRingCtx.createOscillator();
+      const gain = ppRingCtx.createGain();
+      osc1.type = "sine"; osc1.frequency.value = 440;
+      osc2.type = "sine"; osc2.frequency.value = 480;
+      gain.gain.value = 0.08;
+      osc1.connect(gain); osc2.connect(gain);
+      gain.connect(ppRingCtx.destination);
+      const now = ppRingCtx.currentTime;
+      osc1.start(now); osc2.start(now);
+      osc1.stop(now + 0.8); osc2.stop(now + 0.8);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.8);
+    }
+    playBurst();
+    ppRingInterval = setInterval(playBurst, 3000);
+  }
+
+  function stopPPRing() {
+    if (ppRingInterval) { clearInterval(ppRingInterval); ppRingInterval = null; }
+    if (ppRingCtx) { ppRingCtx.close().catch(()=>{}); ppRingCtx = null; }
+  }
+
+  async function connectPP() {
+    const voice = document.getElementById("ppVoice").value;
+    const prompt = document.getElementById("ppPrompt").value;
+    const voiceName = PP_VOICE_NAMES[voice] || voice;
+    const fullPrompt = "Your name is " + voiceName + ". " + prompt;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams({
+      session_token: stored.token,
+      voice_prompt: voice + ".pt",
+      text_prompt: fullPrompt,
+      seed: "-1"
+    });
+    const url = `${proto}//${location.host}/ws/personaplex?${params}`;
+
+    setPPStatus("loading", "Calling...");
+    startPPRing();
+    ppWs = new WebSocket(url);
+    ppWs.binaryType = "arraybuffer";
+
+    ppWs.onopen = function() {
+      setPPStatus("loading", "Ringing...");
+    };
+
+    ppWs.onmessage = function(ev) {
+      if (ev.data instanceof ArrayBuffer) {
+        const view = new Uint8Array(ev.data);
+        if (view.length === 0) return;
+        const kind = view[0];
+        const payload = view.slice(1);
+
+        if (kind === 0x00) {
+          stopPPRing();
+          ppConnected = true;
+          setPPStatus("ready", ppMicMode === "always" ? "Connected - Always On" : "Connected - Push to Talk");
+          document.getElementById("ppConnectBtn").textContent = "Disconnect";
+          document.getElementById("ppConnectBtn").className = "vp-btn stop";
+          document.getElementById("ppSwitchPromptBtn").style.display = "block";
+          document.getElementById("orb").className = "orb voice-active";
+          document.getElementById("orb").style.animation = "";
+          document.getElementById("moodLabel").textContent = "voice active";
+          document.getElementById("statusDot").className = "status-dot connected";
+          document.getElementById("statusText").textContent = "Connected";
+          if (ppMicMode === "ptt") {
+            document.getElementById("ppMicBar").style.display = "";
+            document.getElementById("ppMicHint").textContent = "Hold to talk";
+          } else {
+            document.getElementById("ppMicBar").style.display = "none";
+          }
+          startPPAudio();
+        } else if (kind === 0x01) {
+          playPPPcm(payload);
+        } else if (kind === 0x02) {
+          const text = new TextDecoder().decode(payload);
+          appendPPText(text);
+        }
+      } else if (typeof ev.data === "string") {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.error) setPPStatus("error", data.error);
+          if (data.type === "reconnecting") {
+            setPPStatus("loading", "Switching prompt...");
+          }
+        } catch (e) { /* ignore */ }
+      }
+    };
+
+    ppWs.onclose = function() {
+      stopPPRing();
+      stopPPAudio();
+      ppConnected = false;
+      setPPStatus("off", "Disconnected");
+      document.getElementById("ppConnectBtn").textContent = "Start Talking";
+      document.getElementById("ppConnectBtn").className = "vp-btn connect";
+      document.getElementById("ppSwitchPromptBtn").style.display = "none";
+      document.getElementById("ppMicBar").style.display = "none";
+      document.getElementById("orb").className = "orb neutral";
+      document.getElementById("orb").style = "";
+      document.getElementById("moodLabel").textContent = "idle";
+      document.getElementById("statusDot").className = "status-dot disconnected";
+      document.getElementById("statusText").textContent = "Disconnected";
+      ppWs = null;
+    };
+
+    ppWs.onerror = function() {
+      stopPPRing();
+      setPPStatus("error", "Connection error");
+    };
+  }
+
+  function disconnectPP() {
+    stopPPRing();
+    stopPPAudio();
+    if (ppWs) {
+      ppWs.close();
+      ppWs = null;
+    }
+    ppConnected = false;
+    document.getElementById("ppConnectBtn").textContent = "Start Talking";
+    document.getElementById("ppConnectBtn").className = "vp-btn connect";
+    document.getElementById("ppSwitchPromptBtn").style.display = "none";
+    document.getElementById("ppMicBar").style.display = "none";
+    document.getElementById("orb").className = "orb neutral";
+    document.getElementById("orb").style = "";
+    document.getElementById("moodLabel").textContent = "idle";
+    setPPStatus("ready", "PersonaPlex ready");
+  }
+
+  // --- PP AUDIO ---
+  const PP_SAMPLE_RATE = 24000;
+  const PP_FRAME_SIZE = 1024;
+
+  async function startPPAudio() {
+    try {
+      ppAudioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: PP_SAMPLE_RATE });
+      ppPlaybackTime = ppAudioContext.currentTime;
+
+      ppAnalyser = ppAudioContext.createAnalyser();
+      ppAnalyser.fftSize = 256;
+      ppAnalyser.connect(ppAudioContext.destination);
+      startOrbAnimation();
+
+      ppMediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: { ideal: PP_SAMPLE_RATE }, channelCount: 1, echoCancellation: { ideal: true }, noiseSuppression: { ideal: true } }
+      });
+
+      ppMicSource = ppAudioContext.createMediaStreamSource(ppMediaStream);
+      ppAudioWorklet = ppAudioContext.createScriptProcessor(PP_FRAME_SIZE, 1, 1);
+
+      ppAudioWorklet.onaudioprocess = function(e) {
+        if (!ppWs || ppWs.readyState !== WebSocket.OPEN) return;
+        const float32 = e.inputBuffer.getChannelData(0);
+        const int16 = new Int16Array(float32.length);
+        if (ppMicActive) {
+          for (let i = 0; i < float32.length; i++) {
+            const s = Math.max(-1, Math.min(1, float32[i]));
+            int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+          }
+        }
+        const msg = new Uint8Array(1 + int16.byteLength);
+        msg[0] = 0x01;
+        msg.set(new Uint8Array(int16.buffer), 1);
+        ppWs.send(msg.buffer);
+      };
+
+      ppMicSource.connect(ppAudioWorklet);
+      ppAudioWorklet.connect(ppAudioContext.destination);
+
+      if (ppMicMode === "always") {
+        ppMicActive = true;
+      }
+    } catch (e) {
+      const msg = (e.name === "NotAllowedError") ? "Mic access denied" :
+                  (e.name === "OverconstrainedError") ? "Mic doesn't support required audio format" :
+                  "Audio setup failed: " + e.message;
+      setPPStatus("error", msg);
+      console.error("PP audio error:", e);
+    }
+  }
+
+  function stopPPAudio() {
+    ppMicActive = false;
+    if (ppAudioWorklet) { ppAudioWorklet.disconnect(); ppAudioWorklet = null; }
+    if (ppMicSource) { ppMicSource.disconnect(); ppMicSource = null; }
+    if (ppMediaStream) { ppMediaStream.getTracks().forEach(t => t.stop()); ppMediaStream = null; }
+    if (ppAudioContext) { ppAudioContext.close().catch(() => {}); ppAudioContext = null; }
+    ppAnalyser = null;
+    if (ppOrbAnimFrame) { cancelAnimationFrame(ppOrbAnimFrame); ppOrbAnimFrame = null; }
+  }
+
+  function playPPPcm(pcmBytes) {
+    if (!ppAudioContext) return;
+    const int16 = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength / 2);
+    const float32 = new Float32Array(int16.length);
+    for (let i = 0; i < int16.length; i++) {
+      float32[i] = int16[i] / 32768.0;
+    }
+    const buffer = ppAudioContext.createBuffer(1, float32.length, PP_SAMPLE_RATE);
+    buffer.copyToChannel(float32, 0);
+    const src = ppAudioContext.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ppAnalyser || ppAudioContext.destination);
+    const now = ppAudioContext.currentTime;
+    if (ppPlaybackTime < now) ppPlaybackTime = now;
+    src.start(ppPlaybackTime);
+    ppPlaybackTime += buffer.duration;
+  }
+
+  // --- ORB ANIMATION (audio-reactive) ---
+  function startOrbAnimation() {
+    if (!ppAnalyser) return;
+    const dataArray = new Uint8Array(ppAnalyser.frequencyBinCount);
+    function animate() {
+      if (!ppAnalyser) return;
+      ppOrbAnimFrame = requestAnimationFrame(animate);
+      ppAnalyser.getByteFrequencyData(dataArray);
+      let sum = 0;
+      for (let i = 0; i < dataArray.length; i++) {
+        sum += dataArray[i] * dataArray[i];
+      }
+      const rms = Math.sqrt(sum / dataArray.length) / 255;
+      const orb = document.getElementById("orb");
+      if (!ppConnected || !orb.classList.contains("voice-active") && !orb.classList.contains("voice-speaking")) return;
+      const scale = 0.95 + rms * 0.15;
+      const glow = 60 + rms * 80;
+      const opacity = 0.7 + rms * 0.3;
+      orb.style.transform = `scale(${scale})`;
+      orb.style.opacity = opacity;
+      if (rms > 0.08) {
+        orb.className = "orb voice-speaking";
+        orb.style.boxShadow = `0 0 ${glow}px rgba(196, 181, 253, ${0.4 + rms * 0.5})`;
+      } else {
+        orb.className = "orb voice-active";
+        orb.style.boxShadow = "";
+        orb.style.transform = "";
+        orb.style.opacity = "";
+      }
+    }
+    animate();
+  }
+
+  // --- MIC MODE ---
+  function setPPMicMode(mode) {
+    ppMicMode = mode;
+    document.getElementById("btnPTT").classList.toggle("active", mode === "ptt");
+    document.getElementById("btnAlwaysOn").classList.toggle("active", mode === "always");
+    if (ppConnected) {
+      if (mode === "always") {
+        ppMicActive = true;
+        document.getElementById("ppMicBar").style.display = "none";
+        document.getElementById("ppMicBtn").classList.remove("recording");
+        setPPStatus("ready", "Connected - Always On");
+      } else {
+        ppMicActive = false;
+        document.getElementById("ppMicBar").style.display = "";
+        document.getElementById("ppMicHint").textContent = "Hold to talk";
+        setPPStatus("ready", "Connected - Push to Talk");
+      }
+    }
+  }
+
+  // --- PROMPT SWITCHING ---
+  function switchPPPrompt() {
+    if (!ppWs || ppWs.readyState !== WebSocket.OPEN) return;
+    const voiceCode = document.getElementById("ppVoice").value;
+    const voice = voiceCode + ".pt";
+    const prompt = document.getElementById("ppPrompt").value;
+    const voiceName = PP_VOICE_NAMES[voiceCode] || voiceCode;
+    const fullPrompt = "Your name is " + voiceName + ". " + prompt;
+    const payload = JSON.stringify({ voice: voice, prompt: fullPrompt, seed: "-1" });
+    const bytes = new TextEncoder().encode(payload);
+    const msg = new Uint8Array(1 + bytes.length);
+    msg[0] = 0x04;
+    msg.set(bytes, 1);
+    ppWs.send(msg.buffer);
+    ppMicActive = false;
+    ppConnected = false;
+    startPPRing();
+  }
+
+  // --- VOICE PANEL COLLAPSE ---
+  function toggleVoicePanel() {
+    const panel = document.getElementById("voicePanel");
+    const btn = panel.querySelector(".vp-collapse");
+    panel.classList.toggle("collapsed");
+    btn.innerHTML = panel.classList.contains("collapsed") ? "&#9660;" : "&#9650;";
+  }
+
+  // PP text display
+  let ppTextBuffer = "";
+  function appendPPText(text) {
+    ppTextBuffer += text;
+    const container = document.getElementById("ppTranscript");
+    if (!container.lastChild || container.lastChild.dataset.final === "true") {
+      const div = document.createElement("div");
+      div.className = "transcript-line bot";
+      div.style.animation = "none";
+      div.style.opacity = "1";
+      container.appendChild(div);
+    }
+    container.lastChild.textContent = ppTextBuffer;
+    container.scrollTop = container.scrollHeight;
+    clearTimeout(window._ppTextTimeout);
+    window._ppTextTimeout = setTimeout(() => {
+      if (container.lastChild) container.lastChild.dataset.final = "true";
+      ppTextBuffer = "";
+    }, 2000);
+    while (container.children.length > 8) {
+      container.removeChild(container.firstChild);
+    }
+  }
+
+  // --- INIT ---
+  checkPersonaPlexStatus();
+</script>
+
+</body>
+</html>
