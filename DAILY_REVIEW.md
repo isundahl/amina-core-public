@@ -1,3 +1,53 @@
+# Review - 2026-03-18 (Forty-Fifth Review)
+
+## Changes Made
+
+### 1. Vision Page Camera Mode (Ticket c74b3928)
+Enabled the previously-disabled Camera button on the vision page. Added browser camera detection via `navigator.mediaDevices.enumerateDevices()`, a camera dropdown selector for multiple cameras, live video preview element, and client-side frame capture (canvas.toBlob JPEG every 4 seconds) sent to a new `POST /api/vision/frame` endpoint. The endpoint feeds frames into VisionWatcher's change detection and vision model analysis pipeline, broadcasting `vision_update` WebSocket events — same flow as server-side screenshot capture but from the browser's camera.
+
+**Files:** `src/interface/static/vision.html`, `src/interface/server.py`
+
+### 2. PersonaPlex Standalone Page
+Extracted all PersonaPlex voice-to-voice code (~800 lines) from vision.html into a new standalone `personaplex.html` page served at `/personaplex`. Includes all V1-V12 features: 18-voice selector with named labels, persona prompt workshop with Generate button, PTT/always-on mic toggle, launch/stop/connect buttons, phone ring effect, audio-reactive orb, PCM audio playback, and prompt switching via 0x04 reconnect protocol. Added `/personaplex` route in server.py. Added PersonaPlex card to the main menu.
+
+**Files:** `src/interface/static/personaplex.html` (NEW), `src/interface/static/vision.html`, `src/interface/server.py`, `src/interface/static/menu.html`
+
+### 3. Memory Page Renamed to Settings
+Renamed the "Memory" page to "Settings" — updated page title ("Amina | Settings"), nav header ("Amina Settings"), menu card (label "Settings", description "Brain, voice, personality & profile", gear icon), and added `/settings` route alias in server.py (keeping `/memory` working for compatibility).
+
+**Files:** `src/interface/static/memory.html`, `src/interface/static/menu.html`, `src/interface/server.py`
+
+### 4. Test Suite Updates
+Updated 6 test fixtures and 3 test assertions in `test_personaplex.py` to point to `personaplex.html` instead of `vision.html`. Updated tests that checked for vision.html-specific elements (`btnVoice` → `ppLaunchBtn`, `setMode('voice')` → `mic-mode-toggle`, `mode-toggle button` → `mic-mode-toggle button`).
+
+**Files:** `tests/test_personaplex.py`
+
+## Issues Found (Not Fixed)
+- **hardware_monitor.py has uncommitted new methods:** `get_user_idle_time()` and `is_system_idle()` — still not wired into the main loop.
+- **Multi-user Phase 3** (ticket b4e2f901): per-user tool isolation still pending. NOTES.md has new guidance about VRAM gating approach.
+- **Workspace improvements** (ticket 70e54a14): error detection/retry, visual diff still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **c74b3928** (Vision mode camera support) — DONE. Camera detection, PersonaPlex separation, Settings rename all completed.
+
+## Test Results
+**678 passed, 0 failed** (unchanged count — 31 temporary failures from PP migration all fixed)
+
+## Watch Items
+- Camera frame capture interval (4s) may need tuning based on Ian's testing
+- PersonaPlex page should be tested on phone to verify mobile layout
+- `/memory` route kept as alias — can be removed later if no bookmarks reference it
+
+## Suggested Next Steps
+- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation with VRAM gating
+- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-18 (Forty-Fourth Review)
 
 ## Changes Made
