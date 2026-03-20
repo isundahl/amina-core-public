@@ -461,6 +461,18 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Vision Mode</div>
+          <div class="setting-hint" id="visionHint">Brain Vision uses the brain model's mmproj for image understanding. Caption Model uses a dedicated VL model.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="visionModeSelect" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;min-width:200px;" onchange="saveSetting('vision_mode', this.value)">
+            <option value="brain">Brain Vision (mmproj)</option>
+            <option value="caption">Caption Model (VL)</option>
+          </select>
+        </div>
+      </div>
     </div>
 
     <div class="new-fact">
@@ -595,6 +607,7 @@
       loadBrainModels(s.brain_model || '');
       loadVoices(s.voice || 'p014');
       document.getElementById('actionNarrationToggle').checked = s.action_narration === true;
+      document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail
     }

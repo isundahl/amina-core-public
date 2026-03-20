@@ -24,6 +24,8 @@ class AsyncMemoryManager:
         # --- CONFIGURATION ---
         self.max_recent_turns = 6
         self.archive_batch_size = 5
+        self.archive_threshold = 10  # Archive when recent exceeds this many turns
+        self.fact_review_interval = 10  # Full fact synthesis every N turns
         self.retrieval_limit = 3
         self.relevance_threshold = 0.5
         self.session_gap_hours = 2  # Hours of inactivity before marking a new session
@@ -32,6 +34,7 @@ class AsyncMemoryManager:
         self.guest_mode = False
         self.admin_mode = False
         self.current_chat_id = "default"
+        self._session_turn_count = 0  # Turns since last fact review
 
         # State containers
         self.visual_context = None
@@ -227,6 +230,7 @@ class AsyncMemoryManager:
         self.admin_mode = (user_id == "Admin")
         self.current_chat_id = "default"
         self.chats_index = []
+        self._session_turn_count = 0
 
         # 3. Load New State
         if self.guest_mode:
@@ -458,17 +462,25 @@ class AsyncMemoryManager:
 
         # Fact Extraction (Disabled for Guest)
         if len(user_text.split()) > 3 and not self.guest_mode:
-            t2 = asyncio.create_task(self._extract_facts(user_id, user_text))
+            t2 = asyncio.create_task(self._extract_facts(user_id, user_text, ai_text))
             self._background_tasks.add(t2)
             t2.add_done_callback(self._background_tasks.discard)
 
-        # Archiving (Disabled for Guest)
-        if len(self.recent) > 15 and not self.guest_mode:
+        # Archiving — trigger when recent exceeds threshold
+        if len(self.recent) > self.archive_threshold and not self.guest_mode:
             chunk = self.recent[:self.archive_batch_size]
             self.recent = self.recent[self.archive_batch_size:]
             t3 = asyncio.create_task(self._archive_chunk(chunk))
             self._background_tasks.add(t3)
             t3.add_done_callback(self._background_tasks.discard)
+
+        # Periodic fact synthesis — every N turns, review recent for patterns
+        self._session_turn_count += 1
+        if self._session_turn_count >= self.fact_review_interval and not self.guest_mode:
+            self._session_turn_count = 0
+            t4 = asyncio.create_task(self._synthesize_session_facts(user_id))
+            self._background_tasks.add(t4)
+            t4.add_done_callback(self._background_tasks.discard)
 
         await self._save_async()
 
@@ -483,10 +495,14 @@ class AsyncMemoryManager:
             Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}
             """
             
-            response = await self.brain.chat_text([{"role": "system", "content": prompt}])
+            response = await self.brain.chat_text(
+                [{"role": "system", "content": prompt}],
+                inject_persona=False,
+                max_tokens=512,
+            )
             clean_json = self._sanitize_json(response)
             data = json.loads(clean_json)
-            
+
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])
             
@@ -561,11 +577,15 @@ class AsyncMemoryManager:
 
         return await loop.run_in_executor(None, search_task)
 
-    async def _extract_facts(self, user_id: str, text: str):
+    async def _extract_facts(self, user_id: str, text: str, ai_text: str = ""):
         if self.guest_mode: return # Guests don't get profiles
-        
+
         existing_keys = list(self.profile.keys())
-        prompt = f"""Extract factual information about {user_id} from this message: "{text}"
+        context = f'User said: "{text}"'
+        if ai_text:
+            context += f'\nAmina responded: "{ai_text[:200]}"'
+        prompt = f"""Extract factual information about {user_id} from this exchange:
+{context}
 
 Rules:
 - Only extract CONCRETE facts (preferences, traits, relationships, skills, location, job, etc.)
@@ -573,10 +593,14 @@ Rules:
 - Do NOT use generic keys like "Fact Name", "Value", "Current Status"
 - If a fact matches an existing key, reuse that key name to update it
 - Existing keys: {existing_keys}
-- If the message contains no factual information about the user, output empty {{}}
+- If the exchange contains no factual information about the user, output empty {{}}
 
 Output valid JSON only: {{ "Descriptive Key": "Actual Value" }}"""
-        response = await self.brain.chat_text([{"role": "system", "content": prompt}])
+        response = await self.brain.chat_text(
+            [{"role": "system", "content": prompt}],
+            inject_persona=False,
+            max_tokens=512,
+        )
         try:
             clean_json = self._sanitize_json(response)
             new_facts = json.loads(clean_json)
@@ -601,5 +625,81 @@ Output valid JSON only: {{ "Descriptive Key": "Actual Value" }}"""
                 await self._save_async()
         except Exception as e:
             logger.debug(f"Fact extraction failed: {e}")
+
+    async def _synthesize_session_facts(self, user_id: str):
+        """Periodic batch review of recent turns for patterns and facts the per-turn extraction missed."""
+        if self.guest_mode or not self.recent:
+            return
+        try:
+            # Use the last several turns for pattern analysis
+            window = self.recent[-min(len(self.recent), 10):]
+            exchanges = []
+            for turn in window:
+                exchanges.append(f"User: {turn['user']}")
+                if turn.get('ai'):
+                    exchanges.append(f"Amina: {turn['ai'][:150]}")
+            conversation = "\n".join(exchanges)
+
+            existing_keys = list(self.profile.keys())
+            existing_facts = {k: self.get_fact_value(k) for k in existing_keys}
+
+            prompt = f"""Review this conversation between Amina and {user_id}. Extract facts about {user_id} that emerge from the OVERALL conversation — things that individual messages might not reveal but the pattern of messages does.
+
+Conversation:
+{conversation}
+
+Already known facts: {json.dumps(existing_facts) if existing_facts else 'None'}
+
+Rules:
+- Extract preferences, interests, habits, emotional patterns, work activities, relationships
+- Use descriptive key names like "Current Project", "Mood Pattern", "Communication Style"
+- Do NOT repeat facts already known unless the value has clearly changed
+- If nothing new is revealed, output empty {{}}
+
+Output valid JSON only: {{ "Key": "Value" }}"""
+
+            response = await self.brain.chat_text(
+                [{"role": "system", "content": prompt}],
+                inject_persona=False,
+                max_tokens=512,
+            )
+            clean_json = self._sanitize_json(response)
+            new_facts = json.loads(clean_json)
+
+            bad_keys = {"fact name", "value", "key", "descriptive key", "actual value",
+                        "current status", "fact", "name", "status", "user"}
+            valid = {}
+            for k, v in new_facts.items():
+                if not v:
+                    continue
+                if k.lower().strip() in bad_keys:
+                    continue
+                if self.is_fact_pinned(k):
+                    continue
+                # Skip if the value is identical to what we already have
+                if self.get_fact_value(k) == str(v):
+                    continue
+                valid[k] = {"value": str(v), "pinned": False}
+
+            if valid:
+                self.profile.update(valid)
+                logger.info(f"Periodic fact synthesis: {list(valid.keys())}")
+                await self._save_async()
+        except Exception as e:
+            logger.debug(f"Session fact synthesis failed: {e}")
+
+    async def consolidate_session(self):
+        """Archive remaining recent turns to journal before going to background.
+        Called from transition_to_background() so no conversation data is lost."""
+        if self.guest_mode or not self.recent:
+            return
+        try:
+            # Archive all remaining recent turns as a session summary
+            if len(self.recent) >= 2:
+                await self._archive_chunk(list(self.recent))
+                logger.info(f"Session consolidated: {len(self.recent)} turns archived to journal")
+            # Don't clear recent — keep it for context when user returns
+        except Exception as e:
+            logger.warning(f"Session consolidation failed: {e}")
 
     async def _get_embedding(self, text): return None

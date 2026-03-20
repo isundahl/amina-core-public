@@ -151,7 +151,7 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("4. NEVER output JSON. NEVER describe tool parameters. Just chat + tag.")
         lines.append("5. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.")
         lines.append("6. Only ONE tag per response. Pick the most relevant tool.")
-        lines.append("7. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. Do NOT describe what you see or reference visual observations unless you have actual vision data.")
+        lines.append("7. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. When vision IS available, use it naturally — react to what you see when relevant but do NOT constantly narrate or announce what you see. Treat it like peripheral awareness, not a camera feed to describe.")
         lines.append("")
         lines.append("EXAMPLES (NO tag unless user explicitly requests a tool action):")
         lines.append("")
@@ -571,8 +571,16 @@ async def transition_to_background():
     if _service_state == ServiceState.BACKGROUND:
         return
 
-    logger.info("🌙 Transitioning to BACKGROUND state...")
+    logger.info("Transitioning to BACKGROUND state...")
     _service_state = ServiceState.BACKGROUND
+
+    # Consolidate memory before unloading brain
+    mem = deps.get('memory')
+    if mem and 'brain' in deps:
+        try:
+            await mem.consolidate_session()
+        except Exception as e:
+            logger.warning(f"Session consolidation failed: {e}")
 
     # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
     if 'brain' in deps:

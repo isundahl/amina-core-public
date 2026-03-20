@@ -132,8 +132,11 @@ async def test_tool_tag_triggers_orchestrator(mock_amina_env):
     )
 
     with patch("src.main_service.push_card", new_callable=AsyncMock), \
-         patch("src.main_service.background_tool_processor", new_callable=AsyncMock) as mock_orch:
+         patch("src.main_service.background_tool_processor", new_callable=AsyncMock) as mock_orch, \
+         patch("src.interface.server._load_user_settings", return_value={"free_use_tools": True}):
         await mock_amina_env["execute"]("Play some music", source="text")
+        # Let event loop process the asyncio.ensure_future background task
+        await asyncio.sleep(0.1)
 
     # Orchestrator should have been invoked
     mock_orch.assert_called_once()

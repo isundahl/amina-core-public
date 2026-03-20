@@ -353,6 +353,10 @@
       <button id="btnCamera" onclick="setMode('camera')">Camera</button>
     </div>
     <select id="cameraSelect" class="camera-select" onchange="switchCamera()"></select>
+    <select id="visionModelSelect" style="background:var(--surface);color:var(--text-main);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;margin-left:4px;" onchange="switchVisionMode(this.value)">
+      <option value="brain">Brain Vision</option>
+      <option value="caption">Caption Model</option>
+    </select>
   </div>
 
   <!-- MAIN AREA -->
@@ -421,6 +425,34 @@
       if (s.state === "BACKGROUND") { window.location.href = "/"; }
     } catch (e) { /* server unreachable, stay on page */ }
   })();
+
+  // --- VISION MODE SETTING ---
+  (async function loadVisionMode() {
+    try {
+      const r = await fetch("/api/auth/status", {headers: {"x-session-token": stored.token}});
+      const data = await r.json();
+      if (data.user) {
+        const sr = await fetch("/api/settings/" + encodeURIComponent(data.user), {headers: {"x-session-token": stored.token}});
+        const sd = await sr.json();
+        if (sd.settings && sd.settings.vision_mode) {
+          document.getElementById("visionModelSelect").value = sd.settings.vision_mode;
+        }
+      }
+    } catch (e) { /* use default */ }
+  })();
+
+  async function switchVisionMode(mode) {
+    try {
+      const r = await fetch("/api/auth/status", {headers: {"x-session-token": stored.token}});
+      const data = await r.json();
+      if (!data.user) return;
+      await fetch("/api/settings/" + encodeURIComponent(data.user), {
+        method: "PUT",
+        headers: {"x-session-token": stored.token, "Content-Type": "application/json"},
+        body: JSON.stringify({vision_mode: mode})
+      });
+    } catch (e) { /* silently fail */ }
+  }
 
   // --- WEBSOCKET ---
   function connectWs() {

@@ -159,7 +159,7 @@ async def test_extract_facts_rejects_template_keys(mock_brain, temp_data_dir):
         from src.memory.memory_manager import AsyncMemoryManager
 
         # Mock brain returns template-like keys
-        async def fake_chat(messages):
+        async def fake_chat(messages, **kwargs):
             return '{"Fact Name": "Current Status", "Value": "Awake", "Favorite Color": "Blue"}'
 
         mock_brain.chat_text = fake_chat
@@ -293,3 +293,155 @@ async def test_journal_search_recency_decay(mock_brain, temp_data_dir):
         # Recent entry should appear first (higher score due to recency)
         if len(lines) >= 2:
             assert "chill" in lines[0]
+
+
+# --- MEMORY SYSTEM UPGRADE TESTS ---
+
+@pytest.mark.asyncio
+async def test_archive_threshold_lowered(mock_brain, temp_data_dir):
+    """Journal archiving should trigger at the new lower threshold (10 turns)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        assert mgr.archive_threshold == 10, "Archive threshold should be 10"
+        assert mgr.archive_threshold < 15, "Archive threshold should be lower than old value of 15"
+
+
+@pytest.mark.asyncio
+async def test_session_turn_counter_resets_on_switch(mock_brain, temp_data_dir):
+    """Session turn counter should reset when switching users."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr._session_turn_count = 5
+
+        await mgr.switch_user("Maia")
+        assert mgr._session_turn_count == 0
+
+
+@pytest.mark.asyncio
+async def test_fact_review_interval_configured(mock_brain, temp_data_dir):
+    """Periodic fact synthesis should be configured at 10 turns."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        assert mgr.fact_review_interval == 10
+
+
+@pytest.mark.asyncio
+async def test_consolidate_session_archives_turns(mock_brain, temp_data_dir):
+    """consolidate_session should archive remaining recent turns to journal."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"narrative": "Test session summary.", "tags": ["test"]}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.recent = [
+            {"timestamp": "2026-03-19T10:00:00+00:00", "user": "Hello", "ai": "Hi there!"},
+            {"timestamp": "2026-03-19T10:01:00+00:00", "user": "How are you?", "ai": "Doing well!"},
+        ]
+
+        await mgr.consolidate_session()
+
+        # Journal file should have been created with the session summary
+        assert os.path.exists(mgr.journal_file)
+        with open(mgr.journal_file, "r") as f:
+            entries = [json.loads(line) for line in f]
+        assert len(entries) == 1
+        assert "Test session summary" in entries[0]["summary"]
+
+
+@pytest.mark.asyncio
+async def test_consolidate_session_skips_empty(mock_brain, temp_data_dir):
+    """consolidate_session should do nothing when recent is empty."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.recent = []
+
+        await mgr.consolidate_session()
+        assert not os.path.exists(mgr.journal_file)
+
+
+@pytest.mark.asyncio
+async def test_consolidate_session_skips_single_turn(mock_brain, temp_data_dir):
+    """consolidate_session should skip archiving if only 1 turn (not enough for a summary)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.recent = [
+            {"timestamp": "2026-03-19T10:00:00+00:00", "user": "Hello", "ai": "Hi!"},
+        ]
+
+        await mgr.consolidate_session()
+        assert not os.path.exists(mgr.journal_file)
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_includes_ai_text(mock_brain, temp_data_dir):
+    """Fact extraction should include AI response for richer context."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        prompts_received = []
+
+        async def fake_chat(messages, **kwargs):
+            prompts_received.append(messages[0]["content"])
+            return '{}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "I work as a developer", "That's great!")
+
+        assert len(prompts_received) == 1
+        assert "Amina responded" in prompts_received[0]
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_uses_inject_persona_false(mock_brain, temp_data_dir):
+    """Fact extraction should use inject_persona=False to avoid personality leaking."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        kwargs_received = []
+
+        async def fake_chat(messages, **kwargs):
+            kwargs_received.append(kwargs)
+            return '{}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "I work as a developer", "Cool!")
+
+        assert len(kwargs_received) == 1
+        assert kwargs_received[0].get("inject_persona") is False

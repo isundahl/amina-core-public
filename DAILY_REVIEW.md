@@ -1,3 +1,85 @@
+# Review - 2026-03-19 (Forty-Eighth Review)
+
+## Changes Made
+
+### 1. Memory System Upgrades (Ticket 992ddd54)
+Ian reported that profile memories don't seem to work and journal entries are too sparse. Root cause analysis revealed three critical gaps:
+
+**Bug: Journal archiving never triggered.** The archive threshold was `len(self.recent) > 15`, but `max_recent_turns` is 6. While recent can grow past 6 (it's only trimmed in `get_context()`), reaching 16 turns takes an impractical number of messages. Result: only 6 journal entries exist despite dozens of conversations.
+
+**Fix — Lower archive threshold:** Changed from 15 to 10 (`archive_threshold` config). Now archives oldest 5 turns to journal when recent exceeds 10, creating journal entries roughly every 10 messages.
+
+**Fix — Session-end consolidation:** Added `consolidate_session()` method to AsyncMemoryManager. Called from `transition_to_background()` BEFORE brain is unloaded. Archives all remaining recent turns as a single journal entry, so no conversation data is lost when going to background mode.
+
+**Fix — Periodic fact synthesis:** Added `_synthesize_session_facts()` that triggers every 10 turns (`fact_review_interval`). Analyzes the last 10 turns as a batch for patterns that per-turn extraction misses (preferences, habits, work activities). Uses `inject_persona=False` to prevent personality contamination.
+
+**Fix — Richer fact extraction:** `_extract_facts()` now receives AI response text alongside user text for richer context. The prompt includes "Amina responded: ..." so the LLM can infer facts from the full exchange, not just the user's message.
+
+**Fix — All memory LLM calls use inject_persona=False:** Previously, `_extract_facts()` and `_archive_chunk()` used the default `inject_persona=True`, meaning personality prompts leaked into fact extraction and journal writing. Now all three memory LLM operations (fact extraction, journal archiving, session fact synthesis) explicitly disable persona injection.
+
+**Files:** `src/memory/memory_manager.py`, `src/main_service.py`
+
+### 2. Vision Mode Setting (NOTES.md)
+Ian requested the ability to switch between using the brain model's mmproj for vision vs a dedicated caption model (VL), with a setting on the vision page.
+
+**Vision Mode setting:** Added `vision_mode` to `_DEFAULT_SETTINGS` (default: `"brain"`). Two options:
+- **Brain Vision** — Uses the brain model + its mmproj file for image understanding (e.g., Qwen3.5-27B + mmproj-Qwen3.5-27B-HauhauCS-Aggressive-f16.gguf). Saves VRAM by not loading a separate VL model.
+- **Caption Model** — Uses the dedicated Qwen3-VL-4B-Instruct-MAX model for image understanding.
+
+**UI:** Dropdown on Settings page (between Action Narration and Profile Facts). Also added to Vision page nav bar for quick access without leaving the page.
+
+**Fuzzy mmproj matching:** `find_brain_mmproj()` now handles non-standard naming patterns like `Magidonia-mmproj-BF16.gguf` for model `Magidonia-24B-v4.3-Q5_K_M.gguf`. Falls back to prefix matching if exact patterns don't match.
+
+**Service manager update:** `_start_service("vision")` now reads the user's `vision_mode` setting. If "brain", uses brain mmproj; if "caption", uses dedicated VL model.
+
+**Files:** `src/interface/server.py`, `src/brain/service_manager.py`, `src/interface/static/settings.html`, `src/interface/static/vision.html`
+
+### 3. Vision Prompt — Natural Awareness (NOTES.md)
+Ian reported "Amina just keeps referencing that she can see me and doesn't really use the information naturally."
+
+**Fix:** Rewrote Rule 7 in the chat system prompt. Old rule told Amina she can "see the user" and to "not reference visual observations." New rule tells her to "use it naturally — react to what you see when relevant but do NOT constantly narrate or announce what you see. Treat it like peripheral awareness, not a camera feed to describe."
+
+**Files:** `src/main_service.py`
+
+### 4. Integration Test Fix (Pre-existing bug)
+Fixed `test_tool_tag_triggers_orchestrator` which was silently failing. Two issues:
+1. The test patched `background_tool_processor` but the function dispatches it via `asyncio.ensure_future(asyncio.shield(...))`. Added `await asyncio.sleep(0.1)` to let the event loop process the background task.
+2. `_load_user_settings()` was being called during the test but reading from actual user settings files. Patched it to return known-good defaults.
+
+**Files:** `tests/test_integration.py`
+
+## Issues Found (Not Fixed)
+- **Memory embeddings still null:** Journal entries have `"embedding": None`. Semantic search using embeddings would significantly improve memory retrieval but requires an embedding model. Currently using keyword matching with stop-word filtering.
+- **Fact deduplication:** If the LLM extracts "Favorite Music: electronic" and later "Music Preference: EDM", both are stored as separate facts. No deduplication or consolidation logic.
+- **Vision mode requires restart:** Changing the Vision Mode setting only takes effect on the next vision service start. If vision is already running, the user needs to disable and re-enable it.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## Tickets Addressed
+- **992ddd54** (Memory system upgrades) — Phase 1 DONE. Fixed journal archiving trigger, session-end consolidation, periodic fact synthesis, richer fact extraction.
+
+## NOTES.md Items Addressed
+1. Vision not natural + mmproj setting → Done (Vision Mode setting + natural awareness prompt)
+2. Magidonia mmproj placement → Done (fuzzy matching now handles non-standard naming)
+
+## Test Results
+**714 passed, 0 failed** (up from 699 — 8 memory tests, 7 vision/integration tests)
+
+## Watch Items
+- Test the memory system improvements by having a 10+ message conversation, then checking `data/profile_Ian.json` for extracted facts and `data/journal_Ian.json` for new entries
+- Test session consolidation by going to background mode and verifying a journal entry was created
+- Test the Vision Mode dropdown: switch to "Caption Model" on Settings or Vision page, restart vision service, verify it uses the dedicated VL model
+- The periodic fact synthesis runs every 10 turns — watch for template key leaks or personality contamination in extracted facts
+
+## Suggested Next Steps
+- Memory system Phase 2: semantic embeddings for journal search, fact deduplication
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-19 (Forty-Seventh Review)
 
 ## Changes Made

@@ -1443,7 +1443,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain"}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
@@ -1541,6 +1541,19 @@ def find_brain_mmproj(user: str) -> tuple:
     for candidate in candidates:
         if candidate.exists():
             return str(model_path), str(candidate)
+
+    # Fuzzy match: check for mmproj files sharing the model's base name prefix
+    # Handles cases like Magidonia-24B-v4.3-Q5_K_M.gguf → Magidonia-mmproj-BF16.gguf
+    base_name = model_stem.split("-")[0]  # e.g. "Magidonia" from "Magidonia-24B-v4.3-Q5_K_M"
+    if len(base_name) >= 3:
+        try:
+            for f in model_dir.iterdir():
+                fname = f.name.lower()
+                if "mmproj" in fname and fname.endswith(".gguf") and fname.startswith(base_name.lower()):
+                    return str(model_path), str(f)
+        except OSError:
+            pass
+
     return None, None
 
 

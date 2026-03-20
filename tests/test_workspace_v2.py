@@ -750,3 +750,76 @@ def test_vision_service_checks_brain_mmproj():
     from src.brain.service_manager import ServiceManager
     source = inspect.getsource(ServiceManager._start_service)
     assert "find_brain_mmproj" in source
+
+
+def test_vision_mode_in_default_settings():
+    """vision_mode should be in _DEFAULT_SETTINGS."""
+    from src.interface.server import _DEFAULT_SETTINGS
+    assert "vision_mode" in _DEFAULT_SETTINGS
+    assert _DEFAULT_SETTINGS["vision_mode"] == "brain"
+
+
+def test_vision_service_respects_vision_mode_setting():
+    """Vision service start should read vision_mode from user settings."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._start_service)
+    assert "vision_mode" in source
+    assert "_load_user_settings" in source
+
+
+def test_find_brain_mmproj_fuzzy_match(tmp_path):
+    """find_brain_mmproj should fuzzy-match mmproj files that share a base name prefix."""
+    from src.interface.server import find_brain_mmproj, _save_user_settings, _DEFAULT_SETTINGS
+    import shutil
+
+    # Create a model file and a non-standard mmproj file
+    model_file = tmp_path / "TestModel-24B-v4.3-Q5_K_M.gguf"
+    mmproj_file = tmp_path / "TestModel-mmproj-BF16.gguf"
+    model_file.write_bytes(b"fake model data")
+    mmproj_file.write_bytes(b"fake mmproj data")
+
+    # Patch get_brain_model_path to return our temp model
+    from unittest.mock import patch
+    with patch("src.interface.server.get_brain_model_path", return_value=(str(model_file), "chatml")):
+        result_model, result_mmproj = find_brain_mmproj("test_user")
+
+    assert result_model == str(model_file)
+    assert result_mmproj == str(mmproj_file)
+
+
+def test_settings_html_has_vision_mode():
+    """Settings page should have vision mode dropdown."""
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "settings.html")
+    with open(html_path, "r") as f:
+        content = f.read()
+    assert "visionModeSelect" in content
+    assert "Brain Vision" in content
+    assert "Caption Model" in content
+
+
+def test_vision_html_has_vision_mode_selector():
+    """Vision page should have a vision model mode selector."""
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "vision.html")
+    with open(html_path, "r") as f:
+        content = f.read()
+    assert "visionModelSelect" in content
+    assert "switchVisionMode" in content
+
+
+def test_consolidate_session_in_transition_to_background():
+    """transition_to_background should call consolidate_session on memory manager."""
+    import inspect
+    from src.main_service import transition_to_background
+    source = inspect.getsource(transition_to_background)
+    assert "consolidate_session" in source
+
+
+def test_vision_prompt_natural_awareness():
+    """Vision rule should mention natural/peripheral awareness, not constant narration."""
+    import inspect
+    from src.main_service import _build_chat_system_prompt
+    source = inspect.getsource(_build_chat_system_prompt)
+    assert "peripheral awareness" in source

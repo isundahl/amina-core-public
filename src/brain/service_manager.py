@@ -309,15 +309,22 @@ class ServiceManager:
         try:
             if name == "vision":
                 importlib.reload(src.tools.vision) # Hot Reload
-                # Check if brain model has mmproj — if so, use brain model for vision
+                # Check user's vision_mode setting: "brain" uses brain model mmproj, "caption" uses dedicated VL model
                 user = self.deps.get('current_user_id')
                 vision_model_path = None
                 vision_mmproj_path = None
                 if user:
-                    from src.interface.server import find_brain_mmproj
-                    vision_model_path, vision_mmproj_path = find_brain_mmproj(user)
-                    if vision_mmproj_path:
-                        logger.info(f"Brain model has mmproj — using for vision: {os.path.basename(vision_mmproj_path)}")
+                    from src.interface.server import find_brain_mmproj, _load_user_settings
+                    settings = _load_user_settings(user)
+                    vision_mode = settings.get("vision_mode", "brain")
+                    if vision_mode == "brain":
+                        vision_model_path, vision_mmproj_path = find_brain_mmproj(user)
+                        if vision_mmproj_path:
+                            logger.info(f"Vision mode: brain — using brain mmproj: {os.path.basename(vision_mmproj_path)}")
+                        else:
+                            logger.info("Vision mode: brain — no mmproj found for brain model, falling back to caption model")
+                    else:
+                        logger.info("Vision mode: caption — using dedicated VL model")
                 self.deps['vision'] = src.tools.vision.VisionSystem(
                     model_path=vision_model_path,
                     mmproj_path=vision_mmproj_path,
