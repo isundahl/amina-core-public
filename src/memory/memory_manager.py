@@ -460,8 +460,11 @@ class AsyncMemoryManager:
         self._background_tasks.add(t1)
         t1.add_done_callback(self._background_tasks.discard)
 
-        # Fact Extraction (Disabled for Guest)
-        if len(user_text.split()) > 3 and not self.guest_mode:
+        # Fact Extraction (Disabled for Guest, skip for repetitive responses)
+        is_repetitive = self._is_ai_response_repetitive(ai_text)
+        if is_repetitive:
+            logger.info("🔁 Skipping fact extraction — repetitive AI response detected")
+        if len(user_text.split()) > 3 and not self.guest_mode and not is_repetitive:
             t2 = asyncio.create_task(self._extract_facts(user_id, user_text, ai_text))
             self._background_tasks.add(t2)
             t2.add_done_callback(self._background_tasks.discard)
@@ -483,6 +486,34 @@ class AsyncMemoryManager:
             t4.add_done_callback(self._background_tasks.discard)
 
         await self._save_async()
+
+    def _is_ai_response_repetitive(self, ai_text: str, threshold: float = 0.85) -> bool:
+        """Check if ai_text is near-identical to recent AI responses.
+
+        Returns True if the response matches any of the last 2 AI responses,
+        indicating the model is stuck in a repetition loop.
+        """
+        if not ai_text or not self.recent:
+            return False
+        ai_clean = ai_text.strip().lower()
+        if not ai_clean:
+            return False
+        for turn in self.recent[-2:]:
+            last_ai = turn.get("ai", "").strip().lower()
+            if not last_ai:
+                continue
+            # Exact match
+            if ai_clean == last_ai:
+                return True
+            # Word overlap ratio
+            words_a = set(ai_clean.split())
+            words_b = set(last_ai.split())
+            if not words_a or not words_b:
+                continue
+            overlap = len(words_a & words_b)
+            if (overlap / max(len(words_a), len(words_b))) >= threshold:
+                return True
+        return False
 
     async def _archive_chunk(self, turns: List[Dict]):
         if self.guest_mode: return
@@ -582,8 +613,19 @@ class AsyncMemoryManager:
 
         existing_keys = list(self.profile.keys())
         context = f'User said: "{text}"'
+        # Only include AI response if it's substantive (skip refusal/censored responses)
         if ai_text:
-            context += f'\nAmina responded: "{ai_text[:200]}"'
+            ai_lower = ai_text.strip().lower()
+            refusal_phrases = [
+                "i prefer to keep our conversations focused",
+                "i can't help with that",
+                "i'm not able to assist with",
+                "let's keep things appropriate",
+                "i'd rather not",
+            ]
+            is_refusal = any(phrase in ai_lower for phrase in refusal_phrases)
+            if not is_refusal:
+                context += f'\nAmina responded: "{ai_text[:200]}"'
         prompt = f"""Extract factual information about {user_id} from this exchange:
 {context}
 

@@ -103,6 +103,76 @@ TOOL_DEFS = [
 ]
 
 
+def _detect_repetition(recent_turns: list, threshold: float = 0.85) -> str:
+    """Detect if the LLM is stuck in a repetition loop.
+
+    Checks if the last 2+ AI responses are nearly identical. If so, returns
+    a prompt injection string that tells the model to break the loop.
+    Returns empty string if no repetition detected.
+    """
+    if len(recent_turns) < 2:
+        return ""
+
+    # Get last 3 AI responses (or fewer if not enough history)
+    last_responses = [t.get("ai", "") for t in recent_turns[-3:] if t.get("ai")]
+    if len(last_responses) < 2:
+        return ""
+
+    # Check consecutive duplicates (exact or near-exact)
+    def _similarity(a: str, b: str) -> float:
+        a_clean = a.strip().lower()
+        b_clean = b.strip().lower()
+        if not a_clean or not b_clean:
+            return 0.0
+        if a_clean == b_clean:
+            return 1.0
+        # Simple word overlap ratio
+        words_a = set(a_clean.split())
+        words_b = set(b_clean.split())
+        if not words_a or not words_b:
+            return 0.0
+        overlap = len(words_a & words_b)
+        return overlap / max(len(words_a), len(words_b))
+
+    # Check if last 2 responses are near-identical
+    consecutive_repeats = 0
+    for i in range(len(last_responses) - 1):
+        if _similarity(last_responses[i], last_responses[i + 1]) >= threshold:
+            consecutive_repeats += 1
+
+    if consecutive_repeats >= 1:
+        return (
+            "\n\n[IMPORTANT — REPETITION OVERRIDE] Your previous responses have been "
+            "identical. You MUST give a DIFFERENT response this time. Do NOT repeat "
+            "the same phrasing. If you were declining a request, try a different approach: "
+            "ask a clarifying question, redirect the conversation, or simply answer differently. "
+            "Repeating yourself is a system failure."
+        )
+    return ""
+
+
+def _is_repetitive_response(ai_text: str, recent_turns: list, threshold: float = 0.85) -> bool:
+    """Check if ai_text is near-identical to the last response in recent_turns.
+
+    Used to skip fact extraction and memory archival for repeated/looping responses.
+    """
+    if not recent_turns or not ai_text:
+        return False
+    last_ai = recent_turns[-1].get("ai", "")
+    if not last_ai:
+        return False
+    a_clean = ai_text.strip().lower()
+    b_clean = last_ai.strip().lower()
+    if a_clean == b_clean:
+        return True
+    words_a = set(a_clean.split())
+    words_b = set(b_clean.split())
+    if not words_a or not words_b:
+        return False
+    overlap = len(words_a & words_b)
+    return (overlap / max(len(words_a), len(words_b))) >= threshold
+
+
 def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
     """Build the chat system prompt with only the tool tags for currently loaded services.
 
@@ -211,6 +281,10 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append('User: "Tell me a joke."')
         lines.append('Amina: "Why do programmers prefer dark mode? Because light attracts bugs."')
         lines.append("")
+
+    # Anti-repetition rule
+    lines.append("CRITICAL: NEVER repeat the same response verbatim. If you find yourself about to say the same thing you just said, STOP and say something different. Vary your phrasing. If a user's request triggers a boundary, address it differently each time — ask what they need help with, suggest a topic, or simply respond to the underlying intent.")
+    lines.append("")
 
     # Action narration control
     if not settings.get("action_narration", False):
@@ -329,8 +403,15 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     chat_system_prompt = _build_chat_system_prompt(deps, user=user)
     system_prompt = f"{personality}\n\n{chat_system_prompt}"
 
+    # Detect repetition loops and inject override instruction
+    repetition_override = ""
+    if deps.get('memory') and hasattr(deps['memory'], 'recent'):
+        repetition_override = _detect_repetition(deps['memory'].recent)
+        if repetition_override:
+            logger.warning("⚠️ Repetition loop detected — injecting channel override")
+
     chat_messages = [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": system_prompt + repetition_override},
         {"role": "user", "content": user_block}
     ]
 

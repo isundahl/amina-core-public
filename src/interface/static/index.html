@@ -141,6 +141,9 @@
     .msg h3 { font-size: 1.05em; }
     .msg h4 { font-size: 1em; }
     .msg hr { border: none; border-top: 1px solid var(--border); margin: 6px 0; }
+    .msg blockquote { border-left: 3px solid var(--accent, #7c5cbf); margin: 6px 0; padding: 4px 10px; background: rgba(255,255,255,0.03); }
+    .msg a { color: var(--accent, #7c5cbf); text-decoration: underline; }
+    .msg a:hover { opacity: 0.8; }
 
     /* --- AUDIO CARD --- */
     #audioCard {
@@ -781,15 +784,42 @@
     let inTable = false;
     let inList = false;
     let listType = '';
+    let inCodeBlock = false;
+    let codeBlockContent = '';
+    let codeBlockLang = '';
+    let inBlockquote = false;
 
     for (let i = 0; i < lines.length; i++) {
       let line = lines[i];
 
+      // Fenced code blocks (``` or ```lang)
+      if (/^```/.test(line.trim())) {
+        if (!inCodeBlock) {
+          // Close any open blocks
+          if (inTable) { html += '</table>'; inTable = false; }
+          if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; }
+          if (inBlockquote) { html += '</blockquote>'; inBlockquote = false; }
+          inCodeBlock = true;
+          codeBlockLang = line.trim().replace(/^```/, '').trim();
+          codeBlockContent = '';
+        } else {
+          html += '<pre><code' + (codeBlockLang ? ' class="language-' + codeBlockLang + '"' : '') + '>' + codeBlockContent + '</code></pre>';
+          inCodeBlock = false;
+          codeBlockContent = '';
+          codeBlockLang = '';
+        }
+        continue;
+      }
+      if (inCodeBlock) {
+        codeBlockContent += (codeBlockContent ? '\n' : '') + line;
+        continue;
+      }
+
       // Markdown table rows (| col | col |)
       if (/^\s*\|.*\|/.test(line)) {
-        // Skip separator rows (| --- | --- |)
         if (/^\s*\|[\s\-:|\+]+\|?\s*$/.test(line)) continue;
         if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; }
+        if (inBlockquote) { html += '</blockquote>'; inBlockquote = false; }
         const cells = line.split('|').filter((c, idx, arr) => idx > 0 && idx < arr.length - 1).map(c => c.trim());
         if (!inTable) {
           html += '<table>';
@@ -802,9 +832,20 @@
       }
       if (inTable) { html += '</table>'; inTable = false; }
 
-      // Headings
+      // Blockquotes (> text)
+      if (/^&gt;\s?/.test(line)) {
+        if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; }
+        if (!inBlockquote) { html += '<blockquote>'; inBlockquote = true; }
+        html += line.replace(/^&gt;\s?/, '') + '<br>';
+        continue;
+      }
+      if (inBlockquote) { html += '</blockquote>'; inBlockquote = false; }
+
+      // Headings (check longer patterns first)
       if (/^####\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h4>' + line.replace(/^####\s+/, '') + '</h4>'; continue; }
       if (/^###\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h3>' + line.replace(/^###\s+/, '') + '</h3>'; continue; }
+      if (/^##\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h3>' + line.replace(/^##\s+/, '') + '</h3>'; continue; }
+      if (/^#\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h3>' + line.replace(/^#\s+/, '') + '</h3>'; continue; }
 
       // Horizontal rule
       if (/^---+\s*$/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<hr>'; continue; }
@@ -827,13 +868,18 @@
       if (line.trim() === '') { html += '<br>'; continue; }
       html += line + '<br>';
     }
+    // Close any open blocks
+    if (inCodeBlock) html += '<pre><code>' + codeBlockContent + '</code></pre>';
     if (inTable) html += '</table>';
     if (inList) html += (listType === 'ul' ? '</ul>' : '</ol>');
+    if (inBlockquote) html += '</blockquote>';
 
     // Inline formatting (after block-level processing)
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
+    // Links: [text](url)
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 
     return html;
   }
