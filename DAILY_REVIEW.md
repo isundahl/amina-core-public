@@ -1,3 +1,90 @@
+# Review - 2026-03-20 (Forty-Ninth Review)
+
+## Changes Made
+
+### 1. GPT-OSS-20B Harmony Chat Format (NOTES.md)
+Ian requested GPT-OSS-20B as the default brain model for Ian and Maia. The model uses a "Harmony" chat format (different from chatml) with `<|start|>`, `<|end|>`, `<|message|>`, and `<|channel|>` tokens.
+
+**Harmony format registered:** Added `@register_chat_format("harmony")` decorator in `llm_client.py` that registers a custom `_format_harmony()` function with llama-cpp-python's global chat format registry. This produces the correct prompt template:
+```
+<|start|>system<|message|>{content}<|end|>
+<|start|>user<|message|>{content}<|end|>
+<|start|>assistant<|channel|>final<|message|>
+```
+With stop tokens `["<|end|>", "<|start|>"]`.
+
+**Model registry updated:** Added `gpt-oss-20b-BF16-abliterated-Q6_K.gguf` to `_MODEL_CHAT_FORMATS` (harmony), `_AGENTIC_MODELS`, and `_USER_DEFAULT_BRAIN` for both Ian and Maia. Context window stays at 32768 as requested.
+
+**Harmony token stripping:** Added regex patterns to strip leaked Harmony tokens from 5 locations: `_clean_display_text()` in server.py, `clean_reply` in main_service.py, sentence streaming, remainder flush, and `chat_text()` in llm_client.py.
+
+**Files:** `src/brain/llm_client.py`, `src/interface/server.py`, `src/main_service.py`
+
+### 2. Markdown & Emoji Rendering in Chat UI (NOTES.md)
+Ian requested emoji and markdown formatting support in the chat page, since GPT-OSS outputs markdown tables, bold text, bullet points, etc.
+
+**Markdown renderer:** Added `renderMarkdown()` function to `index.html` that converts bot messages from plain text to rendered HTML. Handles:
+- Markdown tables (`| col | col |` with header detection)
+- Bold (`**text**`), italic (`*text*`), inline code (`` `code` ``)
+- Headings (`### h3`, `#### h4`)
+- Unordered lists (`- item`, `* item`)
+- Ordered lists (`1. item`)
+- Horizontal rules (`---`)
+
+**Applied everywhere:** `appendLog()` now uses `renderMarkdown()` for bot messages (user messages still use simple escaping). The `stream_end` WebSocket handler also renders markdown on the finalized streaming text.
+
+**CSS:** Added styles for `.msg table`, `.msg th`, `.msg td`, `.msg code`, `.msg pre`, `.msg ul`, `.msg ol`, `.msg li`, `.msg strong`, `.msg em`, `.msg h3`, `.msg h4`, `.msg hr`.
+
+**Files:** `src/interface/static/index.html`
+
+### 3. Concise Speech Setting (NOTES.md)
+Ian requested that the "1-2 sentences max" rule be an optional setting, keeping the 1-sentence greeting limit.
+
+**New setting:** Added `concise_speech` (default: `true`) to `_DEFAULT_SETTINGS`. When enabled, the system prompt includes "1-2 sentences max". When disabled, it says "Be natural and conversational" without a sentence limit. The greeting prompt remains hardcoded to "max 1 sentence" regardless.
+
+**Settings UI:** Added "Concise Speech" toggle to the Settings page between Action Narration and Vision Mode. Loads/saves via the existing settings API.
+
+**Prompt update:** `_build_chat_system_prompt()` now reads `concise_speech` from user settings and adjusts the intro line and the no-tools branch accordingly.
+
+**Files:** `src/main_service.py`, `src/interface/server.py`, `src/interface/static/settings.html`
+
+## Issues Found (Not Fixed)
+- **Harmony analysis channel not used:** The GPT-OSS model supports a separate `<|channel|>analysis` for chain-of-thought reasoning, but the current Harmony format handler only generates on the `final` channel. If Ian wants to enable the analysis channel (for thinking-before-answering), it would need an additional flag and streaming suppression similar to `<think>` blocks.
+- **Markdown rendering is lightweight:** The renderer handles the most common markdown constructs but doesn't cover all edge cases (nested lists, multi-line code blocks with language highlighting, images, links). If more complex rendering is needed, a library like marked.js could be added.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. GPT-OSS-20B as default model for Ian and Maia → Done (Harmony format, model registry, per-user defaults)
+2. Emoji and formatting support in chat → Done (markdown renderer in index.html)
+3. Concise speech rule as optional setting → Done (concise_speech toggle on Settings page)
+
+## Test Results
+**730 passed, 0 failed** (up from 714 — 16 new tests)
+
+New tests:
+- 4 Harmony format tests (format function exists, prompt structure, emoji preservation, registration)
+- 3 Harmony token stripping tests (full block, orphan tokens, multiline analysis channel)
+- 1 markdown renderer HTML presence test
+- 3 GPT-OSS model registry tests (chat format, agentic flag, user defaults)
+- 2 concise_speech setting tests (in defaults, toggle in settings HTML)
+- 1 concise_speech persistence test
+- 3 concise_speech prompt behavior tests (default has limit, disabled removes limit, no-tools branch)
+
+## Watch Items
+- Test the GPT-OSS model by logging in as Ian — verify brain loads with harmony format and generates responses
+- Test markdown tables/bold/lists render correctly on the chat page (GPT-OSS frequently outputs markdown tables)
+- Test the Concise Speech toggle: disable it and verify Amina gives longer responses
+- Monitor for any Harmony token leaks in the chat UI or TTS output
+
+## Suggested Next Steps
+- Test GPT-OSS model live with Amina (verify harmony format, emoji output, markdown tables render)
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-19 (Forty-Eighth Review)
 
 ## Changes Made

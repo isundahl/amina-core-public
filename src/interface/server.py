@@ -33,9 +33,11 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', text, flags=re.DOTALL)
     # Remove unfenced JSON blocks that follow a tool tag pattern (loose JSON in output)
     text = re.sub(r'```(?:json)?\s*.*?```', '', text, flags=re.DOTALL)
-    # Remove chat template tokens leaked by LLM
+    # Remove chat template tokens leaked by LLM (chatml and harmony formats)
     text = re.sub(r'<\|im_start\|>.*?(?=<\|im_start\|>|\Z)', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|im_end\|>', '', text)
+    text = re.sub(r'<\|start\|>.*?<\|end\|>', '', text, flags=re.DOTALL)
+    text = re.sub(r'<\|(start|end|message|channel)\|>', '', text)
     # Clean up excess whitespace but preserve paragraph breaks
     text = re.sub(r'[ \t]+', ' ', text)
     text = re.sub(r'\n{3,}', '\n\n', text)
@@ -1443,10 +1445,12 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain"}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
+    "Ian": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
+    "Maia": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
 }
 
 
@@ -1458,12 +1462,14 @@ _MODEL_CHAT_FORMATS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
+    "gpt-oss-20b-BF16-abliterated-Q6_K.gguf": "harmony",
 }
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
 _AGENTIC_MODELS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf",
+    "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
 }
 
 # Vision model patterns to exclude from brain model list

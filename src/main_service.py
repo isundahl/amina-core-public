@@ -112,11 +112,18 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
 
     settings = _load_user_settings(user) if user else {}
     free_use = settings.get("free_use_tools", True)
+    concise = settings.get("concise_speech", True)
 
-    lines = [
-        "You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences max). Be concise.",
-        ""
-    ]
+    if concise:
+        lines = [
+            "You are Amina. You are an advanced AI helper. Speak in the first person (1-2 sentences max). Be concise.",
+            ""
+        ]
+    else:
+        lines = [
+            "You are Amina. You are an advanced AI helper. Speak in the first person. Be natural and conversational.",
+            ""
+        ]
 
     # Determine which tools are available based on loaded deps
     available = []
@@ -188,7 +195,10 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("You have no tool capabilities right now. Just chat normally. Do NOT output any bracketed tags.")
         lines.append("")
         lines.append("RULES:")
-        lines.append("1. Speak concisely (1-2 sentences). Be natural and conversational.")
+        if concise:
+            lines.append("1. Speak concisely (1-2 sentences). Be natural and conversational.")
+        else:
+            lines.append("1. Be natural and conversational.")
         lines.append("2. NEVER output JSON, tags, or code blocks.")
         lines.append("")
         lines.append("EXAMPLES:")
@@ -378,13 +388,15 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
             # Send completed sentences to TTS instantly (skip think blocks)
             if any(p in token for p in ".!?") and not in_think_block:
-                # Strip all tool tags and think blocks from sentence chunk
+                # Strip all tool tags, think blocks, and Harmony tokens from sentence chunk
                 clean_chunk = re.sub(
                     r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
                     '', sentence_buffer
                 )
                 clean_chunk = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', clean_chunk, flags=re.DOTALL | re.IGNORECASE)
                 clean_chunk = re.sub(r'</?think(?:ing)?>', '', clean_chunk, flags=re.IGNORECASE)
+                clean_chunk = re.sub(r'<\|start\|>.*?<\|end\|>', '', clean_chunk, flags=re.DOTALL)
+                clean_chunk = re.sub(r'<\|(start|end|message|channel)\|>', '', clean_chunk)
                 clean_chunk = clean_chunk.strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
@@ -417,6 +429,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         )
         remainder = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', remainder, flags=re.DOTALL | re.IGNORECASE)
         remainder = re.sub(r'</?think(?:ing)?>', '', remainder, flags=re.IGNORECASE)
+        remainder = re.sub(r'<\|start\|>.*?<\|end\|>', '', remainder, flags=re.DOTALL)
+        remainder = re.sub(r'<\|(start|end|message|channel)\|>', '', remainder)
         remainder = remainder.strip()
         if len(remainder) > 3:
             if source == "voice":
@@ -523,6 +537,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # Strip <think>/<thinking> blocks first (Qwen 3.5 reasoning models)
     clean_reply = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', full_buffer, flags=re.DOTALL | re.IGNORECASE)
     clean_reply = re.sub(r'</?think(?:ing)?>', '', clean_reply, flags=re.IGNORECASE)
+    # Strip Harmony format tokens (GPT-OSS models)
+    clean_reply = re.sub(r'<\|start\|>.*?<\|end\|>', '', clean_reply, flags=re.DOTALL)
+    clean_reply = re.sub(r'<\|(start|end|message|channel)\|>', '', clean_reply)
     tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags

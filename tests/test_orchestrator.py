@@ -235,6 +235,30 @@ class TestChatSystemPrompt:
         assert "greetings" in prompt_lower or "hellos" in prompt_lower
         assert "action words" in prompt_lower or "explicitly asks" in prompt_lower
 
+    def test_concise_speech_default_has_sentence_limit(self):
+        """Default concise_speech=True should include 1-2 sentences max."""
+        prompt_lower = self._prompt().lower()
+        assert "1-2 sentences max" in prompt_lower
+
+    def test_concise_speech_disabled_removes_sentence_limit(self):
+        """concise_speech=False should not include sentence limit."""
+        from unittest.mock import patch
+        from src.main_service import _build_chat_system_prompt
+        with patch('src.interface.server._load_user_settings', return_value={"concise_speech": False, "free_use_tools": True}):
+            prompt = _build_chat_system_prompt(self.ALL_DEPS, user="TestUser")
+        prompt_lower = prompt.lower()
+        assert "1-2 sentences max" not in prompt_lower
+        assert "natural and conversational" in prompt_lower
+
+    def test_concise_speech_disabled_no_tools_branch(self):
+        """concise_speech=False with no tools should also remove sentence limit."""
+        from unittest.mock import patch
+        from src.main_service import _build_chat_system_prompt
+        with patch('src.interface.server._load_user_settings', return_value={"concise_speech": False, "free_use_tools": False}):
+            prompt = _build_chat_system_prompt({}, user="TestUser")
+        prompt_lower = prompt.lower()
+        assert "1-2 sentences" not in prompt_lower
+
 
 class TestToolTagDetection:
     """Tests for the tool tag map and intent detection logic in main_service."""

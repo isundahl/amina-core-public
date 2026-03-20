@@ -155,3 +155,88 @@ def test_strips_verbose_qwen35_think_block():
     assert "Drafting Greetings" not in result
     assert "Final Decision" not in result
     assert "Good evening, Ian." in result
+
+
+def _build_harmony_prompt(messages):
+    """Standalone copy of Harmony formatter logic for testing without llama_cpp."""
+    prompt = ""
+    for msg in messages:
+        role = msg["role"]
+        content = msg.get("content", "")
+        if role == "system":
+            prompt += f"<|start|>system<|message|>{content}<|end|>\n"
+        elif role == "user":
+            prompt += f"<|start|>user<|message|>{content}<|end|>\n"
+        elif role == "assistant":
+            prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
+    prompt += "<|start|>assistant<|channel|>final<|message|>"
+    return prompt
+
+
+def test_harmony_format_function_in_llm_client():
+    """llm_client.py should define _format_harmony function."""
+    from pathlib import Path
+    src = (Path(__file__).parent.parent / "src" / "brain" / "llm_client.py").read_text(encoding="utf-8")
+    assert "def _format_harmony" in src
+    assert 'register_chat_format("harmony")' in src
+
+
+def test_harmony_formatter_output():
+    """Harmony formatter should produce correct prompt structure."""
+    messages = [
+        {"role": "system", "content": "You are Amina."},
+        {"role": "user", "content": "Hello!"},
+    ]
+    prompt = _build_harmony_prompt(messages)
+    assert "<|start|>system<|message|>You are Amina.<|end|>" in prompt
+    assert "<|start|>user<|message|>Hello!<|end|>" in prompt
+    assert prompt.endswith("<|start|>assistant<|channel|>final<|message|>")
+
+
+def test_harmony_formatter_preserves_emoji():
+    """Harmony formatter should handle emoji in messages."""
+    messages = [
+        {"role": "user", "content": "How are you? \U0001f60a"},
+    ]
+    prompt = _build_harmony_prompt(messages)
+    assert "\U0001f60a" in prompt
+
+
+def test_strips_harmony_tokens():
+    """GPT-OSS models use Harmony format tokens that should be stripped."""
+    from src.interface.server import _clean_display_text
+    text = '<|start|>assistant<|channel|>final<|message|>Hello Ian!<|end|>'
+    result = _clean_display_text(text)
+    assert "<|start|>" not in result
+    assert "<|end|>" not in result
+    assert "<|message|>" not in result
+    assert "<|channel|>" not in result
+
+
+def test_strips_harmony_orphan_tokens():
+    """Harmony tokens may appear individually (leaked by model)."""
+    from src.interface.server import _clean_display_text
+    text = "Hello there.<|end|>"
+    result = _clean_display_text(text)
+    assert "<|end|>" not in result
+    assert "Hello there." in result
+
+
+def test_strips_harmony_multiline_block():
+    """Harmony analysis channel output should be stripped."""
+    from src.interface.server import _clean_display_text
+    text = '<|start|>assistant<|channel|>analysis<|message|>Let me think about this.<|end|>\nHere is my answer.'
+    result = _clean_display_text(text)
+    assert "Let me think" not in result
+    assert "Here is my answer." in result
+
+
+def test_chat_html_has_markdown_renderer():
+    """Chat page should have a renderMarkdown function for bot messages."""
+    from pathlib import Path
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert "renderMarkdown" in content
+    assert ".msg table" in content  # CSS for markdown tables
+    assert ".msg code" in content   # CSS for inline code
+    assert ".msg strong" in content # CSS for bold

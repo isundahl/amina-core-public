@@ -4,8 +4,40 @@ import asyncio
 import logging
 import threading
 from llama_cpp import Llama, LlamaGrammar
+from llama_cpp import llama_chat_format as _lcf
+from llama_cpp import llama_types as _lt
+from typing import List, Any
 
 logger = logging.getLogger("Amina.Brain")
+
+
+# --- HARMONY CHAT FORMAT (GPT-OSS-20B) ---
+# Registers once at module load so Llama(chat_format="harmony") works globally.
+@_lcf.register_chat_format("harmony")
+def _format_harmony(
+    messages: List[_lt.ChatCompletionRequestMessage],
+    **kwargs: Any,
+) -> _lcf.ChatFormatterResponse:
+    """Harmony format used by gpt-oss-20b.
+
+    Template:
+      <|start|>system<|message|>{content}<|end|>
+      <|start|>user<|message|>{content}<|end|>
+      <|start|>assistant<|channel|>final<|message|>
+    """
+    prompt = ""
+    for msg in messages:
+        role = msg["role"]
+        content = msg.get("content", "")
+        if role == "system":
+            prompt += f"<|start|>system<|message|>{content}<|end|>\n"
+        elif role == "user":
+            prompt += f"<|start|>user<|message|>{content}<|end|>\n"
+        elif role == "assistant":
+            prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
+    # Generation prompt — model completes after this
+    prompt += "<|start|>assistant<|channel|>final<|message|>"
+    return _lcf.ChatFormatterResponse(prompt=prompt, stop=["<|end|>", "<|start|>"])
 
 # Define Grammar String (Global)
 AMINA_GRAMMAR_STR = r"""
@@ -160,4 +192,7 @@ class AsyncLlamaCPP:
             # Strip <think>/<thinking> blocks from reasoning models (e.g. Qwen 3.5)
             content = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', content, flags=re.DOTALL | re.IGNORECASE)
             content = re.sub(r'</?think(?:ing)?>', '', content, flags=re.IGNORECASE)
+            # Strip Harmony format tokens (GPT-OSS models)
+            content = re.sub(r'<\|start\|>.*?<\|end\|>', '', content, flags=re.DOTALL)
+            content = re.sub(r'<\|(start|end|message|channel)\|>', '', content)
             return content.strip()

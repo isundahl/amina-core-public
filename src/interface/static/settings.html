@@ -461,6 +461,16 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Concise Speech</div>
+          <div class="setting-hint">When enabled, Amina speaks in 1-2 sentences max. When disabled, she can give longer, more detailed responses.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="conciseSpeechToggle" onchange="saveSetting('concise_speech', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
           <div class="setting-label">Vision Mode</div>
@@ -607,6 +617,7 @@
       loadBrainModels(s.brain_model || '');
       loadVoices(s.voice || 'p014');
       document.getElementById('actionNarrationToggle').checked = s.action_narration === true;
+      document.getElementById('conciseSpeechToggle').checked = s.concise_speech !== false;
       document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail

@@ -126,6 +126,21 @@
       text-align: center;
       padding: 4px 0;
     }
+    /* Markdown rendering inside chat messages */
+    .msg table { border-collapse: collapse; margin: 6px 0; font-size: 13px; width: 100%; }
+    .msg th, .msg td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+    .msg th { background: rgba(255,255,255,0.05); font-weight: 600; }
+    .msg code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 3px; font-family: monospace; font-size: 0.9em; }
+    .msg pre { background: rgba(0,0,0,0.3); padding: 8px 10px; border-radius: 6px; overflow-x: auto; margin: 6px 0; }
+    .msg pre code { background: none; padding: 0; }
+    .msg ul, .msg ol { margin: 4px 0; padding-left: 20px; }
+    .msg li { margin: 2px 0; }
+    .msg strong { font-weight: 700; }
+    .msg em { font-style: italic; }
+    .msg h3, .msg h4 { margin: 6px 0 3px 0; font-weight: 700; }
+    .msg h3 { font-size: 1.05em; }
+    .msg h4 { font-size: 1em; }
+    .msg hr { border: none; border-top: 1px solid var(--border); margin: 6px 0; }
 
     /* --- AUDIO CARD --- */
     #audioCard {
@@ -754,12 +769,80 @@
   // Restore chat on page load
   loadChatHistory();
 
+  function escapeHtml(text) {
+    return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Lightweight markdown renderer for chat messages (handles tables, bold, italic, code, lists)
+  function renderMarkdown(text) {
+    const esc = escapeHtml(text);
+    const lines = esc.split('\n');
+    let html = '';
+    let inTable = false;
+    let inList = false;
+    let listType = '';
+
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i];
+
+      // Markdown table rows (| col | col |)
+      if (/^\s*\|.*\|/.test(line)) {
+        // Skip separator rows (| --- | --- |)
+        if (/^\s*\|[\s\-:|\+]+\|?\s*$/.test(line)) continue;
+        if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; }
+        const cells = line.split('|').filter((c, idx, arr) => idx > 0 && idx < arr.length - 1).map(c => c.trim());
+        if (!inTable) {
+          html += '<table>';
+          html += '<tr>' + cells.map(c => '<th>' + c + '</th>').join('') + '</tr>';
+          inTable = true;
+        } else {
+          html += '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+        }
+        continue;
+      }
+      if (inTable) { html += '</table>'; inTable = false; }
+
+      // Headings
+      if (/^####\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h4>' + line.replace(/^####\s+/, '') + '</h4>'; continue; }
+      if (/^###\s+/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<h3>' + line.replace(/^###\s+/, '') + '</h3>'; continue; }
+
+      // Horizontal rule
+      if (/^---+\s*$/.test(line)) { if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; } html += '<hr>'; continue; }
+
+      // Unordered list
+      if (/^\s*[-*]\s+/.test(line)) {
+        if (!inList || listType !== 'ul') { if (inList) html += '</ol>'; html += '<ul>'; inList = true; listType = 'ul'; }
+        html += '<li>' + line.replace(/^\s*[-*]\s+/, '') + '</li>';
+        continue;
+      }
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        if (!inList || listType !== 'ol') { if (inList) html += '</ul>'; html += '<ol>'; inList = true; listType = 'ol'; }
+        html += '<li>' + line.replace(/^\s*\d+\.\s+/, '') + '</li>';
+        continue;
+      }
+      if (inList) { html += listType === 'ul' ? '</ul>' : '</ol>'; inList = false; }
+
+      // Empty line = paragraph break
+      if (line.trim() === '') { html += '<br>'; continue; }
+      html += line + '<br>';
+    }
+    if (inTable) html += '</table>';
+    if (inList) html += (listType === 'ul' ? '</ul>' : '</ol>');
+
+    // Inline formatting (after block-level processing)
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
+
+    return html;
+  }
+
   function appendLog(text, type) {
     const box = document.getElementById("chatHistory");
     // If a streaming div exists and this is the final bot message, replace it
     if (type === "bot" && streamingDiv) {
-      const escaped = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      streamingDiv.innerHTML = escaped.replace(/\n/g, '<br>');
+      streamingDiv.innerHTML = renderMarkdown(text);
       streamingDiv = null;
       box.scrollTop = box.scrollHeight;
       saveChatHistory();
@@ -767,16 +850,15 @@
     }
     const div = document.createElement("div");
     div.className = `msg ${type}`;
-    // Escape HTML to prevent XSS, then convert newlines to <br> for paragraph formatting
-    const escaped = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    div.innerHTML = escaped.replace(/\n/g, '<br>');
+    if (type === "bot") {
+      div.innerHTML = renderMarkdown(text);
+    } else {
+      // User and system messages: simple escape + newlines
+      div.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+    }
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
     saveChatHistory();
-  }
-
-  function escapeHtml(text) {
-    return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
 
   async function sendChat() {
@@ -953,12 +1035,10 @@
         streamingDiv.appendChild(span);
         box.scrollTop = box.scrollHeight;
       } else if (data.type === "stream_end") {
-        // Finalize streaming — the next "chat" message will replace content if needed
-        // If no chat message follows (edge case), the streamed text stays as-is
+        // Finalize streaming — render markdown in the streamed text
         if (streamingDiv) {
-          // Convert raw text to properly formatted HTML (newlines to <br>)
           const raw = streamingDiv.textContent;
-          streamingDiv.innerHTML = escapeHtml(raw).replace(/\n/g, '<br>');
+          streamingDiv.innerHTML = renderMarkdown(raw);
         }
       } else if (data.type === "chat") {
         appendLog(data.text, "bot");

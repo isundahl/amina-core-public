@@ -692,3 +692,50 @@ def test_brain_swap_button_in_settings_html():
     assert 'id="brainSwapBtn"' in content
     assert "swapBrain" in content
     assert "/api/brain/swap" in content
+
+
+def test_gpt_oss_model_in_chat_format_registry():
+    """GPT-OSS model should be registered with harmony chat format."""
+    from src.interface import server as server_mod
+    assert "gpt-oss-20b-BF16-abliterated-Q6_K.gguf" in server_mod._MODEL_CHAT_FORMATS
+    assert server_mod._MODEL_CHAT_FORMATS["gpt-oss-20b-BF16-abliterated-Q6_K.gguf"] == "harmony"
+
+
+def test_gpt_oss_is_agentic_model():
+    """GPT-OSS should be flagged as agentic-capable."""
+    from src.interface import server as server_mod
+    assert "gpt-oss-20b-BF16-abliterated-Q6_K.gguf" in server_mod._AGENTIC_MODELS
+
+
+def test_gpt_oss_default_for_ian_and_maia():
+    """GPT-OSS should be the default brain for Ian and Maia."""
+    from src.interface import server as server_mod
+    assert server_mod._USER_DEFAULT_BRAIN["Ian"] == "gpt-oss-20b-BF16-abliterated-Q6_K.gguf"
+    assert server_mod._USER_DEFAULT_BRAIN["Maia"] == "gpt-oss-20b-BF16-abliterated-Q6_K.gguf"
+
+
+def test_concise_speech_setting_in_defaults():
+    """concise_speech should be a recognized setting with default True."""
+    from src.interface import server as server_mod
+    assert "concise_speech" in server_mod._DEFAULT_SETTINGS
+    assert server_mod._DEFAULT_SETTINGS["concise_speech"] is True
+
+
+def test_concise_speech_toggle_in_settings_html():
+    """Settings page should have a Concise Speech toggle."""
+    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html"
+    content = html_path.read_text(encoding="utf-8")
+    assert 'id="conciseSpeechToggle"' in content
+    assert "concise_speech" in content
+
+
+def test_concise_speech_persists(memory_client):
+    """Saving concise_speech=False should persist."""
+    client, data_dir, token = memory_client
+    res = client.put("/api/settings/TestUser",
+                     headers={"x-session-token": token},
+                     json={"concise_speech": False})
+    assert res.json()["settings"]["concise_speech"] is False
+    res2 = client.get("/api/settings/TestUser",
+                      headers={"x-session-token": token})
+    assert res2.json()["settings"]["concise_speech"] is False
