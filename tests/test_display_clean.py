@@ -168,7 +168,10 @@ def _build_harmony_prompt(messages):
         elif role == "user":
             prompt += f"<|start|>user<|message|>{content}<|end|>\n"
         elif role == "assistant":
-            prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
+            if msg.get("name") == "analysis_prefill":
+                prompt += f"<|start|>assistant<|channel|>analysis<|message|>{content}<|end|>\n"
+            else:
+                prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
     prompt += "<|start|>assistant<|channel|>final<|message|>"
     return prompt
 

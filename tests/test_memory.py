@@ -418,7 +418,7 @@ async def test_extract_facts_includes_ai_text(mock_brain, temp_data_dir):
         await mgr._extract_facts("Ian", "I work as a developer", "That's great!")
 
         assert len(prompts_received) == 1
-        assert "Amina responded" in prompts_received[0]
+        assert "Amina:" in prompts_received[0]
 
 
 @pytest.mark.asyncio

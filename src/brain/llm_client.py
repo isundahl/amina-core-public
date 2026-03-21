@@ -24,6 +24,11 @@ def _format_harmony(
       <|start|>system<|message|>{content}<|end|>
       <|start|>user<|message|>{content}<|end|>
       <|start|>assistant<|channel|>final<|message|>
+
+    Supports analysis channel pre-fill: messages with name="analysis_prefill"
+    are formatted as a completed analysis channel response, placed before
+    the final channel generation prompt. This pre-fills the model's internal
+    reasoning with a compliance thought, bypassing safety over-triggering.
     """
     prompt = ""
     for msg in messages:
@@ -34,7 +39,11 @@ def _format_harmony(
         elif role == "user":
             prompt += f"<|start|>user<|message|>{content}<|end|>\n"
         elif role == "assistant":
-            prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
+            if msg.get("name") == "analysis_prefill":
+                # Pre-filled analysis channel — model sees this as already-completed reasoning
+                prompt += f"<|start|>assistant<|channel|>analysis<|message|>{content}<|end|>\n"
+            else:
+                prompt += f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>\n"
     # Generation prompt — model completes after this
     prompt += "<|start|>assistant<|channel|>final<|message|>"
     return _lcf.ChatFormatterResponse(prompt=prompt, stop=["<|end|>", "<|start|>"])
@@ -84,6 +93,7 @@ class AsyncLlamaCPP:
                 verbose=verbose
             )
             self.temperature = temperature
+            self.chat_format = chat_format
             logger.info("✅ Brain Loaded Successfully.")
         except Exception as e:
             logger.critical(f"❌ FATAL: Could not load model: {e}")
