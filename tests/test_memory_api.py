@@ -739,3 +739,76 @@ def test_concise_speech_persists(memory_client):
     res2 = client.get("/api/settings/TestUser",
                       headers={"x-session-token": token})
     assert res2.json()["settings"]["concise_speech"] is False
+
+
+# --- PER-MODEL PARAMS TESTS ---
+
+def test_model_params_registry_exists():
+    """Per-model params registry should exist with default and model-specific entries."""
+    from src.interface import server as server_mod
+    assert hasattr(server_mod, '_MODEL_PARAMS')
+    assert hasattr(server_mod, '_DEFAULT_MODEL_PARAMS')
+    assert "temperature" in server_mod._DEFAULT_MODEL_PARAMS
+    assert "repeat_penalty" in server_mod._DEFAULT_MODEL_PARAMS
+
+
+def test_gptoss_model_has_custom_params():
+    """GPT-OSS / OpenAI-20B-NEO should have custom params (temp=0.7, repeat_penalty=1.15)."""
+    from src.interface import server as server_mod
+    params = server_mod._MODEL_PARAMS.get("OpenAI-20B-NEO-Uncensored2-Q5_1.gguf")
+    assert params is not None
+    assert params["temperature"] == 0.7
+    assert params["repeat_penalty"] == 1.15
+
+
+def test_default_model_params_are_base_values():
+    """Default model params should use the standard base values."""
+    from src.interface import server as server_mod
+    assert server_mod._DEFAULT_MODEL_PARAMS["temperature"] == 1.0
+    assert server_mod._DEFAULT_MODEL_PARAMS["repeat_penalty"] == 1.05
+
+
+def test_get_model_params_returns_custom():
+    """get_model_params should return custom params for known models."""
+    from src.interface.server import get_model_params
+    params = get_model_params("OpenAI-20B-NEO-Uncensored2-Q5_1.gguf")
+    assert params["temperature"] == 0.7
+    assert params["repeat_penalty"] == 1.15
+
+
+def test_get_model_params_returns_default_for_unknown():
+    """get_model_params should return defaults for unknown models."""
+    from src.interface.server import get_model_params
+    params = get_model_params("some-unknown-model.gguf")
+    assert params["temperature"] == 1.0
+    assert params["repeat_penalty"] == 1.05
+
+
+def test_list_brain_models_includes_params():
+    """list_brain_models should include temperature and repeat_penalty in each model entry."""
+    from src.interface import server as server_mod
+    models = server_mod.list_brain_models()
+    for m in models:
+        assert "temperature" in m, f"Model {m['filename']} missing temperature"
+        assert "repeat_penalty" in m, f"Model {m['filename']} missing repeat_penalty"
+
+
+def test_llm_client_stores_repeat_penalty():
+    """AsyncLlamaCPP should store repeat_penalty as an instance attribute."""
+    from unittest.mock import patch, MagicMock
+    with patch("src.brain.llm_client.Llama") as MockLlama:
+        MockLlama.return_value = MagicMock()
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = AsyncLlamaCPP("fake_path.gguf", temperature=0.7, repeat_penalty=1.15)
+        assert brain.repeat_penalty == 1.15
+        assert brain.temperature == 0.7
+
+
+def test_llm_client_default_repeat_penalty():
+    """AsyncLlamaCPP should default to repeat_penalty=1.05."""
+    from unittest.mock import patch, MagicMock
+    with patch("src.brain.llm_client.Llama") as MockLlama:
+        MockLlama.return_value = MagicMock()
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = AsyncLlamaCPP("fake_path.gguf")
+        assert brain.repeat_penalty == 1.05

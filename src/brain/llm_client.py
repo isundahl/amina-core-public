@@ -72,7 +72,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
+    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, repeat_penalty=1.05, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
 
@@ -93,6 +93,7 @@ class AsyncLlamaCPP:
                 verbose=verbose
             )
             self.temperature = temperature
+            self.repeat_penalty = repeat_penalty
             self.chat_format = chat_format
             logger.info("✅ Brain Loaded Successfully.")
         except Exception as e:
@@ -137,7 +138,7 @@ class AsyncLlamaCPP:
                         "temperature": temp,
                         "top_p": 0.9,
                         "min_p": 0.1,
-                        "repeat_penalty": 1.15,
+                        "repeat_penalty": self.repeat_penalty,
                     }
                     if max_tokens is not None:
                         kwargs["max_tokens"] = max_tokens

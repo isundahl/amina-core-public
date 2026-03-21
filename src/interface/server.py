@@ -1446,6 +1446,13 @@ def api_reset_personality(user: str, request: Request):
 
 # --- USER SETTINGS ---
 _DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False}
+
+# Per-model default inference parameters — models not listed use _DEFAULT_MODEL_PARAMS
+_DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
+_MODEL_PARAMS = {
+    "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": {"temperature": 0.7, "repeat_penalty": 1.15},
+    # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
+}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
@@ -1488,11 +1495,14 @@ def list_brain_models() -> list:
             continue
         size_gb = f.stat().st_size / (1024 ** 3)
         chat_format = _MODEL_CHAT_FORMATS.get(f.name, "chatml")
+        params = _MODEL_PARAMS.get(f.name, _DEFAULT_MODEL_PARAMS)
         models.append({
             "filename": f.name,
             "size_gb": round(size_gb, 1),
             "chat_format": chat_format,
             "agentic": f.name in _AGENTIC_MODELS,
+            "temperature": params["temperature"],
+            "repeat_penalty": params["repeat_penalty"],
         })
     return models
 
@@ -1520,6 +1530,14 @@ def get_brain_model_path(user: str) -> tuple:
         # else: will fail at load time with a clear error
     chat_format = _MODEL_CHAT_FORMATS.get(model_name, "chatml")
     return str(model_path), chat_format
+
+
+def get_model_params(model_name: str) -> dict:
+    """Return inference parameters (temperature, repeat_penalty) for a model.
+
+    Returns model-specific params if configured, otherwise defaults.
+    """
+    return dict(_MODEL_PARAMS.get(model_name, _DEFAULT_MODEL_PARAMS))
 
 
 def find_brain_mmproj(user: str) -> tuple:

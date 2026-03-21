@@ -1,3 +1,74 @@
+# Review - 2026-03-21 (Fifty-Third Review)
+
+## Changes Made
+
+### 1. Per-Model LLM Parameters (NOTES.md)
+Ian requested that temperature and repeat_penalty be configurable per-model rather than hard-coded globally. Previously, `temperature=0.7` and `repeat_penalty=1.15` were applied to ALL models (set during last review for GPT-OSS), which could degrade quality on other models.
+
+**Implementation:**
+- Added `_MODEL_PARAMS` dict and `_DEFAULT_MODEL_PARAMS` in `server.py` — maps model filenames to `{temperature, repeat_penalty}`. GPT-OSS gets `temp=0.7, repeat_penalty=1.15`. Other models use defaults `temp=1.0, repeat_penalty=1.05`.
+- Added `get_model_params(model_name)` function — returns model-specific or default params.
+- `AsyncLlamaCPP` now accepts and stores `repeat_penalty` parameter (default 1.05). `stream_chat()` uses `self.repeat_penalty` instead of hard-coded `1.15`.
+- `transition_to_active()` and `swap_brain_model()` now read per-model params and pass them to brain constructor.
+- `list_brain_models()` API now includes `temperature` and `repeat_penalty` fields for each model.
+- Diagnostic log line includes model params on brain load.
+
+**Files:** `src/interface/server.py`, `src/brain/llm_client.py`, `src/main_service.py`
+
+### 2. Memory Fact Extraction Quality Fix (NOTES.md)
+Ian reported that fact extraction was recording bad entries — the user's name ("Ian") as a fact key, and request descriptions ("Ian wants to know recurring interests...") as fact values. The model was trying to extract facts even from questions/commands with no personal info.
+
+**Root causes:**
+1. Prompt didn't explicitly forbid using user names as keys
+2. No validation rejected request-like values ("wants to know", "asked about")
+3. Prompt didn't strongly enough encourage returning `{}` for no-fact exchanges
+4. `_BAD_FACT_KEYS` set was too narrow
+
+**Fixes:**
+- **Expanded `_BAD_FACT_KEYS`** — added user names ("ian", "maia", "default", "amina"), generic labels ("question", "request", "conversation", "response", "context")
+- **Added key validation** — rejects keys that match the user's name (case-insensitive)
+- **Added value validation** — rejects values starting with request-like phrases: "Ian wants to", "Ian asked", "wants to know", "asked about", "requesting", "curious about"
+- **Rewrote extraction prompt** — explicitly says "NEVER use a person's name as a key", "Questions, requests, or commands are NOT facts", "Most exchanges have NO extractable facts. Return {} if unsure"
+- **Rewrote synthesis prompt** — matching improvements for the periodic batch review
+
+**Files:** `src/memory/memory_manager.py`
+
+## Issues Found (Not Fixed)
+- **GPT-OSS recent context confusion** — Ian reports the model "gets tripped up with the previous context" and suggests disabling recent context for harmony models. The analysis channel pre-fill and repetition detection help, but if the model's internal memory caching conflicts with our recent context injection, we may need to reduce or disable `[RECENT CONVERSATION]` for harmony format models. Left as a future investigation item — needs Ian's testing to confirm if the current fixes resolve it.
+- **Workspace improvements** (ticket 70e54a14): error detection/retry still pending.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. Per-model configurable temperature and repeat_penalty -> Done
+2. Memory profile fact extraction quality (bad keys, request-like values, empty output) -> Done
+
+## Tickets Addressed
+- **992ddd54** (Memory system upgrades) — Phase 2.5: fact extraction quality improvements. Bad key/value filtering, improved prompts.
+
+## Test Results
+**762 passed, 0 failed** (up from 749 — 13 new tests)
+
+New tests:
+- 8 per-model params tests (registry exists, GPT-OSS custom params, default values, get_model_params custom/unknown, list_brain_models includes params, llm_client stores/defaults repeat_penalty)
+- 5 fact extraction quality tests (rejects username key, rejects request-like values, handles empty output, bad_fact_keys includes names, prompt emphasizes empty output)
+
+## Watch Items
+- Test fact extraction after this change by chatting with GPT-OSS — profile facts should now be descriptive ("Music Taste: Electronic") not user-name-keyed ("Ian: wants to know..."). Greetings and questions should produce no facts.
+- Test model switching: swap from GPT-OSS (temp=0.7) to Qwen3.5 (temp=1.0) — each model should use its own parameters.
+- If GPT-OSS still struggles with recent context, the next step is adding a harmony-specific option to reduce or disable `[RECENT CONVERSATION]` in the context.
+
+## Suggested Next Steps
+- Investigate GPT-OSS recent context confusion — test if reducing recent turn window helps
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+- Memory Phase 3 — semantic search via embeddings, fact deduplication
+
+---
+
 # Review - 2026-03-21 (Fifty-Second Review)
 
 ## Changes Made

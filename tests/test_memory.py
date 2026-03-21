@@ -445,3 +445,120 @@ async def test_extract_facts_uses_inject_persona_false(mock_brain, temp_data_dir
 
         assert len(kwargs_received) == 1
         assert kwargs_received[0].get("inject_persona") is False
+
+
+# --- FACT EXTRACTION QUALITY TESTS ---
+
+@pytest.mark.asyncio
+async def test_extract_facts_rejects_username_as_key(mock_brain, temp_data_dir):
+    """Fact extraction should reject the user's name as a key."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"Ian": "Ian wants to know about music", "Music Taste": "Electronic"}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "What kind of music do you like?")
+
+        # Username-as-key should be rejected
+        assert "Ian" not in mgr.profile
+        # Valid descriptive key should be kept
+        assert mgr.get_fact_value("Music Taste") == "Electronic"
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_rejects_request_like_values(mock_brain, temp_data_dir):
+    """Fact extraction should reject values that describe requests rather than facts."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"Recurring Interests": "Ian wants to know recurring interests, work patterns", "Job": "Software Developer"}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "Tell me about recurring interests")
+
+        # Request-like value should be rejected
+        assert "Recurring Interests" not in mgr.profile
+        # Valid fact should be kept
+        assert mgr.get_fact_value("Job") == "Software Developer"
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_handles_empty_output(mock_brain, temp_data_dir):
+    """Fact extraction should handle empty JSON output without errors."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "Hello, how are you?")
+        assert len(mgr.profile) == 0
+
+
+@pytest.mark.asyncio
+async def test_bad_fact_keys_includes_user_names(mock_brain, temp_data_dir):
+    """_BAD_FACT_KEYS should include common user names and generic labels."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import _BAD_FACT_KEYS
+        assert "ian" in _BAD_FACT_KEYS
+        assert "maia" in _BAD_FACT_KEYS
+        assert "amina" in _BAD_FACT_KEYS
+        assert "question" in _BAD_FACT_KEYS
+        assert "request" in _BAD_FACT_KEYS
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_prompt_emphasizes_empty_output(mock_brain, temp_data_dir):
+    """Fact extraction prompt should tell the LLM to return {} when no facts found."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        prompts_received = []
+
+        async def fake_chat(messages, **kwargs):
+            prompts_received.append(messages[0]["content"])
+            return '{}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "Hello there")
+
+        assert len(prompts_received) == 1
+        prompt = prompts_received[0]
+        # Prompt should mention returning empty
+        assert "{}" in prompt
+        # Prompt should warn against using names as keys
+        assert "NEVER use a person's name as a key" in prompt
+        # Prompt should say questions are not facts
+        assert "Questions" in prompt or "questions" in prompt

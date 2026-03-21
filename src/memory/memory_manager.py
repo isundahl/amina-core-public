@@ -11,9 +11,11 @@ from src.brain.hardware_monitor import HardwareMonitor
 
 logger = logging.getLogger("Amina.Memory")
 
-# Keys the LLM tends to parrot from prompt templates — reject these
+# Keys the LLM tends to parrot from prompt templates or use as generic labels — reject these
 _BAD_FACT_KEYS = {"fact name", "value", "key", "descriptive key", "actual value",
-                  "current status", "fact", "name", "status", "user"}
+                  "current status", "fact", "name", "status", "user",
+                  "ian", "maia", "default", "amina", "assistant", "query",
+                  "question", "request", "conversation", "response", "context"}
 
 class AsyncMemoryManager:
     # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
@@ -620,18 +622,19 @@ class AsyncMemoryManager:
         if ai_text:
             context += f'\nAmina: "{ai_text[:200]}"'
 
-        prompt = f"""You are a memory system. Read this exchange and extract personal facts about {user_id}.
+        prompt = f"""Extract ONLY concrete personal facts about {user_id} from this exchange. Output JSON.
 
 {context}
 
-Already stored: {existing_keys if existing_keys else "nothing yet"}
+RULES:
+- A fact is something ABOUT the person: preferences, interests, job, relationships, location, hobbies, schedule.
+- The KEY must be a descriptive 2-4 word label (e.g. "Favorite Music", "Work Schedule"). NEVER use a person's name as a key.
+- Questions, requests, or commands are NOT facts. "Can you do X?" or "Tell me about Y" reveals nothing about the person.
+- If the exchange is just a greeting, question, command, or small talk with no personal info, return empty: {{}}
+- Most exchanges have NO extractable facts. Return {{}} if unsure.
+{f'- Existing keys (reuse if applicable): {existing_keys}' if existing_keys else ''}
 
-What to extract: real preferences, interests, relationships, work, hobbies, location, schedule patterns.
-What to skip: greetings, small talk, commands to Amina, questions with no personal info.
-If a stored key fits, reuse it. Otherwise pick a clear 2-4 word key.
-If there are no facts to extract, output exactly: {{}}
-
-JSON only: {{"Key": "Value"}}"""
+JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
         response = await self.brain.chat_text(
             [{"role": "system", "content": prompt}],
             inject_persona=False,
@@ -644,8 +647,22 @@ JSON only: {{"Key": "Value"}}"""
             valid = {}
             for k, v in new_facts.items():
                 if not v: continue
-                if k.lower().strip() in _BAD_FACT_KEYS:
+                k_stripped = k.lower().strip()
+                if k_stripped in _BAD_FACT_KEYS:
                     logger.debug(f"Rejecting template key: {k}")
+                    continue
+                # Reject keys that are just the user's name
+                if k_stripped == user_id.lower():
+                    logger.debug(f"Rejecting user-name key: {k}")
+                    continue
+                # Reject values that describe requests/questions rather than facts
+                v_lower = str(v).lower()
+                if any(v_lower.startswith(p) for p in (
+                    f"{user_id.lower()} wants to", f"{user_id.lower()} asked",
+                    f"{user_id.lower()} is asking", "wants to know",
+                    "asked about", "requesting", "curious about"
+                )):
+                    logger.debug(f"Rejecting request-like value: {k}={v}")
                     continue
                 # Skip pinned facts — Amina cannot overwrite them
                 if self.is_fact_pinned(k):
@@ -677,17 +694,20 @@ JSON only: {{"Key": "Value"}}"""
             existing_keys = list(self.profile.keys())
             existing_facts = {k: self.get_fact_value(k) for k in existing_keys}
 
-            prompt = f"""You are a memory system. Review this conversation and extract facts about {user_id} that the pattern of messages reveals.
+            prompt = f"""Review this conversation for personal facts about {user_id} revealed by the PATTERN of messages. Output JSON.
 
 {conversation}
 
 Already known: {json.dumps(existing_facts) if existing_facts else "nothing yet"}
 
-Look for: recurring interests, work patterns, relationships, habits, schedule tendencies.
-Skip facts already stored with the same value.
-If nothing new, output exactly: {{}}
+RULES:
+- Extract ONLY concrete facts about {user_id}: recurring interests, work patterns, relationships, habits, schedule tendencies.
+- KEY must be a descriptive 2-4 word label (e.g. "Work Hours", "Music Taste"). NEVER use a person's name as a key.
+- Skip facts already stored with the same value.
+- Questions or requests the user made are NOT facts about them.
+- If nothing new is revealed, return empty: {{}}
 
-JSON only: {{"Key": "Value"}}"""
+JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
 
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],

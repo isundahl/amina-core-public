@@ -777,9 +777,11 @@ async def transition_to_active(user: str, source: str = "voice"):
     else:
         amina_system_prompt = personality_text
 
-    from src.interface.server import get_brain_model_path
+    from src.interface.server import get_brain_model_path, get_model_params
     model_path, chat_format = get_brain_model_path(user)
-    logger.info(f"   Brain model: {os.path.basename(model_path)} (format: {chat_format})")
+    model_name = os.path.basename(model_path)
+    model_params = get_model_params(model_name)
+    logger.info(f"   Brain model: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
     for attempt in range(3):
         try:
@@ -791,7 +793,8 @@ async def transition_to_active(user: str, source: str = "voice"):
                 n_batch=2048,
                 system_prompt=amina_system_prompt,
                 verbose=False,
-                temperature=0.7
+                temperature=model_params['temperature'],
+                repeat_penalty=model_params['repeat_penalty'],
             )
             break
         except Exception as e:
@@ -879,9 +882,11 @@ async def swap_brain_model(user: str):
         logger.info(f"🔄 Brain swap requested from {_service_state.value} state — activating first.")
         await transition_to_active(user, source="text")
 
-    from src.interface.server import get_brain_model_path, _load_personality
+    from src.interface.server import get_brain_model_path, get_model_params, _load_personality
     model_path, chat_format = get_brain_model_path(user)
-    logger.info(f"🔄 Brain swap requested: {os.path.basename(model_path)} (format: {chat_format})")
+    model_name = os.path.basename(model_path)
+    model_params = get_model_params(model_name)
+    logger.info(f"🔄 Brain swap requested: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
     # Unload current brain — explicitly close the Llama model to free VRAM
     if 'brain' in deps:
@@ -924,7 +929,8 @@ async def swap_brain_model(user: str):
         n_gpu_layers=-1,
         system_prompt=amina_system_prompt,
         verbose=False,
-        temperature=0.7
+        temperature=model_params['temperature'],
+        repeat_penalty=model_params['repeat_penalty'],
     )
 
     # Re-create memory manager with new brain instance (attribute reassignment alone
