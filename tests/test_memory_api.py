@@ -694,24 +694,24 @@ def test_brain_swap_button_in_settings_html():
     assert "/api/brain/swap" in content
 
 
-def test_gpt_oss_model_in_chat_format_registry():
-    """GPT-OSS model should be registered with harmony chat format."""
+def test_openai_neo_model_in_chat_format_registry():
+    """OpenAI-20B-NEO model should be registered with harmony chat format."""
     from src.interface import server as server_mod
-    assert "gpt-oss-20b-BF16-abliterated-Q6_K.gguf" in server_mod._MODEL_CHAT_FORMATS
-    assert server_mod._MODEL_CHAT_FORMATS["gpt-oss-20b-BF16-abliterated-Q6_K.gguf"] == "harmony"
+    assert "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf" in server_mod._MODEL_CHAT_FORMATS
+    assert server_mod._MODEL_CHAT_FORMATS["OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"] == "harmony"
 
 
-def test_gpt_oss_is_agentic_model():
-    """GPT-OSS should be flagged as agentic-capable."""
+def test_openai_neo_is_agentic_model():
+    """OpenAI-20B-NEO should be flagged as agentic-capable."""
     from src.interface import server as server_mod
-    assert "gpt-oss-20b-BF16-abliterated-Q6_K.gguf" in server_mod._AGENTIC_MODELS
+    assert "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf" in server_mod._AGENTIC_MODELS
 
 
-def test_gpt_oss_default_for_ian_and_maia():
-    """GPT-OSS should be the default brain for Ian and Maia."""
+def test_openai_neo_default_for_ian_and_maia():
+    """OpenAI-20B-NEO should be the default brain for Ian and Maia."""
     from src.interface import server as server_mod
-    assert server_mod._USER_DEFAULT_BRAIN["Ian"] == "gpt-oss-20b-BF16-abliterated-Q6_K.gguf"
-    assert server_mod._USER_DEFAULT_BRAIN["Maia"] == "gpt-oss-20b-BF16-abliterated-Q6_K.gguf"
+    assert server_mod._USER_DEFAULT_BRAIN["Ian"] == "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"
+    assert server_mod._USER_DEFAULT_BRAIN["Maia"] == "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"
 
 
 def test_concise_speech_setting_in_defaults():

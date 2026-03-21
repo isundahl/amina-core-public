@@ -1445,12 +1445,12 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False}
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
-    "Ian": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
-    "Maia": "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
+    "Ian": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
+    "Maia": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
 }
 
 
@@ -1462,14 +1462,14 @@ _MODEL_CHAT_FORMATS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
-    "gpt-oss-20b-BF16-abliterated-Q6_K.gguf": "harmony",
+    "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": "harmony",
 }
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
 _AGENTIC_MODELS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf",
-    "gpt-oss-20b-BF16-abliterated-Q6_K.gguf",
+    "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
 }
 
 # Vision model patterns to exclude from brain model list

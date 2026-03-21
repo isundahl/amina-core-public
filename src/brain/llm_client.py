@@ -18,7 +18,7 @@ def _format_harmony(
     messages: List[_lt.ChatCompletionRequestMessage],
     **kwargs: Any,
 ) -> _lcf.ChatFormatterResponse:
-    """Harmony format used by gpt-oss-20b.
+    """Harmony format used by OpenAI-20B-NEO / gpt-oss-20b family.
 
     Template:
       <|start|>system<|message|>{content}<|end|>
@@ -137,7 +137,7 @@ class AsyncLlamaCPP:
                         "temperature": temp,
                         "top_p": 0.9,
                         "min_p": 0.1,
-                        "repeat_penalty": 1.05,
+                        "repeat_penalty": 1.15,
                     }
                     if max_tokens is not None:
                         kwargs["max_tokens"] = max_tokens

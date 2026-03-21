@@ -791,7 +791,7 @@ async def transition_to_active(user: str, source: str = "voice"):
                 n_batch=2048,
                 system_prompt=amina_system_prompt,
                 verbose=False,
-                temperature=1.0
+                temperature=0.7
             )
             break
         except Exception as e:
@@ -924,7 +924,7 @@ async def swap_brain_model(user: str):
         n_gpu_layers=-1,
         system_prompt=amina_system_prompt,
         verbose=False,
-        temperature=1.0
+        temperature=0.7
     )
 
     # Re-create memory manager with new brain instance (attribute reassignment alone
