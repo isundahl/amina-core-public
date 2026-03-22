@@ -2148,7 +2148,7 @@ You MUST build on the existing code. Do NOT start from scratch. Only output file
         if prev_errors:
             error_context = f"\n\nERRORS FROM PREVIOUS STEP (fix these!):\n" + "\n".join(prev_errors[:10])
 
-        exec_prompt = [{"role": "system", "content": f"""You are an autonomous coding agent. You write real, working code. You do NOT plan — that is already done.
+        exec_prompt = [{"role": "system", "content": f"""You are an autonomous coding agent with tool access. You write real, working code. You do NOT plan — that is already done.
 
 PROJECT CONTEXT:
 {project_context}
@@ -2158,16 +2158,24 @@ FILES IN PROJECT:
 
 CURRENT STEP: {step_num}. {step_desc}{html_context}{error_context}
 
+TOOLS — you can call tools BEFORE writing files by outputting tool commands:
+  --- TOOL: read_file <filename> ---
+  Read a specific project file to inspect its current contents.
+
+  --- TOOL: search <pattern> ---
+  Search all project files for a text pattern. Returns matching lines.
+
+  --- TOOL: delete_file <filename> ---
+  Delete a file from the project.
+
+After tool commands, STOP output. You will receive the tool results and can then continue with more tools or file output.
+
 OUTPUT RULES:
-1. Output code directly. No explanations, no thinking, no planning.
+1. You may start with tool calls to inspect the project, then write files.
 2. ALWAYS use multi-file output with file markers:
    --- FILE: index.html ---
    (file content here)
    --- FILE: styles.css ---
-   (file content here)
-   --- FILE: script.js ---
-   (file content here)
-   --- FILE: game_state.json ---
    (file content here)
 3. You can create ANY file type: .html, .css, .js, .json, .py, .lua, .glsl, .csv, .txt, .md, config files, data files, etc.
 4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
@@ -2176,32 +2184,81 @@ OUTPUT RULES:
 """}]
 
         try:
-            # Stream the LLM output so the user can see real-time thinking
-            result_tokens = []
-            in_think_block = False
-            await broadcast_event({"type": "agent_thinking", "token": "", "clear": True}, user)
-            async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
-                result_tokens.append(token)
-                # Track think blocks — don't stream thinking content
-                token_lower = token.lower()
-                if '<think' in token_lower:
-                    in_think_block = True
-                    continue
-                if '</think' in token_lower:
-                    in_think_block = False
-                    continue
-                if not in_think_block:
-                    await broadcast_event({"type": "agent_thinking", "token": token}, user)
+            # --- Tool-calling loop: agent can invoke tools, get results, and continue ---
+            MAX_TOOL_ROUNDS = 5  # Prevent infinite tool loops
+            tool_round = 0
+            result = ""
 
-            result = "".join(result_tokens).strip()
+            while tool_round <= MAX_TOOL_ROUNDS:
+                # Stream the LLM output so the user can see real-time thinking
+                result_tokens = []
+                in_think_block = False
+                await broadcast_event({"type": "agent_thinking", "token": "", "clear": True}, user)
+                async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
+                    result_tokens.append(token)
+                    token_lower = token.lower()
+                    if '<think' in token_lower:
+                        in_think_block = True
+                        continue
+                    if '</think' in token_lower:
+                        in_think_block = False
+                        continue
+                    if not in_think_block:
+                        await broadcast_event({"type": "agent_thinking", "token": token}, user)
 
-            # Strip <think>/<thinking> blocks from final result
-            result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', result, flags=re.DOTALL | re.IGNORECASE)
-            result = re.sub(r'</?think(?:ing)?>', '', result, flags=re.IGNORECASE)
-            result = result.strip()
+                raw_result = "".join(result_tokens).strip()
+
+                # Strip think blocks
+                raw_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', raw_result, flags=re.DOTALL | re.IGNORECASE)
+                raw_result = re.sub(r'</?think(?:ing)?>', '', raw_result, flags=re.IGNORECASE)
+                raw_result = raw_result.strip()
+
+                # Check for tool calls (--- TOOL: command args ---)
+                tool_pattern = re.compile(r'^---\s*TOOL:\s*(\w+)\s*(.*?)\s*---\s*$', re.MULTILINE)
+                tool_matches = list(tool_pattern.finditer(raw_result))
+
+                if not tool_matches or tool_round >= MAX_TOOL_ROUNDS:
+                    # No tools — this is the final output with file content
+                    result = raw_result
+                    break
+
+                # Execute tool calls and build results
+                tool_results = []
+                for m in tool_matches:
+                    cmd = m.group(1).lower()
+                    args = m.group(2).strip()
+
+                    if cmd == "read_file":
+                        content = sandbox.read_file(args)
+                        if content is not None:
+                            tool_results.append(f"--- RESULT: read_file {args} ---\n{content}")
+                        else:
+                            tool_results.append(f"--- RESULT: read_file {args} ---\nFile not found: {args}")
+                    elif cmd == "search":
+                        matches = sandbox.search_files(args)
+                        if matches:
+                            lines = [f"{r['file']}:{r['line']}: {r['text']}" for r in matches]
+                            tool_results.append(f"--- RESULT: search {args} ---\n" + "\n".join(lines))
+                        else:
+                            tool_results.append(f"--- RESULT: search {args} ---\nNo matches found.")
+                    elif cmd == "delete_file":
+                        ok = sandbox.delete_file(args)
+                        tool_results.append(f"--- RESULT: delete_file {args} ---\n{'Deleted.' if ok else 'File not found.'}")
+                        if ok and args in project_files:
+                            del project_files[args]
+                    else:
+                        tool_results.append(f"--- RESULT: {cmd} ---\nUnknown tool: {cmd}")
+
+                    logger.info(f"Workspace tool: {cmd} {args}")
+
+                await broadcast_event({"type": "chat", "text": f"Agent used {len(tool_matches)} tool(s)..."}, user)
+
+                # Feed tool results back as assistant output + tool results for next turn
+                exec_prompt.append({"role": "assistant", "content": raw_result})
+                exec_prompt.append({"role": "user", "content": "TOOL RESULTS:\n" + "\n\n".join(tool_results) + "\n\nNow continue with your file output (--- FILE: markers) or more tool calls."})
+                tool_round += 1
 
             # Strip markdown fences if the LLM wraps output in them
-            # Handle both "```html\n...\n```" and "text before\n```html\n...\n```"
             fence_match = re.search(r'```(?:html|css|javascript|js|python|py)?\s*\n(.*?)```', result, re.DOTALL)
             if fence_match:
                 result = fence_match.group(1).strip()
@@ -2214,6 +2271,7 @@ OUTPUT RULES:
 
             # Check for multi-file output (--- FILE: path --- markers)
             file_blocks = re.split(r'^---\s*FILE:\s*(.+?)\s*---\s*$', result, flags=re.MULTILINE)
+            step_errors = []  # Track console errors for PROJECT.md
 
             if len(file_blocks) >= 3:
                 # Multi-file output: file_blocks = [preamble, name1, content1, name2, content2, ...]
@@ -2236,7 +2294,6 @@ OUTPUT RULES:
                         project_html = fcontent
 
                 # Render the HTML file if one was written
-                step_errors = []
                 if html_file:
                     sandbox.write_file(f"step_{step_num}.html", sandbox.read_file(html_file) or "")
                     try:
@@ -2253,6 +2310,53 @@ OUTPUT RULES:
                         sandbox.read_file(html_file) or "",
                         user,
                     )
+
+                    # Auto-retry: if console errors found, give agent one chance to fix them
+                    if step_errors and not session.get("_retry_used"):
+                        session["_retry_used"] = True
+                        await broadcast_event({"type": "chat", "text": f"Step {step_num}: {len(step_errors)} console errors detected — agent retrying fix..."}, user)
+                        fix_prompt = exec_prompt.copy()
+                        fix_prompt.append({"role": "assistant", "content": result})
+                        error_text = "\n".join(step_errors[:10])
+                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nFix these errors. Output the corrected files using --- FILE: markers."})
+
+                        fix_tokens = []
+                        async for token in brain.stream_chat(fix_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
+                            fix_tokens.append(token)
+                        fix_result = "".join(fix_tokens).strip()
+                        fix_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', fix_result, flags=re.DOTALL | re.IGNORECASE)
+                        fix_result = fix_result.strip()
+
+                        fix_blocks = re.split(r'^---\s*FILE:\s*(.+?)\s*---\s*$', fix_result, flags=re.MULTILINE)
+                        if len(fix_blocks) >= 3:
+                            for i in range(1, len(fix_blocks), 2):
+                                fname = fix_blocks[i].strip()
+                                fcontent = fix_blocks[i + 1].strip() if i + 1 < len(fix_blocks) else ""
+                                fence_m = re.search(r'```(?:\w+)?\s*\n(.*?)```', fcontent, re.DOTALL)
+                                if fence_m:
+                                    fcontent = fence_m.group(1).strip()
+                                sandbox.write_file(fname, fcontent)
+                                if not fname.startswith("step_") and fname != "PROJECT.md":
+                                    project_files[fname] = fcontent
+                                if fname.endswith(('.html', '.htm')):
+                                    html_file = fname
+                            # Re-render after fix
+                            try:
+                                screenshot2, errors2 = await sandbox.render_and_screenshot(html_file)
+                                if screenshot2:
+                                    await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot2)}", user)
+                                step_errors = errors2
+                            except Exception:
+                                pass
+                            await push_render_subpage(
+                                f"/sandbox/{project_slug}/{html_file}",
+                                sandbox.read_file(html_file) or "",
+                                user,
+                            )
+                            error_after = f" ({len(step_errors)} errors remain)" if step_errors else " (errors fixed!)"
+                            await broadcast_event({"type": "chat", "text": f"Step {step_num} auto-fix applied{error_after}"}, user)
+                    else:
+                        session.pop("_retry_used", None)
 
                 # Store errors so next step can see them
                 session["_last_errors"] = step_errors
@@ -2275,7 +2379,6 @@ OUTPUT RULES:
                     project_files[filename] = result  # Track for context
 
                     # Render, screenshot, and capture console errors
-                    step_errors = []
                     try:
                         screenshot, console_errors = await sandbox.render_and_screenshot(filename)
                         if screenshot:
@@ -2328,6 +2431,11 @@ OUTPUT RULES:
             files_section = "\n".join(
                 f"- {f}" for f in current_files if not f.startswith("step_")
             ) or "- (no files yet)"
+            # Include unresolved console errors in PROJECT.md
+            errors_section = ""
+            if step_errors:
+                errors_section = f"\n## Known Issues\n" + "\n".join(f"- {e}" for e in step_errors[:10])
+
             updated_md = f"""# {task_desc}
 
 ## Goal
@@ -2341,6 +2449,7 @@ OUTPUT RULES:
 
 ## Files
 {files_section}
+{errors_section}
 """
             sandbox.write_file("PROJECT.md", updated_md)
 

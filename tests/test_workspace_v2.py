@@ -894,3 +894,127 @@ def test_workspace_prompt_allows_any_file_type():
     assert ".json" in source
     assert ".py" in source
     assert "ANY file type" in source
+
+
+# --- V3.0 WORKSPACE TOOLS ---
+
+def test_sandbox_diff_file(tmp_path):
+    """SandboxManager.diff_file should generate a unified diff."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("test.txt", "line1\nline2\nline3\n")
+    diff = sm.diff_file("test.txt", "line1\nline2_modified\nline3\n")
+    assert "line2" in diff
+    assert "line2_modified" in diff
+    assert "---" in diff  # unified diff header
+
+
+def test_sandbox_diff_file_new(tmp_path):
+    """diff_file should indicate new file when file doesn't exist."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    result = sm.diff_file("nonexistent.txt", "new content")
+    assert "does not exist" in result
+
+
+def test_sandbox_diff_file_no_changes(tmp_path):
+    """diff_file should return 'no changes' when content is identical."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("same.txt", "hello world")
+    result = sm.diff_file("same.txt", "hello world")
+    assert "no changes" in result
+
+
+def test_sandbox_search_files(tmp_path):
+    """SandboxManager.search_files should find text across files."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("app.js", "function hello() {\n  return 'world';\n}")
+    sm.write_file("index.html", "<div>hello</div>")
+    results = sm.search_files("hello")
+    assert len(results) == 2
+    assert all("file" in r and "line" in r and "text" in r for r in results)
+
+
+def test_sandbox_search_files_no_match(tmp_path):
+    """search_files should return empty list when no matches."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("test.txt", "nothing here")
+    results = sm.search_files("zzzzz_not_found")
+    assert results == []
+
+
+def test_sandbox_delete_file(tmp_path):
+    """SandboxManager.delete_file should remove files."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    sm.write_file("removeme.txt", "bye")
+    assert sm.delete_file("removeme.txt")
+    assert sm.read_file("removeme.txt") is None
+
+
+def test_sandbox_delete_file_missing(tmp_path):
+    """delete_file should return False for missing files."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    assert not sm.delete_file("nope.txt")
+
+
+def test_sandbox_delete_file_security(tmp_path):
+    """delete_file should block path traversal."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    assert not sm.delete_file("../../etc/passwd")
+
+
+def test_sandbox_search_skips_binary(tmp_path):
+    """search_files should skip binary file types."""
+    from src.tools.sandbox_manager import SandboxManager
+    sm = SandboxManager(base_dir=str(tmp_path))
+    # Write a "binary" file (png extension)
+    (tmp_path / "image.png").write_bytes(b"fake png data with searchterm")
+    sm.write_file("code.js", "searchterm in code")
+    results = sm.search_files("searchterm")
+    # Should only find the .js file, not the .png
+    assert len(results) == 1
+    assert "code.js" in results[0]["file"]
+
+
+def test_workspace_prompt_has_tool_docs():
+    """Workspace agent prompt should document available tools."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "TOOL: read_file" in source
+    assert "TOOL: search" in source
+    assert "TOOL: delete_file" in source
+
+
+def test_workspace_agent_has_tool_loop():
+    """Workspace agent should have a tool-calling loop."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "MAX_TOOL_ROUNDS" in source
+    assert "tool_round" in source
+    assert "TOOL RESULTS" in source
+
+
+def test_workspace_agent_has_error_retry():
+    """Workspace agent should retry fixing console errors within the same step."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "_retry_used" in source
+    assert "auto-fix" in source.lower() or "retrying fix" in source
+
+
+def test_workspace_project_md_includes_errors():
+    """PROJECT.md should include a Known Issues section for console errors."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "Known Issues" in source
+    assert "errors_section" in source

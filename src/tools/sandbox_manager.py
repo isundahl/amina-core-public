@@ -1,5 +1,6 @@
 import os
 import asyncio
+import difflib
 import logging
 from pathlib import Path
 from playwright.async_api import async_playwright
@@ -131,3 +132,52 @@ class SandboxManager:
         if process.returncode != 0:
             return f"Error:\n{stderr.decode()}"
         return stdout.decode()
+
+    def diff_file(self, filename: str, new_content: str) -> str:
+        """Generate a unified diff between current file and new content.
+        Returns the diff string, or a message if the file doesn't exist yet."""
+        if not self._is_safe_path(filename):
+            return "Security blocked: path violation."
+        file_path = self.base_dir / filename
+        if not file_path.exists():
+            return f"(new file — {filename} does not exist yet)"
+        old_lines = file_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        new_lines = new_content.splitlines(keepends=True)
+        diff = difflib.unified_diff(old_lines, new_lines, fromfile=f"a/{filename}", tofile=f"b/{filename}", lineterm="")
+        result = "\n".join(diff)
+        return result if result else "(no changes)"
+
+    def search_files(self, pattern: str, file_glob: str = "*") -> list[dict]:
+        """Search for a text pattern across project files.
+        Returns list of {file, line, text} matches (max 50)."""
+        import fnmatch
+        results = []
+        for f in sorted(self.base_dir.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = str(f.relative_to(self.base_dir))
+            if not fnmatch.fnmatch(f.name, file_glob):
+                continue
+            # Skip binary/snapshot files
+            if f.suffix in (".png", ".jpg", ".gif", ".ico", ".woff", ".woff2", ".ttf"):
+                continue
+            try:
+                for i, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                    if pattern.lower() in line.lower():
+                        results.append({"file": rel, "line": i, "text": line.strip()[:200]})
+                        if len(results) >= 50:
+                            return results
+            except Exception:
+                continue
+        return results
+
+    def delete_file(self, filename: str) -> bool:
+        """Delete a file from the sandbox. Returns True on success."""
+        if not self._is_safe_path(filename):
+            logger.warning(f"Security blocked deleting: {filename}")
+            return False
+        file_path = self.base_dir / filename
+        if not file_path.exists():
+            return False
+        file_path.unlink()
+        return True
