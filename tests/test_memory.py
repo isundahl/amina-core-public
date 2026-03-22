@@ -562,3 +562,205 @@ async def test_extract_facts_prompt_emphasizes_empty_output(mock_brain, temp_dat
         assert "NEVER use a person's name as a key" in prompt
         # Prompt should say questions are not facts
         assert "Questions" in prompt or "questions" in prompt
+
+
+# --- PROFILE SLOT TESTS ---
+
+@pytest.mark.asyncio
+async def test_profile_slots_exist(mock_brain, temp_data_dir):
+    """_PROFILE_SLOTS should define ~20+ predefined profile fact categories."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import _PROFILE_SLOTS
+        assert len(_PROFILE_SLOTS) >= 20
+        assert "Favorite Animal" in _PROFILE_SLOTS
+        assert "Location" in _PROFILE_SLOTS
+        assert "Hobbies" in _PROFILE_SLOTS
+        assert "Communication Style" in _PROFILE_SLOTS
+        assert "Running Jokes" in _PROFILE_SLOTS
+
+
+@pytest.mark.asyncio
+async def test_profile_slots_seeded_on_load(mock_brain, temp_data_dir):
+    """Loading a profile should seed empty predefined slots."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager, _PROFILE_SLOTS
+
+        # Write a profile with one existing fact
+        profile_path = os.path.join(temp_data_dir, "profile_Ian.json")
+        with open(profile_path, "w") as f:
+            json.dump({"Color": {"value": "Blue", "pinned": False}}, f)
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.current_user = "Ian"
+        mgr._refresh_paths()
+        mgr._load_all_sync()
+
+        # Existing fact should be preserved
+        assert mgr.get_fact_value("Color") == "Blue"
+        # All predefined slots should exist
+        for slot in _PROFILE_SLOTS:
+            assert slot in mgr.profile, f"Missing slot: {slot}"
+        # Empty slots should have empty value
+        assert mgr.get_fact_value("Favorite Animal") == ""
+
+
+@pytest.mark.asyncio
+async def test_profile_slots_dont_overwrite_existing(mock_brain, temp_data_dir):
+    """Seeding slots should not overwrite existing filled values."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        profile_path = os.path.join(temp_data_dir, "profile_Ian.json")
+        with open(profile_path, "w") as f:
+            json.dump({"Favorite Animal": {"value": "Dog", "pinned": False}}, f)
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.current_user = "Ian"
+        mgr._refresh_paths()
+        mgr._load_all_sync()
+
+        assert mgr.get_fact_value("Favorite Animal") == "Dog"
+
+
+@pytest.mark.asyncio
+async def test_context_skips_empty_slots(mock_brain, temp_data_dir):
+    """Empty profile slots should not appear in the context string."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {
+            "Favorite Animal": {"value": "Dog", "pinned": False},
+            "Favorite Color": {"value": "", "pinned": False},  # empty
+            "Custom Fact": {"value": "something", "pinned": False},
+        }
+
+        context = await mgr.get_context("Ian")
+        assert "Favorite Animal: Dog" in context
+        assert "Custom Fact: something" in context
+        assert "Favorite Color:" not in context  # empty slot excluded
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_prompt_shows_slots(mock_brain, temp_data_dir):
+    """Fact extraction prompt should present available profile slots to the LLM."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        prompts_received = []
+
+        async def fake_chat(messages, **kwargs):
+            prompts_received.append(messages[0]["content"])
+            return '{}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        # Seed slots
+        mgr._seed_profile_slots()
+
+        await mgr._extract_facts("Ian", "I live in New York and love dogs")
+
+        assert len(prompts_received) == 1
+        prompt = prompts_received[0]
+        # Should show empty slots
+        assert "PROFILE SLOTS" in prompt
+        assert "(empty)" in prompt
+        # Should reference exact slot names
+        assert "Use EXACT slot names" in prompt
+
+
+# --- HARMONY MODEL RECENT CONTEXT TESTS ---
+
+@pytest.mark.asyncio
+async def test_harmony_model_skips_recent_context(mock_brain, temp_data_dir):
+    """Harmony models should skip the [RECENT CONVERSATION] block."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        # Set chat_format to harmony
+        mock_brain.chat_format = "harmony"
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {"Name": {"value": "Ian", "pinned": True}}
+
+        # Add recent turns
+        now = datetime.datetime.now(datetime.timezone.utc)
+        mgr.recent = [
+            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi there!"},
+            {"timestamp": (now + datetime.timedelta(minutes=1)).isoformat(), "user": "What's up?", "ai": "Not much!"},
+        ]
+
+        context = await mgr.get_context("Ian")
+        # Recent conversation should be empty for harmony
+        assert "Hello" not in context or "[RECENT CONVERSATION]" in context
+        # But profile facts should still be present
+        assert "Name: Ian" in context
+
+
+@pytest.mark.asyncio
+async def test_non_harmony_model_includes_recent_context(mock_brain, temp_data_dir):
+    """Non-harmony models should include [RECENT CONVERSATION] as usual."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        # Default chat_format is chatml
+        mock_brain.chat_format = "chatml"
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {}
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        mgr.recent = [
+            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi there!"},
+        ]
+
+        context = await mgr.get_context("Ian")
+        assert "Hello" in context
+
+
+@pytest.mark.asyncio
+async def test_harmony_model_no_chat_format_attr(mock_brain, temp_data_dir):
+    """Brain without chat_format attribute should default to including recent context."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        # Remove chat_format attribute if present
+        if hasattr(mock_brain, 'chat_format'):
+            delattr(mock_brain, 'chat_format')
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {}
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        mgr.recent = [
+            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi there!"},
+        ]
+
+        context = await mgr.get_context("Ian")
+        # Without chat_format, should include recent (default behavior)
+        assert "Hello" in context

@@ -17,6 +17,40 @@ _BAD_FACT_KEYS = {"fact name", "value", "key", "descriptive key", "actual value"
                   "ian", "maia", "default", "amina", "assistant", "query",
                   "question", "request", "conversation", "response", "context"}
 
+# Predefined profile slots — these start empty and the LLM fills them from conversations.
+# Ian's request: "hardcode like 20 set pinned options that the model can fill out and/or add to"
+# Categories: user facts (favorites, identity, preferences) + Amina persona facts
+_PROFILE_SLOTS = {
+    # User identity & background
+    "Nickname": "",
+    "Location": "",
+    "Occupation": "",
+    "Age Range": "",
+    "Relationship Status": "",
+    # Favorites
+    "Favorite Animal": "",
+    "Favorite Color": "",
+    "Favorite Food": "",
+    "Favorite Music Genre": "",
+    "Favorite Movie or Show": "",
+    "Favorite Place": "",
+    "Favorite Game": "",
+    # Personality & preferences
+    "Communication Style": "",  # how they like to be talked to
+    "Hobbies": "",
+    "Interests": "",
+    "Pet Peeves": "",
+    "Sense of Humor": "",
+    # Schedule & habits
+    "Typical Schedule": "",
+    "Sleep Habits": "",
+    # Amina persona facts (how Amina sees herself with this user)
+    "Amina Nickname": "",  # what she calls the user or vice versa
+    "Relationship Dynamic": "",  # how they interact (e.g. "playful banter", "professional")
+    "Shared Memories": "",  # notable shared experiences
+    "Running Jokes": "",  # inside jokes between them
+}
+
 class AsyncMemoryManager:
     # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
     _background_tasks = set()
@@ -65,6 +99,19 @@ class AsyncMemoryManager:
         """Ensure all profile facts use the new dict format."""
         for k in list(self.profile.keys()):
             self.profile[k] = self._normalize_fact(self.profile[k])
+
+    def _seed_profile_slots(self):
+        """Ensure all predefined profile slots exist in the profile.
+
+        Empty slots are added as non-pinned facts with empty string values.
+        Existing facts (user-set or LLM-extracted) are never overwritten.
+        """
+        changed = False
+        for key, default_val in _PROFILE_SLOTS.items():
+            if key not in self.profile:
+                self.profile[key] = {"value": default_val, "pinned": False}
+                changed = True
+        return changed
 
     def get_fact_value(self, key):
         """Get the plain string value for a fact key."""
@@ -260,6 +307,13 @@ class AsyncMemoryManager:
                 with open(self.profile_file, "r") as f: self.profile = json.load(f)
             else: self.profile = {}
             self._normalize_profile()
+            # Seed predefined profile slots (won't overwrite existing facts)
+            if self._seed_profile_slots():
+                try:
+                    with open(self.profile_file, "w") as f:
+                        json.dump(self.profile, f, indent=2)
+                except Exception:
+                    pass
         except Exception as e:
             logger.error(f"Memory Load Error: {e}")
 
@@ -324,16 +378,21 @@ class AsyncMemoryManager:
             facts += "\n[Maia's Known Facts]\n"
             facts += await self._load_profile_text("Maia")
         else:
-            # Standard User — pinned facts listed first
+            # Standard User — structured display: pinned first, then filled slots, then custom facts
             pinned_lines = []
-            normal_lines = []
+            slot_lines = []
+            custom_lines = []
             for k, entry in self.profile.items():
                 val = entry.get("value", entry) if isinstance(entry, dict) else entry
+                is_slot = k in _PROFILE_SLOTS
                 if self.is_fact_pinned(k):
                     pinned_lines.append(f"- [PINNED] {k}: {val}")
-                else:
-                    normal_lines.append(f"- {k}: {val}")
-            facts = "\n".join(pinned_lines + normal_lines)
+                elif is_slot and val:
+                    slot_lines.append(f"- {k}: {val}")
+                elif not is_slot and val:
+                    custom_lines.append(f"- {k}: {val}")
+                # Skip empty slots from context (reduces noise)
+            facts = "\n".join(pinned_lines + slot_lines + custom_lines)
         
         # --- 2. VISION HUD ---
         vision_block = ""
@@ -341,8 +400,11 @@ class AsyncMemoryManager:
             vision_block = f"=== 👁️ LIVE SCREEN CONTEXT ===\n{self.visual_context}\n=============================="
         
         # --- 3. RECENT HISTORY (with session boundaries) ---
+        # Harmony models (GPT-OSS-20B) have their own KV cache that conflicts with
+        # injected recent context — per Ian's feedback, skip it entirely for these models.
+        is_harmony = getattr(self.brain, 'chat_format', None) == "harmony"
         recent_text = ""
-        active_window = self.recent[-self.max_recent_turns:]
+        active_window = self.recent[-self.max_recent_turns:] if not is_harmony else []
         if active_window:
             # Split into current session vs prior session based on time gaps
             current_session = []
@@ -434,10 +496,12 @@ class AsyncMemoryManager:
             lines = []
             for k, v in data.items():
                 val = v.get("value", v) if isinstance(v, dict) else v
+                if not val:
+                    continue  # Skip empty slots
                 pinned = v.get("pinned", False) if isinstance(v, dict) else False
                 prefix = "[PINNED] " if pinned else ""
                 lines.append(f"- {prefix}{k}: {val}")
-            return "\n".join(lines)
+            return "\n".join(lines) if lines else "(No facts recorded)"
         except Exception as e:
             logger.error(f"Error loading profile: {e}")
             return "(Error loading profile)"
@@ -617,24 +681,35 @@ class AsyncMemoryManager:
     async def _extract_facts(self, user_id: str, text: str, ai_text: str = ""):
         if self.guest_mode: return # Guests don't get profiles
 
-        existing_keys = list(self.profile.keys())
         context = f'{user_id}: "{text}"'
         if ai_text:
             context += f'\nAmina: "{ai_text[:200]}"'
 
-        prompt = f"""Extract ONLY concrete personal facts about {user_id} from this exchange. Output JSON.
+        # Build list of empty slots the LLM should try to fill
+        empty_slots = [k for k, v in self.profile.items()
+                       if k in _PROFILE_SLOTS and not (v.get("value") if isinstance(v, dict) else v)]
+        filled_slots = {k: self.get_fact_value(k) for k in self.profile
+                        if self.get_fact_value(k)}
+
+        prompt = f"""Does this exchange reveal anything about {user_id}? Fill in profile facts. Output JSON.
 
 {context}
 
-RULES:
-- A fact is something ABOUT the person: preferences, interests, job, relationships, location, hobbies, schedule.
-- The KEY must be a descriptive 2-4 word label (e.g. "Favorite Music", "Work Schedule"). NEVER use a person's name as a key.
-- Questions, requests, or commands are NOT facts. "Can you do X?" or "Tell me about Y" reveals nothing about the person.
-- If the exchange is just a greeting, question, command, or small talk with no personal info, return empty: {{}}
-- Most exchanges have NO extractable facts. Return {{}} if unsure.
-{f'- Existing keys (reuse if applicable): {existing_keys}' if existing_keys else ''}
+PROFILE SLOTS (fill any that this exchange reveals):
+{chr(10).join(f'- {s}: (empty)' for s in empty_slots[:15]) if empty_slots else '(all slots filled)'}
 
-JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
+Already known (update ONLY if the exchange contradicts or adds detail):
+{chr(10).join(f'- {k}: {v}' for k, v in list(filled_slots.items())[:15]) if filled_slots else '(nothing yet)'}
+
+RULES:
+- Use EXACT slot names from above when possible (e.g. "Favorite Animal", "Location").
+- Values should be descriptive phrases, not single words (e.g. "Electronic music, especially trance and house" not just "Electronic").
+- Only add a NEW custom key if it truly doesn't fit any existing slot. Custom keys should be 2-5 word labels.
+- NEVER use a person's name as a key.
+- Greetings, commands, and questions reveal NOTHING. Return {{}} for those.
+- Most exchanges have NO facts. Return {{}} if unsure.
+
+JSON only: {{"Slot Name": "value"}} or {{}}"""
         response = await self.brain.chat_text(
             [{"role": "system", "content": prompt}],
             inject_persona=False,
@@ -672,7 +747,7 @@ JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
 
             if valid:
                 self.profile.update(valid)
-                logger.info(f"📝 Profile Update: {list(valid.keys())}")
+                logger.info(f"Profile Update: {list(valid.keys())}")
                 await self._save_async()
         except Exception as e:
             logger.debug(f"Fact extraction failed: {e}")
@@ -691,23 +766,29 @@ JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
                     exchanges.append(f"Amina: {turn['ai'][:150]}")
             conversation = "\n".join(exchanges)
 
-            existing_keys = list(self.profile.keys())
-            existing_facts = {k: self.get_fact_value(k) for k in existing_keys}
+            # Show empty slots and current values for slot-aware synthesis
+            empty_slots = [k for k, v in self.profile.items()
+                           if k in _PROFILE_SLOTS and not (v.get("value") if isinstance(v, dict) else v)]
+            filled = {k: self.get_fact_value(k) for k in self.profile if self.get_fact_value(k)}
 
-            prompt = f"""Review this conversation for personal facts about {user_id} revealed by the PATTERN of messages. Output JSON.
+            prompt = f"""Review this conversation for personal facts about {user_id}. Output JSON.
 
 {conversation}
 
-Already known: {json.dumps(existing_facts) if existing_facts else "nothing yet"}
+EMPTY PROFILE SLOTS (fill if this conversation reveals them):
+{chr(10).join(f'- {s}' for s in empty_slots[:15]) if empty_slots else '(all filled)'}
+
+Already known (update only if contradicted):
+{chr(10).join(f'- {k}: {v}' for k, v in list(filled.items())[:15]) if filled else '(nothing)'}
 
 RULES:
-- Extract ONLY concrete facts about {user_id}: recurring interests, work patterns, relationships, habits, schedule tendencies.
-- KEY must be a descriptive 2-4 word label (e.g. "Work Hours", "Music Taste"). NEVER use a person's name as a key.
+- Use EXACT slot names when possible. Only add custom keys for truly novel facts.
+- Values should be descriptive (not single words).
+- NEVER use a person's name as a key.
 - Skip facts already stored with the same value.
-- Questions or requests the user made are NOT facts about them.
-- If nothing new is revealed, return empty: {{}}
+- Return {{}} if nothing new.
 
-JSON only: {{"Descriptive Key": "Value"}} or {{}}"""
+JSON only: {{"Slot Name": "value"}} or {{}}"""
 
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],
