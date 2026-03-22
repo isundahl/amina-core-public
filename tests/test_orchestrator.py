@@ -410,9 +410,9 @@ class TestStdoutEmojiSafety:
         from pathlib import Path
         main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
         svc_code = (Path(__file__).parent.parent / "src" / "brain" / "service_manager.py").read_text(encoding="utf-8")
-        # swap_brain_model and transition_to_background both unload brain
-        assert "old_brain.model.close()" in main_code, "swap_brain_model should call model.close()"
-        assert main_code.count("old_brain.model.close()") >= 2, "Both swap and background should call close()"
+        # _unload_brain() helper calls model.close(), used by swap and background
+        assert "old_brain.model.close()" in main_code, "_unload_brain should call model.close()"
+        assert "_unload_brain()" in main_code, "swap and background should use _unload_brain()"
         # service_manager PersonaPlex brain unload
         assert "old_brain.model.close()" in svc_code, "service_manager should call model.close()"
 

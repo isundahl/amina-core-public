@@ -694,26 +694,7 @@ async def transition_to_background():
             logger.warning(f"Session consolidation failed: {e}")
 
     # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
-    if 'brain' in deps:
-        old_brain = deps.pop('brain')
-        if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
-            try:
-                old_brain.model.close()
-            except Exception:
-                pass
-        del old_brain
-        import gc
-        gc.collect()
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
-                logger.info("🧠 Brain unloaded, CUDA cache cleared.")
-            else:
-                logger.info("🧠 Brain unloaded.")
-        except ImportError:
-            logger.info("🧠 Brain unloaded.")
+    _unload_brain()
 
     # Stop mic listener
     mic = deps.get('mic')
@@ -872,45 +853,66 @@ async def transition_to_active(user: str, source: str = "voice"):
     logger.info("☀️ ACTIVE state ready.")
 
 
+def _unload_brain():
+    """Unload current brain and free VRAM. Returns the old brain (for recovery) or None."""
+    import gc
+    old_brain = deps.pop('brain', None)
+    if old_brain is None:
+        return None
+    if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
+        try:
+            old_brain.model.close()
+            logger.info("Llama model.close() called — CUDA memory released.")
+        except Exception as e:
+            logger.warning(f"Llama model.close() failed: {e}")
+    del old_brain
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
+    except ImportError:
+        pass
+    logger.info("Old brain unloaded, VRAM freed.")
+
+
 async def swap_brain_model(user: str):
-    """Hot-swap the brain model. If in BACKGROUND state, transitions to ACTIVE first."""
+    """Hot-swap the brain model. If in BACKGROUND state, activates without loading default brain first."""
     global _service_state, LAST_INTERACTION
 
     was_background = (_service_state != ServiceState.ACTIVE)
     if was_background:
-        # User is making authenticated API calls — they want to be active. Transition first.
-        logger.info(f"🔄 Brain swap requested from {_service_state.value} state — activating first.")
-        await transition_to_active(user, source="text")
+        # Activate state and deps WITHOUT loading the default brain — we'll load the target
+        # brain directly. This avoids: load default → unload default → load target (wasteful,
+        # and the double VRAM churn causes CUDA OOM on large models).
+        logger.info(f"Brain swap requested from {_service_state.value} state — activating (skip default brain load).")
+        _service_state = ServiceState.ACTIVE
+        LAST_INTERACTION = time.time()
+
+        from src.interface.server import set_current_user, set_service_state_hook
+        deps['current_user_id'] = user
+        set_current_user(user)
+        set_service_state_hook(_service_state.value)
+
+        # Activate speaker gate
+        verifier = deps.get('speaker_verifier')
+        mic = deps.get('mic')
+        if verifier and verifier.enrolled:
+            verifier.set_active_user(user)
+            if mic is not None:
+                mic.speaker_verifier = verifier
 
     from src.interface.server import get_brain_model_path, get_model_params, _load_personality
     model_path, chat_format = get_brain_model_path(user)
     model_name = os.path.basename(model_path)
     model_params = get_model_params(model_name)
-    logger.info(f"🔄 Brain swap requested: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
+    logger.info(f"Brain swap: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
-    # Unload current brain — explicitly close the Llama model to free VRAM
-    if 'brain' in deps:
-        old_brain = deps.pop('brain')
-        # Call close() on the underlying Llama model to explicitly free CUDA memory
-        if hasattr(old_brain, 'model') and hasattr(old_brain.model, 'close'):
-            try:
-                old_brain.model.close()
-                logger.info("🧠 Llama model.close() called — CUDA memory released.")
-            except Exception as e:
-                logger.warning(f"Llama model.close() failed: {e}")
-        del old_brain
-        import gc
-        gc.collect()
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
-        except ImportError:
-            pass
-        logger.info("🧠 Old brain unloaded, VRAM freed.")
+    # Unload current brain
+    _unload_brain()
 
-    # Delay for VRAM to fully settle after deallocation
+    # Delay for VRAM to fully settle after deallocation (Windows driver needs time)
     await asyncio.sleep(3)
 
     # Load personality
@@ -920,37 +922,93 @@ async def swap_brain_model(user: str):
     else:
         amina_system_prompt = personality_text
 
-    # Load new brain
-    deps['brain'] = AsyncLlamaCPP(
-        model_path=model_path,
-        chat_format=chat_format,
-        n_ctx=32768,
-        n_batch=2048,
-        n_gpu_layers=-1,
-        system_prompt=amina_system_prompt,
-        verbose=False,
-        temperature=model_params['temperature'],
-        repeat_penalty=model_params['repeat_penalty'],
-    )
+    # Load new brain with retry (matches transition_to_active pattern)
+    for attempt in range(3):
+        try:
+            deps['brain'] = AsyncLlamaCPP(
+                model_path=model_path,
+                chat_format=chat_format,
+                n_ctx=32768,
+                n_batch=2048,
+                n_gpu_layers=-1,
+                system_prompt=amina_system_prompt,
+                verbose=False,
+                temperature=model_params['temperature'],
+                repeat_penalty=model_params['repeat_penalty'],
+            )
+            break
+        except Exception as e:
+            if attempt < 2:
+                logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
+                import gc
+                gc.collect()
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                        torch.cuda.synchronize()
+                except ImportError:
+                    pass
+                await asyncio.sleep(2 ** (attempt + 1))  # 2s, 4s
+            else:
+                raise
 
-    # Re-create memory manager with new brain instance (attribute reassignment alone
-    # is insufficient — the old manager's internal state may reference stale brain data)
+    # Re-create memory manager with new brain instance
     try:
         from src.interface.server import set_memory_manager
         deps['memory'] = AsyncMemoryManager(deps['brain'])
         await deps['memory'].switch_user(user)
         set_memory_manager(deps['memory'])
+        deps['web'] = WebSearch()
+        deps['vision_watcher'] = VisionWatcher(deps['memory'])
         logger.info(f"Memory manager re-created for {user} with new brain instance.")
     except Exception as e:
         logger.error(f"Failed to re-create memory manager after brain swap: {e}")
 
-    LAST_INTERACTION = time.time()
-    logger.info(f"✅ Brain swapped to {os.path.basename(model_path)}")
+    # Apply user's voice preference (if CosyVoice is running)
+    if was_background:
+        try:
+            from src.interface.server import _load_user_settings
+            user_settings = _load_user_settings(user)
+            voice_id = user_settings.get("voice")
+            if voice_id:
+                from src.tools.cosyvoice_manager import CosyVoiceManager
+                cosyvoice_mgr = deps.get('cosyvoice_manager')
+                if cosyvoice_mgr and cosyvoice_mgr.is_running():
+                    import requests as rq
+                    url = CosyVoiceManager.get_url()
+                    cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
+                    if voice_id == "amina":
+                        wav_path = os.path.join(cosyvoice_dir, "amina_reference.wav")
+                    else:
+                        wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "emo_neutral_sentences.wav")
+                        if not os.path.isfile(wav_path):
+                            wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
+                    if os.path.isfile(wav_path):
+                        transcript = "<|endofprompt|>That wall in the living room is white."
+                        transcripts_file = os.path.join(cosyvoice_dir, "ears_dataset", "transcripts.json")
+                        if os.path.isfile(transcripts_file):
+                            try:
+                                import json as _json
+                                with open(transcripts_file, "r") as f:
+                                    transcripts = _json.load(f)
+                                ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in os.path.basename(wav_path) else "rainbow_01_regular"
+                                t = transcripts.get(ref_key)
+                                if t:
+                                    first_sentence = t.split(". ")[0] + "."
+                                    transcript = f"<|endofprompt|>{first_sentence}"
+                            except Exception:
+                                pass
+                        rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
+                        logger.info(f"   Voice set to: {voice_id}")
+        except Exception as e:
+            logger.warning(f"Failed to apply voice setting: {e}")
 
-    # If we just transitioned from BACKGROUND, the main loop may be stuck at
-    # INPUT_QUEUE.get() inside the AUTH GATE. Inject a sentinel so it unblocks
-    # and re-checks _service_state (now ACTIVE), falling through to the ACTIVE
-    # section on the next iteration.
+    LAST_INTERACTION = time.time()
+    logger.info(f"Brain swapped to {os.path.basename(model_path)}")
+
+    # If we activated from BACKGROUND, the main loop may be stuck at INPUT_QUEUE.get()
+    # inside the AUTH GATE. Inject a sentinel to unblock it.
     if was_background:
         await INPUT_QUEUE.put(("__brain_swap_sentinel__", "text", user))
         logger.info("Injected sentinel to unblock main loop from AUTH GATE.")

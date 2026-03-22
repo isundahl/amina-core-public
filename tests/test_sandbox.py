@@ -71,15 +71,15 @@ async def test_run_python_script_blocks_traversal(sandbox):
 @pytest.mark.asyncio
 async def test_render_blocks_traversal(sandbox):
     """render_and_screenshot rejects path traversal."""
-    result = await sandbox.render_and_screenshot("../../evil.html")
-    assert result is None
+    screenshot, errors = await sandbox.render_and_screenshot("../../evil.html")
+    assert screenshot is None
 
 
 @pytest.mark.asyncio
 async def test_render_missing_file(sandbox):
     """render_and_screenshot returns None for missing file."""
-    result = await sandbox.render_and_screenshot("nonexistent.html")
-    assert result is None
+    screenshot, errors = await sandbox.render_and_screenshot("nonexistent.html")
+    assert screenshot is None
 
 
 def test_workspace_page_route():

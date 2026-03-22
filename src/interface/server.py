@@ -1866,22 +1866,22 @@ Task: {task_desc}
 
 RULES:
 - 3-7 steps. Each step is a FUNCTIONAL MILESTONE with real output.
-- Combine layout, CSS, and JS into one step — do NOT separate them.
+- Each step should produce working, testable code. Combine related work (e.g. layout + styling + logic in one step).
 - Format: NUMBER. ACTION_VERB rest of description
 - Start each step with a verb: Create, Add, Implement, Build, Design, Polish
-- FORBIDDEN: Do NOT output any preamble, analysis, persona text, thinking, or meta-commentary. Jump straight to step 1.
+- You can create ANY file types: HTML, CSS, JS, JSON, Python, config files, data files, etc.
+- FORBIDDEN: Do NOT output preamble, analysis, persona text, thinking, or meta-commentary.
 
-WRONG (do NOT do this):
+WRONG:
 1. Adopt the Persona
 2. Analyze the request
-3. Create the game engine
 
 CORRECT:
 1. Create the core game engine with HTML layout, CSS styling, and basic game loop
 2. Add player controls, collision detection, and scoring system
-3. Implement game objects, enemies, and level progression
+3. Implement game state management with JSON config and save/load
 4. Add UI elements: menus, score display, game over screen, and restart
-5. Polish: animations, sound effects, difficulty tuning, and final testing"""}]
+5. Polish: animations, difficulty tuning, and final testing"""}]
 
     try:
         raw = await brain.chat_text(plan_prompt)
@@ -2142,7 +2142,13 @@ CRITICAL: When outputting files, include the ENTIRE contents of each file you mo
 The current project has {len(project_files)} files totaling {total_chars} characters. It contains all previous steps' work.
 You MUST build on the existing code. Do NOT start from scratch. Only output files that need changes."""
 
-        exec_prompt = [{"role": "system", "content": f"""You are an AI coding agent. You write real, working code. You do NOT plan — that is already done.
+        # Build error context from previous steps
+        error_context = ""
+        prev_errors = session.get("_last_errors", [])
+        if prev_errors:
+            error_context = f"\n\nERRORS FROM PREVIOUS STEP (fix these!):\n" + "\n".join(prev_errors[:10])
+
+        exec_prompt = [{"role": "system", "content": f"""You are an autonomous coding agent. You write real, working code. You do NOT plan — that is already done.
 
 PROJECT CONTEXT:
 {project_context}
@@ -2150,18 +2156,20 @@ PROJECT CONTEXT:
 FILES IN PROJECT:
 {file_listing}
 
-CURRENT STEP: {step_num}. {step_desc}{html_context}
+CURRENT STEP: {step_num}. {step_desc}{html_context}{error_context}
 
 OUTPUT RULES:
 1. Output code directly. No explanations, no thinking, no planning.
-2. For SINGLE-FILE output: write the complete file content starting with <!DOCTYPE html> (for HTML) or import/def/class (for Python).
-3. For MULTI-FILE output: use file markers like this:
+2. ALWAYS use multi-file output with file markers:
    --- FILE: index.html ---
    (file content here)
    --- FILE: styles.css ---
    (file content here)
    --- FILE: script.js ---
    (file content here)
+   --- FILE: game_state.json ---
+   (file content here)
+3. You can create ANY file type: .html, .css, .js, .json, .py, .lua, .glsl, .csv, .txt, .md, config files, data files, etc.
 4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
@@ -2228,12 +2236,16 @@ OUTPUT RULES:
                         project_html = fcontent
 
                 # Render the HTML file if one was written
+                step_errors = []
                 if html_file:
                     sandbox.write_file(f"step_{step_num}.html", sandbox.read_file(html_file) or "")
                     try:
-                        screenshot = await sandbox.render_and_screenshot(html_file)
+                        screenshot, console_errors = await sandbox.render_and_screenshot(html_file)
                         if screenshot:
                             await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
+                        if console_errors:
+                            step_errors = console_errors
+                            logger.warning(f"Workspace step {step_num}: {len(console_errors)} console errors")
                     except Exception as e:
                         logger.warning(f"Workspace: render failed for step {step_num}: {e}")
                     await push_render_subpage(
@@ -2242,8 +2254,12 @@ OUTPUT RULES:
                         user,
                     )
 
+                # Store errors so next step can see them
+                session["_last_errors"] = step_errors
+
                 completed_work.append(f"Step {step_num}: {step_desc} (DONE) — wrote {', '.join(files_written)}")
-                await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} (wrote {len(files_written)} files: {', '.join(files_written)})"}, user)
+                error_summary = f" ({len(step_errors)} console errors)" if step_errors else ""
+                await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} (wrote {len(files_written)} files: {', '.join(files_written)}){error_summary}"}, user)
 
             else:
                 # Single-file output — original behavior
@@ -2258,18 +2274,24 @@ OUTPUT RULES:
                     project_html = result  # Update cumulative state
                     project_files[filename] = result  # Track for context
 
-                    # Render and screenshot
+                    # Render, screenshot, and capture console errors
+                    step_errors = []
                     try:
-                        screenshot = await sandbox.render_and_screenshot(filename)
+                        screenshot, console_errors = await sandbox.render_and_screenshot(filename)
                         if screenshot:
                             await push_agent_vision(f"{project_slug}/{os.path.basename(screenshot)}", user)
+                        if console_errors:
+                            step_errors = console_errors
                     except Exception as e:
                         logger.warning(f"Workspace: render failed for step {step_num}: {e}")
 
+                    session["_last_errors"] = step_errors
+
                     # Push rendered HTML to live render tab
                     await push_render_subpage(f"/sandbox/{project_slug}/{filename}", result, user)
+                    error_summary = f" ({len(step_errors)} console errors)" if step_errors else ""
                     completed_work.append(f"Step {step_num}: {step_desc} (DONE)")
-                    await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written)"}, user)
+                    await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written){error_summary}"}, user)
 
                 elif is_python:
                     filename = f"step_{step_num}.py"

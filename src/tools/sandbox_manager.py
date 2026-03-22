@@ -56,49 +56,59 @@ class SandboxManager:
                 files.append(str(f.relative_to(self.base_dir)))
         return files
 
-    async def render_and_screenshot(self, filename: str) -> str | None:
+    async def render_and_screenshot(self, filename: str) -> tuple[str | None, list[str]]:
         """
-        Invisibly opens the generated HTML, blocks external networks, 
-        and captures a screenshot for my vision model to analyze.
+        Invisibly opens the generated HTML, blocks external networks,
+        captures a screenshot, and collects console errors/warnings.
+        Returns (screenshot_path, console_errors).
         """
         if not self._is_safe_path(filename):
             logger.warning(f"Security blocked rendering of: {filename}")
-            return None
+            return None, []
 
         file_path = self.base_dir / filename
         if not file_path.exists():
-            return None
+            return None, []
+
+        console_errors = []
 
         async with async_playwright() as p:
             # Launch headless chromium
             browser = await p.chromium.launch(headless=True)
             context = await browser.new_context()
 
-            # 🛑 Strict Network Isolation
+            # Strict Network Isolation
             async def block_external(route, request):
                 if request.url.startswith("file://"):
                     await route.continue_()
                 else:
-                    # Block all HTTP/HTTPS requests (no external CDNs, images, or downloads)
                     await route.abort()
-            
+
             await context.route("**/*", block_external)
             page = await context.new_page()
+
+            # Capture console errors and uncaught exceptions
+            page.on("console", lambda msg: console_errors.append(
+                f"[{msg.type}] {msg.text}"
+            ) if msg.type in ("error", "warning") else None)
+            page.on("pageerror", lambda exc: console_errors.append(
+                f"[exception] {exc.message}"
+            ))
 
             # Navigate to the local file
             file_uri = f"file:///{file_path.as_posix()}"
             await page.goto(file_uri)
-            
+
             # Wait for any local scripts to render
-            await page.wait_for_timeout(500) 
+            await page.wait_for_timeout(500)
 
             # Save screenshot to the sandbox
             shot_name = f"{file_path.stem}_render.png"
             shot_path = self.base_dir / shot_name
             await page.screenshot(path=str(shot_path), full_page=True)
-            
+
             await browser.close()
-            return str(shot_path)
+            return str(shot_path), console_errors
 
     async def run_python_script(self, filename: str) -> str:
         """Executes a Python script using your cloned venv."""

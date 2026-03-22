@@ -691,7 +691,7 @@ def test_workspace_exec_prompt_has_multi_file_support():
     import src.interface.server as server_mod
     source = inspect.getsource(server_mod._run_workspace_agent)
     assert "--- FILE:" in source
-    assert "MULTI-FILE" in source
+    assert "multi-file" in source.lower()
 
 
 def test_workspace_exec_prompt_includes_file_listing():
@@ -823,3 +823,74 @@ def test_vision_prompt_natural_awareness():
     from src.main_service import _build_chat_system_prompt
     source = inspect.getsource(_build_chat_system_prompt)
     assert "peripheral awareness" in source
+
+
+# --- Brain Swap Improvements ---
+
+def test_brain_swap_has_retry_logic():
+    """swap_brain_model should retry brain load (matches transition_to_active pattern)."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "for attempt in range(3)" in source, "Brain swap should retry up to 3 times"
+    assert "Retrying after VRAM cleanup" in source, "Should log retry attempts"
+
+
+def test_brain_swap_skips_default_brain_from_background():
+    """When swapping from BACKGROUND, should NOT call transition_to_active (avoids double load)."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    # Should NOT call transition_to_active() — only reference should be in comments
+    assert "await transition_to_active" not in source, "Should not load default brain first"
+    assert "skip default brain load" in source, "Should document why default brain is skipped"
+
+
+def test_unload_brain_helper_exists():
+    """_unload_brain() helper should exist and handle model.close()."""
+    import inspect
+    from src.main_service import _unload_brain
+    source = inspect.getsource(_unload_brain)
+    assert "model.close()" in source
+    assert "gc.collect()" in source
+    assert "empty_cache" in source
+
+
+def test_brain_swap_creates_memory_deps():
+    """Brain swap should re-create memory manager, web search, and vision watcher."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "AsyncMemoryManager" in source
+    assert "WebSearch" in source
+    assert "VisionWatcher" in source
+
+
+# --- Workspace Console Error Capture ---
+
+def test_sandbox_render_returns_errors():
+    """render_and_screenshot should return tuple (screenshot, console_errors)."""
+    import inspect
+    from src.tools.sandbox_manager import SandboxManager
+    source = inspect.getsource(SandboxManager.render_and_screenshot)
+    assert "console_errors" in source
+    assert "pageerror" in source
+
+
+def test_workspace_agent_feeds_errors_to_next_step():
+    """Workspace agent should pass console errors to subsequent steps for fixing."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "_last_errors" in source
+    assert "ERRORS FROM PREVIOUS STEP" in source
+
+
+def test_workspace_prompt_allows_any_file_type():
+    """Workspace agent prompt should not limit to html/css/js."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert ".json" in source
+    assert ".py" in source
+    assert "ANY file type" in source

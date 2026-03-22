@@ -1,3 +1,151 @@
+# Review - 2026-03-22 (Fifty-Fifth Review)
+
+## Changes Made
+
+### 1. Brain Swap CUDA OOM Fix (NOTES.md)
+Ian reported brain swaps fail with "CUDA error: out of memory" and even successful swaps don't actually respond until full restart.
+
+**Root cause:** When swapping from BACKGROUND state, `swap_brain_model()` called `transition_to_active()` which loaded the DEFAULT brain into VRAM, then immediately unloaded it to load the TARGET brain. This double load (load default -> unload -> load target) caused unnecessary VRAM pressure and OOM on large models. Additionally, the function had no retry logic and no state recovery on failure.
+
+**Fixes:**
+- **Eliminated double brain load:** When swapping from BACKGROUND, `swap_brain_model()` now activates the service state (speaker gate, user context) WITHOUT loading the default brain. It loads only the target brain directly. This cuts the swap from 3 VRAM operations to 1.
+- **Added retry logic:** Matches `transition_to_active()` pattern — 3 attempts with gc.collect() + VRAM cleanup + exponential backoff (2s, 4s) between attempts.
+- **Extracted `_unload_brain()` helper:** Shared between `swap_brain_model()` and `transition_to_background()` — eliminates code duplication for brain cleanup (model.close, gc.collect, torch.cuda.empty_cache, synchronize).
+- **Full deps re-creation from BACKGROUND:** When swapping from BACKGROUND, now creates WebSearch and VisionWatcher (were only created by transition_to_active, missing from swap path). Also applies voice preference.
+
+**Files:** `src/main_service.py`
+
+### 2. Workspace Agent Autonomy Improvements (NOTES.md + Ticket 70e54a14)
+Ian reported: "the agent needs more autonomy... boxed in to a html file, a js file, and a css file. We want her more autonomous."
+
+**Fixes:**
+- **Console error capture:** `SandboxManager.render_and_screenshot()` now returns `(screenshot_path, console_errors)` tuple. Captures JS console errors, warnings, and uncaught exceptions via Playwright event listeners (`page.on("console")`, `page.on("pageerror")`).
+- **Error feedback loop:** Console errors from each step are stored in `session["_last_errors"]` and injected into the next step's prompt as "ERRORS FROM PREVIOUS STEP (fix these!)". The agent can now self-correct JS bugs iteratively.
+- **Any file type support:** Agent prompt explicitly allows `.json`, `.py`, `.lua`, `.glsl`, `.csv`, `.txt`, `.md`, config files, data files. Was implicitly limited to html/css/js by examples.
+- **Multi-file always:** Changed from "For MULTI-FILE output:" (optional) to "ALWAYS use multi-file output" (default). This encourages the agent to organize code properly.
+- **Less web-centric plan prompt:** Removed "Combine layout, CSS, and JS into one step" bias. Now says "Combine related work" and explicitly mentions JSON, Python, config files.
+
+**Files:** `src/tools/sandbox_manager.py`, `src/interface/server.py`
+
+## Issues Found (Not Fixed)
+- **Workspace still needs file read tool for mid-step inspection** — agent can't selectively read existing files during execution. It gets cumulative context but can't query specific files.
+- **No iterative test/fix loop** — if console errors are found, they go to the NEXT step, not an automatic retry of the current step.
+- **No diff/patch tools** — agent must output full file contents even for small changes.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. Brain swap CUDA OOM / "even when it says success, doesn't swap until restart" -> Fixed (eliminated double load, added retry)
+2. Workspace agent needs more autonomy -> Improved (console error capture, any file type, error feedback loop)
+
+## Tickets Addressed
+- **70e54a14** (Workspace improvements) — V2.7: console error capture, any file type support, error feedback loop, multi-file default. 3 new tests.
+
+## Test Results
+**777 passed, 0 failed** (up from 770 — 7 new tests)
+
+New tests:
+- 4 brain swap tests (retry logic, skips default brain from background, _unload_brain helper, creates memory deps)
+- 3 workspace tests (sandbox returns errors, error feedback to next step, any file type)
+
+## Watch Items
+- Test brain swap by going to BACKGROUND -> swap to different model via Settings -> verify brain responds immediately without restart.
+- Test workspace with a non-web project (e.g. "build a Python data analysis script") — agent should now create .py and .json files.
+- Console error feedback: try a workspace project that generates broken JS — the next step should see the errors and fix them.
+- The brain swap still needs real VRAM testing. If the 3-attempt retry isn't enough, consider adding nvidia-smi VRAM validation before load.
+
+## Suggested Next Steps
+- Workspace V3: file read tool for mid-step inspection, iterative test/fix loop
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+- Memory Phase 4 — semantic search via embeddings
+
+---
+
+# Review - 2026-03-21 (Fifty-Fourth Review)
+
+## Changes Made
+
+### 1. Structured Profile Slots (NOTES.md)
+Ian requested: "hardcode like 20 set pinned options that the model can fill out and/or add to if it really needs to. That way it has examples and it will save stuff we care about."
+
+**Implementation:**
+- Added `_PROFILE_SLOTS` dict with 24 predefined categories:
+  - **User identity:** Nickname, Location, Occupation, Age Range, Relationship Status
+  - **Favorites:** Animal, Color, Food, Music Genre, Movie/Show, Place, Game
+  - **Personality:** Communication Style, Hobbies, Interests, Pet Peeves, Sense of Humor
+  - **Schedule:** Typical Schedule, Sleep Habits
+  - **Amina persona:** Amina Nickname, Relationship Dynamic, Shared Memories, Running Jokes
+- `_seed_profile_slots()` runs on every profile load — adds empty slots that don't exist yet, never overwrites existing values
+- Empty slots are hidden from the context string (no noise in LLM input), only filled slots are shown
+- Profile file is auto-saved with new slots on first load
+
+**Files:** `src/memory/memory_manager.py`
+
+### 2. Slot-Aware Fact Extraction (NOTES.md)
+Ian said: "The facts are a little short too, they don't need to be limited to 5 words or whatever. They just need to be important profile/persona facts."
+
+**Implementation:**
+- `_extract_facts()` now shows the LLM a list of empty profile slots with "(empty)" markers and instructions to "Use EXACT slot names from above"
+- Values encouraged to be "descriptive phrases, not single words" (e.g. "Electronic music, especially trance and house" not just "Electronic")
+- `_synthesize_session_facts()` (periodic batch review) also updated with slot-aware prompting
+- Custom keys still allowed "if it truly doesn't fit any existing slot"
+
+**Files:** `src/memory/memory_manager.py`
+
+### 3. Harmony Model Recent Context Skip (NOTES.md)
+Ian reported: "We need to disable the recent context just for harmony models. I think their caching is messing with our system of memory."
+
+**Implementation:**
+- `get_context()` now checks `getattr(self.brain, 'chat_format', None) == "harmony"`
+- For harmony models, `active_window` is set to `[]`, effectively skipping the entire `[RECENT CONVERSATION]` block
+- Non-harmony models (chatml, etc.) continue to include recent conversation as before
+- Brain objects without a `chat_format` attribute default to including recent context (safe fallback)
+
+**Files:** `src/memory/memory_manager.py`
+
+## Issues Found (Not Fixed)
+- **Semantic search still needs embeddings** — journal search remains keyword-based with recency decay. Adding embeddings would require an embedding model (e.g. sentence-transformers) and indexing infrastructure. Left for Phase 4.
+- **Workspace improvements** (ticket 70e54a14): error detection/retry still pending.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. Disable recent context for harmony models -> Done
+2. Structured profile slots (~20+ predefined categories) -> Done (24 slots)
+3. Slot-aware extraction with descriptive values -> Done
+4. Amina persona facts (relationship dynamic, running jokes) -> Done (included in slots)
+
+## Tickets Addressed
+- **992ddd54** (Memory system upgrades) — Phase 3: structured profile slots, slot-aware extraction, harmony recent context skip. 8 new tests.
+
+## Test Results
+**770 passed, 0 failed** (up from 762 — 8 new tests)
+
+New tests:
+- 3 profile slot tests (slots exist with 20+ entries, seeded on load, don't overwrite existing)
+- 2 context display tests (empty slots hidden, extraction prompt shows slots)
+- 3 harmony recent context tests (harmony skips recent, chatml includes recent, no-attr fallback)
+
+## Watch Items
+- **Test profile slot filling by chatting with Amina** — say "I live in Portland and my favorite animal is a cat." The extraction should fill the Location and Favorite Animal slots with descriptive values.
+- **Test harmony model** — the GPT-OSS-20B should no longer get confused by recent context. Amina will rely only on profile facts and journal memories for context with harmony models.
+- **Existing profile facts preserved** — the slot seeding will NOT overwrite any existing facts Ian or Maia have. Only adds new empty slots that weren't there before.
+- **Semantic search** — still keyword-based. If Ian wants better journal recall, embedding-based search is the next phase.
+
+## Suggested Next Steps
+- Semantic search for journal entries (ticket 992ddd54 Phase 4) — embeddings for better memory recall
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Workspace improvements (ticket 70e54a14) — error detection/retry
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+
+---
+
 # Review - 2026-03-21 (Fifty-Third Review)
 
 ## Changes Made
