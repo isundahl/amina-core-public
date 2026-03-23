@@ -416,9 +416,9 @@ class TestStdoutEmojiSafety:
         # service_manager PersonaPlex brain unload
         assert "old_brain.model.close()" in svc_code, "service_manager should call model.close()"
 
-    def test_brain_swap_delay_sufficient(self):
-        """Brain swap should have >= 5s delay for VRAM to settle after model close."""
+    def test_brain_swap_vram_verification(self):
+        """Brain swap should verify VRAM was freed before reloading (replaces flat 5s sleep)."""
         from pathlib import Path
         main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
-        # Find the swap function and check delay is >= 5s
-        assert "asyncio.sleep(5)" in main_code, "Brain swap should have 5s delay for VRAM settle"
+        assert "_verify_vram_freed" in main_code, "Brain swap should verify VRAM freed via nvidia-smi polling"
+        assert "_brain_health_check" in main_code, "Brain swap should health-check after loading"

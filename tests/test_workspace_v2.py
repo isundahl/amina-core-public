@@ -866,6 +866,74 @@ def test_brain_swap_creates_memory_deps():
     assert "VisionWatcher" in source
 
 
+def test_brain_lock_exists():
+    """A global _brain_lock should prevent concurrent brain operations."""
+    import asyncio as _asyncio
+    from src.main_service import _brain_lock
+    assert isinstance(_brain_lock, _asyncio.Lock)
+
+
+def test_brain_swap_uses_lock():
+    """swap_brain_model should acquire _brain_lock during unload/load."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "_brain_lock" in source, "swap_brain_model should use _brain_lock"
+    assert "async with _brain_lock" in source, "Should acquire lock via async with"
+
+
+def test_transition_to_active_uses_lock():
+    """transition_to_active should acquire _brain_lock during brain loading."""
+    import inspect
+    from src.main_service import transition_to_active
+    source = inspect.getsource(transition_to_active)
+    assert "_brain_lock" in source, "transition_to_active should use _brain_lock"
+
+
+def test_transition_to_background_uses_lock():
+    """transition_to_background should acquire _brain_lock during brain unloading."""
+    import inspect
+    from src.main_service import transition_to_background
+    source = inspect.getsource(transition_to_background)
+    assert "_brain_lock" in source, "transition_to_background should use _brain_lock"
+
+
+def test_brain_swap_vram_polling():
+    """swap_brain_model should poll VRAM instead of flat sleep."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "_verify_vram_freed" in source, "Should verify VRAM freed before loading new model"
+    assert "asyncio.sleep(5)" not in source, "Should NOT use flat 5s sleep (replaced with polling)"
+
+
+def test_brain_health_check_exists():
+    """_brain_health_check function should exist and call stream_chat."""
+    import inspect
+    from src.main_service import _brain_health_check
+    source = inspect.getsource(_brain_health_check)
+    assert "stream_chat" in source, "Health check should generate tokens to verify model"
+    assert "PASSED" in source and "FAILED" in source, "Should log pass/fail status"
+
+
+def test_vram_helpers_exist():
+    """VRAM monitoring helpers should exist."""
+    from src.main_service import _get_vram_used_mb, _verify_vram_freed
+    import inspect
+    assert inspect.iscoroutinefunction(_verify_vram_freed)
+    source = inspect.getsource(_get_vram_used_mb)
+    assert "nvidia-smi" in source, "Should use nvidia-smi for reliable VRAM reading"
+
+
+def test_brain_cycle_race_guard():
+    """execute_brain_cycle should check _brain_lock to avoid streaming during swap."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    assert "_brain_lock.locked()" in source, "Should check lock non-blocking before streaming"
+    assert "switching models" in source.lower(), "Should notify user about model switch"
+
+
 # --- Workspace Console Error Capture ---
 
 def test_sandbox_render_returns_errors():

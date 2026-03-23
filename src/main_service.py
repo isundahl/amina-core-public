@@ -82,6 +82,11 @@ _service_state = ServiceState.BACKGROUND
 
 INPUT_INTERCEPTOR = None
 
+# Lock to prevent concurrent brain load/unload/swap operations.
+# Acquired by swap_brain_model, transition_to_active, transition_to_background.
+# execute_brain_cycle checks this non-blocking to avoid streaming during swap.
+_brain_lock = asyncio.Lock()
+
 def get_service_state() -> str:
     return _service_state.value
     
@@ -450,6 +455,14 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             await broadcast_event({"type": "stream_end"}, user=user)
         return
 
+    # Prevent streaming while a brain swap/load/unload is in progress
+    if _brain_lock.locked():
+        logger.warning("Brain swap in progress — deferring request.")
+        await deps['router'].dispatch("I'm switching models, give me a moment.", mode=source)
+        if source in ("text", "web_voice"):
+            await broadcast_event({"type": "stream_end"}, user=user)
+        return
+
     # Track whether we're inside a <think> block to suppress streaming to UI
     in_think_block = False
 
@@ -694,7 +707,8 @@ async def transition_to_background():
             logger.warning(f"Session consolidation failed: {e}")
 
     # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
-    _unload_brain()
+    async with _brain_lock:
+        _unload_brain()
 
     # Stop mic listener
     mic = deps.get('mic')
@@ -764,35 +778,36 @@ async def transition_to_active(user: str, source: str = "voice"):
     model_params = get_model_params(model_name)
     logger.info(f"   Brain model: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
-    for attempt in range(3):
-        try:
-            deps['brain'] = AsyncLlamaCPP(
-                model_path=model_path,
-                chat_format=chat_format,
-                n_ctx=32768,
-                n_gpu_layers=-1,
-                n_batch=2048,
-                system_prompt=amina_system_prompt,
-                verbose=False,
-                temperature=model_params['temperature'],
-                repeat_penalty=model_params['repeat_penalty'],
-            )
-            break
-        except Exception as e:
-            if attempt < 2:
-                logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
-                import gc
-                gc.collect()
-                try:
-                    import torch
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
-                        torch.cuda.synchronize()
-                except ImportError:
-                    pass
-                await asyncio.sleep(2)
-            else:
-                raise
+    async with _brain_lock:
+        for attempt in range(3):
+            try:
+                deps['brain'] = AsyncLlamaCPP(
+                    model_path=model_path,
+                    chat_format=chat_format,
+                    n_ctx=32768,
+                    n_gpu_layers=-1,
+                    n_batch=2048,
+                    system_prompt=amina_system_prompt,
+                    verbose=False,
+                    temperature=model_params['temperature'],
+                    repeat_penalty=model_params['repeat_penalty'],
+                )
+                break
+            except Exception as e:
+                if attempt < 2:
+                    logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
+                    import gc
+                    gc.collect()
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                            torch.cuda.synchronize()
+                    except ImportError:
+                        pass
+                    await asyncio.sleep(2)
+                else:
+                    raise
 
     # Load/switch memory
     try:
@@ -851,6 +866,64 @@ async def transition_to_active(user: str, source: str = "voice"):
         mic.last_amina_speech = ""
 
     logger.info("☀️ ACTIVE state ready.")
+
+
+def _get_vram_used_mb() -> int:
+    """Get current VRAM usage in MB via nvidia-smi (reliable on Windows). Returns -1 on failure."""
+    try:
+        import subprocess as _sp
+        result = _sp.run(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            return int(result.stdout.strip().split('\n')[0])
+    except Exception:
+        pass
+    return -1
+
+
+async def _verify_vram_freed(pre_unload_mb: int, max_wait: float = 10.0) -> bool:
+    """Poll nvidia-smi until VRAM drops by at least 2GB or max_wait seconds elapse.
+    Returns True if VRAM was confirmed freed, False if timeout."""
+    if pre_unload_mb <= 0:
+        await asyncio.sleep(5)  # Fallback: flat wait if we can't read VRAM
+        return True
+
+    threshold = pre_unload_mb - 2000  # Expect at least 2GB freed after brain unload
+    waited = 0.0
+    while waited < max_wait:
+        await asyncio.sleep(1.0)
+        waited += 1.0
+        current = _get_vram_used_mb()
+        if current >= 0 and current <= threshold:
+            logger.info(f"VRAM confirmed freed: {pre_unload_mb}MB -> {current}MB (waited {waited:.0f}s)")
+            return True
+    current = _get_vram_used_mb()
+    logger.warning(f"VRAM free timeout: {pre_unload_mb}MB -> {current}MB after {max_wait}s")
+    return False
+
+
+async def _brain_health_check(brain) -> bool:
+    """Quick single-token generation to verify the brain model is functional after loading."""
+    try:
+        tokens = []
+        async for token in brain.stream_chat([
+            {"role": "system", "content": "Reply with exactly one word."},
+            {"role": "user", "content": "Say hello."}
+        ], max_tokens=8):
+            tokens.append(token)
+            if len(tokens) >= 2:
+                break
+        if tokens:
+            logger.info(f"Brain health check PASSED (got {len(tokens)} token(s))")
+            return True
+        else:
+            logger.warning("Brain health check FAILED: no tokens generated")
+            return False
+    except Exception as e:
+        logger.warning(f"Brain health check FAILED: {e}")
+        return False
 
 
 def _unload_brain():
@@ -913,64 +986,65 @@ async def swap_brain_model(user: str):
     if not os.path.isfile(model_path):
         raise FileNotFoundError(f"Model file not found: {model_path}")
 
-    # Log VRAM state before swap
-    try:
-        import subprocess as _sp
-        result = _sp.run(
-            ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0:
-            logger.info(f"VRAM before swap: {result.stdout.strip()} MiB (used/total)")
-    except Exception:
-        pass
+    async with _brain_lock:
+        # Record VRAM before unload for verification
+        vram_before = _get_vram_used_mb()
+        if vram_before > 0:
+            logger.info(f"VRAM before swap: {vram_before} MiB")
 
-    # Unload current brain
-    _unload_brain()
+        # Unload current brain
+        _unload_brain()
 
-    # Delay for VRAM to fully settle after deallocation (Windows driver needs time)
-    await asyncio.sleep(5)
+        # Verify VRAM was actually freed (polls nvidia-smi, up to 10s)
+        await _verify_vram_freed(vram_before, max_wait=10.0)
 
-    # Load personality
-    personality_text = _load_personality(user)
-    if user.lower() not in personality_text.lower():
-        amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
-    else:
-        amina_system_prompt = personality_text
+        # Load personality
+        personality_text = _load_personality(user)
+        if user.lower() not in personality_text.lower():
+            amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
+        else:
+            amina_system_prompt = personality_text
 
-    # Load new brain with retry (matches transition_to_active pattern)
-    for attempt in range(3):
-        try:
-            deps['brain'] = AsyncLlamaCPP(
-                model_path=model_path,
-                chat_format=chat_format,
-                n_ctx=32768,
-                n_batch=2048,
-                n_gpu_layers=-1,
-                system_prompt=amina_system_prompt,
-                verbose=False,
-                temperature=model_params['temperature'],
-                repeat_penalty=model_params['repeat_penalty'],
-            )
-            break
-        except Exception as e:
-            logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
-            if attempt < 2:
-                import gc
-                gc.collect()
-                try:
-                    import torch
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
-                        torch.cuda.synchronize()
-                except ImportError:
-                    pass
-                await asyncio.sleep(3 * (attempt + 1))  # 3s, 6s
-            else:
-                logger.error(f"Brain swap failed after 3 attempts. Model: {model_name}")
-                raise
+        # Load new brain with retry
+        for attempt in range(3):
+            try:
+                deps['brain'] = AsyncLlamaCPP(
+                    model_path=model_path,
+                    chat_format=chat_format,
+                    n_ctx=32768,
+                    n_batch=2048,
+                    n_gpu_layers=-1,
+                    system_prompt=amina_system_prompt,
+                    verbose=False,
+                    temperature=model_params['temperature'],
+                    repeat_penalty=model_params['repeat_penalty'],
+                )
+                # Verify the new brain is functional
+                healthy = await _brain_health_check(deps['brain'])
+                if not healthy:
+                    logger.warning(f"Brain loaded but health check failed on attempt {attempt + 1}")
+                    deps.pop('brain', None)
+                    raise RuntimeError("Brain health check failed after loading")
+                break
+            except Exception as e:
+                logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
+                deps.pop('brain', None)
+                if attempt < 2:
+                    import gc
+                    gc.collect()
+                    try:
+                        import torch
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                            torch.cuda.synchronize()
+                    except ImportError:
+                        pass
+                    await asyncio.sleep(3 * (attempt + 1))  # 3s, 6s
+                else:
+                    logger.error(f"Brain swap failed after 3 attempts. Model: {model_name}")
+                    raise
 
-    # Re-create memory manager with new brain instance
+    # Re-create memory manager with new brain instance (outside lock — doesn't touch VRAM)
     try:
         from src.interface.server import set_memory_manager
         deps['memory'] = AsyncMemoryManager(deps['brain'])
