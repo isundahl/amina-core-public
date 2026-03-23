@@ -48,26 +48,50 @@
 
     .hero {
       text-align: center;
-      padding: 48px 20px 24px;
-      background: linear-gradient(180deg, rgba(108,92,231,0.12) 0%, transparent 100%);
+      padding: 56px 20px 28px;
+      background: linear-gradient(180deg, rgba(255,215,0,0.08) 0%, rgba(108,92,231,0.08) 50%, transparent 100%);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::before {
+      content: '';
+      position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+      background: radial-gradient(circle at 50% 100%, rgba(255,215,0,0.06) 0%, transparent 60%);
+      animation: heroPulse 4s ease-in-out infinite;
+    }
+    @keyframes heroPulse {
+      0%, 100% { opacity: 0.5; }
+      50% { opacity: 1; }
     }
     .hero h1 {
-      font-size: 42px; font-weight: 800; letter-spacing: 2px;
-      background: linear-gradient(135deg, var(--gold), var(--accent), var(--gold));
+      font-size: 48px; font-weight: 900; letter-spacing: 3px;
+      background: linear-gradient(135deg, var(--gold) 0%, #ffaa00 25%, var(--gold) 50%, var(--accent) 75%, var(--gold) 100%);
+      background-size: 200% auto;
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
       background-clip: text;
+      animation: shimmer 3s linear infinite;
+      position: relative;
+    }
+    @keyframes shimmer {
+      to { background-position: 200% center; }
     }
     .hero .subtitle {
-      color: var(--text-dim); font-size: 15px; margin-top: 8px;
+      color: var(--text-dim); font-size: 15px; margin-top: 10px;
+      position: relative;
+    }
+    .hero .top-label {
+      font-size: 12px; color: var(--gold); font-weight: 700;
+      letter-spacing: 4px; text-transform: uppercase; margin-bottom: 8px;
+      position: relative;
     }
 
     .container {
-      max-width: 900px; margin: 0 auto; padding: 0 20px 40px;
+      max-width: 960px; margin: 0 auto; padding: 0 20px 80px;
     }
 
     /* Tab bar */
     .tab-bar {
-      display: flex; gap: 4px; margin: 24px 0 16px;
+      display: flex; gap: 4px; margin: 24px 0 20px;
       border-bottom: 1px solid var(--border);
     }
     .tab-btn {
@@ -84,7 +108,88 @@
     .tab-content { display: none; }
     .tab-content.active { display: block; }
 
-    /* Leaderboard entry */
+    /* === TOP 3 SHOWCASE === */
+    .top3-section { margin-bottom: 32px; }
+    .top3-card {
+      position: relative;
+      border-radius: 16px;
+      padding: 28px 24px;
+      margin-bottom: 16px;
+      overflow: hidden;
+      transition: transform 0.3s, box-shadow 0.3s;
+    }
+    .top3-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .top3-card.rank-1 {
+      background: linear-gradient(135deg, rgba(255,215,0,0.12) 0%, rgba(255,170,0,0.06) 40%, var(--surface) 100%);
+      border: 2px solid rgba(255,215,0,0.4);
+      box-shadow: 0 0 40px rgba(255,215,0,0.1), inset 0 0 60px rgba(255,215,0,0.03);
+    }
+    .top3-card.rank-2 {
+      background: linear-gradient(135deg, rgba(192,192,192,0.1) 0%, rgba(192,192,192,0.04) 40%, var(--surface) 100%);
+      border: 2px solid rgba(192,192,192,0.3);
+      box-shadow: 0 0 30px rgba(192,192,192,0.08);
+    }
+    .top3-card.rank-3 {
+      background: linear-gradient(135deg, rgba(205,127,50,0.1) 0%, rgba(205,127,50,0.04) 40%, var(--surface) 100%);
+      border: 2px solid rgba(205,127,50,0.3);
+      box-shadow: 0 0 30px rgba(205,127,50,0.08);
+    }
+    .top3-header {
+      display: flex; align-items: flex-start; gap: 16px; margin-bottom: 12px;
+    }
+    .top3-rank {
+      font-size: 48px; font-weight: 900; line-height: 1;
+      flex-shrink: 0;
+    }
+    .top3-rank.gold { color: var(--gold); text-shadow: 0 0 20px rgba(255,215,0,0.6), 0 2px 4px rgba(0,0,0,0.3); }
+    .top3-rank.silver { color: var(--silver); text-shadow: 0 0 16px rgba(192,192,192,0.5); }
+    .top3-rank.bronze { color: var(--bronze); text-shadow: 0 0 16px rgba(205,127,50,0.5); }
+    .top3-title {
+      font-size: 22px; font-weight: 700; flex: 1;
+    }
+    .rank-1 .top3-title { font-size: 26px; }
+    .top3-artist {
+      font-size: 14px; color: var(--text-dim); margin-top: 2px;
+    }
+    .top3-body { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+    .top3-meta {
+      flex: 1; min-width: 200px;
+    }
+    .top3-meta-row {
+      font-size: 12px; color: var(--text-dim); margin-bottom: 4px;
+      display: flex; gap: 12px; flex-wrap: wrap;
+    }
+    .top3-accolades {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+    }
+    .top3-accolades .accolade {
+      font-size: 13px; padding: 4px 12px; border-radius: 20px;
+      font-weight: 700;
+    }
+    .rank-1 .top3-accolades .accolade { font-size: 14px; padding: 5px 14px; }
+    .top3-controls {
+      display: flex; align-items: center; gap: 16px; flex-shrink: 0;
+    }
+    .top3-score {
+      font-size: 32px; font-weight: 900; text-align: center;
+      min-width: 56px;
+    }
+    .rank-1 .top3-score { font-size: 40px; color: var(--gold); text-shadow: 0 0 12px rgba(255,215,0,0.3); }
+
+    /* Per-user rating display */
+    .rating-breakdown {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;
+    }
+    .rating-chip {
+      font-size: 11px; padding: 2px 8px; border-radius: 10px;
+      background: rgba(255,255,255,0.05); color: var(--text-dim);
+    }
+    .rating-chip .chip-val { color: var(--gold); font-weight: 700; }
+
+    /* === REGULAR ENTRIES (4-10) === */
     .lb-entry {
       display: flex; align-items: center; gap: 16px;
       background: var(--surface);
@@ -103,29 +208,13 @@
     }
 
     .lb-rank {
-      font-size: 28px; font-weight: 800; min-width: 48px; text-align: center;
-      flex-shrink: 0;
-    }
-    .lb-rank.gold { color: var(--gold); text-shadow: 0 0 12px rgba(255,215,0,0.5); }
-    .lb-rank.silver { color: var(--silver); text-shadow: 0 0 12px rgba(192,192,192,0.4); }
-    .lb-rank.bronze { color: var(--bronze); text-shadow: 0 0 12px rgba(205,127,50,0.4); }
-
-    .lb-entry.rank-1 {
-      border-color: rgba(255,215,0,0.3);
-      background: linear-gradient(90deg, rgba(255,215,0,0.06) 0%, var(--surface) 40%);
-    }
-    .lb-entry.rank-2 {
-      border-color: rgba(192,192,192,0.2);
-      background: linear-gradient(90deg, rgba(192,192,192,0.04) 0%, var(--surface) 40%);
-    }
-    .lb-entry.rank-3 {
-      border-color: rgba(205,127,50,0.2);
-      background: linear-gradient(90deg, rgba(205,127,50,0.04) 0%, var(--surface) 40%);
+      font-size: 24px; font-weight: 800; min-width: 44px; text-align: center;
+      flex-shrink: 0; color: var(--text-dim);
     }
 
     .lb-info { flex: 1; min-width: 0; }
     .lb-title {
-      font-size: 16px; font-weight: 600;
+      font-size: 15px; font-weight: 600;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .lb-meta {
@@ -161,14 +250,6 @@
     .stars .star.filled { color: var(--gold); }
     .stars .star:hover { color: var(--warning); }
 
-    .stat-pill {
-      font-size: 12px; color: var(--text-dim); text-align: center;
-    }
-    .stat-pill .stat-num {
-      font-size: 16px; font-weight: 700; color: var(--text-main);
-      display: block;
-    }
-
     .lb-actions {
       display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
     }
@@ -184,8 +265,12 @@
     }
 
     .score-display {
-      font-size: 20px; font-weight: 800; min-width: 48px; text-align: center;
+      font-size: 18px; font-weight: 800; min-width: 44px; text-align: center;
       flex-shrink: 0;
+    }
+
+    .duration-tag {
+      font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums;
     }
 
     .empty-state {
@@ -212,10 +297,23 @@
     }
     .player-bar audio { display: none; }
 
+    /* Section divider */
+    .section-label {
+      font-size: 12px; color: var(--text-dim); font-weight: 700;
+      letter-spacing: 2px; text-transform: uppercase;
+      margin: 24px 0 12px; padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
     @media (max-width: 600px) {
-      .hero h1 { font-size: 28px; }
+      .hero h1 { font-size: 32px; }
+      .top3-card { padding: 20px 16px; }
+      .top3-rank { font-size: 36px; }
+      .top3-title { font-size: 18px !important; }
+      .top3-score { font-size: 24px !important; }
+      .top3-controls { flex-wrap: wrap; }
       .lb-entry { padding: 12px; gap: 10px; flex-wrap: wrap; }
-      .lb-rank { font-size: 22px; min-width: 36px; }
+      .lb-rank { font-size: 20px; min-width: 36px; }
       .lb-stats { gap: 8px; }
       .lb-actions { flex-direction: row; }
       .lb-meta { gap: 8px; }
@@ -229,20 +327,20 @@
   <div class="nav">
     <div class="nav-title"><span>Amina</span> Hall of Fame</div>
     <div style="display:flex;gap:16px;align-items:center">
-      <a href="/playlist-studio" class="nav-link">Playlist Studio</a>
-      <a href="/" class="nav-link">&larr; Menu</a>
+      <a href="/playlist-studio" class="nav-link">&larr; Playlist Studio</a>
     </div>
   </div>
 
   <div class="hero">
+    <div class="top-label">Amina Generations</div>
     <h1>Hall of Fame</h1>
-    <div class="subtitle">The greatest hits from the Amina generation engine</div>
+    <div class="subtitle">Top 10 greatest hits &bull; Rated by the family</div>
   </div>
 
   <div class="container">
     <div class="tab-bar">
-      <button class="tab-btn active" onclick="switchTab('singles')">Singles</button>
-      <button class="tab-btn" onclick="switchTab('mixes')">Full Mixes</button>
+      <button class="tab-btn active" onclick="switchTab('singles')">Top 10 Singles</button>
+      <button class="tab-btn" onclick="switchTab('mixes')">Top 3 Mixes</button>
     </div>
 
     <div id="tab-singles" class="tab-content active">
@@ -270,6 +368,13 @@
       return JSON.parse(raw).token || null;
     } catch (e) { return null; }
   }
+  function _currentUser() {
+    try {
+      const raw = localStorage.getItem("amina_session");
+      if (!raw) return "";
+      return JSON.parse(raw).user || "";
+    } catch (e) { return ""; }
+  }
   function _authHeaders(extra) {
     const token = _getSessionToken();
     const h = extra ? Object.assign({}, extra) : {};
@@ -290,7 +395,6 @@
       const auth = await res.json();
       if (!auth.logged_in) { window.location.href = "/"; return; }
     } catch (e) { window.location.href = "/"; return; }
-    // Brain state check
     try {
       const stateRes = await fetch("/api/service/state");
       const st = await stateRes.json();
@@ -319,6 +423,21 @@
     document.getElementById("tab-" + tab).classList.add("active");
   }
 
+  function formatDuration(secs) {
+    if (!secs) return "";
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function renderRatingBreakdown(ratings) {
+    if (!ratings || Object.keys(ratings).length === 0) return "";
+    return '<div class="rating-breakdown">' +
+      Object.entries(ratings).map(([user, val]) =>
+        `<span class="rating-chip">${esc(user)}: <span class="chip-val">${val}</span></span>`
+      ).join("") + '</div>';
+  }
+
   function renderBoard(type, entries, container) {
     if (!entries || entries.length === 0) {
       container.innerHTML = `<div class="empty-state">
@@ -332,43 +451,104 @@
       return;
     }
 
-    container.innerHTML = entries.map((entry, i) => {
-      const rank = i + 1;
-      const rankClass = rank === 1 ? "gold" : rank === 2 ? "silver" : rank === 3 ? "bronze" : "";
-      const entryClass = rank <= 3 ? `rank-${rank}` : "";
-      const stars = renderStarsHtml(entry.rating || 0, entry.id);
-      const accolades = (entry.accolades || []).map(a => {
-        const cls = a.type || "";
-        return `<span class="accolade ${cls}">${a.text}</span>`;
-      }).join("");
+    let html = "";
 
-      const score = computeScore(entry);
-      const downloadUrl = entry.download_url || "#";
-      const playUrl = entry.play_url || entry.download_url || "";
+    // Top 3 get showcase cards
+    const top3 = entries.slice(0, 3);
+    const rest = entries.slice(3);
 
-      return `<div class="lb-entry ${entryClass}">
-        <div class="lb-rank ${rankClass}">#${rank}</div>
-        <div class="lb-info">
-          <div class="lb-title">${esc(entry.title || entry.name)}</div>
-          <div class="lb-meta">
-            ${entry.artist ? `<span>&#127908; ${esc(entry.artist)}</span>` : ""}
-            ${entry.playlist ? `<span>&#128193; ${esc(entry.playlist)}</span>` : ""}
-            ${entry.creator ? `<span>&#128100; ${esc(entry.creator)}</span>` : ""}
-            ${entry.brain ? `<span>&#129504; ${esc(entry.brain)}</span>` : ""}
-            <span>&#11015; ${entry.downloads || 0}</span>
+    if (top3.length > 0) {
+      html += '<div class="top3-section">';
+      top3.forEach((entry, i) => {
+        const rank = i + 1;
+        const rankClass = rank === 1 ? "gold" : rank === 2 ? "silver" : "bronze";
+        const score = computeScore(entry);
+        const stars = renderStarsHtml(entry.rating || 0, entry.id);
+        const accolades = (entry.accolades || []).map(a => {
+          return `<span class="accolade ${a.type || ''}">${a.text}</span>`;
+        }).join("");
+        const playUrl = entry.play_url || entry.download_url || "";
+        const downloadUrl = entry.download_url || "#";
+        const dur = formatDuration(entry.duration);
+
+        html += `<div class="top3-card rank-${rank}">
+          <div class="top3-header">
+            <div class="top3-rank ${rankClass}">#${rank}</div>
+            <div style="flex:1;min-width:0">
+              <div class="top3-title">${esc(entry.title || entry.name)}</div>
+              ${entry.artist ? `<div class="top3-artist">${esc(entry.artist)}</div>` : ""}
+            </div>
+            <div class="top3-score" title="Weighted score">${score}</div>
           </div>
-          ${accolades ? `<div class="lb-accolades">${accolades}</div>` : ""}
-        </div>
-        <div class="score-display" title="Composite score">${score}</div>
-        <div class="lb-stats">
-          <div class="stars" data-id="${entry.id}">${stars}</div>
-        </div>
-        <div class="lb-actions">
-          ${playUrl ? `<button class="btn-sm" onclick="playTrack('${esc(playUrl)}','${esc(entry.title || entry.name)}')">&#9654; Play</button>` : ""}
-          <a class="btn-sm" href="${esc(downloadUrl)}" download onclick="trackDownload('${entry.id}')">&#11015; Get</a>
-        </div>
-      </div>`;
-    }).join("");
+          <div class="top3-body">
+            <div class="top3-meta">
+              <div class="top3-meta-row">
+                ${entry.playlist ? `<span>&#128193; ${esc(entry.playlist)}</span>` : ""}
+                ${entry.creator ? `<span>&#128100; ${esc(entry.creator)}</span>` : ""}
+                ${entry.brain ? `<span>&#129504; ${esc(entry.brain)}</span>` : ""}
+                <span>&#11015; ${entry.downloads || 0} downloads</span>
+                ${dur ? `<span class="duration-tag">&#9200; ${dur}</span>` : ""}
+                ${entry.track_count ? `<span>${entry.track_count} tracks</span>` : ""}
+              </div>
+              <div class="top3-meta-row" style="margin-top:2px">
+                Weighted rating: <strong style="color:var(--gold)">${(entry.rating || 0).toFixed(1)}</strong> / 5
+              </div>
+              ${renderRatingBreakdown(entry.ratings)}
+              ${accolades ? `<div class="top3-accolades">${accolades}</div>` : ""}
+            </div>
+            <div class="top3-controls">
+              <div class="stars" data-id="${entry.id}">${stars}</div>
+              <div class="lb-actions">
+                ${playUrl ? `<button class="btn-sm" onclick="playTrack('${esc(playUrl)}','${esc(entry.title || entry.name)}')">&#9654; Play</button>` : ""}
+                <a class="btn-sm" href="${esc(downloadUrl)}" download onclick="trackDownload('${entry.id}')">&#11015; Get</a>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      });
+      html += '</div>';
+    }
+
+    // Entries 4-10 get compact rows
+    if (rest.length > 0) {
+      html += `<div class="section-label">The Rest of the Best</div>`;
+      rest.forEach((entry, i) => {
+        const rank = i + 4;
+        const stars = renderStarsHtml(entry.rating || 0, entry.id);
+        const accolades = (entry.accolades || []).map(a => {
+          return `<span class="accolade ${a.type || ''}">${a.text}</span>`;
+        }).join("");
+        const score = computeScore(entry);
+        const downloadUrl = entry.download_url || "#";
+        const playUrl = entry.play_url || entry.download_url || "";
+        const dur = formatDuration(entry.duration);
+
+        html += `<div class="lb-entry">
+          <div class="lb-rank">#${rank}</div>
+          <div class="lb-info">
+            <div class="lb-title">${esc(entry.title || entry.name)}</div>
+            <div class="lb-meta">
+              ${entry.artist ? `<span>&#127908; ${esc(entry.artist)}</span>` : ""}
+              ${entry.playlist ? `<span>&#128193; ${esc(entry.playlist)}</span>` : ""}
+              <span>&#11015; ${entry.downloads || 0}</span>
+              ${dur ? `<span class="duration-tag">&#9200; ${dur}</span>` : ""}
+            </div>
+            ${accolades ? `<div class="lb-accolades">${accolades}</div>` : ""}
+            ${renderRatingBreakdown(entry.ratings)}
+          </div>
+          <div class="score-display" title="Weighted score">${score}</div>
+          <div class="lb-stats">
+            <div class="stars" data-id="${entry.id}">${stars}</div>
+          </div>
+          <div class="lb-actions">
+            ${playUrl ? `<button class="btn-sm" onclick="playTrack('${esc(playUrl)}','${esc(entry.title || entry.name)}')">&#9654; Play</button>` : ""}
+            <a class="btn-sm" href="${esc(downloadUrl)}" download onclick="trackDownload('${entry.id}')">&#11015; Get</a>
+          </div>
+        </div>`;
+      });
+    }
+
+    container.innerHTML = html;
 
     // Wire star click handlers
     container.querySelectorAll(".stars").forEach(starsEl => {
@@ -396,12 +576,10 @@
     });
   }
   function resetStars(container) {
-    // re-render will handle it on next load; for now restore from data
-    // Just reload from current state — easier than tracking
+    // Handled on next data reload
   }
 
   function computeScore(entry) {
-    // Score = rating * 20 + downloads * 2 (capped at a reasonable display)
     const r = (entry.rating || 0) * 20;
     const d = (entry.downloads || 0) * 2;
     return Math.min(Math.round(r + d), 999);
@@ -440,7 +618,6 @@
     playerTitle.textContent = title;
     playerBar.classList.add("visible");
     playPauseBtn.innerHTML = "&#9646;&#9646;";
-    // Track download/play
     audioEl.onended = () => { playPauseBtn.innerHTML = "&#9654;"; };
   }
   function togglePlay() {

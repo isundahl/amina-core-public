@@ -2850,6 +2850,12 @@ _ACCOLADE_POOL = [
     {"text": "No Skip Zone", "type": "legendary"},
 ]
 
+# Rating weight: Ian and Maia count most, then Amina, then Default
+_RATER_WEIGHTS = {"Ian": 3, "Maia": 3, "Amina": 1, "Default": 1}
+
+# Max duration in seconds for singles (4 minutes)
+_MAX_SINGLE_DURATION_S = 240
+
 def _load_leaderboard() -> dict:
     """Load leaderboard data from disk."""
     if _LEADERBOARD_PATH.exists():
@@ -2868,19 +2874,59 @@ def _get_track_id(playlist_name: str, filename: str) -> str:
     import hashlib
     return hashlib.md5(f"{playlist_name}/{filename}".encode()).hexdigest()[:12]
 
+def _get_mp3_duration(filepath: str) -> float:
+    """Get duration of an MP3 file in seconds using ffprobe. Returns 0 on failure."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", filepath],
+            capture_output=True, text=True, timeout=5
+        )
+        return float(result.stdout.strip())
+    except Exception:
+        return 0.0
+
+def _compute_weighted_rating(ratings: dict) -> float:
+    """Compute weighted average rating from per-user ratings.
+
+    Ian and Maia have weight 3 each, Amina and Default have weight 1.
+    """
+    if not ratings:
+        return 0.0
+    total_weight = 0
+    total_score = 0.0
+    for user, score in ratings.items():
+        weight = _RATER_WEIGHTS.get(user, 1)
+        total_weight += weight
+        total_score += score * weight
+    return round(total_score / total_weight, 2) if total_weight > 0 else 0.0
+
+def _load_track_meta(track_path) -> dict:
+    """Load metadata from a .meta.json sidecar file if it exists."""
+    meta_path = track_path.with_suffix("").with_suffix(".meta.json")
+    if not meta_path.is_file():
+        # Also try stripping .mp3 then adding .meta.json
+        meta_path = Path(str(track_path).rsplit(".", 1)[0] + ".meta.json")
+    if meta_path.is_file():
+        try:
+            return json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
 def _assign_accolades(track_id: str, existing_ids: set) -> list:
-    """Assign 1-2 random accolades to a new track, favoring variety."""
+    """Assign 2-3 random accolades to a new track, favoring variety."""
     import random
-    # Pick accolades not heavily used by existing tracks
     pool = list(_ACCOLADE_POOL)
     random.shuffle(pool)
-    count = random.choice([1, 1, 2])  # Usually 1, sometimes 2
+    count = random.choice([2, 2, 3])  # Usually 2, sometimes 3
     return pool[:count]
 
 
 @app.get("/api/leaderboard")
 def api_leaderboard(request: Request):
-    """Return sorted leaderboard: singles and full mixes."""
+    """Return sorted leaderboard: top 10 singles and top 3 full mixes."""
     caller = _get_request_user(request)
     if not caller:
         return {"error": "Not logged in"}
@@ -2905,16 +2951,31 @@ def api_leaderboard(request: Request):
                 key=lambda f: f.name
             )
             for tf in track_files:
+                # Filter out tracks longer than 4 minutes
+                duration = _get_mp3_duration(str(tf))
+                if duration > _MAX_SINGLE_DURATION_S:
+                    continue
+
                 tid = _get_track_id(playlist_name, tf.name)
                 stored = lb["tracks"].get(tid, {})
+                meta = _load_track_meta(tf)
                 # Parse artist from filename pattern: "Artist - Title.mp3"
                 name_no_ext = tf.stem
-                artist = ""
-                title = name_no_ext
-                if " - " in name_no_ext:
+                artist = meta.get("artist", "")
+                title = meta.get("title", name_no_ext)
+                if not artist and " - " in name_no_ext:
                     parts = name_no_ext.split(" - ", 1)
                     artist = parts[0].strip()
                     title = parts[1].strip()
+
+                # Per-user ratings → weighted average
+                ratings = stored.get("ratings", {})
+                # Backwards compat: migrate old single "rating" field
+                if not ratings and stored.get("rating"):
+                    rated_by = stored.get("rated_by", "")
+                    if rated_by:
+                        ratings = {rated_by: stored["rating"]}
+                weighted_rating = _compute_weighted_rating(ratings)
 
                 singles.append({
                     "id": tid,
@@ -2924,9 +2985,14 @@ def api_leaderboard(request: Request):
                     "playlist": playlist_name,
                     "creator": stored.get("creator", ""),
                     "brain": stored.get("brain", ""),
-                    "rating": stored.get("rating", 0),
+                    "rating": weighted_rating,
+                    "ratings": ratings,
                     "downloads": stored.get("downloads", 0),
                     "accolades": stored.get("accolades", []),
+                    "duration": round(duration),
+                    "style": meta.get("style", stored.get("style", "")),
+                    "bpm": meta.get("bpm", 0),
+                    "key": meta.get("key", ""),
                     "download_url": f"/api/playlist_download/{playlist_name}/{tf.name}",
                     "play_url": f"/api/stream_music?path=" + str(entry / tf.name).replace("\\", "/"),
                 })
@@ -2939,6 +3005,13 @@ def api_leaderboard(request: Request):
             if full_mix:
                 mid = _get_track_id(playlist_name, full_mix.name)
                 stored = lb["tracks"].get(mid, {})
+                ratings = stored.get("ratings", {})
+                if not ratings and stored.get("rating"):
+                    rated_by = stored.get("rated_by", "")
+                    if rated_by:
+                        ratings = {rated_by: stored["rating"]}
+                weighted_rating = _compute_weighted_rating(ratings)
+
                 mixes.append({
                     "id": mid,
                     "title": playlist_name,
@@ -2948,25 +3021,26 @@ def api_leaderboard(request: Request):
                     "track_count": len(track_files),
                     "creator": stored.get("creator", ""),
                     "brain": stored.get("brain", ""),
-                    "rating": stored.get("rating", 0),
+                    "rating": weighted_rating,
+                    "ratings": ratings,
                     "downloads": stored.get("downloads", 0),
                     "accolades": stored.get("accolades", []),
                     "download_url": f"/api/playlist_download/{playlist_name}/{full_mix.name}",
                     "play_url": f"/api/stream_music?path=" + str(entry / full_mix.name).replace("\\", "/"),
                 })
 
-    # Sort by composite score: rating * 20 + downloads * 2, then by rating tiebreak
+    # Sort by composite score: weighted_rating * 20 + downloads * 2, then by rating tiebreak
     def sort_key(t):
         return (t["rating"] * 20 + t["downloads"] * 2, t["rating"])
     singles.sort(key=sort_key, reverse=True)
     mixes.sort(key=sort_key, reverse=True)
 
-    return {"singles": singles, "mixes": mixes[:3]}
+    return {"singles": singles[:10], "mixes": mixes[:3]}
 
 
 @app.post("/api/leaderboard/rate")
 async def api_leaderboard_rate(request: Request):
-    """Rate a track (1-5 stars). Also assigns accolades on first rating."""
+    """Rate a track (1-5 stars). Per-user ratings with weighted composite."""
     caller = _get_request_user(request)
     if not caller:
         return {"error": "Not logged in"}
@@ -2993,13 +3067,19 @@ async def api_leaderboard_rate(request: Request):
             if model_path:
                 existing["brain"] = Path(model_path).stem
         existing["downloads"] = 0
+        existing["ratings"] = {}
 
-    existing["rating"] = rating
+    # Store per-user rating
+    if "ratings" not in existing:
+        existing["ratings"] = {}
+    existing["ratings"][caller] = rating
+    # Keep backwards-compat "rating" field as weighted average
+    existing["rating"] = _compute_weighted_rating(existing["ratings"])
     existing["rated_by"] = caller
     lb["tracks"][track_id] = existing
     _save_leaderboard(lb)
 
-    return {"ok": True, "rating": rating}
+    return {"ok": True, "rating": existing["rating"], "ratings": existing["ratings"]}
 
 
 @app.post("/api/leaderboard/download")
@@ -3016,7 +3096,7 @@ async def api_leaderboard_download(request: Request):
 
     lb = _load_leaderboard()
     if track_id not in lb["tracks"]:
-        lb["tracks"][track_id] = {"downloads": 0, "rating": 0, "accolades": []}
+        lb["tracks"][track_id] = {"downloads": 0, "rating": 0, "ratings": {}, "accolades": []}
     lb["tracks"][track_id]["downloads"] = lb["tracks"][track_id].get("downloads", 0) + 1
     _save_leaderboard(lb)
 

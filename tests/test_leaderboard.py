@@ -1,14 +1,15 @@
 # tests/test_leaderboard.py
 """
 Tests for the Hall of Fame / Leaderboard feature.
-Covers: API endpoints, rating, download tracking, accolades, sorting, HTML page.
+Covers: API endpoints, rating, download tracking, accolades, sorting, HTML page,
+multi-rater scoring, duration filter, metadata sidecar, menu placement.
 """
 import pytest
 import sys
 import os
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 # Mock modules that server.py imports transitively
 sys.modules.setdefault("llama_cpp", MagicMock())
@@ -124,14 +125,15 @@ def test_leaderboard_rate_track(lb_client, populated_library, monkeypatch):
         json={"id": tid, "rating": 5})
     assert rate_res.json()["ok"] is True
 
-    # Check it stuck
+    # Check it stuck — per-user rating for TestUser
     res2 = client.get("/api/leaderboard", headers=_h(token))
     rated = [t for t in res2.json()["singles"] if t["id"] == tid][0]
-    assert rated["rating"] == 5
+    assert rated["ratings"]["TestUser"] == 5
+    assert rated["rating"] == 5.0  # Only one rater, so weighted avg = 5.0
 
 
 def test_leaderboard_accolades_assigned_on_first_rate(lb_client, populated_library, monkeypatch):
-    """First rating assigns 1-2 accolades to the track."""
+    """First rating assigns 2-3 accolades to the track."""
     client, tmp_path, token = lb_client
     monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
 
@@ -144,7 +146,7 @@ def test_leaderboard_accolades_assigned_on_first_rate(lb_client, populated_libra
 
     res2 = client.get("/api/leaderboard", headers=_h(token))
     rated = [t for t in res2.json()["singles"] if t["id"] == track["id"]][0]
-    assert len(rated["accolades"]) >= 1
+    assert len(rated["accolades"]) >= 2
     assert "text" in rated["accolades"][0]
 
 
@@ -239,11 +241,11 @@ def test_leaderboard_page_served(lb_client):
 
 
 def test_leaderboard_html_has_tab_bar(lb_client):
-    """Leaderboard page has Singles and Full Mixes tabs."""
+    """Leaderboard page has Singles and Mixes tabs."""
     client, _, token = lb_client
     res = client.get("/leaderboard")
     assert "Singles" in res.text
-    assert "Full Mixes" in res.text
+    assert "Mixes" in res.text
 
 
 def test_leaderboard_html_has_auth(lb_client):
@@ -262,12 +264,19 @@ def test_leaderboard_html_has_player(lb_client):
     assert "audioEl" in res.text
 
 
-def test_menu_has_leaderboard_card():
-    """Menu page includes Hall of Fame card."""
-    menu_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
-    content = menu_path.read_text(encoding="utf-8")
+def test_playlist_studio_has_leaderboard_link():
+    """Playlist studio nav includes Hall of Fame link."""
+    ps_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "playlist_workshop.html"
+    content = ps_path.read_text(encoding="utf-8")
     assert "Hall of Fame" in content
     assert "/leaderboard" in content
+
+
+def test_menu_no_leaderboard_card():
+    """Menu page should NOT have a direct Hall of Fame card (it's a subpage of Playlist Studio)."""
+    menu_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
+    content = menu_path.read_text(encoding="utf-8")
+    assert "Hall of Fame" not in content
 
 
 def test_leaderboard_excludes_intro_files(lb_client, monkeypatch, tmp_path):
@@ -283,3 +292,163 @@ def test_leaderboard_excludes_intro_files(lb_client, monkeypatch, tmp_path):
     names = [t["name"] for t in res.json()["singles"]]
     assert "Artist - Real Track.mp3" in names
     assert "_intro_1.mp3" not in names
+
+
+# ── V2 tests ──────────────────────────────────────────────────────────────
+
+def test_leaderboard_multi_rater_scoring():
+    """Weighted average: Ian/Maia weight 3, Amina/Default weight 1."""
+    from src.interface.server import _compute_weighted_rating
+    # Ian rates 5, Maia rates 3 → weighted avg = (5*3 + 3*3) / (3+3) = 4.0
+    assert _compute_weighted_rating({"Ian": 5, "Maia": 3}) == 4.0
+    # Ian rates 5, Default rates 1 → (5*3 + 1*1) / (3+1) = 4.0
+    assert _compute_weighted_rating({"Ian": 5, "Default": 1}) == 4.0
+    # Empty ratings
+    assert _compute_weighted_rating({}) == 0.0
+    # Single rater
+    assert _compute_weighted_rating({"Amina": 3}) == 3.0
+
+
+def test_leaderboard_per_user_rating(lb_client, populated_library, monkeypatch):
+    """Each user's rating is stored separately; response includes ratings dict."""
+    client, tmp_path, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
+
+    import src.interface.server as server_mod
+    # Create second user session
+    server_mod.PROTECTED_USERS.add("Ian")
+    token_ian = server_mod.create_session("Ian")
+
+    # Get a track id
+    res = client.get("/api/leaderboard", headers=_h(token))
+    track = res.json()["singles"][0]
+    tid = track["id"]
+
+    # TestUser rates 3
+    client.post("/api/leaderboard/rate",
+        headers={**_h(token), "Content-Type": "application/json"},
+        json={"id": tid, "rating": 3})
+
+    # Ian rates 5 (weighted: Ian has weight 3, TestUser weight 1)
+    client.post("/api/leaderboard/rate",
+        headers={**_h(token_ian), "Content-Type": "application/json"},
+        json={"id": tid, "rating": 5})
+
+    res2 = client.get("/api/leaderboard", headers=_h(token))
+    rated = [t for t in res2.json()["singles"] if t["id"] == tid][0]
+    assert rated["ratings"]["TestUser"] == 3
+    assert rated["ratings"]["Ian"] == 5
+    # Weighted: (3*1 + 5*3) / (1+3) = 18/4 = 4.5
+    assert rated["rating"] == 4.5
+
+    # Cleanup
+    server_mod.PROTECTED_USERS.discard("Ian")
+
+
+def test_leaderboard_singles_capped_at_10(lb_client, monkeypatch, tmp_path):
+    """Singles leaderboard returns at most 10 entries."""
+    client, _, token = lb_client
+    gen_dir = tmp_path / "Music" / "Amina Generations" / "BigPL"
+    gen_dir.mkdir(parents=True)
+    for i in range(15):
+        (gen_dir / f"Artist - Track {i}.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path / "Music"))
+
+    res = client.get("/api/leaderboard", headers=_h(token))
+    assert len(res.json()["singles"]) <= 10
+
+
+def test_leaderboard_duration_filter(lb_client, monkeypatch, tmp_path):
+    """Tracks longer than 4 minutes are filtered out."""
+    from src.interface.server import _get_mp3_duration, _MAX_SINGLE_DURATION_S
+
+    # Mock _get_mp3_duration to return different durations per file
+    client, _, token = lb_client
+    gen_dir = tmp_path / "Music" / "Amina Generations" / "DurTest"
+    gen_dir.mkdir(parents=True)
+    (gen_dir / "Short - Track.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
+    (gen_dir / "Long - Track.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path / "Music"))
+
+    def mock_duration(filepath):
+        if "Long" in filepath:
+            return 300.0  # 5 minutes — over limit
+        return 120.0  # 2 minutes — under limit
+
+    with patch("src.interface.server._get_mp3_duration", side_effect=mock_duration):
+        res = client.get("/api/leaderboard", headers=_h(token))
+        names = [t["name"] for t in res.json()["singles"]]
+        assert "Short - Track.mp3" in names
+        assert "Long - Track.mp3" not in names
+
+
+def test_leaderboard_meta_sidecar(lb_client, monkeypatch, tmp_path):
+    """Track metadata is loaded from .meta.json sidecar files."""
+    client, _, token = lb_client
+    gen_dir = tmp_path / "Music" / "Amina Generations" / "MetaTest"
+    gen_dir.mkdir(parents=True)
+    (gen_dir / "Artist - MySong.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
+    # Create sidecar with rich metadata
+    meta = {"title": "MySong", "artist": "Artist", "style": "lo-fi chill beats",
+            "bpm": 90, "key": "C Minor", "duration": 95}
+    (gen_dir / "Artist - MySong.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path / "Music"))
+
+    res = client.get("/api/leaderboard", headers=_h(token))
+    track = res.json()["singles"][0]
+    assert track["style"] == "lo-fi chill beats"
+    assert track["bpm"] == 90
+    assert track["key"] == "C Minor"
+
+
+def test_leaderboard_rate_returns_ratings_dict(lb_client, populated_library, monkeypatch):
+    """Rate endpoint returns per-user ratings dict in response."""
+    client, tmp_path, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
+
+    res = client.get("/api/leaderboard", headers=_h(token))
+    tid = res.json()["singles"][0]["id"]
+
+    rate_res = client.post("/api/leaderboard/rate",
+        headers={**_h(token), "Content-Type": "application/json"},
+        json={"id": tid, "rating": 4})
+    data = rate_res.json()
+    assert data["ok"] is True
+    assert "ratings" in data
+    assert data["ratings"]["TestUser"] == 4
+
+
+def test_leaderboard_html_has_rating_breakdown(lb_client):
+    """Leaderboard page includes per-user rating breakdown display."""
+    client, _, token = lb_client
+    res = client.get("/leaderboard")
+    assert "rating-breakdown" in res.text
+    assert "rating-chip" in res.text
+
+
+def test_leaderboard_html_has_top3_showcase(lb_client):
+    """Leaderboard page uses showcase cards for top 3."""
+    client, _, token = lb_client
+    res = client.get("/leaderboard")
+    assert "top3-card" in res.text
+    assert "top3-rank" in res.text
+
+
+def test_save_track_metadata(tmp_path):
+    """_save_track_metadata creates a .meta.json sidecar file."""
+    from src.tools.comfyui.comfy_manager import _save_track_metadata
+    track_path = str(tmp_path / "Artist - Test Song.mp3")
+    (tmp_path / "Artist - Test Song.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
+    metadata = {
+        "path": track_path, "title": "Test Song", "artist": "Artist",
+        "duration": 90, "style": "pop rock", "bpm": 120, "key": "D Major",
+    }
+    _save_track_metadata(track_path, metadata)
+    meta_path = tmp_path / "Artist - Test Song.meta.json"
+    assert meta_path.exists()
+    saved = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert saved["title"] == "Test Song"
+    assert saved["style"] == "pop rock"
+    assert saved["bpm"] == 120
+    assert "generated_at" in saved
+    assert "path" not in saved  # path is excluded from sidecar

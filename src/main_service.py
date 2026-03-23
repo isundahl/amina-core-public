@@ -813,7 +813,7 @@ async def transition_to_active(user: str, source: str = "voice"):
         if voice_id:
             from src.tools.cosyvoice_manager import CosyVoiceManager
             cosyvoice_mgr = deps.get('cosyvoice_manager')
-            if cosyvoice_mgr and cosyvoice_mgr.is_running():
+            if cosyvoice_mgr and cosyvoice_mgr.running:
                 import requests as rq
                 url = CosyVoiceManager.get_url()
                 cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
@@ -991,7 +991,7 @@ async def swap_brain_model(user: str):
             if voice_id:
                 from src.tools.cosyvoice_manager import CosyVoiceManager
                 cosyvoice_mgr = deps.get('cosyvoice_manager')
-                if cosyvoice_mgr and cosyvoice_mgr.is_running():
+                if cosyvoice_mgr and cosyvoice_mgr.running:
                     import requests as rq
                     url = CosyVoiceManager.get_url()
                     cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")

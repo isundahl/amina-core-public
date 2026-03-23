@@ -764,7 +764,16 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
 
         if file_path:
             _apply_fade_out(file_path, duration)
-            return {"path": file_path, "title": title, "artist": artist, "duration": duration}
+            result = {
+                "path": file_path, "title": title, "artist": artist,
+                "duration": duration, "style": style, "lyrics": lyrics,
+                "bpm": int(plan.get("bpm", 120)),
+                "key": plan.get("keyscale", ""),
+                "time_signature": str(plan.get("timesignature", "4")),
+            }
+            # Save metadata sidecar JSON alongside the track
+            _save_track_metadata(file_path, result)
+            return result
 
         logger.error(f"ComfyUI returned no file for track {track_number}")
         return None
@@ -772,6 +781,22 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
     except Exception as e:
         logger.error(f"Failed to generate track {track_number}: {e}")
         return None
+
+
+def _save_track_metadata(file_path: str, metadata: dict):
+    """Save track metadata as a JSON sidecar file next to the audio file."""
+    try:
+        import json
+        from datetime import datetime
+        meta_path = os.path.splitext(file_path)[0] + ".meta.json"
+        save_data = {k: v for k, v in metadata.items() if k != "path"}
+        save_data["generated_at"] = datetime.now().isoformat()
+        save_data["file"] = os.path.basename(file_path)
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(save_data, f, indent=2, ensure_ascii=False)
+        logger.info(f"Saved track metadata: {meta_path}")
+    except Exception as e:
+        logger.warning(f"Failed to save track metadata: {e}")
 
 
 def _ensure_server_running():
