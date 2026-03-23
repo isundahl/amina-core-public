@@ -417,8 +417,8 @@ class TestStdoutEmojiSafety:
         assert "old_brain.model.close()" in svc_code, "service_manager should call model.close()"
 
     def test_brain_swap_delay_sufficient(self):
-        """Brain swap should have >= 3s delay for VRAM to settle after model close."""
+        """Brain swap should have >= 5s delay for VRAM to settle after model close."""
         from pathlib import Path
         main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
-        # Find the swap function and check delay is >= 3
-        assert "asyncio.sleep(3)" in main_code, "Brain swap should have 3s delay for VRAM settle"
+        # Find the swap function and check delay is >= 5s
+        assert "asyncio.sleep(5)" in main_code, "Brain swap should have 5s delay for VRAM settle"

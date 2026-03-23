@@ -1018,3 +1018,78 @@ def test_workspace_project_md_includes_errors():
     source = inspect.getsource(server_mod._run_workspace_agent)
     assert "Known Issues" in source
     assert "errors_section" in source
+
+
+# ── V3.1 Tests ──────────────────────────────────────────────────────────
+
+def test_workspace_prompt_has_diff_tool():
+    """Workspace agent prompt should document the diff tool."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "TOOL: diff" in source
+
+
+def test_workspace_prompt_has_note_tool():
+    """Workspace agent prompt should document the note tool for AGENT_NOTES.md."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "TOOL: note" in source
+    assert "AGENT_NOTES.md" in source
+
+
+def test_workspace_agent_diff_dispatch():
+    """Workspace agent tool loop handles 'diff' command."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert 'cmd == "diff"' in source
+    assert "unified_diff" in source or "difflib" in source
+
+
+def test_workspace_agent_note_dispatch():
+    """Workspace agent tool loop handles 'note' command."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert 'cmd == "note"' in source
+    assert "AGENT_NOTES.md" in source
+
+
+def test_workspace_prompt_has_subdirectory_guidance():
+    """Workspace agent prompt should tell agent it can create subdirectories."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "subdirector" in source.lower() or "src/utils" in source
+
+
+def test_workspace_prompt_has_library_info():
+    """Workspace agent prompt should include available Python libraries."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "_get_available_libraries" in source
+
+
+def test_get_available_libraries_function():
+    """_get_available_libraries returns a string with library names."""
+    import src.interface.server as server_mod
+    # Reset cache
+    server_mod._cached_libraries = ""
+    result = server_mod._get_available_libraries()
+    # Should find at least numpy or requests (installed in venv)
+    assert isinstance(result, str)
+    # Function should not crash even if nothing is available
+    if result:
+        assert "AVAILABLE PYTHON LIBRARIES" in result
+
+
+def test_workspace_agent_reads_agent_notes():
+    """Agent notes are included in project context alongside PROJECT.md."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "AGENT_NOTES.md" in source
+    assert "agent_notes_path" in source

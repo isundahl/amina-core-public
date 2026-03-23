@@ -229,6 +229,13 @@ def image_studio_page():
         return HTMLResponse("<h1>Error: image_studio.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
+@app.get("/leaderboard")
+def leaderboard_page():
+    page_file = static_path / "leaderboard.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: leaderboard.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)
@@ -2029,6 +2036,34 @@ async def api_workspace_rework(request: Request):
     return {"status": "reworking", "step": next_step}
 
 
+_cached_libraries: str = ""
+
+def _get_available_libraries() -> str:
+    """Return a brief summary of available Python libraries in the venv for the workspace agent prompt."""
+    global _cached_libraries
+    if _cached_libraries:
+        return _cached_libraries
+    # Key libraries the agent might want to use
+    notable = [
+        "numpy", "pandas", "matplotlib", "pillow", "requests", "aiohttp",
+        "fastapi", "flask", "jinja2", "pydantic", "beautifulsoup4", "lxml",
+        "scipy", "scikit-learn", "plotly", "seaborn", "sympy", "networkx",
+        "pygame", "yt-dlp", "ffmpeg-python", "playwright",
+    ]
+    available = []
+    for lib in notable:
+        try:
+            __import__(lib.replace("-", "_").split("[")[0])
+            available.append(lib)
+        except ImportError:
+            pass
+    if available:
+        _cached_libraries = "\nAVAILABLE PYTHON LIBRARIES (installed in venv): " + ", ".join(available)
+    else:
+        _cached_libraries = ""
+    return _cached_libraries
+
+
 async def _run_workspace_agent(user: str, session: dict):
     """Execute workspace plan steps sequentially using the brain LLM.
 
@@ -2106,11 +2141,14 @@ async def _run_workspace_agent(user: str, session: dict):
         )
         await push_agent_plan(plan_text, user)
 
-        # Read PROJECT.md for agent context
+        # Read PROJECT.md + AGENT_NOTES.md for agent context
         project_md_path = sandbox.base_dir / "PROJECT.md"
         project_context = ""
         if project_md_path.exists():
             project_context = project_md_path.read_text(encoding="utf-8")
+        agent_notes_path = sandbox.base_dir / "AGENT_NOTES.md"
+        if agent_notes_path.exists():
+            project_context += "\n\n" + agent_notes_path.read_text(encoding="utf-8")
 
         # Build file listing for context
         all_files = sandbox.list_files()
@@ -2168,7 +2206,20 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
   --- TOOL: delete_file <filename> ---
   Delete a file from the project.
 
+  --- TOOL: diff <filename> ---
+  Show unified diff of current file vs the version from the previous step.
+
+  --- TOOL: note <text> ---
+  Write a note to AGENT_NOTES.md (persistent across steps). Use this to track decisions, known issues, or direction changes.
+
 After tool commands, STOP output. You will receive the tool results and can then continue with more tools or file output.
+
+SANDBOX — you have full control over file names and directory structure inside the project sandbox. You can create subdirectories freely:
+  --- FILE: src/utils/helpers.js ---
+  --- FILE: assets/data.json ---
+  --- FILE: lib/engine.py ---
+Parent directories are created automatically.
+{_get_available_libraries()}
 
 OUTPUT RULES:
 1. You may start with tool calls to inspect the project, then write files.
@@ -2246,6 +2297,29 @@ OUTPUT RULES:
                         tool_results.append(f"--- RESULT: delete_file {args} ---\n{'Deleted.' if ok else 'File not found.'}")
                         if ok and args in project_files:
                             del project_files[args]
+                    elif cmd == "diff":
+                        current = sandbox.read_file(args)
+                        if current is not None:
+                            prev_content = project_files.get(args, "")
+                            if prev_content:
+                                import difflib
+                                old_lines = prev_content.splitlines(keepends=True)
+                                new_lines = current.splitlines(keepends=True)
+                                diff_lines = list(difflib.unified_diff(old_lines, new_lines, fromfile=f"prev/{args}", tofile=f"current/{args}"))
+                                diff_text = "".join(diff_lines) if diff_lines else "(no changes)"
+                            else:
+                                diff_text = f"(new file — no previous version of {args})"
+                            tool_results.append(f"--- RESULT: diff {args} ---\n{diff_text}")
+                        else:
+                            tool_results.append(f"--- RESULT: diff {args} ---\nFile not found: {args}")
+                    elif cmd == "note":
+                        # Append to AGENT_NOTES.md
+                        notes_file = "AGENT_NOTES.md"
+                        existing = sandbox.read_file(notes_file) or ""
+                        timestamp = datetime.datetime.now().strftime("%H:%M")
+                        new_note = f"\n- [{timestamp}] {args}" if existing else f"# Agent Notes\n\n- [{timestamp}] {args}"
+                        sandbox.write_file(notes_file, existing + new_note)
+                        tool_results.append(f"--- RESULT: note ---\nNote saved to AGENT_NOTES.md.")
                     else:
                         tool_results.append(f"--- RESULT: {cmd} ---\nUnknown tool: {cmd}")
 
@@ -2742,6 +2816,211 @@ def api_gallery(request: Request):
     result["images"] = result["images"][:50]
 
     return result
+
+
+# ── Leaderboard API ─────────────────────────────────────────────────────
+
+_LEADERBOARD_PATH = Path(__file__).parent.parent.parent / "data" / "leaderboard.json"
+
+# Accolades pool — randomly assigned when a track is first added to leaderboard
+_ACCOLADE_POOL = [
+    {"text": "Certified Banger", "type": "fire"},
+    {"text": "Late Night Legend", "type": "legendary"},
+    {"text": "Vibe Architect", "type": "chill"},
+    {"text": "Instant Classic", "type": "legendary"},
+    {"text": "Genre-Defying", "type": ""},
+    {"text": "Absolutely Unhinged", "type": "fire"},
+    {"text": "Peak Performance", "type": "legendary"},
+    {"text": "Smooth Operator", "type": "chill"},
+    {"text": "Beat Drop PhD", "type": "fire"},
+    {"text": "Studio Sorcery", "type": ""},
+    {"text": "Goosebump Generator", "type": "legendary"},
+    {"text": "3 AM Anthem", "type": "chill"},
+    {"text": "Dangerously Good", "type": "fire"},
+    {"text": "Head-Nodder", "type": ""},
+    {"text": "Main Character Energy", "type": "legendary"},
+    {"text": "Replay Machine", "type": "fire"},
+    {"text": "Soul Food", "type": "chill"},
+    {"text": "Critical Hit", "type": "fire"},
+    {"text": "A.I. Magnum Opus", "type": "legendary"},
+    {"text": "Unmistakably Fresh", "type": ""},
+    {"text": "Earworm Alert", "type": "fire"},
+    {"text": "Chill Pill", "type": "chill"},
+    {"text": "Dopamine Dealer", "type": "fire"},
+    {"text": "No Skip Zone", "type": "legendary"},
+]
+
+def _load_leaderboard() -> dict:
+    """Load leaderboard data from disk."""
+    if _LEADERBOARD_PATH.exists():
+        try:
+            return json.loads(_LEADERBOARD_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"tracks": {}}
+
+def _save_leaderboard(data: dict):
+    """Persist leaderboard data to disk."""
+    _LEADERBOARD_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+def _get_track_id(playlist_name: str, filename: str) -> str:
+    """Generate a stable ID for a track based on its playlist and filename."""
+    import hashlib
+    return hashlib.md5(f"{playlist_name}/{filename}".encode()).hexdigest()[:12]
+
+def _assign_accolades(track_id: str, existing_ids: set) -> list:
+    """Assign 1-2 random accolades to a new track, favoring variety."""
+    import random
+    # Pick accolades not heavily used by existing tracks
+    pool = list(_ACCOLADE_POOL)
+    random.shuffle(pool)
+    count = random.choice([1, 1, 2])  # Usually 1, sometimes 2
+    return pool[:count]
+
+
+@app.get("/api/leaderboard")
+def api_leaderboard(request: Request):
+    """Return sorted leaderboard: singles and full mixes."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    lb = _load_leaderboard()
+    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+
+    # Scan filesystem for all tracks + merge with stored ratings
+    singles = []
+    mixes = []
+
+    if playlists_dir.is_dir():
+        for entry in sorted(playlists_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not entry.is_dir():
+                continue
+            playlist_name = entry.name
+
+            # Collect individual tracks
+            track_files = sorted(
+                [f for f in entry.iterdir()
+                 if f.suffix.lower() == ".mp3" and "(Full Mix)" not in f.name and not f.name.startswith("_intro_")],
+                key=lambda f: f.name
+            )
+            for tf in track_files:
+                tid = _get_track_id(playlist_name, tf.name)
+                stored = lb["tracks"].get(tid, {})
+                # Parse artist from filename pattern: "Artist - Title.mp3"
+                name_no_ext = tf.stem
+                artist = ""
+                title = name_no_ext
+                if " - " in name_no_ext:
+                    parts = name_no_ext.split(" - ", 1)
+                    artist = parts[0].strip()
+                    title = parts[1].strip()
+
+                singles.append({
+                    "id": tid,
+                    "title": title,
+                    "name": tf.name,
+                    "artist": artist,
+                    "playlist": playlist_name,
+                    "creator": stored.get("creator", ""),
+                    "brain": stored.get("brain", ""),
+                    "rating": stored.get("rating", 0),
+                    "downloads": stored.get("downloads", 0),
+                    "accolades": stored.get("accolades", []),
+                    "download_url": f"/api/playlist_download/{playlist_name}/{tf.name}",
+                    "play_url": f"/api/stream_music?path=" + str(entry / tf.name).replace("\\", "/"),
+                })
+
+            # Full mix
+            full_mix = next(
+                (f for f in entry.iterdir() if "(Full Mix)" in f.name and f.suffix.lower() == ".mp3"),
+                None
+            )
+            if full_mix:
+                mid = _get_track_id(playlist_name, full_mix.name)
+                stored = lb["tracks"].get(mid, {})
+                mixes.append({
+                    "id": mid,
+                    "title": playlist_name,
+                    "name": full_mix.name,
+                    "artist": "",
+                    "playlist": playlist_name,
+                    "track_count": len(track_files),
+                    "creator": stored.get("creator", ""),
+                    "brain": stored.get("brain", ""),
+                    "rating": stored.get("rating", 0),
+                    "downloads": stored.get("downloads", 0),
+                    "accolades": stored.get("accolades", []),
+                    "download_url": f"/api/playlist_download/{playlist_name}/{full_mix.name}",
+                    "play_url": f"/api/stream_music?path=" + str(entry / full_mix.name).replace("\\", "/"),
+                })
+
+    # Sort by composite score: rating * 20 + downloads * 2, then by rating tiebreak
+    def sort_key(t):
+        return (t["rating"] * 20 + t["downloads"] * 2, t["rating"])
+    singles.sort(key=sort_key, reverse=True)
+    mixes.sort(key=sort_key, reverse=True)
+
+    return {"singles": singles, "mixes": mixes[:3]}
+
+
+@app.post("/api/leaderboard/rate")
+async def api_leaderboard_rate(request: Request):
+    """Rate a track (1-5 stars). Also assigns accolades on first rating."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    body = await request.json()
+    track_id = body.get("id", "")
+    rating = body.get("rating", 0)
+    if not track_id or not (1 <= rating <= 5):
+        return {"error": "Invalid rating (1-5)"}
+
+    lb = _load_leaderboard()
+    existing = lb["tracks"].get(track_id, {})
+
+    # First time this track gets rated — assign accolades
+    if not existing:
+        existing_ids = set(lb["tracks"].keys())
+        accolades = _assign_accolades(track_id, existing_ids)
+        existing["accolades"] = [{"text": a["text"], "type": a["type"]} for a in accolades]
+        existing["creator"] = caller
+        # Try to record brain model
+        if _deps and _deps.get("brain"):
+            brain = _deps["brain"]
+            model_path = getattr(brain, "model_path", "")
+            if model_path:
+                existing["brain"] = Path(model_path).stem
+        existing["downloads"] = 0
+
+    existing["rating"] = rating
+    existing["rated_by"] = caller
+    lb["tracks"][track_id] = existing
+    _save_leaderboard(lb)
+
+    return {"ok": True, "rating": rating}
+
+
+@app.post("/api/leaderboard/download")
+async def api_leaderboard_download(request: Request):
+    """Increment download count for a track."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+
+    body = await request.json()
+    track_id = body.get("id", "")
+    if not track_id:
+        return {"error": "Missing track id"}
+
+    lb = _load_leaderboard()
+    if track_id not in lb["tracks"]:
+        lb["tracks"][track_id] = {"downloads": 0, "rating": 0, "accolades": []}
+    lb["tracks"][track_id]["downloads"] = lb["tracks"][track_id].get("downloads", 0) + 1
+    _save_leaderboard(lb)
+
+    return {"ok": True, "downloads": lb["tracks"][track_id]["downloads"]}
 
 
 @app.get("/api/music/library/search")

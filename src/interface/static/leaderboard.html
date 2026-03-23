@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Hall of Fame</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg-color: #0f0f13;
+      --surface: #1a1a24;
+      --surface-hover: #22222f;
+      --text-main: #e4e4ed;
+      --text-dim: #8888a0;
+      --accent: #6c5ce7;
+      --accent-hover: #5a4bd6;
+      --accent-glow: rgba(108, 92, 231, 0.25);
+      --success: #00cec9;
+      --danger: #ff6b6b;
+      --warning: #feca57;
+      --gold: #ffd700;
+      --silver: #c0c0c0;
+      --bronze: #cd7f32;
+      --border: rgba(255,255,255,0.06);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .nav-title { font-size: 16px; font-weight: 600; }
+    .nav-title span { color: var(--accent); }
+    .nav-link {
+      color: var(--text-dim); text-decoration: none; font-size: 13px;
+      transition: color 0.2s;
+    }
+    .nav-link:hover { color: var(--accent); }
+
+    .hero {
+      text-align: center;
+      padding: 48px 20px 24px;
+      background: linear-gradient(180deg, rgba(108,92,231,0.12) 0%, transparent 100%);
+    }
+    .hero h1 {
+      font-size: 42px; font-weight: 800; letter-spacing: 2px;
+      background: linear-gradient(135deg, var(--gold), var(--accent), var(--gold));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero .subtitle {
+      color: var(--text-dim); font-size: 15px; margin-top: 8px;
+    }
+
+    .container {
+      max-width: 900px; margin: 0 auto; padding: 0 20px 40px;
+    }
+
+    /* Tab bar */
+    .tab-bar {
+      display: flex; gap: 4px; margin: 24px 0 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: none; border: none; color: var(--text-dim);
+      padding: 10px 20px; font-size: 14px; font-weight: 600;
+      cursor: pointer; border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: var(--text-main); }
+    .tab-btn.active {
+      color: var(--accent); border-bottom-color: var(--accent);
+    }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Leaderboard entry */
+    .lb-entry {
+      display: flex; align-items: center; gap: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 10px;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .lb-entry:hover {
+      border-color: var(--accent);
+      transform: translateX(4px);
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    .lb-rank {
+      font-size: 28px; font-weight: 800; min-width: 48px; text-align: center;
+      flex-shrink: 0;
+    }
+    .lb-rank.gold { color: var(--gold); text-shadow: 0 0 12px rgba(255,215,0,0.5); }
+    .lb-rank.silver { color: var(--silver); text-shadow: 0 0 12px rgba(192,192,192,0.4); }
+    .lb-rank.bronze { color: var(--bronze); text-shadow: 0 0 12px rgba(205,127,50,0.4); }
+
+    .lb-entry.rank-1 {
+      border-color: rgba(255,215,0,0.3);
+      background: linear-gradient(90deg, rgba(255,215,0,0.06) 0%, var(--surface) 40%);
+    }
+    .lb-entry.rank-2 {
+      border-color: rgba(192,192,192,0.2);
+      background: linear-gradient(90deg, rgba(192,192,192,0.04) 0%, var(--surface) 40%);
+    }
+    .lb-entry.rank-3 {
+      border-color: rgba(205,127,50,0.2);
+      background: linear-gradient(90deg, rgba(205,127,50,0.04) 0%, var(--surface) 40%);
+    }
+
+    .lb-info { flex: 1; min-width: 0; }
+    .lb-title {
+      font-size: 16px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .lb-meta {
+      font-size: 12px; color: var(--text-dim); margin-top: 4px;
+      display: flex; gap: 12px; flex-wrap: wrap;
+    }
+    .lb-meta span { white-space: nowrap; }
+
+    .lb-accolades {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;
+    }
+    .accolade {
+      font-size: 11px; padding: 2px 8px; border-radius: 20px;
+      background: rgba(108,92,231,0.15); color: var(--accent);
+      font-weight: 600; white-space: nowrap;
+    }
+    .accolade.legendary { background: rgba(255,215,0,0.15); color: var(--gold); }
+    .accolade.fire { background: rgba(255,107,107,0.15); color: var(--danger); }
+    .accolade.chill { background: rgba(0,206,201,0.15); color: var(--success); }
+
+    .lb-stats {
+      display: flex; gap: 12px; align-items: center; flex-shrink: 0;
+    }
+
+    /* Star rating */
+    .stars {
+      display: flex; gap: 2px; cursor: pointer;
+    }
+    .stars .star {
+      font-size: 20px; color: var(--border); transition: color 0.15s;
+      user-select: none;
+    }
+    .stars .star.filled { color: var(--gold); }
+    .stars .star:hover { color: var(--warning); }
+
+    .stat-pill {
+      font-size: 12px; color: var(--text-dim); text-align: center;
+    }
+    .stat-pill .stat-num {
+      font-size: 16px; font-weight: 700; color: var(--text-main);
+      display: block;
+    }
+
+    .lb-actions {
+      display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
+    }
+    .btn-sm {
+      padding: 6px 14px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); border-radius: 6px;
+      background: none; color: var(--text-dim);
+      cursor: pointer; transition: all 0.2s;
+      text-decoration: none; text-align: center;
+    }
+    .btn-sm:hover {
+      border-color: var(--accent); color: var(--accent);
+    }
+
+    .score-display {
+      font-size: 20px; font-weight: 800; min-width: 48px; text-align: center;
+      flex-shrink: 0;
+    }
+
+    .empty-state {
+      text-align: center; padding: 60px 20px;
+      color: var(--text-dim); font-size: 15px;
+    }
+    .empty-state .big-icon { font-size: 48px; margin-bottom: 16px; }
+
+    /* Audio player bar */
+    .player-bar {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 10px 20px; display: none; align-items: center; gap: 12px;
+      z-index: 200;
+    }
+    .player-bar.visible { display: flex; }
+    .player-bar .player-title {
+      flex: 1; font-size: 13px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .player-bar .player-btn {
+      background: none; border: none; color: var(--text-main);
+      font-size: 20px; cursor: pointer; padding: 4px;
+    }
+    .player-bar audio { display: none; }
+
+    @media (max-width: 600px) {
+      .hero h1 { font-size: 28px; }
+      .lb-entry { padding: 12px; gap: 10px; flex-wrap: wrap; }
+      .lb-rank { font-size: 22px; min-width: 36px; }
+      .lb-stats { gap: 8px; }
+      .lb-actions { flex-direction: row; }
+      .lb-meta { gap: 8px; }
+      .stars .star { font-size: 16px; }
+      .score-display { font-size: 16px; min-width: 36px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <div class="nav-title"><span>Amina</span> Hall of Fame</div>
+    <div style="display:flex;gap:16px;align-items:center">
+      <a href="/playlist-studio" class="nav-link">Playlist Studio</a>
+      <a href="/" class="nav-link">&larr; Menu</a>
+    </div>
+  </div>
+
+  <div class="hero">
+    <h1>Hall of Fame</h1>
+    <div class="subtitle">The greatest hits from the Amina generation engine</div>
+  </div>
+
+  <div class="container">
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('singles')">Singles</button>
+      <button class="tab-btn" onclick="switchTab('mixes')">Full Mixes</button>
+    </div>
+
+    <div id="tab-singles" class="tab-content active">
+      <div id="singlesBoard"></div>
+    </div>
+    <div id="tab-mixes" class="tab-content">
+      <div id="mixesBoard"></div>
+    </div>
+  </div>
+
+  <!-- Audio player bar -->
+  <div class="player-bar" id="playerBar">
+    <button class="player-btn" id="playPauseBtn" onclick="togglePlay()">&#9654;</button>
+    <div class="player-title" id="playerTitle">-</div>
+    <button class="player-btn" onclick="closePlayer()">&#10005;</button>
+    <audio id="audioEl"></audio>
+  </div>
+
+<script>
+  // --- Auth ---
+  function _getSessionToken() {
+    try {
+      const raw = localStorage.getItem("amina_session");
+      if (!raw) return null;
+      return JSON.parse(raw).token || null;
+    } catch (e) { return null; }
+  }
+  function _authHeaders(extra) {
+    const token = _getSessionToken();
+    const h = extra ? Object.assign({}, extra) : {};
+    if (token) h["x-session-token"] = token;
+    return h;
+  }
+
+  // --- State ---
+  let leaderboardData = { singles: [], mixes: [] };
+  let currentTab = "singles";
+
+  // --- Init ---
+  (async function init() {
+    const token = _getSessionToken();
+    if (!token) { window.location.href = "/"; return; }
+    try {
+      const res = await fetch("/api/auth/status", { headers: _authHeaders() });
+      const auth = await res.json();
+      if (!auth.logged_in) { window.location.href = "/"; return; }
+    } catch (e) { window.location.href = "/"; return; }
+    // Brain state check
+    try {
+      const stateRes = await fetch("/api/service/state");
+      const st = await stateRes.json();
+      if (st.state === "BACKGROUND") { window.location.href = "/"; return; }
+    } catch (e) { /* assume active */ }
+
+    await loadLeaderboard();
+  })();
+
+  async function loadLeaderboard() {
+    try {
+      const res = await fetch("/api/leaderboard", { headers: _authHeaders() });
+      leaderboardData = await res.json();
+      renderBoard("singles", leaderboardData.singles, document.getElementById("singlesBoard"));
+      renderBoard("mixes", leaderboardData.mixes, document.getElementById("mixesBoard"));
+    } catch (e) {
+      console.error("Failed to load leaderboard:", e);
+    }
+  }
+
+  function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+    document.querySelector(`.tab-btn[onclick*="${tab}"]`).classList.add("active");
+    document.getElementById("tab-" + tab).classList.add("active");
+  }
+
+  function renderBoard(type, entries, container) {
+    if (!entries || entries.length === 0) {
+      container.innerHTML = `<div class="empty-state">
+        <div class="big-icon">${type === "mixes" ? "&#127926;" : "&#127911;"}</div>
+        <div>No ${type === "mixes" ? "full mixes" : "tracks"} rated yet.</div>
+        <div style="margin-top:8px;font-size:13px">
+          Generate playlists in the <a href="/playlist-studio" style="color:var(--accent)">Playlist Studio</a>,
+          then come back to rate your favorites.
+        </div>
+      </div>`;
+      return;
+    }
+
+    container.innerHTML = entries.map((entry, i) => {
+      const rank = i + 1;
+      const rankClass = rank === 1 ? "gold" : rank === 2 ? "silver" : rank === 3 ? "bronze" : "";
+      const entryClass = rank <= 3 ? `rank-${rank}` : "";
+      const stars = renderStarsHtml(entry.rating || 0, entry.id);
+      const accolades = (entry.accolades || []).map(a => {
+        const cls = a.type || "";
+        return `<span class="accolade ${cls}">${a.text}</span>`;
+      }).join("");
+
+      const score = computeScore(entry);
+      const downloadUrl = entry.download_url || "#";
+      const playUrl = entry.play_url || entry.download_url || "";
+
+      return `<div class="lb-entry ${entryClass}">
+        <div class="lb-rank ${rankClass}">#${rank}</div>
+        <div class="lb-info">
+          <div class="lb-title">${esc(entry.title || entry.name)}</div>
+          <div class="lb-meta">
+            ${entry.artist ? `<span>&#127908; ${esc(entry.artist)}</span>` : ""}
+            ${entry.playlist ? `<span>&#128193; ${esc(entry.playlist)}</span>` : ""}
+            ${entry.creator ? `<span>&#128100; ${esc(entry.creator)}</span>` : ""}
+            ${entry.brain ? `<span>&#129504; ${esc(entry.brain)}</span>` : ""}
+            <span>&#11015; ${entry.downloads || 0}</span>
+          </div>
+          ${accolades ? `<div class="lb-accolades">${accolades}</div>` : ""}
+        </div>
+        <div class="score-display" title="Composite score">${score}</div>
+        <div class="lb-stats">
+          <div class="stars" data-id="${entry.id}">${stars}</div>
+        </div>
+        <div class="lb-actions">
+          ${playUrl ? `<button class="btn-sm" onclick="playTrack('${esc(playUrl)}','${esc(entry.title || entry.name)}')">&#9654; Play</button>` : ""}
+          <a class="btn-sm" href="${esc(downloadUrl)}" download onclick="trackDownload('${entry.id}')">&#11015; Get</a>
+        </div>
+      </div>`;
+    }).join("");
+
+    // Wire star click handlers
+    container.querySelectorAll(".stars").forEach(starsEl => {
+      const id = starsEl.dataset.id;
+      starsEl.querySelectorAll(".star").forEach(star => {
+        star.addEventListener("click", () => rateSong(id, parseInt(star.dataset.val)));
+        star.addEventListener("mouseenter", () => highlightStars(starsEl, parseInt(star.dataset.val)));
+        star.addEventListener("mouseleave", () => resetStars(starsEl));
+      });
+    });
+  }
+
+  function renderStarsHtml(rating, id) {
+    let html = "";
+    for (let i = 1; i <= 5; i++) {
+      const filled = i <= Math.round(rating) ? "filled" : "";
+      html += `<span class="star ${filled}" data-val="${i}">&#9733;</span>`;
+    }
+    return html;
+  }
+
+  function highlightStars(container, val) {
+    container.querySelectorAll(".star").forEach(s => {
+      s.classList.toggle("filled", parseInt(s.dataset.val) <= val);
+    });
+  }
+  function resetStars(container) {
+    // re-render will handle it on next load; for now restore from data
+    // Just reload from current state — easier than tracking
+  }
+
+  function computeScore(entry) {
+    // Score = rating * 20 + downloads * 2 (capped at a reasonable display)
+    const r = (entry.rating || 0) * 20;
+    const d = (entry.downloads || 0) * 2;
+    return Math.min(Math.round(r + d), 999);
+  }
+
+  async function rateSong(id, rating) {
+    try {
+      await fetch("/api/leaderboard/rate", {
+        method: "POST",
+        headers: _authHeaders({"Content-Type": "application/json"}),
+        body: JSON.stringify({ id, rating })
+      });
+      await loadLeaderboard();
+    } catch (e) { console.error("Rate failed:", e); }
+  }
+
+  async function trackDownload(id) {
+    try {
+      await fetch("/api/leaderboard/download", {
+        method: "POST",
+        headers: _authHeaders({"Content-Type": "application/json"}),
+        body: JSON.stringify({ id })
+      });
+    } catch (e) { /* fire and forget */ }
+  }
+
+  // --- Audio player ---
+  const audioEl = document.getElementById("audioEl");
+  const playerBar = document.getElementById("playerBar");
+  const playerTitle = document.getElementById("playerTitle");
+  const playPauseBtn = document.getElementById("playPauseBtn");
+
+  function playTrack(url, title) {
+    audioEl.src = url;
+    audioEl.play();
+    playerTitle.textContent = title;
+    playerBar.classList.add("visible");
+    playPauseBtn.innerHTML = "&#9646;&#9646;";
+    // Track download/play
+    audioEl.onended = () => { playPauseBtn.innerHTML = "&#9654;"; };
+  }
+  function togglePlay() {
+    if (audioEl.paused) {
+      audioEl.play(); playPauseBtn.innerHTML = "&#9646;&#9646;";
+    } else {
+      audioEl.pause(); playPauseBtn.innerHTML = "&#9654;";
+    }
+  }
+  function closePlayer() {
+    audioEl.pause(); audioEl.src = "";
+    playerBar.classList.remove("visible");
+  }
+
+  function esc(s) {
+    if (!s) return "";
+    const d = document.createElement("div");
+    d.textContent = s;
+    return d.innerHTML;
+  }
+</script>
+</body>
+</html>

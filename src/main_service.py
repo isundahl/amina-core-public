@@ -909,11 +909,27 @@ async def swap_brain_model(user: str):
     model_params = get_model_params(model_name)
     logger.info(f"Brain swap: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
+    # Verify model file exists before unloading current brain
+    if not os.path.isfile(model_path):
+        raise FileNotFoundError(f"Model file not found: {model_path}")
+
+    # Log VRAM state before swap
+    try:
+        import subprocess as _sp
+        result = _sp.run(
+            ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            logger.info(f"VRAM before swap: {result.stdout.strip()} MiB (used/total)")
+    except Exception:
+        pass
+
     # Unload current brain
     _unload_brain()
 
     # Delay for VRAM to fully settle after deallocation (Windows driver needs time)
-    await asyncio.sleep(3)
+    await asyncio.sleep(5)
 
     # Load personality
     personality_text = _load_personality(user)
@@ -938,8 +954,8 @@ async def swap_brain_model(user: str):
             )
             break
         except Exception as e:
+            logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
             if attempt < 2:
-                logger.warning(f"Brain load attempt {attempt + 1} failed: {e}. Retrying after VRAM cleanup...")
                 import gc
                 gc.collect()
                 try:
@@ -949,8 +965,9 @@ async def swap_brain_model(user: str):
                         torch.cuda.synchronize()
                 except ImportError:
                     pass
-                await asyncio.sleep(2 ** (attempt + 1))  # 2s, 4s
+                await asyncio.sleep(3 * (attempt + 1))  # 3s, 6s
             else:
+                logger.error(f"Brain swap failed after 3 attempts. Model: {model_name}")
                 raise
 
     # Re-create memory manager with new brain instance
