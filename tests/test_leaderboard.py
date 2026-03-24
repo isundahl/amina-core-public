@@ -638,3 +638,138 @@ def test_save_track_metadata(tmp_path):
     assert saved["bpm"] == 120
     assert "generated_at" in saved
     assert "path" not in saved  # path is excluded from sidecar
+
+
+# ── Stream music & mobile playback tests ─────────────────────────────────
+
+def test_stream_music_requires_auth(lb_client, tmp_path, monkeypatch):
+    """stream_music endpoint requires authentication."""
+    client, _, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path))
+    (tmp_path / "test.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 100)
+
+    # No auth => error
+    res = client.get("/api/stream_music?path=test.mp3")
+    assert res.json().get("error") == "Authentication required"
+
+    # With auth => success
+    res2 = client.get("/api/stream_music?path=test.mp3", headers=_h(token))
+    assert res2.status_code == 200
+    assert res2.headers["content-type"] == "audio/mpeg"
+
+
+def test_stream_music_relative_path(lb_client, tmp_path, monkeypatch):
+    """stream_music resolves library-relative paths correctly."""
+    client, _, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path))
+    sub = tmp_path / "Amina Generations" / "TestPlaylist"
+    sub.mkdir(parents=True)
+    (sub / "track.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 100)
+
+    # Relative path should resolve against library root
+    res = client.get(
+        "/api/stream_music?path=Amina Generations/TestPlaylist/track.mp3",
+        headers=_h(token),
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+
+
+def test_stream_music_path_traversal_blocked(lb_client, tmp_path, monkeypatch):
+    """stream_music blocks path traversal attempts."""
+    client, _, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path))
+
+    res = client.get(
+        "/api/stream_music?path=../../etc/passwd",
+        headers=_h(token),
+    )
+    assert "denied" in res.json().get("error", "").lower() or "not found" in res.json().get("error", "").lower()
+
+
+def test_stream_music_query_param_auth(lb_client, tmp_path, monkeypatch):
+    """stream_music accepts session_token as query param (for HTML audio elements)."""
+    client, _, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path))
+    (tmp_path / "test.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 100)
+
+    res = client.get(f"/api/stream_music?path=test.mp3&session_token={token}")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+
+
+def test_music_browser_has_authurl():
+    """Music browser page has authUrl helper for audio element authentication."""
+    mb_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "music_browser.html"
+    content = mb_path.read_text(encoding="utf-8")
+    assert "function authUrl" in content
+    assert "session_token" in content
+
+
+def test_music_browser_footer_refreshes_after_rating():
+    """Music browser rateSong() calls loadLeaderboardFooter() after successful rating."""
+    mb_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "music_browser.html"
+    content = mb_path.read_text(encoding="utf-8")
+    # loadLeaderboardFooter should be a named function (not IIFE) so it can be re-called
+    assert "async function loadLeaderboardFooter()" in content
+    # rateSong should call it
+    assert "loadLeaderboardFooter();" in content
+
+
+# ── Image Studio video tab tests ─────────────────────────────────────────
+
+def test_image_studio_has_video_mode():
+    """Image Studio has Image/Manga/Video mode buttons."""
+    is_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "image_studio.html"
+    content = is_path.read_text(encoding="utf-8")
+    assert 'data-mode="video"' in content
+    assert "Video" in content
+    assert "videoOptions" in content
+
+
+def test_image_studio_has_video_player():
+    """Image Studio has a video element for displaying generated videos."""
+    is_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "image_studio.html"
+    content = is_path.read_text(encoding="utf-8")
+    assert "mainVideo" in content
+    assert "<video" in content
+    assert "generateVideo" in content
+
+
+def test_video_gallery_endpoint(lb_client, tmp_path):
+    """GET /api/gallery/videos returns per-user video list."""
+    client, _, token = lb_client
+    import src.interface.server as server_mod
+
+    # Create video dir with a test video
+    vid_dir = Path(server_mod.__file__).parent.parent.parent / "data" / "generated_videos" / "TestUser"
+    vid_dir.mkdir(parents=True, exist_ok=True)
+    test_vid = vid_dir / "test_output.mp4"
+    test_vid.write_bytes(b"\x00" * 100)
+
+    try:
+        res = client.get("/api/gallery/videos", headers=_h(token))
+        data = res.json()
+        assert "videos" in data
+        names = [v["filename"] for v in data["videos"]]
+        assert "test_output.mp4" in names
+    finally:
+        test_vid.unlink(missing_ok=True)
+        vid_dir.rmdir()
+
+
+def test_video_generate_endpoint_requires_auth(lb_client):
+    """POST /api/image-studio/generate-video requires auth."""
+    client, _, _ = lb_client
+    res = client.post("/api/image-studio/generate-video",
+        json={"prompt": "test video"})
+    assert "error" in res.json()
+
+
+def test_video_generate_endpoint_requires_prompt(lb_client):
+    """POST /api/image-studio/generate-video requires a prompt."""
+    client, _, token = lb_client
+    res = client.post("/api/image-studio/generate-video",
+        headers={**_h(token), "Content-Type": "application/json"},
+        json={"prompt": ""})
+    assert res.json().get("error") == "Prompt is required"

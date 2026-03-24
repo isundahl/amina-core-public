@@ -328,6 +328,14 @@
     return h;
   }
 
+  /** Append session_token query param for HTML elements (audio/img) that can't send headers */
+  function authUrl(url) {
+    const token = _getSessionToken();
+    if (!url || !token) return url;
+    const sep = url.includes('?') ? '&' : '?';
+    return url + sep + 'session_token=' + encodeURIComponent(token);
+  }
+
   // --- Init ---
   (async function init() {
     const token = _getSessionToken();
@@ -346,7 +354,7 @@
   })();
 
   // --- Leaderboard footer ---
-  (async function loadLeaderboardFooter() {
+  async function loadLeaderboardFooter() {
     try {
       const res = await fetch("/api/leaderboard", { headers: _authHeaders() });
       const data = await res.json();
@@ -359,7 +367,8 @@
         document.getElementById("leaderboardFooter").style.display = "flex";
       }
     } catch (e) { /* leaderboard unavailable */ }
-  })();
+  }
+  loadLeaderboardFooter();
 
   // --- State ---
   let currentFolder = null;
@@ -590,6 +599,8 @@
             if (info) info.insertAdjacentHTML('beforeend', newBreakdown);
           }
         }
+        // Refresh leaderboard footer to reflect new rankings
+        loadLeaderboardFooter();
       }
     } catch (e) { console.error("Rate failed:", e); }
   }
@@ -617,7 +628,7 @@
     });
 
     currentPlayingUrl = url;
-    audioEl.src = url;
+    audioEl.src = authUrl(url);
     audioEl.play();
     playerTitle.textContent = title;
     playerBar.classList.add("visible");

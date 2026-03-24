@@ -2,6 +2,7 @@ import psutil
 import platform
 import logging
 import os
+import ctypes
 
 logger = logging.getLogger("Amina.Hardware")
 
@@ -82,3 +83,46 @@ class HardwareMonitor:
             logger.debug("Could not read disk usage for C:\\")
 
         return "\n".join([f"- {s}" for s in stats])
+        
+    # Windows API structure for tracking input
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", ctypes.c_uint),
+            ("dwTime", ctypes.c_uint)
+        ]
+
+    def get_user_idle_time(self) -> float:
+        """Returns the number of seconds since the last mouse or keyboard input."""
+        lii = self.LASTINPUTINFO()
+        lii.cbSize = ctypes.sizeof(self.LASTINPUTINFO)
+        
+        if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
+            millis = ctypes.windll.kernel32.GetTickCount() - lii.dwTime
+            return millis / 1000.0
+        return 0.0
+
+    def is_system_idle(self, idle_seconds: int = 900, max_cpu: float = 20.0, max_gpu: float = 10.0) -> bool:
+        """
+        Determines if the system is clear for Amina's background tasks.
+        Requires the user to be inactive AND hardware loads to be low.
+        """
+        # 1. Check physical user input
+        if self.get_user_idle_time() < idle_seconds:
+            return False
+
+        # 2. Check CPU load
+        if psutil.cpu_percent(interval=0.5) > max_cpu:
+            return False
+
+        # 3. Check GPU load (Crucial for VRAM management)
+        global HAS_NVIDIA
+        if HAS_NVIDIA:
+            try:
+                util = pynvml.nvmlDeviceGetUtilizationRates(self.gpu_handle)
+                if util.gpu > max_gpu:
+                    return False
+            except Exception as e:
+                logger.error(f"Error checking GPU utilization for idle state: {e}")
+                return False # Default to safe behavior if reading fails
+
+        return True

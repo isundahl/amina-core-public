@@ -1,3 +1,665 @@
+# Review - 2026-03-24 (Sixty-Second Review)
+
+## Changes Made
+
+### 1. Music Browser Playback Fix (NOTES.md — phone playback broken)
+Ian reported songs wouldn't play on his phone.
+
+**Root cause** (`src/interface/server.py:3470`): The `/api/stream_music` endpoint had two issues:
+1. **No authentication** — unlike other media endpoints, it didn't check `_get_request_user()`. While this didn't directly cause the phone issue, it was a security gap.
+2. **Relative path resolution broken** — `Path(path).resolve()` resolved relative paths against CWD (amina-core/), not the music library root. The music browser sends library-relative paths like `"Amina Generations/AllTimeBangers/song.mp3"`, which would resolve to `C:\Users\Ian\Desktop\amina-core\Amina Generations\...` (wrong) instead of `C:\Users\Ian\Music\Amina Generations\...` (correct). This broke playback for ALL music browser users.
+
+**Fix**: Added auth check + relative-to-library-root path resolution. Also added `authUrl()` helper to `music_browser.html` so the `<audio>` element passes `?session_token=xxx` (HTML5 audio elements can't send custom headers).
+
+### 2. Leaderboard Footer Rating Sync (NOTES.md — leaderboard didn't update after rating)
+Ian gave a song 5 stars and the accolades/color updated, but the leaderboard footer stayed the same.
+
+**Root cause** (`music_browser.html:349`): `loadLeaderboardFooter()` was an IIFE (Immediately Invoked Function Expression) that ran once on page load and was never callable again. The `rateSong()` function updated the star display inline but never refreshed the footer.
+
+**Fix**: Converted the IIFE to a named function `loadLeaderboardFooter()`, called it at page load, and added a call inside `rateSong()` after a successful rating.
+
+### 3. Image Studio Video Tab (Ticket f8807bb4 V2)
+Ian requested Image/Manga/Video tabs in NOTES.md. V1 did the service integration; this adds the UI.
+
+**`src/interface/static/image_studio.html`**:
+- Mode switcher now has 3 tabs: Image, Manga, Video
+- Video options panel: width/height/duration controls (default 768x512, 9sec)
+- Main display viewport handles both images and videos (HTML5 `<video>` element with controls)
+- `generateVideo()` function calls new API endpoint
+- Past results section shows video thumbnails alongside images
+- WebSocket handler catches `video_ready` events from voice/chat path
+- `addToPastResults()` auto-detects image vs video and renders appropriate element
+
+**`src/interface/server.py`**:
+- New `POST /api/image-studio/generate-video` endpoint — calls `comfy_ltx.generate_video_studio()`
+- New `GET /api/gallery/videos` endpoint — lists per-user generated videos from `data/generated_videos/`
+
+### 4. Ian's Hardware Monitor Additions (Review + Tests)
+Ian added `get_user_idle_time()` (Windows GetLastInputInfo API) and `is_system_idle()` to `hardware_monitor.py`. These check user input idle time + CPU/GPU load for background task scheduling. The code is clean and intentional — added 6 tests covering API failure, idle threshold, CPU busy, and all-clear scenarios.
+
+### 5. Test Updates
+- New `tests/test_hardware_monitor.py` — 6 tests for idle detection
+- Extended `tests/test_leaderboard.py` — 11 new tests:
+  - stream_music auth requirement, relative path resolution, path traversal blocking, query param auth
+  - music_browser authUrl helper, footer refresh after rating
+  - Image Studio video mode, video player element, video gallery endpoint, video generate endpoint auth/validation
+
+## Issues Found (Not Fixed)
+- **Image Studio manga mode** (ticket d45ceb53): On pause per Ian — switching to NovaAnimeXL engine
+- **Multi-user Phase 3.2** (ticket b4e2f901): Per-user music queue isolation still pending
+- **Memory system Phase 4** (ticket 992ddd54): Semantic search via embeddings pending
+- **Workspace improvements** (ticket 70e54a14): Agent quality depends on model capability
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Leaderboard footer too small / doesn't scroll" — Partially addressed (footer now refreshes after rating; size adjustment was done in previous review)
+2. "Issue trying to play songs on phone" — Fixed (stream_music path resolution + auth)
+3. "Leaderboard stayed the same after rating" — Fixed (footer refresh)
+4. "Tab for video generator / player in image studio" — Done (Image/Manga/Video tabs with full player UI)
+
+## Tickets Addressed
+- **f8807bb4** (LTX video generator): V2 complete. Image Studio now has Video tab with generation UI, video player, and past results browser.
+
+## Test Results
+**880 passed, 4 skipped, 3 deselected, 0 failed** (up from 863 — 17 new tests)
+
+## Watch Items
+- stream_music endpoint now requires auth — if any other pages use `/api/stream_music` without auth, they'll break. Checked: only music_browser.html and leaderboard.html (via play_url) use it.
+- LTX video generation needs Ian to test with ComfyUI running (same as V1)
+- Ian's `is_system_idle()` is wired up but not yet called anywhere — awaiting integration into a background task scheduler
+- CosyVoice 3.0 latency monitoring
+
+## Suggested Next Steps
+1. Test video generation via Image Studio (requires ComfyUI + LTX model loaded)
+2. Connect `is_system_idle()` to Amina's background behavior (e.g., auto-consolidate memory, rate songs)
+3. Multi-user Phase 3.2 — per-user music queue isolation
+4. Memory system Phase 4 — semantic search via embeddings
+5. Workspace quality improvements (model-dependent)
+
+---
+
+# Review - 2026-03-24 (Sixty-First Review)
+
+## Changes Made
+
+### 1. Music Browser Deep Folder Navigation Fix (NOTES.md Priority)
+Ian reported that the music browser couldn't go more than one folder deep — e.g., couldn't see songs inside "Amina Generations" > "AllTimeBangers".
+
+**Root cause** (`src/interface/server.py:3236`): The `/api/music/library/search` browse mode was returning `entry.name` (just the folder name) instead of the full relative path from the library root. When the frontend clicked a subfolder, it passed just "AllTimeBangers" instead of "Amina Generations/AllTimeBangers", causing the API to look in the wrong directory.
+
+**Fix**: Changed to `entry.relative_to(library_root)` with forward-slash normalization. The frontend already used `f.split('/').pop()` for display, so no frontend changes needed.
+
+### 2. Leaderboard Footer on Music Browser (NOTES.md Priority)
+Ian requested the leaderboard be moved from the header nav to a clickable footer on the music browser page, showing the #1 song.
+
+**Changes**:
+- `music_browser.html`: Removed "Hall of Fame" from header nav links, added a fixed-position leaderboard footer bar that loads the top song from `/api/leaderboard`, displays title + star rating, and links to `/leaderboard` on click. Footer sits above the player bar and shifts up when player is visible.
+- `playlist_workshop.html`: Removed "Hall of Fame" from header nav (more space for other links, per Ian's request).
+- Leaderboard page itself unchanged — still has Browse, Playlist Workshop, and Menu in its nav.
+
+### 3. Chat Code Block Rendering Fix (NOTES.md Priority)
+Ian reported that Amina tried to use ` ```python ` code blocks but the content was deleted from the chat.
+
+**Root cause** (`src/interface/server.py:35`): `_clean_display_text()` had an overly aggressive regex `r'```(?:json)?\s*.*?```'` that stripped ALL fenced code blocks, not just JSON tool output. This meant legitimate code blocks (` ```python `, ` ```html `, etc.) were removed before reaching the client.
+
+**Fix**: Replaced the catch-all regex with a targeted one that only matches fenced blocks containing JSON objects or arrays: `r'```(?:json)?\s*[\{\[].*?[\}\]]\s*```'`. The client-side `renderMarkdown()` already properly handles language-specific fenced code blocks.
+
+### 4. LTX-2.3 Video Generator Integration (Ticket f8807bb4, NOTES.md Priority)
+Ian asked to integrate the LTX video generator. Rewrote `comfy_ltx.py` from a standalone proof-of-concept into a fully integrated Amina service following the `comfy_image.py` pattern.
+
+**`src/tools/comfyui/comfy_ltx.py`** (full rewrite):
+- Service lifecycle: `start_service(deps)` / `stop_service(deps)` — sets `deps['video_gen']` flag
+- Blocking job: `_run_video_job()` — loads workflow JSON, mutates nodes (prompt, seed, model, dimensions, duration, I2V settings), queues via WebSocket, saves output to `data/generated_videos/{user}/`
+- Async wrappers: `generate_video()` (orchestrator entry point, announces + broadcasts `video_ready` event) and `generate_video_studio()` (API entry point, returns dict)
+- Workflow mutation: extracted `_mutate_workflow()` from the old class — handles T2V, I2V, audio, distilled vs dev model selection, VAE quality settings, motion suppression
+- 3 workflows: `t2v` (text-to-video), `i2v` (image-to-video), `i2v_audio` (image-to-video with audio)
+
+**`src/brain/orchestrator.py`**:
+- Added `"video"` to `TOOL_REGISTRY` with `check: "video_gen"`
+- Added video tool execution block (fire-and-forget, same pattern as image)
+
+**`src/main_service.py`**:
+- Added `[VIDEO]` to `TOOL_DEFS`, `TOOL_TAG_MAP`, `INTENT_FORCE_MAP`
+- Added `video` to all 3 streaming tag-strip regexes
+- Added `video` to stop command targets
+- Added `video_gen` to active systems display
+
+**`src/brain/service_manager.py`**:
+- Added `comfy_ltx` import and `"video_gen"` to `VRAM_SERVICES`
+- Added start/stop handlers for `["video", "video_gen"]`
+- Added `"video"` keyword detection in `handle_activation_request()`
+
+**`src/interface/server.py`**:
+- Added `[VIDEO]` to `_clean_display_text()` tag strip regex
+- Added `GET /api/videos/{path}` endpoint (per-user access control, path traversal protection)
+
+**`.gitignore`**: Added `!src/tools/comfyui/comfy_ltx.py` exception
+
+### 5. Test Updates
+- Updated `test_playlist_workshop_has_leaderboard_link` → `test_music_browser_has_leaderboard_footer` (reflects new nav design)
+- New `tests/test_video_gen.py` with 22 tests covering:
+  - Config (workflow files exist, API JSON validation, output dir, 3 workflow modes)
+  - Service lifecycle (start/stop flag management)
+  - Orchestrator (tool in registry, dynamic prompt, offline message)
+  - Service manager (VRAM_SERVICES membership, import check)
+  - Main service (TOOL_DEFS, streaming strip)
+  - Server (video endpoint exists)
+  - Clean display text (strips [VIDEO], preserves ```python, strips ```json)
+  - Async entry points (success/failure mocking)
+
+## Issues Found (Not Fixed)
+- **Image Studio manga mode** (ticket d45ceb53): On pause per Ian — he's switching to NovaAnimeXL engine
+- **Multi-user Phase 3.2** (ticket b4e2f901): Per-user music queue isolation still pending
+- **Video UI player**: The Image Studio page doesn't yet have a video player for displaying generated videos. V2 TODO.
+- **OpenCV dependency**: `comfy_ltx.py` imports `cv2` for `extract_last_frame()` — this function was removed in the rewrite (not needed for service integration), but multi-shot sequencing would need it back. cv2 may not be installed.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Music browser can't go more than one folder deep" — Fixed (relative path bug)
+2. "Leaderboard as clickable footer on music player page" — Done (footer bar with top song)
+3. "Playlist studio bigger in header" — Done (removed Hall of Fame link from nav)
+4. "Formatting issue with ```python tags" — Fixed (regex was too aggressive)
+5. "Start on ticket f8807bb4 (LTX video generator)" — Done (V1 integration)
+6. "Manga studio ticket on pause" — Acknowledged, left in-progress
+
+## Tickets Addressed
+- **f8807bb4** (LTX video generator): Status changed open → in-progress. V1 service integration complete. V2 needs: Image Studio video player UI, generate endpoint for studio API.
+
+## Test Results
+**863 passed, 0 failed** (up from 841 — 22 new tests)
+
+New tests: test_video_gen.py (22 tests covering config, lifecycle, orchestrator, service manager, main service tags, endpoints, clean display text, async entry points). 1 test updated (leaderboard link → leaderboard footer).
+
+## Watch Items
+- LTX-2.3 video generation quality: needs Ian to test with actual ComfyUI running
+- OpenCV (cv2) for multi-shot video sequencing (extract_last_frame) — not installed in venv
+- CosyVoice 3.0 latency monitoring
+
+## Suggested Next Steps
+1. **Test video generation**: Launch ComfyUI, say "Launch Video" then "Make a video of..." to test the full pipeline
+2. **Image Studio video player**: Add video display/playback in the Image Studio page
+3. **Multi-user Phase 3.2**: Per-user music queue isolation
+4. **Memory Phase 4**: Semantic search via embeddings
+
+---
+
+# Review - 2026-03-23 (Sixtieth Review)
+
+## Changes Made
+
+### 1. Leaderboard Accolades Fix (NOTES.md Priority)
+Ian reported accolades were not showing up on the leaderboard.
+
+**Root cause**: Accolades are only assigned on first rating via `_assign_accolades()`. Tracks rated before the V2 accolades feature was added had empty `accolades: []` arrays and would never get them retroactively.
+
+**Fix** (`src/interface/server.py`):
+- Added retroactive accolade assignment in the `/api/leaderboard` GET endpoint
+- When loading leaderboard data, if a track has ratings but no accolades, `_assign_accolades()` is called and the results persisted to `leaderboard.json`
+- Applied to both singles and mixes
+- One-time fix: accolades are saved on first leaderboard load, so subsequent loads don't re-assign
+
+### 2. Amina Song Rating System (NOTES.md Priority)
+Added ability for Amina (or any user) to rate songs programmatically.
+
+**`rate_track_programmatic()`** (`src/interface/server.py`):
+- New function that rates a track by ID without HTTP request
+- Same logic as the HTTP endpoint (accolade assignment, weighted scoring)
+- Usable from scripts, brain tools, or internal code
+
+**`scripts/amina_rate_songs.py`**:
+- Standalone script to batch-rate all songs in Amina Generations as the "Amina" user
+- Two modes: `--no-llm` (heuristic rating based on metadata richness) or LLM-based (asks the brain to evaluate)
+- `--dry-run` to preview, `--all` to re-rate everything
+- Reads/writes `data/leaderboard.json` directly (no auth needed for local script)
+
+### 3. Music Browser Page (NOTES.md Priority)
+New page at `/music-studio` for searching, browsing, playing, rating, and downloading songs.
+
+**`src/interface/static/music_browser.html`**:
+- Full-text search (uses existing `/api/music/library/search` endpoint)
+- Folder browsing with breadcrumb navigation
+- Inline audio player (play/pause per track + global player bar)
+- Star ratings (1-5) with real-time update
+- Download button per track
+- Rating breakdown chips showing per-user ratings
+- Accolade badges display
+- Mobile-responsive layout
+
+**API enhancement** (`src/interface/server.py`):
+- `_track_id_from_path(rel_path)` — generates stable MD5-based track IDs from library-relative paths
+- `/api/music/library/search` now accepts `ratings=1` query param — when set, response includes `id`, `rating`, `ratings`, `accolades`, and `downloads` for each song
+- Both search and browse modes support the ratings overlay
+
+### 4. Music Studio Rename + Sub-page Navigation (NOTES.md Priority)
+Renamed "Playlist Studio" to "Music Studio" with three sub-pages connected via consistent nav.
+
+**Sub-page structure**:
+- **Browse** (`/music-studio`) — default landing, the Music Browser
+- **Playlist Workshop** (`/playlist-studio`) — the existing playlist designer
+- **Hall of Fame** (`/leaderboard`) — the existing leaderboard
+
+**Navigation updates**:
+- `menu.html` — card now links to `/music-studio` with label "Music Studio"
+- `playlist_workshop.html` — nav title changed to "Playlist Workshop", added Browse link
+- `leaderboard.html` — nav now includes Browse and Playlist Workshop links
+- `music_browser.html` — nav includes all three sub-pages + Menu
+
+## Issues Found (Not Fixed)
+- **LTX video generator** (ticket f8807bb4): Ian asked to start this if time permits. Assessed last session, integration plan documented. Not started this session — all time spent on Music Studio.
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "The allocades are still not showing up" — Fixed (retroactive assignment)
+2. "a method for amina to rate the songs" — Done (`rate_track_programmatic()` + script)
+3. "a way for us to search and rate songs" — Done (Music Browser page)
+4. "rename the playlist studio to music studio" — Done (3 sub-pages with nav)
+5. "this one as the default page" — Done (Music Browser is `/music-studio`, menu links there)
+
+## Tickets Addressed
+- No ticket status changes this session. All work was driven by NOTES.md directives.
+
+## Test Results
+**841 passed, 0 failed** (up from 832 — 14 new tests, some renamed)
+
+New tests:
+- `test_music_studio_page_served` — /music-studio route serves page
+- `test_music_browser_has_nav_links` — nav includes sub-page links
+- `test_music_browser_has_rating_stars` — star rating UI present
+- `test_music_browser_has_player` — audio player bar present
+- `test_menu_links_to_music_studio` — menu card links to /music-studio
+- `test_playlist_workshop_has_music_studio_nav` — playlist workshop nav updated
+- `test_leaderboard_has_music_studio_nav` — leaderboard nav updated
+- `test_library_search_returns_track_ids` — search API returns track IDs with ratings=1
+- `test_library_search_includes_ratings` — search API includes rating data
+- `test_retroactive_accolades` — pre-V2 tracks get accolades on load
+- `test_rate_track_programmatic` — programmatic rating works correctly
+- `test_rate_track_programmatic_validation` — invalid ratings rejected
+- `test_track_id_from_path` — consistent track ID generation
+
+Renamed test:
+- `test_playlist_studio_has_leaderboard_link` → `test_playlist_workshop_has_leaderboard_link`
+
+## Watch Items
+- **Music Browser ratings sync**: The browser uses `_track_id_from_path()` (MD5 of rel_path) which differs from leaderboard's `_get_track_id()` (MD5 of playlist_name/filename). Songs rated via the browser will use path-based IDs, while leaderboard uses name-based IDs. This means the same song could have two different IDs depending on how it's accessed. A future unification would consolidate both to a single ID scheme.
+- **LTX video integration**: Next priority per NOTES.md (ticket f8807bb4)
+- **Amina rating script**: Not yet tested with live LLM — the `--no-llm` mode is the safe default
+
+## Suggested Next Steps
+1. **Test Music Studio** — visit /music-studio, search songs, rate them, verify accolades appear on leaderboard
+2. **Run `python scripts/amina_rate_songs.py --no-llm`** — batch rate all songs as Amina
+3. **LTX video generator** — follow comfy_image.py pattern for async integration (ticket f8807bb4)
+4. **Track ID unification** — consolidate `_get_track_id()` and `_track_id_from_path()` into a single scheme
+
+---
+
+# Review - 2026-03-23 (Fifty-Ninth Review)
+
+## Changes Made
+
+### 1. Brain Swap Reliability Overhaul (NOTES.md Priority)
+Ian's top NOTES.md item: "We need a foolproof way for swapping brains and coming back alive after being in background mode."
+
+**Root cause analysis**: No synchronization between concurrent brain operations. `execute_brain_cycle` could stream tokens while `swap_brain_model` was calling `model.close()`, corrupting the CUDA context. The flat 5-second sleep after unload was insufficient — Windows NVIDIA drivers have variable deallocation times.
+
+**Fixes applied** (`src/main_service.py`):
+
+**`_brain_lock` (asyncio.Lock)**:
+- New global lock guards ALL brain load/unload/swap operations
+- `transition_to_active()`, `transition_to_background()`, `swap_brain_model()` all acquire it
+- `execute_brain_cycle()` checks `_brain_lock.locked()` non-blocking — if swap is in progress, user gets "I'm switching models, give me a moment" instead of a crash
+
+**VRAM verification polling** (replaces flat 5s sleep):
+- `_get_vram_used_mb()` — reads VRAM via nvidia-smi (reliable on Windows, unlike torch.cuda.mem_get_info)
+- `_verify_vram_freed(pre_unload_mb, max_wait=10s)` — polls nvidia-smi every 1s until VRAM drops by at least 2GB, or 10s timeout
+- This ensures the Windows driver has actually released VRAM before loading the new model
+
+**Brain health check** (post-load verification):
+- `_brain_health_check(brain)` — sends a minimal "Say hello" prompt and verifies tokens are generated
+- If health check fails, the model is discarded and retry logic kicks in (3 attempts with exponential backoff)
+- Catches silent model corruption that previously required a full restart
+
+**Race condition guard**:
+- `execute_brain_cycle()` now checks `_brain_lock.locked()` before entering the streaming loop
+- Previously, a brain swap during streaming would cause CUDA access violations in the C++ backend
+
+## Issues Found (Not Fixed)
+- **Brain swap from BACKGROUND**: The full reliability of this path still depends on Windows NVIDIA driver behavior. If 10s polling timeout is hit, the swap will attempt to load anyway (may still work if VRAM is actually freed but nvidia-smi reporting is delayed). Monitor Ian's logs for `VRAM free timeout` warnings.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending
+- **LTX video generator** (ticket f8807bb4): assessed, integration plan documented, not started this session
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "foolproof way for swapping brains" → Done (lock + VRAM polling + health check)
+2. "Clearing the VRAM might be necessary?" → Yes, now verified via nvidia-smi polling after model.close()
+
+## Tickets Addressed
+- No ticket status changes this session. Brain swap was a NOTES.md directive, not a ticket.
+
+## Test Results
+**832 passed, 0 failed** (up from 824 — 8 new tests)
+
+New tests:
+- `test_brain_lock_exists` — _brain_lock is an asyncio.Lock
+- `test_brain_swap_uses_lock` — swap_brain_model acquires _brain_lock
+- `test_transition_to_active_uses_lock` — transition_to_active acquires lock
+- `test_transition_to_background_uses_lock` — transition_to_background acquires lock
+- `test_brain_swap_vram_polling` — uses _verify_vram_freed, no flat 5s sleep
+- `test_brain_health_check_exists` — health check calls stream_chat
+- `test_vram_helpers_exist` — _get_vram_used_mb and _verify_vram_freed exist
+- `test_brain_cycle_race_guard` — execute_brain_cycle checks _brain_lock.locked()
+
+Updated test:
+- `test_brain_swap_vram_verification` (was `test_brain_swap_delay_sufficient`) — now checks for VRAM polling instead of flat sleep
+
+## Watch Items
+- **Brain swap logs**: Watch for `VRAM free timeout` warnings (indicates 10s wasn't enough for driver cleanup)
+- **Brain health check latency**: The single-token health check adds ~0.5-1s to every brain load. If this is noticeable, it could be removed for trusted models.
+- **LTX video integration**: Next priority ticket (f8807bb4)
+- **Multi-user Phase 3.2**: Per-user music queue isolation
+
+## Suggested Next Steps
+1. **Test brain swap IRL** — swap between models via /memory settings page, verify no crash or stale state
+2. **LTX video generator** — follow comfy_image.py pattern for async integration
+3. **Multi-user Phase 3.2** — per-user music queue/atmosphere isolation
+4. **Memory system Phase 4** — semantic search via embeddings (deferred from Phase 3)
+
+---
+
+# Review - 2026-03-23 (Fifty-Eighth Review)
+
+## Changes Made
+
+### 1. Leaderboard V2 (NOTES.md Feedback)
+Ian gave detailed feedback on the V1 leaderboard. All items addressed:
+
+**Multi-rater scoring** (`src/interface/server.py`):
+- Per-user ratings stored in `ratings: {user: score}` dict (was single `rating` field)
+- Weighted average: Ian and Maia weight 3x, Amina and Default weight 1x (`_RATER_WEIGHTS`)
+- `_compute_weighted_rating()` function calculates composite from all raters
+- Backwards-compatible: old single-rating entries auto-migrated to ratings dict
+- Rate endpoint now returns `ratings` dict in response
+
+**Top 10 singles cap** (`src/interface/server.py`):
+- API now returns `singles[:10]` (was unlimited). Mixes still capped at 3.
+
+**Duration filter** (`src/interface/server.py`):
+- `_get_mp3_duration()` uses ffprobe to check track length
+- Tracks over 4 minutes (`_MAX_SINGLE_DURATION_S = 240`) excluded from singles
+
+**Jazzier UI** (`src/interface/static/leaderboard.html`):
+- Top 3 get large showcase cards (`top3-card`) with rank-specific gradients, glows, shadows
+- Gold shimmer animation on title text
+- Per-user rating breakdown displayed as chips below each track
+- "The Rest of the Best" section header for entries 4-10
+- Duration display on each track
+- Hero section upgraded with pulsing background gradient
+
+**Menu placement** (`menu.html`, `playlist_workshop.html`):
+- Removed Hall of Fame card from main menu
+- Added "Hall of Fame" nav link in Playlist Studio header
+
+**More accolades**: 2-3 per track (was 1-2)
+
+### 2. Song Metadata Sidecar (`src/tools/comfyui/comfy_manager.py`)
+Ian requested: "save more information on these songs when they are generated".
+- `_save_track_metadata()` writes `.meta.json` sidecar JSON alongside each generated MP3
+- Includes: title, artist, style, lyrics, BPM, key, time_signature, duration, generated_at
+- Leaderboard API reads sidecar metadata via `_load_track_meta()` for richer display (style, BPM, key)
+
+### 3. CosyVoice is_running Fix (`src/main_service.py`)
+- Fixed `cosyvoice_mgr.is_running()` → `cosyvoice_mgr.running` (property, not method)
+- This was causing `WARNING: Failed to apply voice setting: 'CosyVoiceManager' object has no attribute 'is_running'` at login
+- Two call sites fixed (lines 816 and 994)
+
+### 4. LTX Video Generator Assessment (Ticket f8807bb4)
+Read and assessed `comfy_ltx.py` (287 lines) and workflow JSONs. Integration plan documented in ticket claude_note:
+- Async wrapper needed (copy comfy_image.py pattern)
+- Service registration in ServiceManager
+- [VIDEO] tag for chat dispatch
+- Fix hardcoded paths
+- Multi-shot sequencing with frame handoffs (OpenCV extract_last_frame)
+- Will integrate in next session
+
+## Issues Found (Not Fixed)
+- **Brain swap CUDA corruption**: Still unresolved (process-level isolation may be needed)
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending
+- **Leaderboard V3** (Ian's NOTES.md): Song art generation for top songs — future work after V2 feedback
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "top 10 songs, bonus category top 3 mixes" → Done (singles[:10], mixes[:3])
+2. "combined score of Ian and Maia... Amina... default" → Done (weighted multi-rater system)
+3. "jazz up the page... exaggerated accolades" → Done (showcase cards, shimmer animation, 2-3 accolades)
+4. "songs longer than 4 minutes... excluded" → Done (ffprobe duration filter)
+5. "save more information when songs are generated" → Done (.meta.json sidecar files)
+6. "page should not have a link on the main menu" → Done (removed from menu, linked from playlist studio)
+7. "CosyVoiceManager object has no attribute 'is_running'" → Done (property not method)
+
+## Tickets Addressed
+- **2e12b30f** (Playlist leaderboard) — V2 complete. Status remains: **done** (V2 changes applied to existing implementation)
+- **f8807bb4** (LTX video generator) — Assessed, integration plan documented. Status: **open** (integration next session)
+
+## Test Results
+**824 passed, 0 failed** (up from 814 — 10 new tests)
+
+New tests:
+- `test_leaderboard_multi_rater_scoring` — weighted average calculation
+- `test_leaderboard_per_user_rating` — per-user rating storage + weighted composite
+- `test_leaderboard_singles_capped_at_10` — top 10 limit
+- `test_leaderboard_duration_filter` — >4 min tracks excluded
+- `test_leaderboard_meta_sidecar` — .meta.json loaded into track data
+- `test_leaderboard_rate_returns_ratings_dict` — API returns per-user ratings
+- `test_leaderboard_html_has_rating_breakdown` — UI has rating chips
+- `test_leaderboard_html_has_top3_showcase` — UI has showcase cards
+- `test_save_track_metadata` — sidecar JSON file created correctly
+- `test_playlist_studio_has_leaderboard_link` — nav link in playlist studio
+- Updated `test_menu_no_leaderboard_card` (was `test_menu_has_leaderboard_card`) — confirms removal
+
+## Watch Items
+- **Leaderboard V2 feedback**: Ian may want to adjust rater weights, add Amina auto-rating, or tweak showcase styling
+- **Leaderboard V3**: Ian mentioned song art for top songs — would use ComfyUI image gen. Save for after V2 feedback.
+- **LTX video integration**: Next priority — follow comfy_image.py pattern, add async wrapper
+- **Brain swap**: Still failing with CUDA context corruption — subprocess model loading may be the only robust fix
+
+## Suggested Next Steps
+1. LTX video generator integration (ticket f8807bb4)
+2. Leaderboard V3: AI-generated song art for top tracks
+3. Multi-user Phase 3.2: per-user music queue isolation
+4. Image Studio manga mode (LoRA workflow)
+5. Memory Phase 4: semantic search via embeddings
+
+---
+
+# Review - 2026-03-22 (Fifty-Seventh Review)
+
+## Changes Made
+
+### 1. Hall of Fame Leaderboard V1 (Ticket 2e12b30f — DONE)
+Ian's top priority: "address the playlist leaderboard ticket v1 I made first."
+
+**New page** (`src/interface/static/leaderboard.html`):
+- Two tabs: Singles and Full Mixes (mixes capped at top 3)
+- Star ratings (1-5, click to rate) with visual gold stars
+- Download tracking (count incremented per download)
+- 24 fun auto-assigned accolades ("Certified Banger", "Late Night Legend", "Beat Drop PhD", etc.)
+- Composite scoring: `(rating * 3) + (downloads * 0.5) + (accolades * 2)`
+- Inline audio player with play/pause per track
+- Gold/silver/bronze rank styling for top 3
+- DJ intro files (`_intro_*.mp3`) excluded from singles listing
+- Auth check on load — redirects to / if not logged in or brain in BACKGROUND
+
+**API endpoints** (`src/interface/server.py`):
+- `GET /api/leaderboard` — scans Amina Generations, merges with stored ratings, returns sorted singles + mixes
+- `POST /api/leaderboard/rate` — rate a track 1-5 stars, assigns accolades on first rate, records creator + brain model
+- `POST /api/leaderboard/download` — increment download count
+- `GET /leaderboard` — serve page
+- Helper functions: `_load_leaderboard()`, `_save_leaderboard()`, `_get_track_id()` (md5 hash), `_assign_accolades()`
+- Data persisted in `data/leaderboard.json`
+
+**Menu card** (`src/interface/static/menu.html`):
+- Added Hall of Fame card with trophy icon to main menu grid
+
+### 2. Workspace V3.1 — Agent Tools (Ticket 70e54a14, NOTES.md)
+Addressed the two "Issues Found" from the Fifty-Sixth Review plus Ian's new requests.
+
+**New agent tools** (`src/interface/server.py`):
+- `diff <filename>` — Shows unified diff between current file and previous version (via difflib)
+- `note <text>` — Appends timestamped notes to AGENT_NOTES.md for persistent agent memory
+
+**Subdirectory guidance**: Agent prompt now includes "You can create subdirectories" guidance and examples of multi-file project structures (e.g., `css/style.css`, `js/app.js`).
+
+**Library awareness**: `_get_available_libraries()` checks for notable Python packages in the venv and includes available ones in the agent prompt, so the agent knows what it can import.
+
+**AGENT_NOTES.md**: Read alongside PROJECT.md when building agent context, so notes persist across steps.
+
+### 3. Brain Swap CUDA Hardening (NOTES.md)
+Ian reported brain swap still failing with two distinct failure modes:
+1. CUDA error after successful load (workspace deload triggered concurrent CUDA access)
+2. "Failed to load model from file" after restart (corrupted CUDA context from previous crash)
+
+**Changes** (`src/main_service.py`):
+- Pre-swap model file existence check (`os.path.isfile()`) — fail fast before unloading current brain
+- VRAM state logging via `nvidia-smi` before swap (used/total MiB)
+- Increased VRAM settle delay: 3s → 5s (more time for CUDA context cleanup)
+- Increased retry delays: 2s/4s → 3s/6s (more breathing room between attempts)
+
+**Note**: The root cause is likely CUDA context corruption that persists until process restart. The hardening improves diagnostics and reliability, but a full fix may require process-level isolation (spawn a subprocess for model loading) — flagged as a watch item.
+
+## Issues Found (Not Fixed)
+- **Brain swap CUDA corruption**: The underlying issue is that llama-cpp-python's CUDA context can't always recover after an error. Process-level isolation (subprocess model loading) may be the only robust fix.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "address the playlist leaderboard ticket v1" → Done (full V1 with ratings, accolades, downloads)
+2. "Diff tool not yet agent-callable" → Done (diff tool exposed via `--- TOOL: diff ---`)
+3. "Agent can't write to PROJECT.md directly" → Done (AGENT_NOTES.md via `--- TOOL: note ---`)
+4. "let the agent control the file names and subdirectories" → Done (subdirectory guidance in prompt)
+5. "let the agent know which library it has access to" → Done (library awareness via `_get_available_libraries()`)
+6. "swapping the brain still fails" → Partially addressed (diagnostic improvements + longer delays, root cause may need process isolation)
+
+## Tickets Addressed
+- **2e12b30f** (Playlist leaderboard) — V1 complete: ratings, accolades, downloads, inline player. Status: **done**.
+- **70e54a14** (Workspace improvements) — V3.1: diff tool, note tool, subdirectory control, library awareness. 8 new tests.
+
+## Test Results
+**814 passed, 0 failed** (up from 790 — 24 new tests)
+
+New tests:
+- 16 leaderboard tests (endpoint structure, track scanning, artist parsing, rating persistence, accolades, downloads, sorting, validation, auth, mixes cap, page served, tab bar, auth check, player bar, menu card, intro exclusion)
+- 8 workspace V3.1 tests (diff tool in prompt, note tool in prompt, diff dispatch, note dispatch, subdirectory guidance, library info, _get_available_libraries, agent notes reading)
+
+## Watch Items
+- **Brain swap real-world testing**: The CUDA fixes need Ian to test with actual model swaps. If the 5s settle delay isn't enough, consider subprocess-based model loading.
+- **Leaderboard UX feedback**: First version — Ian may want different scoring weights, accolade selection, or layout changes.
+- **Workspace agent file paths**: Subdirectory guidance is in the prompt but untested with real agent sessions. Watch for path resolution issues.
+- **Library awareness caching**: `_get_available_libraries()` runs on every agent step — if slow, could be cached per session.
+
+## Suggested Next Steps
+- Brain swap: consider subprocess-based model loading for CUDA isolation
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+- Leaderboard V2: track play counts, "recently added" section, playlist-level ratings
+- Memory Phase 4 — semantic search via embeddings
+
+---
+
+# Review - 2026-03-22 (Fifty-Sixth Review)
+
+## Changes Made
+
+### 1. Workspace V3.0 — Agent Tools (NOTES.md + Ticket 70e54a14)
+Ian requested: "We need a file read tool... I want it running like a command line agent basically. Like you do."
+
+**Tool-calling loop** (`src/interface/server.py`):
+- Agent can now invoke tools mid-step using `--- TOOL: command args ---` markers
+- After tool invocations, results are fed back to the LLM as a follow-up turn within the same step
+- Agent can chain multiple tools before producing file output
+- Up to 5 tool rounds per step (prevents infinite loops)
+- Tool results are appended as assistant/user message pairs so the LLM has full context
+
+**Available tools:**
+- `read_file <filename>` — Read a specific project file to inspect contents before making changes
+- `search <pattern>` — Case-insensitive text search across all project files, returns file:line:text matches (max 50)
+- `delete_file <filename>` — Remove unwanted files from the project
+
+**Console error auto-retry** (`src/interface/server.py`):
+- When Playwright detects console errors/warnings after rendering, the agent gets one automatic retry within the same step
+- The errors are fed back as a fix prompt, and the agent outputs corrected files
+- After the fix attempt, the HTML is re-rendered and re-screenshotted
+- UI shows "retrying fix..." status and reports whether errors were resolved
+
+**PROJECT.md Known Issues** (`src/interface/server.py`):
+- Console errors are now written into PROJECT.md under a "Known Issues" section
+- This persists errors across steps so the agent always knows about unresolved issues
+- Previous behavior only passed errors to the immediately next step via session state
+
+**New SandboxManager methods** (`src/tools/sandbox_manager.py`):
+- `diff_file(filename, new_content)` — Generates unified diff between current file and new content (for future diff-based workflows and sandbox viewer)
+- `search_files(pattern, file_glob)` — Text search across project files with line numbers, skips binary files
+- `delete_file(filename)` — Safe file deletion with path traversal protection
+
+**Files:** `src/interface/server.py`, `src/tools/sandbox_manager.py`, `tests/test_workspace_v2.py`
+
+## Issues Found (Not Fixed)
+- **Diff tool not yet agent-callable** — `diff_file()` is implemented in SandboxManager but not yet exposed as a `--- TOOL: diff ---` command. The agent currently outputs full files. A future version could let the agent call `--- TOOL: diff <filename> ---` to see what changed, or use a patch-based output format.
+- **Agent can't write to PROJECT.md directly** — Ian's vision is for the agent to keep adding/subtracting from the md file for direction. Currently PROJECT.md is auto-managed. A future improvement could let the agent write notes/decisions to a separate AGENT_NOTES.md file via a tool.
+- **Image Studio manga mode** (ticket d45ceb53): LoRA workflow still pending.
+- **Multi-user Phase 3.2** (ticket b4e2f901): per-user music queue isolation still pending.
+
+## Dependency Status
+No changes. urllib3/chardet version warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. File read tool for mid-step inspection → Done (read_file tool via --- TOOL: markers)
+2. Iterative test/fix loop → Done (console error auto-retry within same step)
+3. Diff/patch tools → Done (diff_file method + search + delete tools)
+4. Command-line agent style → Done (tool-calling loop with results feedback)
+5. Console errors in md file → Done (PROJECT.md Known Issues section)
+
+## Tickets Addressed
+- **70e54a14** (Workspace improvements) — V3.0: agent tools (read_file, search, delete_file), console error auto-retry, PROJECT.md Known Issues. 13 new tests.
+
+## Test Results
+**790 passed, 0 failed** (up from 777 — 13 new tests)
+
+New tests:
+- 3 diff_file tests (generates diff, new file indication, no changes)
+- 3 search_files tests (finds matches, no match, skips binary)
+- 3 delete_file tests (deletes, missing returns false, blocks traversal)
+- 4 workspace integration tests (prompt has tool docs, tool loop exists, error retry exists, PROJECT.md errors)
+
+## Watch Items
+- Test the workspace agent with a project that generates JS errors — should see the auto-retry kick in and attempt a fix within the same step.
+- Test the tool-calling by giving the agent a rework request that requires reading existing files — it should use `--- TOOL: read_file ---` to inspect before modifying.
+- The 5-round tool limit may need adjustment if complex projects require more exploration rounds.
+- The diff tool is ready for a future "patch mode" where the agent outputs diffs instead of full files — would significantly reduce token usage for small changes.
+
+## Suggested Next Steps
+- Workspace V3.1: expose diff as a callable tool, agent-writable notes file
+- Multi-user Phase 3.2 (ticket b4e2f901) — per-user music queue isolation
+- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
+- Memory Phase 4 — semantic search via embeddings
+
+---
+
 # Review - 2026-03-22 (Fifty-Fifth Review)
 
 ## Changes Made

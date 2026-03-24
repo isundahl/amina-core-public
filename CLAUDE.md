@@ -61,6 +61,7 @@ python -m pytest tests/ -m "not live" -v --tb=short
 - Include the final pass/fail summary in your commit message or review report
 - NEVER commit code that breaks previously-passing tests
 - Live tests (camera, YouTube, LLM) are skipped by default. Only run with AMINA_LIVE_TESTS=1
+- Obsolete tests (covering removed or changed functionality) SHOULD be updated or deleted — a test that no longer reflects reality is worse than no test. Intentional removal is encouraged; accidental breakage is not.
 
 ## Git Workflow
 - Claude Code commits directly to main (no side branches)

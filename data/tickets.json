@@ -401,12 +401,25 @@
     "title": "New playlist subpage leaderboard",
     "description": "An active leaderboard of the best rated songs in the Amina generation folder. Call the folder like all timers or something. Best is tracked by downloads and a rating. You can keep track of the ratings in the library index json or a new config file. Make the page attractive and full of glamor, show off the songs with an exaggerated rating and other random allocades that are funny or impressive to add to the spectacle. Those allocades are added when the song is added to the leaderboard. Tie in rating goes to whichever adds more variety. Can also keep track of the user that created the music and the brain used. Full mixes should be under a seperate, like top 3 leaderboard.",
     "priority": "medium",
-    "status": "in-progress",
+    "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "In progress — building leaderboard V1.",
+    "claude_note": "V1 Done (2026-03-22): Hall of Fame leaderboard at /leaderboard. (1) Scans Amina Generations for all tracks and full mixes. (2) Star ratings (1-5) with persistence in data/leaderboard.json. (3) Download tracking via POST /api/leaderboard/download. (4) Auto-assigned accolades from pool of 24 fun titles (Certified Banger, Late Night Legend, etc.) — 1-2 randomly assigned on first rating. (5) Composite scoring: rating * 20 + downloads * 2 for ranking. (6) Separate Singles and Full Mixes (top 3) tabs. (7) Inline audio player for previewing tracks. (8) Artist parsed from 'Artist - Title' filename pattern. (9) Tracks creator and brain model recorded. (10) Menu card added (trophy icon). (11) Glamorous gradient UI with gold/silver/bronze rank styling. 16 new tests.",
     "user_note": "",
     "created": "2026-03-22T18:10:12.558218",
     "updated": "2026-03-22T18:12:51.134789"
+  },
+  {
+    "id": "f8807bb4",
+    "title": "Lux 2.3 video generator",
+    "description": "Let's add the video generator to the image studio. It's a comfy ui tool as well. I made an example script inside C:\\Users\\Ian\\Desktop\\amina-core\\src\\tools\\comfyui\\comfy_ltx.py and there are three different json configurations I made. Can you use that script as a reference and optimize the settings / configs to create our new functionality. Video generation.",
+    "priority": "medium",
+    "status": "in-progress",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "V2 (2026-03-24): Image Studio video player UI. (1) Added Video tab to Image Studio mode switcher (Image/Manga/Video). (2) Video options panel with width/height/duration controls. (3) HTML5 video element in main display viewport — auto-detects image vs video content. (4) generateVideo() JS function calls new POST /api/image-studio/generate-video endpoint. (5) Past results show video thumbnails alongside images. (6) New GET /api/gallery/videos endpoint lists per-user generated videos. (7) WebSocket handler catches video_ready events. Previous V1: service integration, orchestrator, all 3 workflows.",
+    "user_note": "",
+    "created": "2026-03-23T02:27:16.363549",
+    "updated": "2026-03-24T18:00:00.000000"
   }
 ]

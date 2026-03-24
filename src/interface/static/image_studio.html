@@ -329,6 +329,23 @@
     .manga-options { display: none; }
     .manga-options.visible { display: block; }
 
+    /* --- VIDEO OPTIONS (hidden unless video mode) --- */
+    .video-options { display: none; }
+    .video-options.visible { display: block; }
+
+    /* --- VIDEO DISPLAY --- */
+    .main-display video {
+      max-width: 100%;
+      max-height: 70vh;
+      display: block;
+      margin: 0 auto;
+    }
+    .result-card video {
+      width: 100%;
+      display: block;
+      cursor: pointer;
+    }
+
     /* --- STYLE SELECTOR --- */
     .style-selector {
       display: flex;
@@ -380,8 +397,9 @@
 
   <!-- Mode Switcher -->
   <div class="mode-switcher">
-    <button class="mode-btn active" data-mode="normal" onclick="setMode('normal')">Normal (Z-Image Turbo)</button>
-    <button class="mode-btn" data-mode="manga" onclick="setMode('manga')">Manga (Illustrious-XL)</button>
+    <button class="mode-btn active" data-mode="normal" onclick="setMode('normal')">Image</button>
+    <button class="mode-btn" data-mode="manga" onclick="setMode('manga')">Manga</button>
+    <button class="mode-btn" data-mode="video" onclick="setMode('video')">Video</button>
   </div>
 
   <!-- Generation Form -->
@@ -421,9 +439,27 @@
       <div class="form-hint">Manga default: 832x1216 (portrait). Adjust for panels.</div>
     </div>
 
+    <div class="video-options" id="videoOptions">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Width</label>
+          <input id="vidWidth" class="form-input" type="number" value="768" min="256" max="1280" step="64">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Height</label>
+          <input id="vidHeight" class="form-input" type="number" value="512" min="256" max="1280" step="64">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Duration (sec)</label>
+          <input id="vidDuration" class="form-input" type="number" value="9" min="3" max="30" step="1">
+        </div>
+      </div>
+      <div class="form-hint">LTX-2.3 video generation. Longer durations use more VRAM and take longer.</div>
+    </div>
+
     <div class="btn-row">
       <button id="btnCompose" class="btn-compose" onclick="composePrompt()">Compose Prompt</button>
-      <button id="btnGenerate" class="btn-generate" onclick="generateImage()">Generate</button>
+      <button id="btnGenerate" class="btn-generate" onclick="currentMode === 'video' ? generateVideo() : generateImage()">Generate</button>
     </div>
   </div>
 
@@ -436,9 +472,10 @@
   <!-- Main Display Viewport -->
   <div id="mainDisplay" class="main-display empty">
     <div id="mainPlaceholder" class="main-display-placeholder">
-      Generated images will appear here
+      Generated content will appear here
     </div>
     <img id="mainImage" style="display: none;" onclick="window.open(this.src, '_blank')">
+    <video id="mainVideo" style="display: none;" controls></video>
     <div id="mainActions" class="main-display-actions hidden">
       <a id="mainOpen" class="display-action" target="_blank">Open</a>
       <a id="mainDownload" class="display-action">Download</a>
@@ -485,6 +522,7 @@
   let currentMode = 'normal';
   let currentStyle = 'color';
   let currentMainUrl = null;
+  let currentMainType = 'image';
   let pastResultsOpen = false;
   let comfyRunning = false;
 
@@ -513,10 +551,13 @@
       b.classList.toggle('active', b.dataset.mode === mode);
     });
     document.getElementById('mangaOptions').classList.toggle('visible', mode === 'manga');
+    document.getElementById('videoOptions').classList.toggle('visible', mode === 'video');
 
     const neg = document.getElementById('negative');
     if (mode === 'manga') {
       neg.placeholder = 'Default: low quality, blurry, deformed anatomy, etc.';
+    } else if (mode === 'video') {
+      neg.placeholder = 'blurry, low resolution, artifacts, distorted, morphing';
     } else {
       neg.placeholder = 'Things to avoid (optional)';
     }
@@ -533,20 +574,32 @@
     const display = document.getElementById('mainDisplay');
     const placeholder = document.getElementById('mainPlaceholder');
     const img = document.getElementById('mainImage');
+    const vid = document.getElementById('mainVideo');
     const actions = document.getElementById('mainActions');
     const openLink = document.getElementById('mainOpen');
     const dlLink = document.getElementById('mainDownload');
 
     display.classList.remove('empty');
     placeholder.style.display = 'none';
-    img.src = authUrl(url);
-    img.alt = filename;
-    img.style.display = 'block';
+
+    const isVideo = filename.endsWith('.mp4') || url.includes('/api/videos/');
+    if (isVideo) {
+      img.style.display = 'none';
+      vid.src = authUrl(url);
+      vid.style.display = 'block';
+    } else {
+      vid.style.display = 'none';
+      vid.src = '';
+      img.src = authUrl(url);
+      img.alt = filename;
+      img.style.display = 'block';
+    }
     actions.classList.remove('hidden');
     openLink.href = authUrl(url);
     dlLink.href = authUrl(url);
     dlLink.download = filename;
     currentMainUrl = url;
+    currentMainType = isVideo ? 'video' : 'image';
   }
 
   async function composePrompt() {
@@ -637,10 +690,58 @@
         showStatus('Error: ' + data.error, 4000);
       } else {
         showStatus('Done!', 2000);
-        // Move current main image to past results if one exists
+        // Move current main content to past results if one exists
         if (currentMainUrl) {
-          const mainImg = document.getElementById('mainImage');
-          addToPastResults(currentMainUrl, mainImg.alt);
+          const el = document.getElementById(currentMainType === 'video' ? 'mainVideo' : 'mainImage');
+          addToPastResults(currentMainUrl, el.alt || 'result');
+        }
+        setMainDisplay(data.url, data.filename);
+      }
+    } catch (e) {
+      showStatus('Network error: ' + e.message, 4000);
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Generate';
+  }
+
+  async function generateVideo() {
+    const prompt = document.getElementById('prompt').value.trim();
+    if (!prompt) return;
+
+    const btn = document.getElementById('btnGenerate');
+    btn.disabled = true;
+    btn.textContent = 'Generating...';
+    showStatus('Generating video (this may take several minutes)...');
+
+    const body = {
+      prompt: prompt,
+      width: parseInt(document.getElementById('vidWidth').value) || 768,
+      height: parseInt(document.getElementById('vidHeight').value) || 512,
+      duration: parseInt(document.getElementById('vidDuration').value) || 9,
+    };
+
+    const neg = document.getElementById('negative').value.trim();
+    if (neg) body.negative = neg;
+
+    try {
+      const resp = await fetch('/api/image-studio/generate-video', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-token': sessionToken,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data = await resp.json();
+
+      if (data.error) {
+        showStatus('Error: ' + data.error, 4000);
+      } else {
+        showStatus('Done!', 2000);
+        if (currentMainUrl) {
+          addToPastResults(currentMainUrl, document.getElementById(currentMainType === 'video' ? 'mainVideo' : 'mainImage').alt || 'result');
         }
         setMainDisplay(data.url, data.filename);
       }
@@ -659,8 +760,12 @@
     const aUrl = authUrl(url);
     const safeUrl = url.replace(/'/g, "\\'");
     const safeName = filename.replace(/'/g, "\\'");
+    const isVideo = filename.endsWith('.mp4') || url.includes('/api/videos/');
+    const mediaEl = isVideo
+      ? `<video src="${aUrl}" onclick="setMainDisplay('${safeUrl}', '${safeName}')" muted preload="metadata"></video>`
+      : `<img src="${aUrl}" alt="${filename}" onclick="setMainDisplay('${safeUrl}', '${safeName}')">`;
     card.innerHTML = `
-      <img src="${aUrl}" alt="${filename}" onclick="setMainDisplay('${safeUrl}', '${safeName}')">
+      ${mediaEl}
       <div class="result-card-actions">
         <button class="result-action" onclick="setMainDisplay('${safeUrl}', '${safeName}')">View</button>
         <a class="result-action" href="${aUrl}" target="_blank">Open</a>
@@ -682,7 +787,7 @@
     document.getElementById('pastGrid').classList.toggle('open', pastResultsOpen);
   }
 
-  // Load existing images from gallery API into past results (main display starts blank)
+  // Load existing images and videos into past results (main display starts blank)
   async function loadGallery() {
     try {
       const resp = await fetch('/api/gallery', {
@@ -690,14 +795,23 @@
       });
       const data = await resp.json();
       if (data.images && data.images.length > 0) {
-        // All past images go into the collapsible past results — main viewport stays blank
         for (const img of data.images) {
           addToPastResults(img.url, img.filename);
         }
       }
-    } catch (e) {
-      // Gallery load is optional
-    }
+    } catch (e) { /* Gallery load is optional */ }
+    // Load videos
+    try {
+      const resp = await fetch('/api/gallery/videos', {
+        headers: { 'x-session-token': sessionToken },
+      });
+      const data = await resp.json();
+      if (data.videos && data.videos.length > 0) {
+        for (const vid of data.videos) {
+          addToPastResults(vid.url, vid.filename);
+        }
+      }
+    } catch (e) { /* Video gallery load is optional */ }
   }
 
   // Listen for real-time image_ready events via WebSocket (from voice/chat path)
@@ -707,11 +821,11 @@
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'image_ready') {
-          // Image generated from voice/chat — show in main display
+        if (msg.type === 'image_ready' || msg.type === 'video_ready') {
+          // Generated from voice/chat — show in main display
           if (currentMainUrl) {
-            const mainImg = document.getElementById('mainImage');
-            addToPastResults(currentMainUrl, mainImg.alt);
+            const el = document.getElementById(currentMainType === 'video' ? 'mainVideo' : 'mainImage');
+            addToPastResults(currentMainUrl, el.alt || 'result');
           }
           setMainDisplay(msg.url, msg.filename);
         }

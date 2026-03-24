@@ -3314,6 +3314,52 @@ def api_serve_video(path: str, request: Request):
 
     return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
 
+@app.post("/api/image-studio/generate-video")
+async def api_image_studio_generate_video(request: Request):
+    """Generate a video from the Image Studio page.
+
+    Body: {"prompt": "...", "negative": "...", "workflow": "t2v"|"i2v",
+           "width": int, "height": int, "duration": int}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    from src.tools.comfyui import comfy_ltx
+    result = await comfy_ltx.generate_video_studio(
+        prompt_text=prompt,
+        neg_prompt=body.get("negative", ""),
+        workflow_name=body.get("workflow", "t2v"),
+        width=body.get("width", 768),
+        height=body.get("height", 512),
+        duration_seconds=body.get("duration", 9),
+        user=user,
+    )
+    return result
+
+@app.get("/api/gallery/videos")
+async def api_gallery_videos(request: Request):
+    """List generated videos for the current user."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    videos_dir = Path(__file__).parent.parent.parent / "data" / "generated_videos"
+    results = []
+    # User-specific videos
+    user_dir = videos_dir / user
+    if user_dir.is_dir():
+        for f in sorted(user_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{user}/{f.name}",
+                })
+    return {"videos": results}
+
 @app.post("/api/image-studio/generate")
 async def api_image_studio_generate(request: Request):
     """Generate an image from the Image Studio page.
@@ -3468,10 +3514,17 @@ def api_playlist_download(playlist_name: str, filename: str):
     )
 
 @app.get("/api/stream_music")
-async def stream_music(path: str):
+async def stream_music(path: str, request: Request):
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
     # Validate path is within the music library to prevent path traversal
     allowed_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")).resolve()
-    resolved = Path(path).resolve()
+    # Support both absolute and library-relative paths
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = allowed_dir / candidate
+    resolved = candidate.resolve()
     if not str(resolved).startswith(str(allowed_dir)):
         return {"error": "Access denied"}
     if not resolved.exists():
