@@ -99,6 +99,7 @@ TOOL_DEFS = [
     ("[GENERATE]",   "generate/compose a new song but do NOT play it (save)", ["composer"],    None, None),
     ("[PLAYLIST]",   "create, list, play, or generate playlists",             ["music"],       "Generate a playlist of lo-fi beats, 8 songs.", "I'll start generating that playlist now. [PLAYLIST]"),
     ("[IMAGE]",      "generate/draw/create an image",                         ["image_gen"],   "Draw me a cat in a spacesuit.", "I'll create that for you. [IMAGE]"),
+    ("[VIDEO]",      "generate a short video from a text description",       ["video_gen"],   "Make a video of a cat playing piano.", "I'll generate that video. [VIDEO]"),
     ("[ATMOSPHERE]", "change room lighting",                                  [],              "Turn the lights to sunset.", "Setting the mood. [ATMOSPHERE]"),
     ("[SEARCH]",     "look up real-time info (weather, news, facts)",         [],              None, None),
     ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
@@ -373,6 +374,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     if 'music' in deps: active_systems.append("Music Player (Ready)")
     if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
     if deps.get('image_gen'): active_systems.append("Image Generator (Ready)")
+    if deps.get('video_gen'): active_systems.append("Video Generator (Ready)")
     watcher = deps.get('vision_watcher')
     if watcher and watcher.running: active_systems.append(f"Vision Watcher ({watcher.mode.capitalize()}, {watcher.source})")
 
@@ -490,14 +492,14 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             # Stream tokens to web UI in real-time (for text and web_voice sources)
             if source in ("text", "web_voice") and not in_think_block:
                 # Don't stream tool tags to the UI
-                if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]', token.strip()):
+                if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]', token.strip()):
                     await broadcast_event({"type": "stream_token", "token": token}, user=user)
 
             # Send completed sentences to TTS instantly (skip think blocks)
             if any(p in token for p in ".!?") and not in_think_block:
                 # Strip all tool tags, think blocks, and Harmony tokens from sentence chunk
                 clean_chunk = re.sub(
-                    r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+                    r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]',
                     '', sentence_buffer
                 )
                 clean_chunk = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', clean_chunk, flags=re.DOTALL | re.IGNORECASE)
@@ -531,7 +533,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # Flush any remaining sentence_buffer (text that didn't end with .!?)
     if sentence_buffer.strip():
         remainder = re.sub(
-            r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]',
+            r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]',
             '', sentence_buffer
         )
         remainder = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', remainder, flags=re.DOTALL | re.IGNORECASE)
@@ -574,6 +576,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         "[generate]": "generate",
         "[playlist]": "playlist",
         "[image]": "image",
+        "[video]": "video",
         "[atmosphere]": "atmosphere",
         "[search]": "search",
         "[vision]": "vision",
@@ -596,6 +599,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             (["make me a song", "compose ", "create a song", "write a song"], "[COMPOSER]"),
             (["playlist", "generate a playlist", "make me a playlist"], "[PLAYLIST]"),
             (["draw ", "make me an image", "make me a picture", "generate an image"], "[IMAGE]"),
+            (["make a video", "generate a video", "create a video", "animate "], "[VIDEO]"),
             (["lights", "lighting", "set the mood"], "[ATMOSPHERE]"),
             (["look up", "search for", "what's the weather"], "[SEARCH]"),
             (["look at", "what do you see", "what am i"], "[VISION]"),
@@ -647,7 +651,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # Strip Harmony format tokens (GPT-OSS models)
     clean_reply = re.sub(r'<\|start\|>.*?<\|end\|>', '', clean_reply, flags=re.DOTALL)
     clean_reply = re.sub(r'<\|(start|end|message|channel)\|>', '', clean_reply)
-    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|playlist|image|watch|email)\s*\]"
+    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
@@ -1358,7 +1362,7 @@ async def run_amina():
                      await deps['router'].dispatch("Vision watcher stopped.", mode=source)
                      continue
              target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone",
-                                        "voice", "composer", "image", "personaplex"] if s in clean_lower), None)
+                                        "voice", "composer", "image", "video", "personaplex"] if s in clean_lower), None)
              if target == "microphone": target = "mic"
              if target:
                  await service_mgr.manage_service(target, "disable", user=queue_user)

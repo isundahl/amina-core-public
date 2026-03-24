@@ -27,3 +27,4 @@ env/
 src/tools/comfyui/*
 !src/tools/comfyui/comfy_image.py
 !src/tools/comfyui/comfy_manager.py
+!src/tools/comfyui/comfy_ltx.py

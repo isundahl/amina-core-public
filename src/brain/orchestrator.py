@@ -99,6 +99,12 @@ TOOL_REGISTRY = {
    args: "prompt" (detailed visual description of the image to create).
    Example: {"tool": "image", "args": {"prompt": "A sunset over a mountain lake with pine trees"}}"""
     },
+    "video": {
+        "check": "video_gen",
+        "prompt": """- "video": Generate a short video (up to 9 seconds) from a text description.
+   args: "prompt" (detailed visual scene description), "style" (optional: "distilled" for fast or "dev" for quality).
+   Example: {"tool": "video", "args": {"prompt": "A dog running through a field of flowers at sunset"}}"""
+    },
     "atmosphere": {
         "check": None, # Always available via imports
         "prompt": """- "atmosphere": Control room lighting.
@@ -347,6 +353,19 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             return
         else:
             tool_result = "No image prompt provided."
+
+    elif tool_name == "video":
+        import src.tools.comfyui.comfy_ltx as comfy_ltx
+        prompt_text = tool_args.get('prompt', '')
+        if prompt_text:
+            use_distilled = tool_args.get('style', 'distilled') != 'dev'
+            asyncio.create_task(comfy_ltx.generate_video(
+                prompt_text, deps, source, user=user, use_distilled=use_distilled
+            ))
+            asyncio.create_task(deps['memory'].add_turn(user, f"Action: video", f"Generating: {prompt_text}"))
+            return
+        else:
+            tool_result = "No video prompt provided."
 
     elif tool_name == "vision":
         # Double check existence just in case prompt was stale (race condition)

@@ -264,11 +264,11 @@ def test_leaderboard_html_has_player(lb_client):
     assert "audioEl" in res.text
 
 
-def test_playlist_workshop_has_leaderboard_link():
-    """Playlist workshop nav includes Hall of Fame link."""
-    ps_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "playlist_workshop.html"
-    content = ps_path.read_text(encoding="utf-8")
-    assert "Hall of Fame" in content
+def test_music_browser_has_leaderboard_footer():
+    """Music browser page has a leaderboard footer linking to Hall of Fame."""
+    mb_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "music_browser.html"
+    content = mb_path.read_text(encoding="utf-8")
+    assert "leaderboardFooter" in content
     assert "/leaderboard" in content
 
 

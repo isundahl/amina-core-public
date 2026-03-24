@@ -13,13 +13,14 @@ import src.tools.scheduler
 from src.tools.music_player import MusicPlayer
 import src.tools.comfyui.comfy_manager as comfy_manager
 import src.tools.comfyui.comfy_image as comfy_image
+import src.tools.comfyui.comfy_ltx as comfy_ltx
 from src.tools.personaplex_manager import PersonaPlexManager
 
 logger = logging.getLogger("Amina.ServiceManager")
 
 class ServiceManager:
     # VRAM-heavy services that can only run one-at-a-time or conflict with each other
-    VRAM_SERVICES = {"composer", "image_gen", "personaplex"}
+    VRAM_SERVICES = {"composer", "image_gen", "video_gen", "personaplex"}
 
     def __init__(self, deps, router, flags):
         self.deps = deps
@@ -235,6 +236,12 @@ class ServiceManager:
                 del self.deps['image_gen']
             await self.router.dispatch("Image generation service stopped.", mode=source)
 
+        elif name in ["video", "video_gen"]:
+            success = await asyncio.to_thread(comfy_ltx.stop_service, self.deps)
+            if 'video_gen' in self.deps:
+                del self.deps['video_gen']
+            await self.router.dispatch("Video generation service stopped.", mode=source)
+
         elif name == "voice":
             if self.router.tts:
                 self.router.tts.shutdown()
@@ -377,6 +384,17 @@ class ServiceManager:
                     if 'image_gen' in self.deps:
                         del self.deps['image_gen']
                     await self.router.dispatch("Failed to launch image generation service.", mode=source)
+
+            elif name in ["video", "video_gen"]:
+                success = await asyncio.to_thread(comfy_ltx.start_service, self.deps)
+                if success:
+                    self.deps['video_gen'] = True
+                    logger.info("VIDEO_GEN FLAG SET: TRUE")
+                    await self.router.dispatch("Video generation service initialized and ready.", mode=source)
+                else:
+                    if 'video_gen' in self.deps:
+                        del self.deps['video_gen']
+                    await self.router.dispatch("Failed to launch video generation service.", mode=source)
 
             elif name == "voice":
                 try:
@@ -533,10 +551,15 @@ class ServiceManager:
                 await self.manage_service("composer", "enable", source, user=user)
                 activated.append("Composer")
 
-        if "image" in resp_lower and "vision" not in resp_lower:
+        if "image" in resp_lower and "vision" not in resp_lower and "video" not in resp_lower:
             if not self.deps.get('image_gen'):
                 await self.manage_service("image", "enable", source, user=user)
                 activated.append("Image Generator")
+
+        if "video" in resp_lower:
+            if not self.deps.get('video_gen'):
+                await self.manage_service("video", "enable", source, user=user)
+                activated.append("Video Generator")
 
         if "mic" in resp_lower or "microphone" in resp_lower:
             mic = self.deps.get('mic')

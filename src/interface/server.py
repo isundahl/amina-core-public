@@ -28,11 +28,9 @@ def _clean_display_text(text: str) -> str:
     # Remove any unpaired/orphan think tags
     text = re.sub(r'</?think(?:ing)?>', '', text)
     # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
-    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|email)\s*\]', '', text)
-    # Remove fenced code blocks (```json ... ``` or ``` ... ```) — LLM tool JSON output
-    text = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', text, flags=re.DOTALL)
-    # Remove unfenced JSON blocks that follow a tool tag pattern (loose JSON in output)
-    text = re.sub(r'```(?:json)?\s*.*?```', '', text, flags=re.DOTALL)
+    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|video|email)\s*\]', '', text)
+    # Remove fenced code blocks containing JSON objects/arrays — LLM tool output
+    text = re.sub(r'```(?:json)?\s*[\{\[].*?[\}\]]\s*```', '', text, flags=re.DOTALL)
     # Remove chat template tokens leaked by LLM (chatml and harmony formats)
     text = re.sub(r'<\|im_start\|>.*?(?=<\|im_start\|>|\Z)', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|im_end\|>', '', text)
@@ -3230,10 +3228,11 @@ def api_music_library_search(request: Request, q: str = "", folder: str = "", ra
         if not browse_dir.is_dir():
             return {"error": "Folder not found"}
 
-        # List subfolders
+        # List subfolders (return full relative paths for deep navigation)
         for entry in sorted(browse_dir.iterdir()):
             if entry.is_dir():
-                result["folders"].append(entry.name)
+                rel_folder = str(entry.relative_to(library_root)).replace("\\", "/")
+                result["folders"].append(rel_folder)
 
         # List songs in this folder (non-recursive)
         for entry in sorted(browse_dir.iterdir()):
@@ -3292,6 +3291,28 @@ def api_serve_image(path: str, request: Request):
 
     safe_name = image_path.name
     return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
+
+@app.get("/api/videos/{path:path}")
+def api_serve_video(path: str, request: Request):
+    """Serve generated videos. Supports user/filename and plain filename paths."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+
+    videos_dir = Path(__file__).parent.parent.parent / "data" / "generated_videos"
+    video_path = (videos_dir / path).resolve()
+    if not str(video_path).startswith(str(videos_dir.resolve())):
+        return {"error": "Access denied"}
+    if not video_path.exists():
+        return {"error": "Video not found"}
+
+    parts = Path(path).parts
+    if len(parts) >= 2:
+        owner = parts[0]
+        if caller not in PROTECTED_USERS and owner != caller:
+            return {"error": "Access denied"}
+
+    return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
 
 @app.post("/api/image-studio/generate")
 async def api_image_studio_generate(request: Request):
