@@ -236,6 +236,14 @@ def leaderboard_page():
         return HTMLResponse("<h1>Error: leaderboard.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
+@app.get("/music-studio")
+def music_studio_page():
+    """Serve the Music Studio browser page (default Music Studio landing)."""
+    page_file = static_path / "music_browser.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: music_browser.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)
@@ -2932,6 +2940,7 @@ def api_leaderboard(request: Request):
         return {"error": "Not logged in"}
 
     lb = _load_leaderboard()
+    needs_save = False
     playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
 
     # Scan filesystem for all tracks + merge with stored ratings
@@ -2977,6 +2986,15 @@ def api_leaderboard(request: Request):
                         ratings = {rated_by: stored["rating"]}
                 weighted_rating = _compute_weighted_rating(ratings)
 
+                # Retroactive accolade assignment for tracks rated before V2
+                track_accolades = stored.get("accolades", [])
+                if ratings and not track_accolades:
+                    track_accolades = _assign_accolades(tid, set(lb["tracks"].keys()))
+                    if tid not in lb["tracks"]:
+                        lb["tracks"][tid] = stored
+                    lb["tracks"].setdefault(tid, {})["accolades"] = track_accolades
+                    needs_save = True
+
                 singles.append({
                     "id": tid,
                     "title": title,
@@ -2988,7 +3006,7 @@ def api_leaderboard(request: Request):
                     "rating": weighted_rating,
                     "ratings": ratings,
                     "downloads": stored.get("downloads", 0),
-                    "accolades": stored.get("accolades", []),
+                    "accolades": track_accolades,
                     "duration": round(duration),
                     "style": meta.get("style", stored.get("style", "")),
                     "bpm": meta.get("bpm", 0),
@@ -3012,6 +3030,13 @@ def api_leaderboard(request: Request):
                         ratings = {rated_by: stored["rating"]}
                 weighted_rating = _compute_weighted_rating(ratings)
 
+                # Retroactive accolade assignment for mixes rated before V2
+                mix_accolades = stored.get("accolades", [])
+                if ratings and not mix_accolades:
+                    mix_accolades = _assign_accolades(mid, set(lb["tracks"].keys()))
+                    lb["tracks"].setdefault(mid, {})["accolades"] = mix_accolades
+                    needs_save = True
+
                 mixes.append({
                     "id": mid,
                     "title": playlist_name,
@@ -3024,10 +3049,14 @@ def api_leaderboard(request: Request):
                     "rating": weighted_rating,
                     "ratings": ratings,
                     "downloads": stored.get("downloads", 0),
-                    "accolades": stored.get("accolades", []),
+                    "accolades": mix_accolades,
                     "download_url": f"/api/playlist_download/{playlist_name}/{full_mix.name}",
                     "play_url": f"/api/stream_music?path=" + str(entry / full_mix.name).replace("\\", "/"),
                 })
+
+    # Persist retroactive accolade assignments
+    if needs_save:
+        _save_leaderboard(lb)
 
     # Sort by composite score: weighted_rating * 20 + downloads * 2, then by rating tiebreak
     def sort_key(t):
@@ -3082,6 +3111,37 @@ async def api_leaderboard_rate(request: Request):
     return {"ok": True, "rating": existing["rating"], "ratings": existing["ratings"]}
 
 
+def rate_track_programmatic(track_id: str, rating: int, user: str = "Amina") -> dict:
+    """Rate a track programmatically (no HTTP request needed).
+
+    Used by scripts and the brain to rate songs as Amina or any user.
+    Returns {"ok": True, "rating": weighted_avg} on success or {"error": "..."} on failure.
+    """
+    if not track_id or not (1 <= rating <= 5):
+        return {"error": "Invalid rating (1-5)"}
+
+    lb = _load_leaderboard()
+    existing = lb["tracks"].get(track_id, {})
+
+    if not existing:
+        existing_ids = set(lb["tracks"].keys())
+        accolades = _assign_accolades(track_id, existing_ids)
+        existing["accolades"] = [{"text": a["text"], "type": a["type"]} for a in accolades]
+        existing["creator"] = user
+        existing["downloads"] = 0
+        existing["ratings"] = {}
+
+    if "ratings" not in existing:
+        existing["ratings"] = {}
+    existing["ratings"][user] = rating
+    existing["rating"] = _compute_weighted_rating(existing["ratings"])
+    existing["rated_by"] = user
+    lb["tracks"][track_id] = existing
+    _save_leaderboard(lb)
+
+    return {"ok": True, "rating": existing["rating"], "ratings": existing["ratings"]}
+
+
 @app.post("/api/leaderboard/download")
 async def api_leaderboard_download(request: Request):
     """Increment download count for a track."""
@@ -3103,14 +3163,21 @@ async def api_leaderboard_download(request: Request):
     return {"ok": True, "downloads": lb["tracks"][track_id]["downloads"]}
 
 
+def _track_id_from_path(rel_path: str) -> str:
+    """Generate a stable track ID from a library-relative path."""
+    import hashlib
+    return hashlib.md5(rel_path.replace("\\", "/").encode()).hexdigest()[:12]
+
+
 @app.get("/api/music/library/search")
-def api_music_library_search(request: Request, q: str = "", folder: str = ""):
+def api_music_library_search(request: Request, q: str = "", folder: str = "", ratings: str = ""):
     """Search or browse the music library. Returns matching songs.
 
     Query params:
         q: search query (optional, returns all if empty)
         folder: subfolder to browse (optional, relative to library root)
-    Returns: {"songs": [{title, artist, rel_path, filename, description}, ...], "folders": [...]}
+        ratings: if "1", include leaderboard ratings for each track
+    Returns: {"songs": [{title, artist, rel_path, filename, description, id, rating, ratings, accolades}, ...], "folders": [...]}
     """
     if not _get_request_user(request):
         return {"error": "Not logged in"}
@@ -3123,19 +3190,32 @@ def api_music_library_search(request: Request, q: str = "", folder: str = ""):
     if not music.library_index:
         music._scan_files()
 
+    include_ratings = ratings == "1"
+    lb = _load_leaderboard() if include_ratings else {"tracks": {}}
+
     result = {"songs": [], "folders": []}
 
     if q.strip():
         # Search mode — use existing search_library
         matches = music.search_library(q.strip())
         for m in matches[:30]:
-            result["songs"].append({
+            rel = m.get("rel_path", m.get("filename", "")).replace("\\", "/")
+            tid = _track_id_from_path(rel)
+            song_data = {
                 "title": m.get("title", ""),
-                "rel_path": m.get("rel_path", m.get("filename", "")).replace("\\", "/"),
+                "rel_path": rel,
                 "filename": m.get("filename", ""),
                 "description": m.get("description", ""),
                 "score": round(m.get("score", 0), 2),
-            })
+                "id": tid,
+            }
+            if include_ratings:
+                stored = lb["tracks"].get(tid, {})
+                song_data["rating"] = _compute_weighted_rating(stored.get("ratings", {}))
+                song_data["ratings"] = stored.get("ratings", {})
+                song_data["accolades"] = stored.get("accolades", [])
+                song_data["downloads"] = stored.get("downloads", 0)
+            result["songs"].append(song_data)
     else:
         # Browse mode — list songs and subfolders at given path
         library_root = Path(music.library_path)
@@ -3159,6 +3239,7 @@ def api_music_library_search(request: Request, q: str = "", folder: str = ""):
         for entry in sorted(browse_dir.iterdir()):
             if entry.is_file() and entry.suffix.lower() == ".mp3":
                 rel = str(entry.relative_to(library_root)).replace("\\", "/")
+                tid = _track_id_from_path(rel)
                 # Look up title from index (index uses OS separators)
                 rel_os = str(entry.relative_to(library_root))
                 idx_entry = next(
@@ -3166,12 +3247,20 @@ def api_music_library_search(request: Request, q: str = "", folder: str = ""):
                     None
                 )
                 title = idx_entry["title"] if idx_entry else entry.stem
-                result["songs"].append({
+                song_data = {
                     "title": title,
                     "rel_path": rel,
                     "filename": entry.name,
                     "description": idx_entry.get("description", "") if idx_entry else "",
-                })
+                    "id": tid,
+                }
+                if include_ratings:
+                    stored = lb["tracks"].get(tid, {})
+                    song_data["rating"] = _compute_weighted_rating(stored.get("ratings", {}))
+                    song_data["ratings"] = stored.get("ratings", {})
+                    song_data["accolades"] = stored.get("accolades", [])
+                    song_data["downloads"] = stored.get("downloads", 0)
+                result["songs"].append(song_data)
 
     return result
 

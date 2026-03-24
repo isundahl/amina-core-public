@@ -264,8 +264,8 @@ def test_leaderboard_html_has_player(lb_client):
     assert "audioEl" in res.text
 
 
-def test_playlist_studio_has_leaderboard_link():
-    """Playlist studio nav includes Hall of Fame link."""
+def test_playlist_workshop_has_leaderboard_link():
+    """Playlist workshop nav includes Hall of Fame link."""
     ps_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "playlist_workshop.html"
     content = ps_path.read_text(encoding="utf-8")
     assert "Hall of Fame" in content
@@ -432,6 +432,192 @@ def test_leaderboard_html_has_top3_showcase(lb_client):
     res = client.get("/leaderboard")
     assert "top3-card" in res.text
     assert "top3-rank" in res.text
+
+
+# ── V3 tests: Music Studio, Music Browser, Accolades Fix ──────────────────
+
+def test_music_studio_page_served(lb_client):
+    """Music Studio (browser) page is served at /music-studio."""
+    client, _, token = lb_client
+    res = client.get("/music-studio")
+    assert res.status_code == 200
+    assert "Music Studio" in res.text
+    assert "searchInput" in res.text
+
+
+def test_music_browser_has_nav_links(lb_client):
+    """Music browser page has navigation to all Music Studio sub-pages."""
+    client, _, token = lb_client
+    res = client.get("/music-studio")
+    assert "/playlist-studio" in res.text
+    assert "/leaderboard" in res.text
+    assert "Playlist Workshop" in res.text
+    assert "Hall of Fame" in res.text
+
+
+def test_music_browser_has_rating_stars(lb_client):
+    """Music browser page includes star rating UI."""
+    client, _, token = lb_client
+    res = client.get("/music-studio")
+    assert "stars" in res.text
+    assert "rateSong" in res.text
+
+
+def test_music_browser_has_player(lb_client):
+    """Music browser page has audio player bar."""
+    client, _, token = lb_client
+    res = client.get("/music-studio")
+    assert "playerBar" in res.text
+    assert "audioEl" in res.text
+
+
+def test_menu_links_to_music_studio():
+    """Menu page links to /music-studio (not /playlist-studio)."""
+    menu_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "menu.html"
+    content = menu_path.read_text(encoding="utf-8")
+    assert "/music-studio" in content
+    assert "Music Studio" in content
+
+
+def test_playlist_workshop_has_music_studio_nav():
+    """Playlist Workshop nav links back to Music Studio browse page."""
+    pw_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "playlist_workshop.html"
+    content = pw_path.read_text(encoding="utf-8")
+    assert "/music-studio" in content
+    assert "Browse" in content
+
+
+def test_leaderboard_has_music_studio_nav():
+    """Leaderboard nav links back to Music Studio browse page."""
+    lb_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "leaderboard.html"
+    content = lb_path.read_text(encoding="utf-8")
+    assert "/music-studio" in content
+    assert "Browse" in content
+
+
+def test_library_search_returns_track_ids(lb_client, tmp_path, monkeypatch):
+    """Library search API returns track IDs when ratings=1."""
+    client, _, token = lb_client
+
+    import src.interface.server as server_mod
+    # Create a mock music player
+    music_mock = MagicMock()
+    music_mock.library_index = [
+        {"title": "Test Song", "rel_path": "test/Test Song.mp3",
+         "filename": "Test Song.mp3", "description": "A test"}
+    ]
+    music_mock.library_path = str(tmp_path / "music")
+    music_mock.search_library.return_value = [
+        {"title": "Test Song", "rel_path": "test/Test Song.mp3",
+         "filename": "Test Song.mp3", "description": "A test", "score": 0.9}
+    ]
+    server_mod._deps["music"] = music_mock
+
+    res = client.get("/api/music/library/search?q=test&ratings=1", headers=_h(token))
+    data = res.json()
+    assert len(data["songs"]) > 0
+    song = data["songs"][0]
+    assert "id" in song
+    assert len(song["id"]) == 12  # MD5 hex prefix
+
+
+def test_library_search_includes_ratings(lb_client, tmp_path, monkeypatch):
+    """Library search with ratings=1 includes rating data from leaderboard."""
+    client, _, token = lb_client
+
+    import src.interface.server as server_mod
+    music_mock = MagicMock()
+    music_mock.library_index = [
+        {"title": "Rated Song", "rel_path": "test/Rated Song.mp3",
+         "filename": "Rated Song.mp3", "description": ""}
+    ]
+    music_mock.library_path = str(tmp_path / "music")
+    music_mock.search_library.return_value = [
+        {"title": "Rated Song", "rel_path": "test/Rated Song.mp3",
+         "filename": "Rated Song.mp3", "description": "", "score": 1.0}
+    ]
+    server_mod._deps["music"] = music_mock
+
+    # Get track ID then rate it
+    res = client.get("/api/music/library/search?q=rated&ratings=1", headers=_h(token))
+    tid = res.json()["songs"][0]["id"]
+    client.post("/api/leaderboard/rate",
+        headers={**_h(token), "Content-Type": "application/json"},
+        json={"id": tid, "rating": 4})
+
+    # Fetch again and check rating is included
+    res2 = client.get("/api/music/library/search?q=rated&ratings=1", headers=_h(token))
+    song = res2.json()["songs"][0]
+    assert song["rating"] == 4.0
+    assert song["ratings"]["TestUser"] == 4
+
+
+def test_retroactive_accolades(lb_client, populated_library, monkeypatch):
+    """Tracks rated before accolades feature get accolades retroactively."""
+    client, tmp_path, token = lb_client
+    monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
+
+    import src.interface.server as server_mod
+    # Pre-populate leaderboard with a rated track that has no accolades
+    res = client.get("/api/leaderboard", headers=_h(token))
+    tid = res.json()["singles"][0]["id"]
+    # Write directly to leaderboard file (simulating pre-V2 data)
+    lb_data = {"tracks": {tid: {"ratings": {"TestUser": 5}, "rating": 5.0,
+                                 "rated_by": "TestUser", "downloads": 0, "accolades": []}}}
+    server_mod._LEADERBOARD_PATH.write_text(json.dumps(lb_data), encoding="utf-8")
+
+    # Fetch leaderboard — should retroactively assign accolades
+    res2 = client.get("/api/leaderboard", headers=_h(token))
+    rated = [t for t in res2.json()["singles"] if t["id"] == tid][0]
+    assert len(rated["accolades"]) >= 2  # Retroactive assignment
+
+
+def test_rate_track_programmatic():
+    """rate_track_programmatic() rates a track without HTTP request."""
+    import src.interface.server as server_mod
+    original_lb = server_mod._LEADERBOARD_PATH
+
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w") as f:
+        json.dump({"tracks": {}}, f)
+        temp_lb = Path(f.name)
+
+    try:
+        server_mod._LEADERBOARD_PATH = temp_lb
+        result = server_mod.rate_track_programmatic("test123", 4, "Amina")
+        assert result["ok"] is True
+        assert result["rating"] == 4.0
+        assert result["ratings"]["Amina"] == 4
+
+        # Rate again as different user
+        result2 = server_mod.rate_track_programmatic("test123", 5, "Ian")
+        assert result2["ok"] is True
+        assert result2["ratings"]["Ian"] == 5
+        # Weighted: (4*1 + 5*3) / (1+3) = 19/4 = 4.75
+        assert result2["rating"] == 4.75
+    finally:
+        server_mod._LEADERBOARD_PATH = original_lb
+        temp_lb.unlink(missing_ok=True)
+
+
+def test_rate_track_programmatic_validation():
+    """rate_track_programmatic() rejects invalid ratings."""
+    from src.interface.server import rate_track_programmatic
+    assert "error" in rate_track_programmatic("x", 0)
+    assert "error" in rate_track_programmatic("x", 6)
+    assert "error" in rate_track_programmatic("", 3)
+
+
+def test_track_id_from_path():
+    """_track_id_from_path generates consistent 12-char hex IDs."""
+    from src.interface.server import _track_id_from_path
+    tid = _track_id_from_path("Amina Generations/Night Vibes/Track.mp3")
+    assert len(tid) == 12
+    assert all(c in "0123456789abcdef" for c in tid)
+    # Same path always gives same ID
+    assert _track_id_from_path("Amina Generations/Night Vibes/Track.mp3") == tid
+    # Backslashes normalized to forward slashes
+    assert _track_id_from_path("Amina Generations\\Night Vibes\\Track.mp3") == tid
 
 
 def test_save_track_metadata(tmp_path):
