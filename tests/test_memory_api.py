@@ -21,13 +21,18 @@ def memory_client(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
 
-    # Write a test profile
+    # Write a test profile in per-user directory (data/users/TestUser/)
+    user_dir = data_dir / "users" / "TestUser"
+    user_dir.mkdir(parents=True)
     profile = {
         "Color": {"value": "Blue", "pinned": False},
         "Name": {"value": "Ian", "pinned": True},
     }
-    with open(data_dir / "profile_TestUser.json", "w") as f:
+    with open(user_dir / "profile.json", "w") as f:
         json.dump(profile, f)
+    # Write migration marker so _migrate_user_files is a no-op
+    with open(user_dir / ".migrated", "w") as f:
+        f.write("test")
 
     from src.interface.server import app, data_dir as server_data_dir
     import src.interface.server as server_mod
@@ -88,7 +93,7 @@ def test_add_fact(memory_client):
     assert res.json()["ok"] is True
 
     # Verify in file
-    with open(data_dir / "profile_TestUser.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
         profile = json.load(f)
     assert profile["Pet"] == {"value": "Dog", "pinned": False}
 
@@ -111,7 +116,7 @@ def test_update_fact_value(memory_client):
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
-    with open(data_dir / "profile_TestUser.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
         profile = json.load(f)
     assert profile["Color"]["value"] == "Red"
 
@@ -123,7 +128,7 @@ def test_update_fact_pin(memory_client):
     }, headers=_h(token))
     assert res.status_code == 200
 
-    with open(data_dir / "profile_TestUser.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
         profile = json.load(f)
     assert profile["Color"]["pinned"] is True
 
@@ -135,7 +140,7 @@ def test_rename_fact(memory_client):
     }, headers=_h(token))
     assert res.status_code == 200
 
-    with open(data_dir / "profile_TestUser.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
         profile = json.load(f)
     assert "Color" not in profile
     assert "Favorite Color" in profile
@@ -148,7 +153,7 @@ def test_delete_fact(memory_client):
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
-    with open(data_dir / "profile_TestUser.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
         profile = json.load(f)
     assert "Color" not in profile
     assert "Name" in profile  # Untouched
@@ -232,8 +237,8 @@ def test_set_and_get_personality(memory_client):
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
-    # Verify file was written
-    path = data_dir / "personality_TestUser.txt"
+    # Verify file was written in per-user directory
+    path = data_dir / "users" / "TestUser" / "personality.txt"
     assert path.exists()
     assert path.read_text(encoding="utf-8") == custom
 
@@ -248,7 +253,8 @@ def test_reset_personality(memory_client):
     client, data_dir, token = memory_client
     # First save custom
     client.put("/api/personality/TestUser", json={"personality": "custom text"}, headers=_h(token))
-    assert (data_dir / "personality_TestUser.txt").exists()
+    user_dir = data_dir / "users" / "TestUser"
+    assert (user_dir / "personality.txt").exists()
 
     # Reset
     res = client.delete("/api/personality/TestUser", headers=_h(token))
@@ -256,7 +262,7 @@ def test_reset_personality(memory_client):
     data = res.json()
     assert data["ok"] is True
     assert "Amina" in data["personality"]
-    assert not (data_dir / "personality_TestUser.txt").exists()
+    assert not (user_dir / "personality.txt").exists()
 
 
 def test_set_personality_empty_rejected(memory_client):
@@ -427,8 +433,8 @@ def test_set_and_get_settings(memory_client):
     assert res.json()["ok"] is True
     assert res.json()["settings"]["free_use_tools"] is False
 
-    # Verify file was written
-    path = data_dir / "settings_TestUser.json"
+    # Verify file was written in per-user directory
+    path = data_dir / "users" / "TestUser" / "settings.json"
     assert path.exists()
 
     # Verify GET returns updated value
@@ -612,6 +618,8 @@ def test_brain_swap_validates_model_exists(memory_client, tmp_path):
     models_dir.mkdir()
     original = server_mod._models_dir
     server_mod._models_dir = models_dir
+    original_deps = server_mod._deps
+    server_mod._deps = {"brain": True}  # Truthy so endpoint proceeds
 
     res = client.post("/api/brain/swap",
                       json={"model": "nonexistent.gguf"},
@@ -619,6 +627,7 @@ def test_brain_swap_validates_model_exists(memory_client, tmp_path):
     assert "not found" in res.json().get("error", "").lower()
 
     server_mod._models_dir = original
+    server_mod._deps = original_deps
 
 
 def test_brain_swap_rejects_vision_models(memory_client, tmp_path):
@@ -631,6 +640,8 @@ def test_brain_swap_rejects_vision_models(memory_client, tmp_path):
     (models_dir / "test-VL-4b.gguf").write_bytes(b"x" * 1024)
     original = server_mod._models_dir
     server_mod._models_dir = models_dir
+    original_deps = server_mod._deps
+    server_mod._deps = {"brain": True}
 
     res = client.post("/api/brain/swap",
                       json={"model": "test-VL-4b.gguf"},
@@ -638,6 +649,7 @@ def test_brain_swap_rejects_vision_models(memory_client, tmp_path):
     assert "vision" in res.json().get("error", "").lower()
 
     server_mod._models_dir = original
+    server_mod._deps = original_deps
 
 
 def test_brain_swap_saves_setting(memory_client, tmp_path):
@@ -651,6 +663,8 @@ def test_brain_swap_saves_setting(memory_client, tmp_path):
     (models_dir / "new-brain.gguf").write_bytes(b"x" * 1024)
     original = server_mod._models_dir
     server_mod._models_dir = models_dir
+    original_deps = server_mod._deps
+    server_mod._deps = {"brain": True}
 
     # Mock swap_brain_model since it needs llama-cpp
     with patch("src.main_service.swap_brain_model", new_callable=AsyncMock):
@@ -664,6 +678,7 @@ def test_brain_swap_saves_setting(memory_client, tmp_path):
     assert settings["brain_model"] == "new-brain.gguf"
 
     server_mod._models_dir = original
+    server_mod._deps = original_deps
 
 
 def test_get_brain_model_path_fallback_to_first_available(memory_client, tmp_path):
@@ -812,3 +827,72 @@ def test_llm_client_default_repeat_penalty():
         from src.brain.llm_client import AsyncLlamaCPP
         brain = AsyncLlamaCPP("fake_path.gguf")
         assert brain.repeat_penalty == 1.05
+
+
+# --- USER DATA DIRECTORY TESTS ---
+
+def test_user_data_dir_creates_directory(tmp_path):
+    """user_data_dir should create data/users/{user}/ directory."""
+    from src.memory.memory_manager import user_data_dir
+    udir = user_data_dir(str(tmp_path), "TestUser")
+    assert os.path.isdir(udir)
+    assert udir.endswith(os.path.join("users", "TestUser"))
+
+
+def test_user_data_migration_copies_files(tmp_path):
+    """_migrate_user_files should copy legacy flat files to per-user directory."""
+    from src.memory.memory_manager import _migrate_user_files, user_data_dir
+    # Create legacy files
+    (tmp_path / "profile_Alice.json").write_text('{"test": true}')
+    (tmp_path / "settings_Alice.json").write_text('{"stt_enabled": false}')
+    (tmp_path / "recent_Alice_chat123.json").write_text('[{"user":"hi"}]')
+
+    _migrate_user_files(str(tmp_path), "Alice")
+
+    udir = Path(user_data_dir(str(tmp_path), "Alice"))
+    assert (udir / "profile.json").exists()
+    assert (udir / "settings.json").exists()
+    assert (udir / "recent_chat123.json").exists()
+    assert (udir / ".migrated").exists()
+
+
+def test_user_data_migration_skips_if_already_done(tmp_path):
+    """_migrate_user_files should not re-copy if .migrated marker exists."""
+    from src.memory.memory_manager import _migrate_user_files, user_data_dir
+    udir = Path(user_data_dir(str(tmp_path), "Bob"))
+    (udir / ".migrated").write_text("done")
+    (tmp_path / "profile_Bob.json").write_text('{"old": true}')
+
+    _migrate_user_files(str(tmp_path), "Bob")
+
+    # profile.json should NOT exist because migration was skipped
+    assert not (udir / "profile.json").exists()
+
+
+def test_user_data_migration_no_overwrite(tmp_path):
+    """_migrate_user_files should not overwrite existing new files."""
+    from src.memory.memory_manager import _migrate_user_files, user_data_dir
+    udir = Path(user_data_dir(str(tmp_path), "Carol"))
+    (udir / "profile.json").write_text('{"new": true}')
+    (tmp_path / "profile_Carol.json").write_text('{"old": true}')
+
+    _migrate_user_files(str(tmp_path), "Carol")
+
+    # New file should be preserved
+    import json
+    assert json.loads((udir / "profile.json").read_text())["new"] is True
+
+
+def test_speaker_verifier_deferred_at_startup():
+    """SpeakerVerifier should NOT be loaded at startup (deferred until STT enabled)."""
+    import src.main_service as ms
+    source = open(ms.__file__, encoding="utf-8", errors="replace").read()
+    # Should NOT have SpeakerVerifier() in run_amina's initialization block
+    assert "deps['speaker_verifier'] = None" in source
+    assert "deps['speaker_verifier'] = SpeakerVerifier()" not in source
+
+
+def test_ensure_speaker_verifier_exists():
+    """_ensure_speaker_verifier helper should exist in main_service."""
+    from src.main_service import _ensure_speaker_verifier
+    assert callable(_ensure_speaker_verifier)

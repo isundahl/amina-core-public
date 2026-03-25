@@ -768,12 +768,12 @@ async def transition_to_active(user: str, source: str = "voice"):
     set_current_user(user)
     set_service_state_hook(_service_state.value)
 
-    # Activate speaker gate
-    verifier = deps.get('speaker_verifier')
+    # Activate speaker gate (only if mic is already running — STT auto-start handled below)
     mic = deps.get('mic')
-    if verifier and verifier.enrolled:
-        verifier.set_active_user(user)
-        if mic is not None:
+    if mic is not None:
+        verifier = _ensure_speaker_verifier()
+        if verifier and verifier.enrolled:
+            verifier.set_active_user(user)
             mic.speaker_verifier = verifier
 
     # Load personality (custom or default) from data/personality_{user}.txt
@@ -848,8 +848,13 @@ async def transition_to_active(user: str, source: str = "voice"):
         # Auto-start STT if user setting says enabled
         if user_settings.get("stt_enabled", False) and deps.get('mic') is None:
             logger.info("Starting STT microphone (user setting: stt_enabled=True)...")
+            # Lazy-load SpeakerVerifier (TitaNet) now that STT is actually needed
+            verifier = _ensure_speaker_verifier()
             deps['mic'] = MicrophoneListener()
             deps['mic'].last_amina_speech = ""
+            if verifier and verifier.enrolled:
+                verifier.set_active_user(user)
+                deps['mic'].speaker_verifier = verifier
             loop = asyncio.get_running_loop()
             threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
     except Exception as e:
@@ -1003,12 +1008,12 @@ async def swap_brain_model(user: str):
         set_current_user(user)
         set_service_state_hook(_service_state.value)
 
-        # Activate speaker gate
-        verifier = deps.get('speaker_verifier')
+        # Activate speaker gate (only if mic is running)
         mic = deps.get('mic')
-        if verifier and verifier.enrolled:
-            verifier.set_active_user(user)
-            if mic is not None:
+        if mic is not None:
+            verifier = _ensure_speaker_verifier()
+            if verifier and verifier.enrolled:
+                verifier.set_active_user(user)
                 mic.speaker_verifier = verifier
 
     from src.interface.server import get_brain_model_path, get_model_params, _load_personality
@@ -1194,6 +1199,18 @@ async def console_input_loop():
         if text.lower() in ["exit", "quit"]: break
         await execute_brain_cycle(text, source="text")
         
+def _ensure_speaker_verifier():
+    """Lazy-load SpeakerVerifier (TitaNet) only when STT is enabled."""
+    if deps.get('speaker_verifier') is not None:
+        return deps['speaker_verifier']
+    try:
+        verifier = SpeakerVerifier()
+        deps['speaker_verifier'] = verifier
+        return verifier
+    except Exception as e:
+        logger.error(f"Failed to load SpeakerVerifier: {e}")
+        return None
+
 def mic_producer_thread(loop):
     """Reads from blocking mic, pushes to the async INPUT_QUEUE."""
     mic = deps['mic']
@@ -1220,7 +1237,8 @@ async def run_amina():
     deps['mic'] = None
     deps['music'] = MusicPlayer()
     deps['playlist'] = PlaylistManager(deps['music'])
-    deps['speaker_verifier'] = SpeakerVerifier()
+    # SpeakerVerifier (TitaNet) deferred until STT is actually enabled — saves VRAM when mic is off
+    deps['speaker_verifier'] = None
 
     deps['input_interceptor'] = None
     def set_interceptor(func):

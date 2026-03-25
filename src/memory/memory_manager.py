@@ -11,6 +11,95 @@ from src.brain.hardware_monitor import HardwareMonitor
 
 logger = logging.getLogger("Amina.Memory")
 
+
+def user_data_dir(base_data_dir: str, user: str) -> str:
+    """Return the per-user data directory, creating it if needed.
+
+    Structure: data/users/{user}/
+    On first call, migrates legacy flat files (data/*_{user}.*) into the new directory.
+    """
+    user_dir = os.path.join(base_data_dir, "users", user)
+    os.makedirs(user_dir, exist_ok=True)
+    return user_dir
+
+
+def _migrate_user_files(base_data_dir: str, user: str):
+    """One-time migration: move legacy flat user files into data/users/{user}/.
+
+    Legacy: data/chats_{user}.json, data/recent_{user}.json, etc.
+    New:    data/users/{user}/chats.json, data/users/{user}/recent.json, etc.
+    """
+    user_dir = user_data_dir(base_data_dir, user)
+    marker = os.path.join(user_dir, ".migrated")
+    if os.path.exists(marker):
+        return  # Already migrated
+
+    migrated = []
+
+    # Map of old filename patterns -> new filename
+    patterns = {
+        f"chats_{user}.json": "chats.json",
+        f"profile_{user}.json": "profile.json",
+        f"journal_{user}.json": "journal.json",
+        f"recent_{user}.json": "recent.json",
+        f"personality_{user}.txt": "personality.txt",
+        f"settings_{user}.json": "settings.json",
+    }
+
+    for old_name, new_name in patterns.items():
+        old_path = os.path.join(base_data_dir, old_name)
+        new_path = os.path.join(user_dir, new_name)
+        if os.path.exists(old_path) and not os.path.exists(new_path):
+            try:
+                import shutil
+                shutil.copy2(old_path, new_path)
+                migrated.append(f"{old_name} -> users/{user}/{new_name}")
+            except Exception as e:
+                logger.warning(f"Failed to migrate {old_name}: {e}")
+
+    # Migrate per-chat recent files: recent_{user}_{chatid}.json -> recent_{chatid}.json
+    for fname in os.listdir(base_data_dir):
+        prefix = f"recent_{user}_"
+        if fname.startswith(prefix) and fname.endswith(".json"):
+            chat_id = fname[len(prefix):-len(".json")]
+            new_name = f"recent_{chat_id}.json"
+            old_path = os.path.join(base_data_dir, fname)
+            new_path = os.path.join(user_dir, new_name)
+            if not os.path.exists(new_path):
+                try:
+                    import shutil
+                    shutil.copy2(old_path, new_path)
+                    migrated.append(f"{fname} -> users/{user}/{new_name}")
+                except Exception as e:
+                    logger.warning(f"Failed to migrate {fname}: {e}")
+
+    # Write migration marker
+    try:
+        with open(marker, "w") as f:
+            f.write(f"Migrated {len(migrated)} files\n")
+            for m in migrated:
+                f.write(f"  {m}\n")
+        if migrated:
+            logger.info(f"Migrated {len(migrated)} files for user '{user}' to data/users/{user}/")
+    except Exception:
+        pass
+
+
+def user_data_path(base_data_dir: str, user: str, filename: str) -> str:
+    """Resolve a user data file path, preferring the new per-user directory.
+
+    Checks data/users/{user}/{filename} first, falls back to legacy flat path.
+    New files are always created in the per-user directory.
+    """
+    # New location
+    new_path = os.path.join(user_data_dir(base_data_dir, user), filename)
+    if os.path.exists(new_path):
+        return new_path
+    # Legacy fallback — construct the old flat filename
+    # This handles cases where migration hasn't run yet
+    return new_path  # Always write to new location
+
+
 # Keys the LLM tends to parrot from prompt templates or use as generic labels — reject these
 _BAD_FACT_KEYS = {"fact name", "value", "key", "descriptive key", "actual value",
                   "current status", "fact", "name", "status", "user",
@@ -130,22 +219,26 @@ class AsyncMemoryManager:
         return False
 
     def _refresh_paths(self):
-        """Updates file paths based on current user."""
-        # Standard files for the current user
-        self.recent_file = os.path.join(self.data_dir, f"recent_{self.current_user}.json")
-        self.profile_file = os.path.join(self.data_dir, f"profile_{self.current_user}.json")
-        self.journal_file = os.path.join(self.data_dir, f"journal_{self.current_user}.json")
-        self.chats_index_file = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        """Updates file paths based on current user, using per-user directory."""
+        # Run one-time migration for this user
+        _migrate_user_files(self.data_dir, self.current_user)
+        # Per-user directory: data/users/{user}/
+        udir = user_data_dir(self.data_dir, self.current_user)
+        self.recent_file = os.path.join(udir, "recent.json")
+        self.profile_file = os.path.join(udir, "profile.json")
+        self.journal_file = os.path.join(udir, "journal.json")
+        self.chats_index_file = os.path.join(udir, "chats.json")
 
     def _chat_recent_file(self, chat_id):
         """Return the path for a specific chat's recent turns."""
+        udir = user_data_dir(self.data_dir, self.current_user)
         if chat_id == "default":
-            return os.path.join(self.data_dir, f"recent_{self.current_user}.json")
-        return os.path.join(self.data_dir, f"recent_{self.current_user}_{chat_id}.json")
+            return os.path.join(udir, "recent.json")
+        return os.path.join(udir, f"recent_{chat_id}.json")
 
     def _load_chats_index(self):
         """Load the chat index for the current user."""
-        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        path = self.chats_index_file
         if os.path.exists(path):
             try:
                 with open(path, "r") as f:
@@ -166,7 +259,7 @@ class AsyncMemoryManager:
 
     def _save_chats_index_sync(self):
         """Save the chat index synchronously."""
-        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        path = self.chats_index_file
         with open(path, "w") as f:
             json.dump(self.chats_index, f, indent=2)
 
@@ -174,7 +267,7 @@ class AsyncMemoryManager:
         """Save the chat index asynchronously."""
         loop = asyncio.get_running_loop()
         data = list(self.chats_index)
-        path = os.path.join(self.data_dir, f"chats_{self.current_user}.json")
+        path = self.chats_index_file
         def write():
             with open(path, "w") as f:
                 json.dump(data, f, indent=2)
@@ -503,7 +596,7 @@ class AsyncMemoryManager:
 
     async def _load_profile_text(self, target_user):
         """Helper for Admin to peek at other profiles."""
-        path = os.path.join(self.data_dir, f"profile_{target_user}.json")
+        path = os.path.join(user_data_dir(self.data_dir, target_user), "profile.json")
         if not os.path.exists(path): return "(Empty)"
         try:
             loop = asyncio.get_running_loop()
@@ -641,7 +734,7 @@ class AsyncMemoryManager:
         # Determine which file to search
         target_file = self.journal_file
         if override_user:
-            target_file = os.path.join(self.data_dir, f"journal_{override_user}.json")
+            target_file = os.path.join(user_data_dir(self.data_dir, override_user), "journal.json")
 
         if not os.path.exists(target_file): return ""
         

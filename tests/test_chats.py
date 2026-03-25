@@ -246,8 +246,10 @@ def test_get_chat_history_active_chat(memory_manager):
 
 def test_get_chat_history_other_chat(memory_manager, tmp_path):
     """get_chat_history for a non-active chat reads from file."""
-    # Create a chat file for a different chat
-    other_chat_path = tmp_path / "recent_TestUser_abc123.json"
+    # Create a chat file in the per-user directory
+    user_dir = tmp_path / "users" / "TestUser"
+    user_dir.mkdir(parents=True, exist_ok=True)
+    other_chat_path = user_dir / "recent_abc123.json"
     other_chat_path.write_text(json.dumps([
         {"user": "from file", "ai": "response from file", "timestamp": "2026-01-01"},
     ]))

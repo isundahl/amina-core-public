@@ -9,8 +9,61 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I think the footer for the leaderboard is too small in the music player. It also doesn't have to be glued to the page, if you are looking through the songs or picking a song, it should stay at the bottom of the page like so you'd have to scroll down. I also had an issue trying to play the songs on my phone, is that supposed to work? I then gave "debugging my life" a 5 star review. It immediately gave the song allocades and a new color, but the actual leaderboard stayed the same even after restart. How do we get Amina to give her initial ratings as well? (DONE — Fixed phone playback: stream_music endpoint had broken path resolution for library-relative paths + missing auth. Fixed leaderboard footer: now refreshes after rating. RE: Amina initial ratings, the rate_track_programmatic() function + scripts/amina_rate_songs.py can batch-rate songs as Amina — run that script to seed her ratings.)
+Okay, but we shouldn't be starting up titanet / nemo if there is no microphone, should we? Those should be tied together, since I feel like it's useless without the microphone: (DONE — TitaNet now deferred until STT is enabled)
 
-We need a tab for the video generator / player in the image studio. Image / Manga / Video: (DONE — V2: Image/Manga/Video tabs in Image Studio with full video player, generation UI, and gallery)
+[NeMo W 2026-03-25 10:18:57 nemo_logging:405] Megatron num_microbatches_calculator not found, using Apex version.
+W0325 10:18:57.848000 31340 Lib\site-packages\torch\distributed\elastic\multiprocessing\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.
+WARNING:nv_one_logger.api.config:OneLogger: Setting error_handling_strategy to DISABLE_QUIETLY_AND_REPORT_METRIC_ERROR for rank (rank=0) with OneLogger disabled. To override: explicitly set error_handling_strategy parameter.
+INFO:nv_one_logger.exporter.export_config_manager:Final configuration contains 0 exporter(s)
+WARNING:nv_one_logger.training_telemetry.api.training_telemetry_provider:No exporters were provided. This means that no telemetry data will be collected.
+INFO:Amina.SpeakerID:Loading TitaNet speaker model...
+[NeMo I 2026-03-25 10:19:00 nemo_logging:393] Found existing object C:\Users\Ian\.cache\torch\NeMo\NeMo_2.6.2\titanet-l\11ba0924fdf87c049e339adbf6899d48\titanet-l.nemo.
+[NeMo I 2026-03-25 10:19:00 nemo_logging:393] Re-using file from: C:\Users\Ian\.cache\torch\NeMo\NeMo_2.6.2\titanet-l\11ba0924fdf87c049e339adbf6899d48\titanet-l.nemo
+[NeMo I 2026-03-25 10:19:00 nemo_logging:393] Instantiating model from pre-trained checkpoint
+[NeMo W 2026-03-25 10:19:00 nemo_logging:405] If you intend to do training or fine-tuning, please call the ModelPT.setup_training_data() method and provide a valid configuration file to setup the train data loader.
+    Train config :
+    manifest_filepath: /manifests/combined_fisher_swbd_voxceleb12_librispeech/train.json
+    sample_rate: 16000
+    labels: null
+    batch_size: 64
+    shuffle: true
+    is_tarred: false
+    tarred_audio_filepaths: null
+    tarred_shard_strategy: scatter
+    augmentor:
+      noise:
+        manifest_path: /manifests/noise/rir_noise_manifest.json
+        prob: 0.5
+        min_snr_db: 0
+        max_snr_db: 15
+      speed:
+        prob: 0.5
+        sr: 16000
+        resample_type: kaiser_fast
+        min_speed_rate: 0.95
+        max_speed_rate: 1.05
+    num_workers: 15
+    pin_memory: true
 
-- **f8807bb4** (LTX video generator) — V2 complete. Image Studio video player UI added.
+[NeMo W 2026-03-25 10:19:00 nemo_logging:405] If you intend to do validation, please call the ModelPT.setup_validation_data() or ModelPT.setup_multiple_validation_data() method and provide a valid configuration file to setup the validation data loader(s).
+    Validation config :
+    manifest_filepath: /manifests/combined_fisher_swbd_voxceleb12_librispeech/dev.json
+    sample_rate: 16000
+    labels: null
+    batch_size: 128
+    shuffle: false
+    num_workers: 15
+    pin_memory: true
+
+[NeMo I 2026-03-25 10:19:00 nemo_logging:393] PADDING: 16
+[NeMo I 2026-03-25 10:19:00 nemo_logging:393] Model EncDecSpeakerLabelModel was successfully restored from C:\Users\Ian\.cache\torch\NeMo\NeMo_2.6.2\titanet-l\11ba0924fdf87c049e339adbf6899d48\titanet-l.nemo.
+INFO:Amina.SpeakerID:TitaNet loaded on cuda:0
+INFO:Amina.SpeakerID:Loaded voice profile: Ian ((192,))
+INFO:Amina.Main:STT and TTS are OFF by default (saves VRAM). Enable via Settings or API.
+INFO:src.outputs.tts_engine:Initializing CosyVoice TTS client...
+INFO:src.outputs.tts_engine:CosyVoice TTS client created (server not running — TTS starts on demand via Settings)
+INFO:src.outputs.tts_engine:CosyVoice TTS client ready.
+
+Please also work on the user data ticket. (DONE — Phase 1: per-user directories with auto-migration)
+
+Also you can update the Manga ticket to reflect the integration work of the new NovaAnimeXL workflow. Use the example file I put in \tools\comfyui\comfy_manga.py as a starting point for what I want. You can start work on that if you have enough time or save it till next time. (DONE — ticket updated with comfy_manga.py integration plan)

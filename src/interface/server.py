@@ -526,11 +526,16 @@ async def api_stt_toggle(request: Request):
     if action in ("start", "launch", "enable"):
         if not _deps.get('mic'):
             from src.inputs.microphone import MicrophoneListener
+            from src.main_service import mic_producer_thread, _ensure_speaker_verifier
             _deps['mic'] = MicrophoneListener()
             _deps['mic'].last_amina_speech = ""
+            # Lazy-load SpeakerVerifier (TitaNet) now that STT is needed
+            verifier = _ensure_speaker_verifier()
+            if verifier and verifier.enrolled:
+                verifier.set_active_user(user)
+                _deps['mic'].speaker_verifier = verifier
             # Start mic producer thread to feed INPUT_QUEUE
             import threading
-            from src.main_service import mic_producer_thread
             loop = asyncio.get_running_loop()
             threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
         settings["stt_enabled"] = True
@@ -1353,8 +1358,14 @@ async def api_rename_chat(chat_id: str, request: Request):
 # --- MEMORY API ---
 data_dir = Path(__file__).parent.parent.parent / "data"
 
+from src.memory.memory_manager import user_data_dir as _user_data_dir
+
+def _user_path(user: str, filename: str) -> Path:
+    """Return the per-user data file path (data/users/{user}/{filename})."""
+    return Path(_user_data_dir(str(data_dir), user)) / filename
+
 def _load_profile(user: str) -> dict:
-    path = data_dir / f"profile_{user}.json"
+    path = _user_path(user, "profile.json")
     if not path.exists():
         return {}
     try:
@@ -1364,7 +1375,7 @@ def _load_profile(user: str) -> dict:
         return {}
 
 def _save_profile(user: str, profile: dict):
-    path = data_dir / f"profile_{user}.json"
+    path = _user_path(user, "profile.json")
     os.makedirs(path.parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(profile, f, indent=2, ensure_ascii=False)
@@ -1381,12 +1392,22 @@ def api_memory_users(request: Request):
     if not caller:
         return {"error": "Not logged in"}
     users = []
+    # Scan per-user directories: data/users/*/profile.json
+    users_dir = data_dir / "users"
+    if users_dir.is_dir():
+        for udir in users_dir.iterdir():
+            if udir.is_dir() and (udir / "profile.json").exists():
+                name = udir.name
+                if caller not in PROTECTED_USERS and name != caller:
+                    continue
+                users.append(name)
+    # Also check legacy flat files for un-migrated users
     for f in data_dir.glob("profile_*.json"):
         name = f.stem.replace("profile_", "")
-        # Default user can only see their own profile
-        if caller not in PROTECTED_USERS and name != caller:
-            continue
-        users.append(name)
+        if name not in users:
+            if caller not in PROTECTED_USERS and name != caller:
+                continue
+            users.append(name)
     return users
 
 @app.get("/api/memory/{user}")
@@ -1504,7 +1525,7 @@ DEFAULT_PERSONALITY_GENERIC = (
 )
 
 def _personality_path(user: str) -> Path:
-    return data_dir / f"personality_{user}.txt"
+    return _user_path(user, "personality.txt")
 
 
 def _load_personality(user: str) -> str:
@@ -1699,7 +1720,7 @@ def find_brain_mmproj(user: str) -> tuple:
 
 
 def _settings_path(user: str) -> Path:
-    return data_dir / f"settings_{user}.json"
+    return _user_path(user, "settings.json")
 
 
 def _load_user_settings(user: str) -> dict:
