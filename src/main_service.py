@@ -465,6 +465,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             await broadcast_event({"type": "stream_end"}, user=user)
         return
 
+    # Log which model is handling this request (diagnostic for brain swap issues)
+    brain_model_name = getattr(deps['brain'], 'model_name', 'unknown')
+    brain_format = getattr(deps['brain'], 'chat_format', 'unknown')
+    logger.info(f"Brain cycle using: {brain_model_name} ({brain_format})")
+
     # Track whether we're inside a <think> block to suppress streaming to UI
     in_think_block = False
 
@@ -1010,7 +1015,13 @@ async def swap_brain_model(user: str):
     model_path, chat_format = get_brain_model_path(user)
     model_name = os.path.basename(model_path)
     model_params = get_model_params(model_name)
-    logger.info(f"Brain swap: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
+
+    # Log old vs new for diagnostics
+    old_brain = deps.get('brain')
+    old_model_name = getattr(old_brain, 'model_name', 'None') if old_brain else 'None'
+    old_chat_format = getattr(old_brain, 'chat_format', 'None') if old_brain else 'None'
+    logger.warning(f"BRAIN SWAP: {old_model_name} ({old_chat_format}) --> {model_name} ({chat_format})")
+    logger.info(f"Brain swap params: temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
 
     # Verify model file exists before unloading current brain
     if not os.path.isfile(model_path):
@@ -1126,7 +1137,26 @@ async def swap_brain_model(user: str):
             logger.warning(f"Failed to apply voice setting: {e}")
 
     LAST_INTERACTION = time.time()
-    logger.info(f"Brain swapped to {os.path.basename(model_path)}")
+
+    # Post-swap verification: confirm deps['brain'] is the new model
+    final_brain = deps.get('brain')
+    final_model = getattr(final_brain, 'model_name', 'UNKNOWN') if final_brain else 'MISSING'
+    final_format = getattr(final_brain, 'chat_format', 'UNKNOWN') if final_brain else 'MISSING'
+    if final_model != model_name:
+        logger.error(f"BRAIN SWAP VERIFICATION FAILED: expected {model_name} but got {final_model}")
+    else:
+        logger.warning(f"BRAIN SWAP VERIFIED: {final_model} ({final_format}) is now active")
+
+    # Notify web UI of the swap
+    try:
+        from src.interface.server import broadcast_event
+        await broadcast_event({
+            "type": "brain_swapped",
+            "model": model_name,
+            "format": chat_format,
+        }, user=user)
+    except Exception:
+        pass
 
     # If we activated from BACKGROUND, the main loop may be stuck at INPUT_QUEUE.get()
     # inside the AUTH GATE. Inject a sentinel to unblock it.

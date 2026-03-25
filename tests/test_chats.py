@@ -221,3 +221,62 @@ def test_chat_api_post_includes_auth():
     import re
     chat_fetch = re.search(r'fetch\("/api/chat".*?headers:\s*_authHeaders', content, re.DOTALL)
     assert chat_fetch is not None, "/api/chat POST should use _authHeaders"
+
+
+# --- Chat History API Tests ---
+
+def test_chat_history_endpoint_exists():
+    """GET /api/chats/{chat_id}/history endpoint should be registered."""
+    from src.interface.server import app
+    routes = [r.path for r in app.routes]
+    assert "/api/chats/{chat_id}/history" in routes
+
+
+def test_get_chat_history_active_chat(memory_manager):
+    """get_chat_history for active chat returns in-memory recent list."""
+    memory_manager.recent = [
+        {"user": "hello", "ai": "hi", "timestamp": "2026-01-01"},
+        {"user": "test", "ai": "response", "timestamp": "2026-01-02"},
+    ]
+    history = memory_manager.get_chat_history("default")
+    assert len(history) == 2
+    assert history[0]["user"] == "hello"
+    assert history[1]["ai"] == "response"
+
+
+def test_get_chat_history_other_chat(memory_manager, tmp_path):
+    """get_chat_history for a non-active chat reads from file."""
+    # Create a chat file for a different chat
+    other_chat_path = tmp_path / "recent_TestUser_abc123.json"
+    other_chat_path.write_text(json.dumps([
+        {"user": "from file", "ai": "response from file", "timestamp": "2026-01-01"},
+    ]))
+    # Create the chat in the index
+    memory_manager.chats_index.append({"id": "abc123", "title": "Other"})
+    history = memory_manager.get_chat_history("abc123")
+    assert len(history) == 1
+    assert history[0]["user"] == "from file"
+
+
+def test_get_chat_history_empty_chat(memory_manager):
+    """get_chat_history for a chat with no file returns empty list."""
+    history = memory_manager.get_chat_history("nonexistent_chat_12345")
+    assert history == []
+
+
+def test_chat_history_server_fallback_in_html():
+    """index.html loadChatHistory should fetch from server when localStorage is empty."""
+    html_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'index.html')
+    with open(html_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert "/api/chats/" in content
+    assert "/history" in content
+    assert "async function loadChatHistory" in content
+
+
+def test_brain_swapped_websocket_in_html():
+    """index.html should handle brain_swapped WebSocket event."""
+    html_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'index.html')
+    with open(html_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert "brain_swapped" in content

@@ -1318,6 +1318,19 @@ async def api_delete_chat(chat_id: str, request: Request):
     return {"status": "deleted", "active": mem.get_active_chat_id()}
 
 
+@app.get("/api/chats/{chat_id}/history")
+async def api_chat_history(chat_id: str, request: Request):
+    """Get the conversation history (recent turns) for a specific chat."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    mem = _deps.get("memory") if _deps else None
+    if not mem:
+        return {"error": "Memory not available"}
+    messages = mem.get_chat_history(chat_id)
+    return {"messages": messages}
+
+
 @app.put("/api/chats/{chat_id}")
 async def api_rename_chat(chat_id: str, request: Request):
     """Rename a chat. Body: {"title": "..."}"""
@@ -3000,14 +3013,23 @@ def _compute_weighted_rating(ratings: dict) -> float:
     return round(total_score / total_weight, 2) if total_weight > 0 else 0.0
 
 def _load_track_meta(track_path) -> dict:
-    """Load metadata from a .meta.json sidecar file if it exists."""
-    meta_path = track_path.with_suffix("").with_suffix(".meta.json")
-    if not meta_path.is_file():
-        # Also try stripping .mp3 then adding .meta.json
-        meta_path = Path(str(track_path).rsplit(".", 1)[0] + ".meta.json")
-    if meta_path.is_file():
+    """Load metadata for a track. Checks centralized data/song_metadata/ first, then sidecar."""
+    basename = track_path.stem  # filename without extension
+    # Check centralized metadata directory first
+    meta_dir = data_dir / "song_metadata"
+    central_meta = meta_dir / (basename + ".meta.json")
+    if central_meta.is_file():
         try:
-            return json.loads(meta_path.read_text(encoding="utf-8"))
+            return json.loads(central_meta.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    # Fall back to sidecar file next to the audio (legacy)
+    sidecar_path = track_path.with_suffix("").with_suffix(".meta.json")
+    if not sidecar_path.is_file():
+        sidecar_path = Path(str(track_path).rsplit(".", 1)[0] + ".meta.json")
+    if sidecar_path.is_file():
+        try:
+            return json.loads(sidecar_path.read_text(encoding="utf-8"))
         except Exception:
             pass
     return {}

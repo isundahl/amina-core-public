@@ -92,10 +92,12 @@ class AsyncLlamaCPP:
                 flash_attn=flash_attn,
                 verbose=verbose
             )
+            self.model_path = model_path
+            self.model_name = os.path.basename(model_path)
             self.temperature = temperature
             self.repeat_penalty = repeat_penalty
             self.chat_format = chat_format
-            logger.info("✅ Brain Loaded Successfully.")
+            logger.info(f"Brain Loaded Successfully: {self.model_name} (format={chat_format})")
         except Exception as e:
             logger.critical(f"❌ FATAL: Could not load model: {e}")
             raise e

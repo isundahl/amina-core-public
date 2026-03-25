@@ -783,12 +783,29 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
         return None
 
 
+def _get_metadata_dir():
+    """Return the centralized song metadata directory (data/song_metadata/)."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "song_metadata")
+    os.makedirs(meta_dir, exist_ok=True)
+    return meta_dir
+
+
+def _meta_path_for_track(file_path: str) -> str:
+    """Return the metadata file path for a given audio file.
+
+    Uses the audio filename (without extension) as the metadata filename,
+    stored in data/song_metadata/ to avoid cluttering the music library.
+    """
+    basename = os.path.splitext(os.path.basename(file_path))[0]
+    return os.path.join(_get_metadata_dir(), basename + ".meta.json")
+
+
 def _save_track_metadata(file_path: str, metadata: dict):
-    """Save track metadata as a JSON sidecar file next to the audio file."""
+    """Save track metadata to the centralized metadata directory."""
     try:
         import json
         from datetime import datetime
-        meta_path = os.path.splitext(file_path)[0] + ".meta.json"
+        meta_path = _meta_path_for_track(file_path)
         save_data = {k: v for k, v in metadata.items() if k != "path"}
         save_data["generated_at"] = datetime.now().isoformat()
         save_data["file"] = os.path.basename(file_path)

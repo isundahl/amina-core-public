@@ -620,24 +620,28 @@ def test_track_id_from_path():
     assert _track_id_from_path("Amina Generations\\Night Vibes\\Track.mp3") == tid
 
 
-def test_save_track_metadata(tmp_path):
-    """_save_track_metadata creates a .meta.json sidecar file."""
-    from src.tools.comfyui.comfy_manager import _save_track_metadata
+def test_save_track_metadata(tmp_path, monkeypatch):
+    """_save_track_metadata creates a .meta.json file in the centralized metadata directory."""
+    from src.tools.comfyui import comfy_manager
+    # Redirect the metadata directory to tmp_path/meta (pre-create it)
+    meta_dir = tmp_path / "meta"
+    meta_dir.mkdir()
+    monkeypatch.setattr(comfy_manager, "_get_metadata_dir", lambda: str(meta_dir))
     track_path = str(tmp_path / "Artist - Test Song.mp3")
     (tmp_path / "Artist - Test Song.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 50)
     metadata = {
         "path": track_path, "title": "Test Song", "artist": "Artist",
         "duration": 90, "style": "pop rock", "bpm": 120, "key": "D Major",
     }
-    _save_track_metadata(track_path, metadata)
-    meta_path = tmp_path / "Artist - Test Song.meta.json"
+    comfy_manager._save_track_metadata(track_path, metadata)
+    meta_path = meta_dir / "Artist - Test Song.meta.json"
     assert meta_path.exists()
     saved = json.loads(meta_path.read_text(encoding="utf-8"))
     assert saved["title"] == "Test Song"
     assert saved["style"] == "pop rock"
     assert saved["bpm"] == 120
     assert "generated_at" in saved
-    assert "path" not in saved  # path is excluded from sidecar
+    assert "path" not in saved  # path is excluded from metadata
 
 
 # ── Stream music & mobile playback tests ─────────────────────────────────

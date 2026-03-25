@@ -597,7 +597,7 @@
       if (data.status === "switched") {
         activeChatId = chatId;
         clearChatDisplay();
-        loadChatHistory();
+        await loadChatHistory();
         await loadChats();
         toggleSidebar();
       }
@@ -695,7 +695,7 @@
   let lastAudioState = null;  // {url, title}
   let lastImageState = null;  // {url, filename}
 
-  function loadChatHistory() {
+  async function loadChatHistory() {
     try {
       // Try per-chat key first, fall back to legacy key for migration
       let raw = localStorage.getItem(_chatKey());
@@ -707,66 +707,100 @@
           localStorage.removeItem(CHAT_STORAGE_KEY);
         }
       }
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      // Only restore if less than 24 hours old
-      if (Date.now() - (saved.timestamp || 0) > 24 * 60 * 60 * 1000) {
-        localStorage.removeItem(CHAT_STORAGE_KEY);
-        return;
+
+      // If localStorage has messages, use them (fast path for current session)
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // Only restore if less than 24 hours old
+        if (Date.now() - (saved.timestamp || 0) > 24 * 60 * 60 * 1000) {
+          localStorage.removeItem(_chatKey());
+        } else {
+          _renderLocalHistory(saved);
+          return;
+        }
       }
-      const box = document.getElementById("chatHistory");
-      if (saved.messages && saved.messages.length > 0) {
-        // Clear default "Secure Tunnel" message
+
+      // localStorage empty — fetch from server (handles new device, cleared cache, chat switch)
+      const res = await fetch("/api/chats/" + activeChatId + "/history", { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.messages && data.messages.length > 0) {
+        const box = document.getElementById("chatHistory");
         box.innerHTML = "";
-        saved.messages.forEach(m => {
-          const div = document.createElement("div");
-          div.className = `msg ${m.type}`;
-          const escaped = m.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          div.innerHTML = escaped.replace(/\n/g, '<br>');
-          box.appendChild(div);
+        data.messages.forEach(turn => {
+          if (turn.user) {
+            const userDiv = document.createElement("div");
+            userDiv.className = "msg user";
+            userDiv.textContent = turn.user;
+            box.appendChild(userDiv);
+          }
+          if (turn.ai) {
+            const botDiv = document.createElement("div");
+            botDiv.className = "msg bot";
+            botDiv.innerHTML = renderMarkdown(turn.ai);
+            box.appendChild(botDiv);
+          }
         });
         box.scrollTop = box.scrollHeight;
       }
-      // Restore audio card
-      if (saved.lastAudio && saved.lastAudio.url) {
-        lastAudioState = saved.lastAudio;
-        const card = document.getElementById("audioCard");
-        const player = document.getElementById("musicPlayer");
-        const title = document.getElementById("trackTitle");
-        const dwn = document.getElementById("downloadLink");
-        title.textContent = saved.lastAudio.title || "Incoming Audio Stream";
-        player.src = saved.lastAudio.url;
-        dwn.href = saved.lastAudio.url;
-        card.style.display = "block";
-      }
-      // Restore last image
-      if (saved.lastImage && saved.lastImage.url) {
-        lastImageState = saved.lastImage;
-        const div = document.createElement("div");
-        div.className = "msg bot";
-        const img = document.createElement("img");
-        img.src = saved.lastImage.url;
-        img.className = "msg-image";
-        img.alt = "Generated Image";
-        img.onclick = () => window.open(saved.lastImage.url, '_blank');
-        div.appendChild(img);
-        const actions = document.createElement("div");
-        actions.className = "image-actions";
-        const dlLink = document.createElement("a");
-        dlLink.href = saved.lastImage.url;
-        dlLink.download = saved.lastImage.filename || "amina_image.png";
-        dlLink.textContent = "Download";
-        const openLink = document.createElement("a");
-        openLink.href = saved.lastImage.url;
-        openLink.target = "_blank";
-        openLink.textContent = "Open Full Size";
-        actions.appendChild(dlLink);
-        actions.appendChild(openLink);
-        div.appendChild(actions);
-        box.appendChild(div);
-        box.scrollTop = box.scrollHeight;
-      }
     } catch (e) {}
+  }
+
+  function _renderLocalHistory(saved) {
+    const box = document.getElementById("chatHistory");
+    if (saved.messages && saved.messages.length > 0) {
+      box.innerHTML = "";
+      saved.messages.forEach(m => {
+        const div = document.createElement("div");
+        div.className = "msg " + m.type;
+        if (m.type === "bot") {
+          div.innerHTML = renderMarkdown(m.text);
+        } else {
+          const escaped = m.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          div.innerHTML = escaped.replace(/\n/g, '<br>');
+        }
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+    // Restore audio card
+    if (saved.lastAudio && saved.lastAudio.url) {
+      lastAudioState = saved.lastAudio;
+      const card = document.getElementById("audioCard");
+      const player = document.getElementById("musicPlayer");
+      const title = document.getElementById("trackTitle");
+      const dwn = document.getElementById("downloadLink");
+      title.textContent = saved.lastAudio.title || "Incoming Audio Stream";
+      player.src = saved.lastAudio.url;
+      dwn.href = saved.lastAudio.url;
+      card.style.display = "block";
+    }
+    // Restore last image
+    if (saved.lastImage && saved.lastImage.url) {
+      lastImageState = saved.lastImage;
+      const div = document.createElement("div");
+      div.className = "msg bot";
+      const img = document.createElement("img");
+      img.src = saved.lastImage.url;
+      img.className = "msg-image";
+      img.alt = "Generated Image";
+      img.onclick = () => window.open(saved.lastImage.url, '_blank');
+      div.appendChild(img);
+      const actions = document.createElement("div");
+      actions.className = "image-actions";
+      const dlLink = document.createElement("a");
+      dlLink.href = saved.lastImage.url;
+      dlLink.download = saved.lastImage.filename || "amina_image.png";
+      dlLink.textContent = "Download";
+      const openLink = document.createElement("a");
+      openLink.href = saved.lastImage.url;
+      openLink.target = "_blank";
+      openLink.textContent = "Open Full Size";
+      actions.appendChild(dlLink);
+      actions.appendChild(openLink);
+      div.appendChild(actions);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
   }
 
   // Restore chat on page load
@@ -1086,6 +1120,8 @@
           const raw = streamingDiv.textContent;
           streamingDiv.innerHTML = renderMarkdown(raw);
         }
+      } else if (data.type === "brain_swapped") {
+        appendLog("Brain switched to " + (data.model || "").replace(".gguf", "") + " (" + (data.format || "") + ")", "sys");
       } else if (data.type === "chat") {
         appendLog(data.text, "bot");
       } else if (data.type === "play_url") {

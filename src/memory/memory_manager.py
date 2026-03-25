@@ -229,6 +229,24 @@ class AsyncMemoryManager:
         self.recent_file = target_path
         logger.info(f"Switched to chat: {chat_id} ({len(self.recent)} turns)")
 
+    def get_chat_history(self, chat_id):
+        """Return the recent turns for a specific chat (without switching to it).
+
+        If chat_id is the current active chat, returns the live in-memory recent list.
+        Otherwise reads from the chat's file on disk.
+        """
+        if chat_id == self.current_chat_id:
+            return list(self.recent)
+        # Read from file
+        path = self._chat_recent_file(chat_id)
+        if os.path.exists(path):
+            try:
+                with open(path, "r") as f:
+                    return json.load(f)
+            except Exception:
+                return []
+        return []
+
     async def delete_chat(self, chat_id):
         """Delete a chat. Cannot delete the last remaining chat. Returns True on success."""
         if len(self.chats_index) <= 1:

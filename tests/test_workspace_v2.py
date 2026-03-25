@@ -1161,3 +1161,57 @@ def test_workspace_agent_reads_agent_notes():
     source = inspect.getsource(server_mod._run_workspace_agent)
     assert "AGENT_NOTES.md" in source
     assert "agent_notes_path" in source
+
+
+def test_llm_client_stores_model_name():
+    """AsyncLlamaCPP should store model_path and model_name after loading."""
+    import inspect
+    from src.brain.llm_client import AsyncLlamaCPP
+    source = inspect.getsource(AsyncLlamaCPP.__init__)
+    assert "self.model_path" in source
+    assert "self.model_name" in source
+
+
+def test_brain_swap_logs_old_vs_new():
+    """swap_brain_model should log old and new model names for diagnostics."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "BRAIN SWAP:" in source
+    assert "old_model_name" in source
+
+
+def test_brain_swap_post_verification():
+    """swap_brain_model should verify the new brain is actually the expected model after swap."""
+    import inspect
+    from src.main_service import swap_brain_model
+    source = inspect.getsource(swap_brain_model)
+    assert "BRAIN SWAP VERIFIED" in source or "VERIFICATION FAILED" in source
+
+
+def test_brain_cycle_logs_model_name():
+    """execute_brain_cycle should log which model is handling the request."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    assert "brain_model_name" in source
+    assert "Brain cycle using:" in source
+
+
+def test_metadata_centralized_reader():
+    """_load_track_meta should check data/song_metadata/ before sidecar."""
+    import inspect
+    from src.interface.server import _load_track_meta
+    source = inspect.getsource(_load_track_meta)
+    assert "song_metadata" in source
+
+
+def test_metadata_centralized_writer():
+    """_save_track_metadata should write to data/song_metadata/ directory."""
+    import inspect
+    from src.tools.comfyui.comfy_manager import _save_track_metadata, _get_metadata_dir
+    source = inspect.getsource(_save_track_metadata)
+    assert "_meta_path_for_track" in source
+    # _get_metadata_dir should reference data/song_metadata
+    dir_source = inspect.getsource(_get_metadata_dir)
+    assert "song_metadata" in dir_source

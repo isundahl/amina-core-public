@@ -47,9 +47,9 @@ class TTSEngine:
                 data = resp.json()
                 logger.info(f"CosyVoice server: {data.get('status')}, ref_voice={data.get('has_reference')}")
             else:
-                logger.warning(f"CosyVoice health check returned {resp.status_code}")
-        except Exception as e:
-            logger.warning(f"CosyVoice server not reachable: {e} (will retry on first synthesis)")
+                logger.info(f"CosyVoice health check returned {resp.status_code}")
+        except Exception:
+            logger.info("CosyVoice TTS client created (server not running — TTS starts on demand via Settings)")
 
         logger.info("CosyVoice TTS client ready.")
 
