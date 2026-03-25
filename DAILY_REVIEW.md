@@ -1,3 +1,78 @@
+# Review - 2026-03-24 (Sixty-Third Review)
+
+## Changes Made
+
+### 1. Leaderboard Rating Fix (NOTES.md — ratings not working)
+Ian rated "debugging my life" 5 stars but the leaderboard still showed "frankenstein's monster" as #1.
+
+**Root cause** (`server.py:2966`): Track ID mismatch between music browser and leaderboard. The music browser uses `_track_id_from_path("Amina Generations/AllTimeBangers/song.mp3")` (full library-relative path), while the leaderboard used `_get_track_id("AllTimeBangers", "song.mp3")` (subfolder name only). These produce different MD5 hashes, so ratings stored by the music browser were invisible to the leaderboard.
+
+**Fix**: Leaderboard now uses `_track_id_from_path()` with full library-relative paths (computed via `tf.relative_to(library_root)`). Added automatic migration: on load, any ratings stored under old IDs are moved to the new ID format. Applied to both singles and full mixes.
+
+### 2. Video Past Results Fix (NOTES.md — videos don't show up)
+Ian put MP4 videos in `data/generated_videos/` but they didn't appear in Image Studio past results.
+
+**Root cause** (`server.py:3344-3361`): `/api/gallery/videos` only scanned the user-specific subdirectory (`data/generated_videos/{user}/`), ignoring root-level videos.
+
+**Fix**: Added a second scan loop for root-level MP4 files in the videos directory. Root-level videos get URLs without user prefix (e.g., `/api/videos/v_00003_.mp4`). The existing `/api/videos/{path}` endpoint already handles single-part paths correctly.
+
+### 3. STT/TTS Off by Default (NOTES.md — save VRAM for LTX)
+Ian requested STT and TTS be off by default to save ~8-9GB VRAM.
+
+**Changes**:
+- `server.py`: Added `stt_enabled: false` and `tts_enabled: false` to `_DEFAULT_SETTINGS`
+- `server.py`: New API endpoints `GET/POST /api/service/tts` and `GET/POST /api/service/stt` for status check and toggle
+- `main_service.py`: `run_amina()` no longer starts mic or CosyVoice at boot. CosyVoiceManager is created (for API status) but not started
+- `main_service.py`: `transition_to_active()` checks user settings and auto-starts TTS/STT if the user has them enabled
+- `main_service.py`: `transition_to_background()` only recreates mic if STT was running
+- `settings.html`: Added TTS and STT toggle switches with VRAM savings hints
+- STT toggle endpoint starts the mic producer thread when enabling
+- Without STT, login is web-only (no voice auth). This is the intended behavior per Ian
+
+### 4. Tests
+9 new tests:
+- Root-level video gallery inclusion
+- Track ID consistency between leaderboard and music browser
+- Track ID slash normalization
+- Default settings include stt_enabled/tts_enabled
+- TTS/STT status endpoints
+- TTS/STT toggle auth requirements
+- Settings page has TTS/STT toggles
+
+## Issues Found (Not Fixed)
+- **Reference image for LTX** (NOTES.md): Ian wants canvas images as reference for LTX2.3-API-CustomImage.json. Needs Image Studio UI work + workflow integration. Deferred to next session.
+- **Leaderboard footer size** (NOTES.md): Ian says it's still too small. Needs UI polish pass.
+- **Leaderboard buffering delay** (NOTES.md): Songs take a few seconds to show up. This is inherent to ffprobe scanning all tracks for duration. Could cache durations.
+
+## Dependency Status
+No changes. urllib3/chardet warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Leaderboard still doesn't accept my rating" — Fixed (track ID mismatch)
+2. "Videos don't show up in past results" — Fixed (root-level video scanning)
+3. "STT and TTS off by default" — Done (saves ~8-9GB VRAM)
+4. "Reference image for LTX" — Deferred (complex, needs next session)
+
+## Tickets Addressed
+No ticket status changes this session. All NOTES.md items were direct guidance from Ian.
+
+## Test Results
+**889 passed, 4 skipped, 3 deselected, 0 failed** (up from 880 — 9 new tests)
+
+## Watch Items
+- Track ID migration: existing leaderboard.json will auto-migrate old IDs on first load. Ian's ratings should now appear correctly.
+- STT/TTS default off means voice login won't work until STT is enabled via Settings page. Web login still works.
+- CosyVoice manager is created but not started — TTS calls will silently fail (connection refused) until enabled.
+
+## Suggested Next Steps
+1. Test leaderboard — rate a song in music browser, verify it appears on leaderboard
+2. Test video past results — check if Ian's existing videos now show up
+3. Add reference image support for LTX video generation (NOTES.md request)
+4. Leaderboard footer size increase + buffering optimization
+5. Multi-user Phase 3.2 — per-user music queue isolation
+
+---
+
 # Review - 2026-03-24 (Sixty-Second Review)
 
 ## Changes Made

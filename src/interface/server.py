@@ -455,6 +455,97 @@ async def api_deload_response(request: Request):
     return {"approved": approved, "executed": result}
 
 
+@app.get("/api/service/tts")
+def api_tts_status():
+    """Check if TTS (CosyVoice) is running."""
+    if not _deps:
+        return {"active": False}
+    mgr = _deps.get('cosyvoice_manager')
+    return {"active": bool(mgr and mgr.running)}
+
+@app.post("/api/service/tts")
+async def api_tts_toggle(request: Request):
+    """Start or stop the TTS service.
+
+    Body: {"action": "start"} or {"action": "stop"}
+    Also saves tts_enabled setting for the user.
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    data = await request.json()
+    action = data.get("action", "start").lower()
+
+    settings = _load_user_settings(user)
+
+    if action in ("start", "launch", "enable"):
+        mgr = _deps.get('cosyvoice_manager')
+        if mgr and not mgr.running:
+            await mgr.start()
+        settings["tts_enabled"] = True
+        _save_user_settings(user, settings)
+        return {"active": bool(mgr and mgr.running)}
+    elif action in ("stop", "disable"):
+        mgr = _deps.get('cosyvoice_manager')
+        if mgr and mgr.running:
+            await mgr.stop()
+        settings["tts_enabled"] = False
+        _save_user_settings(user, settings)
+        return {"active": False}
+    return {"error": "Invalid action. Use 'start' or 'stop'."}
+
+@app.get("/api/service/stt")
+def api_stt_status():
+    """Check if STT (microphone/whisper) is active."""
+    if not _deps:
+        return {"active": False}
+    mic = _deps.get('mic')
+    return {"active": mic is not None and getattr(mic, '_running', True)}
+
+@app.post("/api/service/stt")
+async def api_stt_toggle(request: Request):
+    """Start or stop the STT service.
+
+    Body: {"action": "start"} or {"action": "stop"}
+    Also saves stt_enabled setting for the user.
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    data = await request.json()
+    action = data.get("action", "start").lower()
+
+    settings = _load_user_settings(user)
+
+    if action in ("start", "launch", "enable"):
+        if not _deps.get('mic'):
+            from src.inputs.microphone import MicrophoneListener
+            _deps['mic'] = MicrophoneListener()
+            _deps['mic'].last_amina_speech = ""
+            # Start mic producer thread to feed INPUT_QUEUE
+            import threading
+            from src.main_service import mic_producer_thread
+            loop = asyncio.get_running_loop()
+            threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+        settings["stt_enabled"] = True
+        _save_user_settings(user, settings)
+        return {"active": True}
+    elif action in ("stop", "disable"):
+        mic = _deps.get('mic')
+        if mic:
+            mic.stop()
+            _deps['mic'] = None
+        settings["stt_enabled"] = False
+        _save_user_settings(user, settings)
+        return {"active": False}
+    return {"error": "Invalid action. Use 'start' or 'stop'."}
+
 @app.post("/api/service/personaplex/generate-prompts")
 async def api_personaplex_generate_prompts(request: Request):
     """Generate persona prompts for PersonaPlex voice-to-voice mode.
@@ -1458,7 +1549,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False}
 
 # Per-model default inference parameters — models not listed use _DEFAULT_MODEL_PARAMS
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
@@ -2939,7 +3030,8 @@ def api_leaderboard(request: Request):
 
     lb = _load_leaderboard()
     needs_save = False
-    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+    library_root = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music"))
+    playlists_dir = library_root / "Amina Generations"
 
     # Scan filesystem for all tracks + merge with stored ratings
     singles = []
@@ -2963,7 +3055,14 @@ def api_leaderboard(request: Request):
                 if duration > _MAX_SINGLE_DURATION_S:
                     continue
 
-                tid = _get_track_id(playlist_name, tf.name)
+                # Use library-relative path for consistent IDs with music browser
+                rel_path = str(tf.relative_to(library_root)).replace("\\", "/")
+                tid = _track_id_from_path(rel_path)
+                # Migrate ratings stored under old ID format (playlist_name/filename)
+                old_tid = _get_track_id(playlist_name, tf.name)
+                if old_tid != tid and old_tid in lb["tracks"] and tid not in lb["tracks"]:
+                    lb["tracks"][tid] = lb["tracks"].pop(old_tid)
+                    needs_save = True
                 stored = lb["tracks"].get(tid, {})
                 meta = _load_track_meta(tf)
                 # Parse artist from filename pattern: "Artist - Title.mp3"
@@ -3019,7 +3118,13 @@ def api_leaderboard(request: Request):
                 None
             )
             if full_mix:
-                mid = _get_track_id(playlist_name, full_mix.name)
+                mix_rel = str(full_mix.relative_to(library_root)).replace("\\", "/")
+                mid = _track_id_from_path(mix_rel)
+                # Migrate old mix IDs
+                old_mid = _get_track_id(playlist_name, full_mix.name)
+                if old_mid != mid and old_mid in lb["tracks"] and mid not in lb["tracks"]:
+                    lb["tracks"][mid] = lb["tracks"].pop(old_mid)
+                    needs_save = True
                 stored = lb["tracks"].get(mid, {})
                 ratings = stored.get("ratings", {})
                 if not ratings and stored.get("rating"):
@@ -3357,6 +3462,14 @@ async def api_gallery_videos(request: Request):
                 results.append({
                     "filename": f.name,
                     "url": f"/api/videos/{user}/{f.name}",
+                })
+    # Root-level videos (legacy/default, accessible to all authenticated users)
+    if videos_dir.is_dir():
+        for f in sorted(videos_dir.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
+            if f.is_file() and f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{f.name}",
                 })
     return {"videos": results}
 

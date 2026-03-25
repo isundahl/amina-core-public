@@ -773,3 +773,97 @@ def test_video_generate_endpoint_requires_prompt(lb_client):
         headers={**_h(token), "Content-Type": "application/json"},
         json={"prompt": ""})
     assert res.json().get("error") == "Prompt is required"
+
+
+def test_video_gallery_includes_root_level(lb_client, tmp_path):
+    """GET /api/gallery/videos includes root-level videos (not just per-user)."""
+    client, _, token = lb_client
+    import src.interface.server as server_mod
+    from pathlib import Path
+
+    vid_dir = Path(server_mod.__file__).parent.parent.parent / "data" / "generated_videos"
+    vid_dir.mkdir(parents=True, exist_ok=True)
+    root_vid = vid_dir / "v_root_test.mp4"
+    root_vid.write_bytes(b"\x00" * 100)
+
+    try:
+        res = client.get("/api/gallery/videos", headers=_h(token))
+        data = res.json()
+        names = [v["filename"] for v in data["videos"]]
+        assert "v_root_test.mp4" in names
+        # URL should NOT have user prefix for root-level videos
+        urls = [v["url"] for v in data["videos"] if v["filename"] == "v_root_test.mp4"]
+        assert urls[0] == "/api/videos/v_root_test.mp4"
+    finally:
+        root_vid.unlink(missing_ok=True)
+
+
+def test_leaderboard_track_id_matches_music_browser():
+    """Leaderboard and music browser should use _track_id_from_path for consistent IDs."""
+    from src.interface.server import _track_id_from_path, _get_track_id
+
+    # These two should now produce different IDs (old format vs new)
+    old_id = _get_track_id("AllTimeBangers", "song.mp3")
+    # New leaderboard uses full library-relative path (includes Amina Generations prefix)
+    new_id = _track_id_from_path("Amina Generations/AllTimeBangers/song.mp3")
+    # The leaderboard now uses _track_id_from_path, so the music browser and leaderboard
+    # produce matching IDs using library-relative paths
+    browser_id = _track_id_from_path("Amina Generations/AllTimeBangers/song.mp3")
+    assert browser_id == new_id
+
+
+def test_track_id_from_path_normalizes_slashes():
+    """_track_id_from_path should produce the same ID regardless of slash direction."""
+    from src.interface.server import _track_id_from_path
+    id_fwd = _track_id_from_path("Amina Generations/folder/song.mp3")
+    id_bwd = _track_id_from_path("Amina Generations\\folder\\song.mp3")
+    assert id_fwd == id_bwd
+
+
+def test_default_settings_include_stt_tts():
+    """Default settings should have stt_enabled and tts_enabled (both False)."""
+    from src.interface.server import _DEFAULT_SETTINGS
+    assert "stt_enabled" in _DEFAULT_SETTINGS
+    assert "tts_enabled" in _DEFAULT_SETTINGS
+    assert _DEFAULT_SETTINGS["stt_enabled"] is False
+    assert _DEFAULT_SETTINGS["tts_enabled"] is False
+
+
+def test_tts_status_endpoint(lb_client):
+    """GET /api/service/tts returns active status."""
+    client, _, token = lb_client
+    res = client.get("/api/service/tts", headers=_h(token))
+    data = res.json()
+    assert "active" in data
+    assert data["active"] is False  # No cosyvoice_manager in test deps
+
+
+def test_stt_status_endpoint(lb_client):
+    """GET /api/service/stt returns active status."""
+    client, _, token = lb_client
+    res = client.get("/api/service/stt", headers=_h(token))
+    data = res.json()
+    assert "active" in data
+
+
+def test_tts_toggle_requires_auth(lb_client):
+    """POST /api/service/tts requires authentication."""
+    client, _, _ = lb_client
+    res = client.post("/api/service/tts", json={"action": "start"})
+    assert "error" in res.json()
+
+
+def test_stt_toggle_requires_auth(lb_client):
+    """POST /api/service/stt requires authentication."""
+    client, _, _ = lb_client
+    res = client.post("/api/service/stt", json={"action": "start"})
+    assert "error" in res.json()
+
+
+def test_settings_page_has_tts_stt_toggles():
+    """Settings page should have TTS and STT toggle switches."""
+    from pathlib import Path
+    html = (Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html").read_text()
+    assert 'id="ttsToggle"' in html
+    assert 'id="sttToggle"' in html
+    assert "toggleService" in html

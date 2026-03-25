@@ -481,6 +481,26 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Text-to-Speech (TTS)</div>
+          <div class="setting-hint">CosyVoice TTS server. When off, saves ~3GB VRAM. Required for voice output.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="ttsToggle" onchange="toggleService('tts', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Speech-to-Text (STT)</div>
+          <div class="setting-hint">Microphone + Whisper. When off, saves ~5GB VRAM. Required for voice input.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="sttToggle" onchange="toggleService('stt', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
           <div class="setting-label">Vision Mode</div>
@@ -629,6 +649,8 @@
       document.getElementById('actionNarrationToggle').checked = s.action_narration === true;
       document.getElementById('conciseSpeechToggle').checked = s.concise_speech !== false;
       document.getElementById('thinkingModeToggle').checked = s.thinking_mode === true;
+      document.getElementById('ttsToggle').checked = s.tts_enabled === true;
+      document.getElementById('sttToggle').checked = s.stt_enabled === true;
       document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail
@@ -651,6 +673,23 @@
       if (currentModel) sel.value = currentModel;
     } catch (e) {
       sel.innerHTML = '<option value="">Failed to load</option>';
+    }
+  }
+
+  async function toggleService(service, enabled) {
+    // Toggle TTS or STT service and save the setting
+    try {
+      const action = enabled ? 'start' : 'stop';
+      const res = await fetch(`/api/service/${service}`, {
+        method: 'POST',
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      showToast(`${service.toUpperCase()} ${enabled ? 'enabled' : 'disabled'}`);
+    } catch (e) {
+      showToast(`Failed to toggle ${service.toUpperCase()}`);
     }
   }
 

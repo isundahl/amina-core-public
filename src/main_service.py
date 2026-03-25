@@ -735,11 +735,15 @@ async def transition_to_background():
     deps['current_user_id'] = None
     set_service_state_hook(_service_state.value)
 
-    # Create fresh mic for auth listening in background
-    deps['mic'] = MicrophoneListener()
-    deps['mic'].last_amina_speech = ""
-    loop = asyncio.get_running_loop()
-    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+    # Only recreate mic for background auth if STT was running (saves VRAM when off)
+    if mic is not None:
+        deps['mic'] = MicrophoneListener()
+        deps['mic'].last_amina_speech = ""
+        loop = asyncio.get_running_loop()
+        threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+    else:
+        deps['mic'] = None
+        logger.info("STT disabled — mic not recreated. Login via web UI only.")
 
     logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
 
@@ -823,6 +827,28 @@ async def transition_to_active(user: str, source: str = "voice"):
     except Exception as e:
         logger.error(f"Dependency initialization failed after brain load: {e}")
         raise
+
+    # Start TTS/STT if user has them enabled in settings
+    try:
+        from src.interface.server import _load_user_settings
+        user_settings = _load_user_settings(user)
+
+        # Auto-start TTS if user setting says enabled
+        if user_settings.get("tts_enabled", False):
+            cosyvoice_mgr = deps.get('cosyvoice_manager')
+            if cosyvoice_mgr and cosyvoice_mgr.installed and not cosyvoice_mgr.running:
+                logger.info("Starting CosyVoice TTS (user setting: tts_enabled=True)...")
+                await cosyvoice_mgr.start()
+
+        # Auto-start STT if user setting says enabled
+        if user_settings.get("stt_enabled", False) and deps.get('mic') is None:
+            logger.info("Starting STT microphone (user setting: stt_enabled=True)...")
+            deps['mic'] = MicrophoneListener()
+            deps['mic'].last_amina_speech = ""
+            loop = asyncio.get_running_loop()
+            threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+    except Exception as e:
+        logger.warning(f"Failed to auto-start TTS/STT from user settings: {e}")
 
     # Apply user's voice preference (if CosyVoice is running)
     try:
@@ -1158,30 +1184,24 @@ async def run_amina():
     global _service_state
 
     # 1. Hardware Initialization (lightweight — no brain yet)
-    deps['mic'] = MicrophoneListener()
+    # STT (mic) and TTS (CosyVoice) are OFF by default to save VRAM.
+    # They can be enabled via /api/service/stt and /api/service/tts toggle endpoints,
+    # or via the Settings page. Without STT, login is web-only.
+    deps['mic'] = None
     deps['music'] = MusicPlayer()
     deps['playlist'] = PlaylistManager(deps['music'])
-    deps['mic'].last_amina_speech = ""
     deps['speaker_verifier'] = SpeakerVerifier()
 
     deps['input_interceptor'] = None
     def set_interceptor(func):
         deps['input_interceptor'] = func
-        logger.info(f"🔗 Interceptor Hook Registered: {func.__name__}")
+        logger.info(f"Interceptor Hook Registered: {func.__name__}")
     deps['set_interceptor'] = set_interceptor
 
-    # Launch CosyVoice TTS server (runs in separate conda env)
+    # CosyVoice manager is always created (for API status checks) but NOT started
     cosyvoice_mgr = CosyVoiceManager()
     deps['cosyvoice_manager'] = cosyvoice_mgr
-    if cosyvoice_mgr.installed:
-        logger.info("Launching CosyVoice TTS server...")
-        cosyvoice_ready = await cosyvoice_mgr.start()
-        if cosyvoice_ready:
-            logger.info("CosyVoice server is ready")
-        else:
-            logger.warning("CosyVoice server failed to start. TTS may not work.")
-    else:
-        logger.warning("CosyVoice not installed. TTS will be unavailable.")
+    logger.info("STT and TTS are OFF by default (saves VRAM). Enable via Settings or API.")
 
     tts = TTSEngine()
     deps['router'] = OutputRouter(tts, None, music_player=deps['music'])
@@ -1251,9 +1271,12 @@ async def run_amina():
     set_service_state_hook(_service_state.value)
     logger.info("🌙 Amina started in BACKGROUND mode. Web UI accessible. Awaiting authorization...")
 
-    # Start mic producer (needed for auth via voice)
+    # Start mic producer only if STT is available (mic was created)
     loop = asyncio.get_running_loop()
-    threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+    if deps.get('mic') is not None:
+        threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+    else:
+        logger.info("Mic producer not started (STT disabled). Login via web UI only.")
 
     print(f"🔒 SYSTEM LOCKED: Awaiting Authorization...")
 
