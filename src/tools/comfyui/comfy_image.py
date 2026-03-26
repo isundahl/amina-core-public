@@ -1,12 +1,15 @@
 import json
 import urllib.request
 import urllib.parse
+import urllib.error
 import time
 import random
 import os
 import asyncio
 import logging
 import subprocess
+import uuid
+from mimetypes import guess_type
 
 logger = logging.getLogger("Amina.ImageGen")
 
@@ -34,11 +37,11 @@ WORKFLOWS = {
         "seed_node": "81",
     },
     "manga": {
-        "file": os.path.join(CURRENT_DIR, "illustrious_api.json"),
-        "prompt_node": "4",
-        "seed_node": "5",
-        "negative_node": "3",
-        "size_node": "2",
+        "file": os.path.join(CURRENT_DIR, "NovaAnimeXL.json"),
+        "prompt_node": "6",
+        "seed_node": "3",
+        "negative_node": "7",
+        "size_node": "5",
     },
 }
 
@@ -123,12 +126,50 @@ def _get_image(filename, subfolder, folder_type):
     return response.read()
 
 
+def _upload_file(file_path):
+    """Upload a file to ComfyUI's input directory for use as reference."""
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Cannot find input file: {file_path}")
+
+    filename = os.path.basename(file_path)
+    mime_type, _ = guess_type(file_path)
+    mime_type = mime_type or 'application/octet-stream'
+
+    with open(file_path, 'rb') as f:
+        file_data = f.read()
+
+    boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
+    body = []
+    body.append(f"--{boundary}".encode('utf-8'))
+    body.append(f'Content-Disposition: form-data; name="image"; filename="{filename}"'.encode('utf-8'))
+    body.append(f'Content-Type: {mime_type}'.encode('utf-8'))
+    body.append(b'')
+    body.append(file_data)
+    body.append(f"--{boundary}--".encode('utf-8'))
+    body = b'\r\n'.join(body)
+
+    headers = {
+        'Content-Type': f'multipart/form-data; boundary={boundary}',
+        'Content-Length': str(len(body))
+    }
+
+    req = urllib.request.Request(f"http://{COMFY_SERVER}/upload/image", data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(req) as response:
+            resp_json = json.loads(response.read())
+            return resp_json['name']
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"File upload failed: {e.code} {e.reason}")
+
+
 def _run_image_job(positive_text, output_name="amina_image", workflow_name="normal",
-                    negative_text=None, width=None, height=None, user=None):
+                    negative_text=None, width=None, height=None,
+                    input_image_path=None, user=None):
     """Blocking function: loads workflow, queues generation, polls for result, saves image.
     Returns the saved file path or None on failure.
 
-    workflow_name: 'normal' (z-image turbo) or 'manga' (Illustrious-XL)
+    workflow_name: 'normal' (z-image turbo) or 'manga' (NovaAnimeXL via IPAdapter)
+    input_image_path: optional path to a reference image (uploaded to ComfyUI, injected into LoadImage nodes)
     user: if provided, saves to a per-user subdirectory (data/generated_images/{user}/)
     """
     wf_config = WORKFLOWS.get(workflow_name, WORKFLOWS["normal"])
@@ -140,6 +181,15 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
 
     with open(wf_file, "r", encoding="utf-8") as f:
         workflow = json.load(f)
+
+    # Upload reference image to ComfyUI if provided
+    uploaded_image_name = None
+    if input_image_path and os.path.exists(input_image_path):
+        try:
+            uploaded_image_name = _upload_file(input_image_path)
+            logger.info(f"Reference image uploaded to ComfyUI: {uploaded_image_name}")
+        except Exception as e:
+            logger.warning(f"Failed to upload reference image: {e}")
 
     # Inject prompt and random seed
     workflow[wf_config["prompt_node"]]["inputs"]["text"] = positive_text
@@ -156,6 +206,12 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
             workflow[size_node]["inputs"]["width"] = width
         if height:
             workflow[size_node]["inputs"]["height"] = height
+
+    # Inject reference image into all LoadImage nodes in the workflow
+    if uploaded_image_name:
+        for node_id, node_data in workflow.items():
+            if isinstance(node_data, dict) and node_data.get("class_type") == "LoadImage":
+                node_data["inputs"]["image"] = uploaded_image_name
 
     # Queue the generation
     try:
@@ -219,7 +275,7 @@ async def generate_image(prompt_text, deps, source="voice", user=None):
         prompt_text,
         "amina_image",
         "normal",
-        None, None, None,
+        None, None, None, None,
         user,
     )
 
@@ -247,7 +303,8 @@ async def generate_image(prompt_text, deps, source="voice", user=None):
 
 
 async def generate_image_studio(prompt_text, workflow_name="normal",
-                                negative_text=None, width=None, height=None, user=None):
+                                negative_text=None, width=None, height=None,
+                                input_image_path=None, user=None):
     """API entry point for the Image Studio page. Returns image info dict."""
     if not _ensure_server_running():
         return {"error": "ComfyUI is not running and could not be started"}
@@ -260,6 +317,7 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
         negative_text,
         width,
         height,
+        input_image_path,
         user,
     )
 

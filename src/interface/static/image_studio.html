@@ -346,6 +346,57 @@
       cursor: pointer;
     }
 
+    /* --- REFERENCE IMAGE --- */
+    .ref-section {
+      margin-bottom: 14px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+    }
+    .ref-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ref-checkbox {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .ref-checkbox input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 16px;
+      height: 16px;
+    }
+    .ref-checkbox.active { color: var(--accent); }
+    .ref-file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .ref-file-label:hover { background: var(--surface-hover); color: var(--text-main); }
+    .ref-file-label.has-file { border-color: var(--accent); color: var(--accent); }
+    .ref-file-input { display: none; }
+    .ref-source-info {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-left: auto;
+    }
+    .ref-source-info.active { color: var(--success); }
+
     /* --- STYLE SELECTOR --- */
     .style-selector {
       display: flex;
@@ -413,6 +464,22 @@
       <label class="form-label">Negative Prompt</label>
       <input id="negative" class="form-input" type="text" placeholder="Things to avoid (optional)" value="">
       <div class="form-hint" id="negativeHint">Leave empty for default negative prompt</div>
+    </div>
+
+    <!-- Reference Image -->
+    <div class="ref-section" id="refSection">
+      <div class="ref-row">
+        <label class="ref-checkbox" id="refCheckboxLabel">
+          <input type="checkbox" id="refCheckbox" onchange="toggleReference()">
+          Use reference image
+        </label>
+        <label class="ref-file-label" id="refFileLabel">
+          <input type="file" class="ref-file-input" id="refFileInput" accept="image/*" onchange="onRefFileSelected(event)">
+          Upload image
+        </label>
+        <span class="ref-source-info" id="refSourceInfo"></span>
+      </div>
+      <div class="form-hint" style="margin-top:6px;">Upload an image or use the current canvas image as reference. Works with all modes.</div>
     </div>
 
     <div class="manga-options" id="mangaOptions">
@@ -525,6 +592,8 @@
   let currentMainType = 'image';
   let pastResultsOpen = false;
   let comfyRunning = false;
+  let refPath = null;           // server-side path of uploaded reference
+  let refSource = null;         // 'upload' or 'canvas'
 
   const MANGA_STYLES = {
     color: {
@@ -600,6 +669,11 @@
     dlLink.download = filename;
     currentMainUrl = url;
     currentMainType = isVideo ? 'video' : 'image';
+
+    // If reference checkbox is checked and using canvas, auto-update reference
+    if (document.getElementById('refCheckbox').checked && refSource === 'canvas' && !isVideo) {
+      useCanvasAsReference();
+    }
   }
 
   async function composePrompt() {
@@ -674,6 +748,9 @@
       body.style = currentStyle;
     }
 
+    const rp = getRefPath();
+    if (rp) body.ref_path = rp;
+
     try {
       const resp = await fetch('/api/image-studio/generate', {
         method: 'POST',
@@ -723,6 +800,9 @@
 
     const neg = document.getElementById('negative').value.trim();
     if (neg) body.negative = neg;
+
+    const rp = getRefPath();
+    if (rp) body.ref_path = rp;
 
     try {
       const resp = await fetch('/api/image-studio/generate-video', {
@@ -785,6 +865,95 @@
     pastResultsOpen = !pastResultsOpen;
     document.getElementById('pastToggle').classList.toggle('open', pastResultsOpen);
     document.getElementById('pastGrid').classList.toggle('open', pastResultsOpen);
+  }
+
+  // --- Reference Image Handling ---
+  function toggleReference() {
+    const checked = document.getElementById('refCheckbox').checked;
+    document.getElementById('refCheckboxLabel').classList.toggle('active', checked);
+    if (checked && !refPath && currentMainUrl && currentMainType === 'image') {
+      // Auto-use current canvas image as reference
+      useCanvasAsReference();
+    }
+    if (!checked) {
+      refPath = null;
+      refSource = null;
+      updateRefUI();
+    }
+  }
+
+  function updateRefUI() {
+    const info = document.getElementById('refSourceInfo');
+    const fileLabel = document.getElementById('refFileLabel');
+    if (refPath) {
+      info.textContent = refSource === 'canvas' ? 'Using canvas image' : 'Using uploaded image';
+      info.classList.add('active');
+      if (refSource === 'upload') fileLabel.classList.add('has-file');
+    } else {
+      info.textContent = '';
+      info.classList.remove('active');
+      fileLabel.classList.remove('has-file');
+    }
+  }
+
+  async function onRefFileSelected(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const resp = await fetch('/api/image-studio/upload-reference', {
+        method: 'POST',
+        headers: _authHeaders(),
+        body: formData,
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showStatus('Upload failed: ' + data.error, 4000);
+        return;
+      }
+      refPath = data.ref_path;
+      refSource = 'upload';
+      document.getElementById('refCheckbox').checked = true;
+      document.getElementById('refCheckboxLabel').classList.add('active');
+      updateRefUI();
+      showStatus('Reference image uploaded', 2000);
+    } catch (e) {
+      showStatus('Upload error: ' + e.message, 4000);
+    }
+  }
+
+  async function useCanvasAsReference() {
+    if (!currentMainUrl || currentMainType !== 'image') return;
+    try {
+      // Fetch the current canvas image and re-upload as reference
+      const imgResp = await fetch(authUrl(currentMainUrl));
+      const blob = await imgResp.blob();
+
+      const formData = new FormData();
+      formData.append('image', blob, 'canvas_ref.png');
+      const resp = await fetch('/api/image-studio/upload-reference', {
+        method: 'POST',
+        headers: _authHeaders(),
+        body: formData,
+      });
+      const data = await resp.json();
+      if (data.error) {
+        showStatus('Canvas reference failed: ' + data.error, 4000);
+        return;
+      }
+      refPath = data.ref_path;
+      refSource = 'canvas';
+      updateRefUI();
+    } catch (e) {
+      showStatus('Canvas reference error: ' + e.message, 4000);
+    }
+  }
+
+  function getRefPath() {
+    const checked = document.getElementById('refCheckbox').checked;
+    return (checked && refPath) ? refPath : null;
   }
 
   // Load existing images and videos into past results (main display starts blank)

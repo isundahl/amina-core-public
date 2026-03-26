@@ -3462,12 +3462,60 @@ def api_serve_video(path: str, request: Request):
 
     return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
 
+# --- Reference image temp storage for Image Studio ---
+_REFERENCE_IMAGE_DIR = Path(__file__).parent.parent.parent / "data" / "temp_references"
+_REFERENCE_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+@app.post("/api/image-studio/upload-reference")
+async def api_image_studio_upload_reference(request: Request):
+    """Upload a reference image for Image Studio generation.
+
+    Accepts raw image bytes with Content-Type header indicating the image type.
+    Also accepts multipart form-data with field name 'image'.
+    Returns: {"ref_path": "...", "ref_id": "..."}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    content_type = request.headers.get("content-type", "")
+    ref_id = uuid.uuid4().hex[:12]
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("image")
+        if not upload:
+            return {"error": "No image field in form data"}
+        image_data = await upload.read()
+        ext = Path(upload.filename).suffix if upload.filename else ".png"
+    else:
+        image_data = await request.body()
+        if not image_data:
+            return {"error": "No image data received"}
+        # Detect format from content-type or default to .png
+        if "jpeg" in content_type or "jpg" in content_type:
+            ext = ".jpg"
+        elif "webp" in content_type:
+            ext = ".webp"
+        else:
+            ext = ".png"
+
+    # Validate extension
+    if ext.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+        ext = ".png"
+
+    filename = f"ref_{user}_{ref_id}{ext}"
+    ref_path = _REFERENCE_IMAGE_DIR / filename
+    ref_path.write_bytes(image_data)
+
+    return {"ref_path": str(ref_path), "ref_id": ref_id}
+
 @app.post("/api/image-studio/generate-video")
 async def api_image_studio_generate_video(request: Request):
     """Generate a video from the Image Studio page.
 
     Body: {"prompt": "...", "negative": "...", "workflow": "t2v"|"i2v",
-           "width": int, "height": int, "duration": int}
+           "width": int, "height": int, "duration": int, "ref_path": "..."}
     """
     user = _get_request_user(request)
     if not user:
@@ -3477,11 +3525,18 @@ async def api_image_studio_generate_video(request: Request):
     if not prompt:
         return {"error": "Prompt is required"}
 
+    ref_path = body.get("ref_path")
+    # Auto-select i2v workflow when reference image is provided
+    workflow = body.get("workflow", "t2v")
+    if ref_path and workflow == "t2v":
+        workflow = "i2v"
+
     from src.tools.comfyui import comfy_ltx
     result = await comfy_ltx.generate_video_studio(
         prompt_text=prompt,
         neg_prompt=body.get("negative", ""),
-        workflow_name=body.get("workflow", "t2v"),
+        workflow_name=workflow,
+        input_image_path=ref_path,
         width=body.get("width", 768),
         height=body.get("height", 512),
         duration_seconds=body.get("duration", 9),
@@ -3557,10 +3612,13 @@ async def api_image_studio_generate(request: Request):
             else:
                 negative = stags["negative"]
 
+    ref_path = body.get("ref_path")
+
     from src.tools.comfyui.comfy_image import generate_image_studio
     result = await generate_image_studio(
         prompt, workflow_name=mode,
         negative_text=negative, width=width, height=height,
+        input_image_path=ref_path,
         user=user,
     )
     return result

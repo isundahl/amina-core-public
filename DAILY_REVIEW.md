@@ -1,3 +1,268 @@
+# Review - 2026-03-25 (Sixty-Sixth Review)
+
+## Changes Made
+
+### 1. Image Studio Reference Image Input (NOTES.md — image input for all 3 modes)
+Ian requested a "use as reference" checkbox in Image Studio that works with all three modes (Image, Manga, Video). When the canvas has an image, checking the box uses it as reference for the next generation.
+
+**UI changes (image_studio.html):**
+- Added "Use reference image" checkbox with file upload input in the generation form
+- When checkbox is checked and canvas has an image, auto-uploads the canvas image as reference
+- Users can also upload an external image via the file picker
+- Reference source indicator shows "Using canvas image" or "Using uploaded image"
+- Both `generateImage()` and `generateVideo()` pass `ref_path` in the request body
+
+**Backend changes (3 files):**
+- `server.py`: New `POST /api/image-studio/upload-reference` endpoint — accepts image uploads (multipart or raw bytes), saves to `data/temp_references/`, returns `ref_path`. Generate endpoints for both image and video now pass `ref_path` through.
+- `comfy_image.py`: Added `_upload_file()` function (uploads images to ComfyUI's input directory). `_run_image_job()` now accepts `input_image_path` — uploads reference to ComfyUI and injects into all `LoadImage` nodes in the workflow. `generate_image_studio()` passes through `input_image_path`.
+- Video endpoint: auto-selects `i2v` workflow when reference image is provided (was defaulting to `t2v`).
+
+### 2. Manga Workflow Fix
+The manga mode was referencing `illustrious_api.json` which doesn't exist on disk. Updated to use `NovaAnimeXL.json` (which does exist and has IPAdapter + LoadImage nodes for character reference). Fixed node IDs: prompt=6, seed=3, negative=7, size=5.
+
+### 3. Mode-Specific Reference Behavior
+- **Image (normal)**: `zimage_api.json` has no LoadImage nodes, so reference is uploaded but has no injection target. This is documented — a workflow with img2img/ControlNet support would be needed for the normal mode.
+- **Manga**: `NovaAnimeXL.json` has 2 LoadImage nodes (node 19 for ControlNet, node 33 for IPAdapter). Reference image is injected into both, enabling character consistency via IPAdapter.
+- **Video**: `comfy_ltx.py` already had full `input_image_path` support. Auto-switches from t2v to i2v workflow when reference is provided.
+
+### 4. Tests
+17 new tests:
+- Upload reference route exists
+- Reference image temp directory created
+- `comfy_image._upload_file` function exists
+- `_run_image_job` accepts `input_image_path` parameter
+- `generate_image_studio` accepts `input_image_path` parameter
+- `_run_image_job` with reference uploads and injects image
+- Video generate endpoint passes `ref_path` and auto-selects i2v
+- Image generate endpoint passes `ref_path`
+- Image Studio has reference checkbox
+- Image Studio has file upload input
+- Image Studio has `useCanvasAsReference` function
+- Generate functions send `ref_path` in body
+- Manga workflow file exists (updated from skip to assert)
+- Manga workflow has expected nodes (NovaAnimeXL)
+- Manga workflow has IPAdapter for reference
+- Manga workflow has LoadImage nodes
+
+## Issues Found (Not Fixed)
+- Normal mode (`zimage_api.json`) has no LoadImage/ControlNet nodes — reference images are uploaded but not injected into the workflow. A custom img2img workflow would be needed. Ian may want to create one.
+- `comfy_manga.py` full integration (multi-panel storyboard, dialogue bubbles, manga filter) still pending — this is the next phase per NOTES.md.
+- Encryption for user data (7zip) — Ian asked about feasibility. This is doable but not trivial: would need encrypt-on-logout / decrypt-on-login lifecycle, key management, and careful handling of file access during an active session. Saved for a future ticket.
+
+## Dependency Status
+No changes. urllib3/chardet warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Give the image input option for the image studio. All three configurations" — DONE: reference image checkbox + upload for all 3 modes
+2. "Implement comfy_manga.py functionality" — Not started this session (image input was priority #1)
+3. "7zip encryption for user data" — Documented feasibility, saved for future ticket
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio Manga Mode) — V0.5: reference image input for all modes. Manga workflow fixed to use NovaAnimeXL.json.
+
+## Test Results
+**924 passed, 3 deselected, 0 failed** (up from 907 — 17 new tests)
+
+## Watch Items
+- Normal mode image reference: needs a workflow with img2img support (ControlNet or SD img2img pipeline) for the reference to actually take effect
+- Manga multi-panel workflow: comfy_manga.py has the full pipeline (character reference → IPAdapter panels → manga filter → page assembly → dialogue bubbles). Next session should wrap this as async service.
+- Reference temp files: `data/temp_references/` will accumulate files over time. A cleanup routine (delete files older than 1 hour) could be added.
+
+## Suggested Next Steps
+1. **Manga mode V0.6** — Wrap comfy_manga.py as async service (multi-panel storyboard generation)
+2. **Normal mode img2img workflow** — Create a workflow JSON with ControlNet/img2img support for the normal z-image turbo pipeline
+3. **Reference temp cleanup** — Add periodic cleanup of data/temp_references/
+4. **Multi-user Phase 3.2** — Per-user music queue isolation
+5. **Memory system Phase 4** — Semantic search via embeddings
+
+---
+
+# Review - 2026-03-25 (Sixty-Fifth Review)
+
+## Changes Made
+
+### 1. Deferred TitaNet/NeMo Loading (NOTES.md — TitaNet shouldn't start without microphone)
+Ian reported that TitaNet/NeMo loads at startup even when STT is disabled, wasting VRAM and cluttering the boot log.
+
+**Root cause**: `SpeakerVerifier()` was unconditionally created in `run_amina()` regardless of STT settings.
+
+**Fix (2 files):**
+- `main_service.py`: `deps['speaker_verifier'] = None` at startup instead of `SpeakerVerifier()`. New `_ensure_speaker_verifier()` lazy-loads TitaNet only when STT is actually enabled. Called from: `transition_to_active()` (speaker gate + STT auto-start), `swap_brain_model()` (speaker gate), and server.py STT toggle endpoint.
+- `server.py`: STT toggle endpoint (`/api/service/stt`) now calls `_ensure_speaker_verifier()` when enabling STT, attaches verifier to mic immediately.
+
+**Result**: When STT is off (default), no NeMo/TitaNet messages at boot, no VRAM used by speaker ID model.
+
+### 2. Per-User Data Directories (ticket ad1ccc87 — Phase 1)
+Ian requested moving per-user data files (chats_ian.json, journal_ian.json, etc.) into user-specific subdirectories.
+
+**New structure**: `data/users/{user}/` containing:
+- `profile.json` (was `data/profile_{user}.json`)
+- `chats.json` (was `data/chats_{user}.json`)
+- `journal.json` (was `data/journal_{user}.json`)
+- `recent.json` (was `data/recent_{user}.json`)
+- `personality.txt` (was `data/personality_{user}.txt`)
+- `settings.json` (was `data/settings_{user}.json`)
+- `recent_{chatid}.json` (was `data/recent_{user}_{chatid}.json`)
+
+**Migration (3 files):**
+- `memory_manager.py`: Added `user_data_dir()`, `_migrate_user_files()`, and `user_data_path()` helpers. Migration runs automatically on first access per user, copies legacy flat files to new location, writes `.migrated` marker. Does NOT delete old files (safe rollback). Updated `_refresh_paths()`, `_chat_recent_file()`, `_load_chats_index()`, `_save_chats_index_sync/async()`, `_load_profile_text()`, `_search_journal()`.
+- `server.py`: Added `_user_path()` helper using `user_data_dir()`. Updated `_load_profile()`, `_save_profile()`, `_personality_path()`, `_settings_path()`, `api_memory_users()`.
+- Tests: Updated all 11 test files that referenced old flat file paths to use new per-user directory structure.
+
+### 3. Fixed Pre-Existing Brain Swap Test Failures
+Three brain swap tests (`test_brain_swap_validates_model_exists`, `test_brain_swap_rejects_vision_models`, `test_brain_swap_saves_setting`) were failing because the test fixture didn't set `_deps` to something truthy. Fixed by setting `server_mod._deps = {"brain": True}` in each test.
+
+### 4. Manga Ticket Updated (NOTES.md — comfy_manga.py integration plan)
+Updated ticket d45ceb53 (Image Studio Manga Mode) with a detailed integration plan based on Ian's `comfy_manga.py` reference script. The script implements a multi-pass NovaAnimeXL workflow: character reference generation, IPAdapter for consistency, manga filter post-processing (Pillow), and page assembly with dialogue bubbles. Plan: wrap as async service, add to Image Studio mode switcher, expose storyboard planning UI.
+
+### 5. Tests
+9 new tests:
+- Per-user data directory creation
+- Migration copies legacy files correctly
+- Migration skip when already done
+- Migration doesn't overwrite existing new files
+- SpeakerVerifier deferred at startup (source check)
+- `_ensure_speaker_verifier` function exists
+- Brain swap validates model exists (fixed _deps mock)
+- Brain swap rejects vision models (fixed _deps mock)
+- Brain swap saves setting (fixed _deps mock)
+
+## Issues Found (Not Fixed)
+- None new
+
+## Dependency Status
+No changes. urllib3/chardet warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "TitaNet shouldn't start without microphone" — Deferred to lazy-load on STT enable (DONE)
+2. "Work on user data ticket" — Phase 1 per-user directories with auto-migration (DONE)
+3. "Update Manga ticket with comfy_manga.py" — Ticket updated with integration plan (DONE)
+
+## Tickets Addressed
+- **ad1ccc87** (Subfolder for user specific settings) — Phase 1 done, status: in-progress. Per-user data directories with auto-migration.
+- **d45ceb53** (Image Studio Manga Mode) — Ticket updated with V0.4 integration plan from comfy_manga.py.
+
+## Test Results
+**907 passed, 4 skipped, 3 deselected, 0 failed** (up from 901 — 9 new tests, 3 pre-existing failures fixed)
+
+## Watch Items
+- User data migration: old flat files are preserved (not deleted). Once Ian confirms the new structure works, old files can be cleaned up manually or in a future review.
+- Per-user generated images/videos are already in subdirs (`data/generated_images/{user}/`, `data/generated_videos/{user}/`). Phase 2 could consolidate these under `data/users/{user}/` too.
+- Manga integration: comfy_manga.py is ready for async wrapping. IPAdapter nodes are installed. Main blocker is UI work for storyboard planning.
+
+## Suggested Next Steps
+1. **Test per-user data directories** — Login as Ian, check that data files appear in `data/users/Ian/`, verify settings/personality/chats all work
+2. **Manga Mode V0.4** — Wrap comfy_manga.py as async service, add to Image Studio
+3. **Multi-user Phase 3.2** — Per-user music queue isolation, atmosphere per-user
+4. **Memory system Phase 4** — Semantic search via embeddings
+5. **Workspace improvements** — Continue ticket 70e54a14
+
+---
+
+# Review - 2026-03-25 (Sixty-Fourth Review)
+
+## Changes Made
+
+### 1. Brain Swap Diagnostics (NOTES.md — brain still doesn't switch)
+Ian reports the brain swap has been failing for 10+ reviews. Deep investigation found the swap mechanism itself is correct — the new model IS loaded into `deps['brain']` and subsequent calls to `execute_brain_cycle` DO use it. The remaining questions are: (a) does the API return success but the model actually fail to load? (b) is Ian perceiving the personality prompt (which doesn't change between models) as "same style"?
+
+**What I added for diagnosis:**
+- `AsyncLlamaCPP` now stores `model_path` and `model_name` attributes (`llm_client.py:95-96`)
+- `swap_brain_model()` now logs `BRAIN SWAP: OldModel --> NewModel` at WARNING level (visible in console) (`main_service.py:1016`)
+- Post-swap verification confirms `deps['brain'].model_name` matches expected model (`main_service.py:1137-1143`)
+- `execute_brain_cycle()` logs which model handles each request: `"Brain cycle using: ModelName (format)"` (`main_service.py:475`)
+- WebSocket `brain_swapped` event sent to chat UI with model name (`main_service.py:1146-1152`)
+- Chat UI shows system message when brain swap completes (`index.html`)
+
+**Ian: next time you swap, look for these log lines:**
+```
+BRAIN SWAP: OpenAI-20B-NEO-Uncensored2-Q5_1.gguf (harmony) --> Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf (chatml)
+BRAIN SWAP VERIFIED: Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf (chatml) is now active
+Brain cycle using: Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf (chatml)
+```
+If you see "VERIFIED" but the output still seems like the old model, the issue is personality/prompting, not model loading.
+
+### 2. Chat History Reload (NOTES.md — chats don't reload previous history)
+Ian reported clicking a previous chat shows blank instead of loading stored history.
+
+**Root cause**: `loadChatHistory()` only read from localStorage. No server API endpoint existed to fetch stored chat turns.
+
+**Fix (3 files):**
+- `memory_manager.py`: Added `get_chat_history(chat_id)` method — returns in-memory recent for active chat, reads from file for other chats
+- `server.py`: New `GET /api/chats/{chat_id}/history` endpoint returns recent turns for any chat
+- `index.html`: `loadChatHistory()` is now async. Tries localStorage first (fast path), falls back to server API when localStorage is empty. Bot messages rendered with `renderMarkdown()` on reload. `switchChat()` now properly `await`s history load.
+
+### 3. Song Metadata Subfolder (NOTES.md — .meta.json cluttering Amina Generations)
+Ian asked to move song metadata files to a dedicated directory.
+
+**Fix (2 files):**
+- `comfy_manager.py`: New `_get_metadata_dir()` returns `data/song_metadata/`, `_meta_path_for_track()` maps audio files to centralized metadata path. `_save_track_metadata()` now writes to `data/song_metadata/basename.meta.json`
+- `server.py`: `_load_track_meta()` checks centralized `data/song_metadata/` first, falls back to sidecar file next to the MP3 (for legacy/existing files)
+
+### 4. TTS Init Message Cleanup (NOTES.md — confusing initialization messages)
+Ian saw CosyVoice "server not reachable" WARNING at startup even though TTS is off by default.
+
+**Explanation**: The TTS client wrapper is always created (for the OutputRouter), but the CosyVoice server process is not started when TTS is disabled. The NeMo/TitaNet messages are for Speaker ID (voice authentication), which always loads at boot.
+
+**Fix**: Changed the "not reachable" WARNING to INFO with a clearer message: "CosyVoice TTS client created (server not running — TTS starts on demand via Settings)"
+
+### 5. Tests
+12 new tests:
+- Chat history API endpoint exists
+- get_chat_history for active/other/empty chats
+- Server fallback in HTML
+- brain_swapped WebSocket handler in HTML
+- AsyncLlamaCPP model_name attribute
+- Brain swap old-vs-new logging
+- Brain swap post-verification
+- Brain cycle model name logging
+- Centralized metadata reader
+- Centralized metadata writer
+
+## Issues Found (Not Fixed)
+
+### Brain Swap — Still Needs Live Testing
+The diagnostic logging I added will reveal the exact failure point. Three possible scenarios on next test:
+1. **BRAIN SWAP VERIFIED + correct model in cycle = swap works, issue is prompting** → Need to differentiate personality prompts per model
+2. **BRAIN SWAP VERIFIED but wrong model in cycle = stale reference somewhere** → Deeper deps investigation needed
+3. **VERIFICATION FAILED = swap actually failing** → Check for OOM, model file access, or VRAM issues
+
+### STT/TTS Initialization Messages
+The NeMo/TitaNet messages at startup are unavoidable — Speaker ID must load for voice auth even when STT is off. These could be suppressed with logging level changes but would hide real errors.
+
+### User Data Directory Reorganization (ticket ad1ccc87)
+Ian's new ticket requests moving per-user data files (chats_ian.json, journal_ian.json, etc.) into user-specific subdirectories. This is a medium-effort migration that touches many file path references. Deferred to next session.
+
+## Dependency Status
+No changes. urllib3/chardet warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Brain still doesn't switch" — Added diagnostic logging to pinpoint exact failure (5 new log points)
+2. "Chats don't reload the previous history" — Fixed (new API endpoint + frontend server fallback)
+3. "Create a subdirectory for song json information" — Done (data/song_metadata/)
+4. "TTS/STT initialization messages" — Clarified (Speaker ID is expected; TTS warning downgraded to INFO)
+
+## Tickets Addressed
+No ticket status changes. All items were NOTES.md guidance from Ian. New ticket ad1ccc87 (user directory reorganization) noted for future work.
+
+## Test Results
+**901 passed, 4 skipped, 3 deselected, 0 failed** (up from 889 — 12 new tests)
+
+## Watch Items
+- Brain swap: diagnostic logging will reveal exact failure mode on next use. Ian should check console output after swapping.
+- Chat history reload: server fallback only returns recent turns (stored in memory_manager.recent). Older archived turns are not exposed — this covers the common case of recent conversations.
+- Song metadata migration: existing .meta.json files next to MP3s will still work (sidecar fallback). New files go to data/song_metadata/.
+- Ticket ad1ccc87 (user directory reorganization) is next priority for medium-effort refactoring.
+
+## Suggested Next Steps
+1. **Test brain swap** with diagnostic logging — swap models and check console for VERIFIED/FAILED messages
+2. **Test chat history reload** — switch between chats and verify history loads from server
+3. **User directory reorganization** (ticket ad1ccc87) — move per-user files to data/{user}/ subdirectories
+4. Reference image support for LTX video generation (deferred from last session)
+5. Multi-user Phase 3.2 — per-user music queue isolation
+
+---
+
 # Review - 2026-03-24 (Sixty-Third Review)
 
 ## Changes Made

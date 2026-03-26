@@ -172,45 +172,49 @@ class TestWorkflowConfigs:
 
     def test_manga_workflow_file_exists(self):
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        # illustrious_api.json is gitignored (local only) — skip if not present
-        if not os.path.exists(WORKFLOWS["manga"]["file"]):
-            pytest.skip("illustrious_api.json is gitignored and not present")
-        assert os.path.exists(WORKFLOWS["manga"]["file"])
+        assert os.path.exists(WORKFLOWS["manga"]["file"]), \
+            f"Manga workflow file missing: {WORKFLOWS['manga']['file']}"
 
-    def test_manga_workflow_has_illustrious(self):
+    def test_manga_workflow_has_expected_nodes(self):
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        if not os.path.exists(WORKFLOWS["manga"]["file"]):
-            pytest.skip("illustrious_api.json is gitignored and not present")
         with open(WORKFLOWS["manga"]["file"], "r") as f:
             workflow = json.load(f)
-        # Check it uses Illustrious checkpoint
-        assert "Illustrious" in workflow["1"]["inputs"]["ckpt_name"]
+        # Check it uses NovaAnimeXL checkpoint
+        assert "NovaAnimeXL" in workflow["4"]["inputs"]["ckpt_name"]
         # Check it has the expected nodes
         prompt_node = WORKFLOWS["manga"]["prompt_node"]
         seed_node = WORKFLOWS["manga"]["seed_node"]
         assert prompt_node in workflow
         assert seed_node in workflow
 
-    def test_manga_workflow_no_ipadapter(self):
-        """Manga workflow should not include IPAdapter (causes distortion)."""
+    def test_manga_workflow_has_ipadapter_for_reference(self):
+        """Manga workflow should have IPAdapter for character reference images."""
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        if not os.path.exists(WORKFLOWS["manga"]["file"]):
-            pytest.skip("illustrious_api.json is gitignored and not present")
         with open(WORKFLOWS["manga"]["file"], "r") as f:
             workflow = json.load(f)
+        ipadapter_found = False
         for node_id, node in workflow.items():
-            assert "IPAdapter" not in node.get("class_type", ""), \
-                f"Node {node_id} has IPAdapter — should be removed for v0.1"
+            if "IPAdapter" in node.get("class_type", ""):
+                ipadapter_found = True
+                break
+        assert ipadapter_found, "Manga workflow should have IPAdapterAdvanced for character reference"
+
+    def test_manga_workflow_has_load_image_nodes(self):
+        """Manga workflow should have LoadImage nodes for reference injection."""
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+        with open(WORKFLOWS["manga"]["file"], "r") as f:
+            workflow = json.load(f)
+        load_image_count = sum(1 for n in workflow.values()
+                               if isinstance(n, dict) and n.get("class_type") == "LoadImage")
+        assert load_image_count >= 1, "Manga workflow should have at least one LoadImage node"
 
     @patch("src.tools.comfyui.comfy_image._get_image", return_value=b"\x89PNG fake")
     @patch("src.tools.comfyui.comfy_image._get_history")
     @patch("src.tools.comfyui.comfy_image._queue_prompt", return_value="test-id")
     def test_run_image_job_manga_mode(self, mock_queue, mock_history, mock_img, tmp_path):
-        from src.tools.comfyui.comfy_image import _run_image_job, WORKFLOWS
-        if not os.path.exists(WORKFLOWS["manga"]["file"]):
-            pytest.skip("illustrious_api.json is gitignored and not present")
+        from src.tools.comfyui.comfy_image import _run_image_job
         mock_history.return_value = {
-            "test-id": {"outputs": {"7": {"images": [
+            "test-id": {"outputs": {"32": {"images": [
                 {"filename": "test.png", "subfolder": "", "type": "output"}
             ]}}}
         }
@@ -548,3 +552,112 @@ class TestImageAccessControl:
         # The old code had: if caller in PROTECTED_USERS: ... for root-level images
         # Now it should show root-level images to all users
         assert "if caller in PROTECTED_USERS" not in source
+
+
+class TestImageReferenceUpload:
+    """Test reference image upload for Image Studio."""
+
+    def test_upload_reference_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/image-studio/upload-reference" in routes
+
+    def test_reference_image_dir_created(self):
+        from src.interface.server import _REFERENCE_IMAGE_DIR
+        assert _REFERENCE_IMAGE_DIR.exists()
+
+    def test_comfy_image_has_upload_file(self):
+        """comfy_image module should have _upload_file function for reference images."""
+        from src.tools.comfyui.comfy_image import _upload_file
+        assert callable(_upload_file)
+
+    def test_run_image_job_accepts_input_image_path(self):
+        """_run_image_job should accept input_image_path parameter."""
+        import inspect
+        from src.tools.comfyui.comfy_image import _run_image_job
+        sig = inspect.signature(_run_image_job)
+        assert "input_image_path" in sig.parameters
+
+    def test_generate_image_studio_accepts_input_image_path(self):
+        """generate_image_studio should accept input_image_path parameter."""
+        import inspect
+        from src.tools.comfyui.comfy_image import generate_image_studio
+        sig = inspect.signature(generate_image_studio)
+        assert "input_image_path" in sig.parameters
+
+    @patch("src.tools.comfyui.comfy_image._upload_file", return_value="uploaded_ref.png")
+    @patch("src.tools.comfyui.comfy_image._get_image", return_value=b"\x89PNG fake")
+    @patch("src.tools.comfyui.comfy_image._get_history")
+    @patch("src.tools.comfyui.comfy_image._queue_prompt", return_value="test-ref-id")
+    def test_run_image_job_with_reference(self, mock_queue, mock_history, mock_img,
+                                          mock_upload, tmp_path):
+        """_run_image_job should upload reference and inject into LoadImage nodes."""
+        from src.tools.comfyui.comfy_image import _run_image_job
+        mock_history.return_value = {
+            "test-ref-id": {"outputs": {"32": {"images": [
+                {"filename": "test.png", "subfolder": "", "type": "output"}
+            ]}}}
+        }
+        # Create a fake reference image
+        ref_file = tmp_path / "test_ref.png"
+        ref_file.write_bytes(b"\x89PNG ref")
+
+        with patch("src.tools.comfyui.comfy_image.IMAGE_OUTPUT_DIR", str(tmp_path)):
+            result = _run_image_job("test with ref", "test",
+                                    workflow_name="manga",
+                                    input_image_path=str(ref_file))
+        assert result is not None
+        mock_upload.assert_called_once_with(str(ref_file))
+
+    def test_generate_video_endpoint_passes_ref_path(self):
+        """Video generate endpoint should pass ref_path and auto-select i2v workflow."""
+        import inspect
+        from src.interface.server import api_image_studio_generate_video
+        source = inspect.getsource(api_image_studio_generate_video)
+        assert "ref_path" in source
+        assert "input_image_path" in source
+        assert "i2v" in source
+
+    def test_image_generate_endpoint_passes_ref_path(self):
+        """Image generate endpoint should pass ref_path to generate_image_studio."""
+        import inspect
+        from src.interface.server import api_image_studio_generate
+        source = inspect.getsource(api_image_studio_generate)
+        assert "ref_path" in source
+        assert "input_image_path" in source
+
+
+class TestImageStudioReferenceUI:
+    """Test Image Studio UI has reference image elements."""
+
+    def test_image_studio_has_ref_checkbox(self):
+        """Image Studio should have a reference image checkbox."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "refCheckbox" in content
+        assert "Use reference image" in content
+
+    def test_image_studio_has_ref_upload(self):
+        """Image Studio should have a file upload input for reference images."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "refFileInput" in content
+        assert 'accept="image/*"' in content
+        assert "upload-reference" in content
+
+    def test_image_studio_has_canvas_reference_function(self):
+        """Image Studio should have useCanvasAsReference function."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "useCanvasAsReference" in content
+        assert "getRefPath" in content
+
+    def test_generate_sends_ref_path(self):
+        """Generate functions should include ref_path in request body."""
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "body.ref_path = rp" in content
