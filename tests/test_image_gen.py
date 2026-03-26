@@ -801,3 +801,41 @@ class TestMangaStoryboardUI:
             content = f.read()
         assert "panelDialogue" in content
         assert "panelShape" in content
+
+
+class TestReferenceCleanup:
+    """Test that old reference images are cleaned up."""
+
+    def test_cleanup_removes_old_files(self, tmp_path):
+        """Files older than max age should be removed."""
+        import time as _t
+        from src.interface.server import _cleanup_old_references, _REFERENCE_MAX_AGE_HOURS
+        old_file = tmp_path / "ref_old.png"
+        old_file.write_bytes(b"old data")
+        # Set mtime to 2 days ago
+        old_mtime = _t.time() - (48 * 3600)
+        os.utime(old_file, (old_mtime, old_mtime))
+
+        new_file = tmp_path / "ref_new.png"
+        new_file.write_bytes(b"new data")
+
+        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+            _cleanup_old_references()
+        assert not old_file.exists()
+        assert new_file.exists()
+
+    def test_cleanup_keeps_recent_files(self, tmp_path):
+        """Files newer than max age should be kept."""
+        recent_file = tmp_path / "ref_recent.png"
+        recent_file.write_bytes(b"recent data")
+
+        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+            from src.interface.server import _cleanup_old_references
+            _cleanup_old_references()
+        assert recent_file.exists()
+
+    def test_cleanup_handles_empty_dir(self, tmp_path):
+        """Cleanup should not crash on empty directory."""
+        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+            from src.interface.server import _cleanup_old_references
+            _cleanup_old_references()  # Should not raise

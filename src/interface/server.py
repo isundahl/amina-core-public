@@ -11,6 +11,7 @@ import os
 import sys
 import asyncio
 import datetime
+import time
 import uuid
 import re
 
@@ -78,9 +79,8 @@ def create_session(user: str) -> str:
     while len(_sessions) >= MAX_SESSIONS:
         oldest_token = min(_sessions, key=lambda t: _sessions[t]["created"])
         del _sessions[oldest_token]
-    import time as _time
     token = uuid.uuid4().hex
-    _sessions[token] = {"user": user, "created": _time.time()}
+    _sessions[token] = {"user": user, "created": time.time()}
     return token
 
 def get_session_user(token: str | None) -> str | None:
@@ -3465,6 +3465,17 @@ def api_serve_video(path: str, request: Request):
 # --- Reference image temp storage for Image Studio ---
 _REFERENCE_IMAGE_DIR = Path(__file__).parent.parent.parent / "data" / "temp_references"
 _REFERENCE_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+_REFERENCE_MAX_AGE_HOURS = 24
+
+def _cleanup_old_references():
+    """Remove reference images older than _REFERENCE_MAX_AGE_HOURS."""
+    try:
+        cutoff = time.time() - (_REFERENCE_MAX_AGE_HOURS * 3600)
+        for f in _REFERENCE_IMAGE_DIR.iterdir():
+            if f.is_file() and f.stat().st_mtime < cutoff:
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass  # Non-critical cleanup
 
 @app.post("/api/image-studio/upload-reference")
 async def api_image_studio_upload_reference(request: Request):
@@ -3503,6 +3514,8 @@ async def api_image_studio_upload_reference(request: Request):
     # Validate extension
     if ext.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
         ext = ".png"
+
+    _cleanup_old_references()
 
     filename = f"ref_{user}_{ref_id}{ext}"
     ref_path = _REFERENCE_IMAGE_DIR / filename
