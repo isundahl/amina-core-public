@@ -3624,6 +3624,54 @@ async def api_image_studio_generate(request: Request):
     return result
 
 
+@app.post("/api/image-studio/generate-manga-page")
+async def api_image_studio_generate_manga_page(request: Request):
+    """Generate a multi-panel manga page with character consistency.
+
+    Body: {
+        "storyboard": [{"prompt": "...", "negative": "...", "width": 832, "height": 1216,
+                         "ip_weight": 0.65}, ...],
+        "dialogues": ["Line 1", ...],
+        "shapes": ["bubble", "box", ...],
+        "ref_path": "...",
+        "filter": "greyscale"|"ink"|"binary"|"none",
+        "style": "color"|"bw"|"watercolor"|"custom"
+    }
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    body = await request.json()
+    storyboard = body.get("storyboard", [])
+    if not storyboard or len(storyboard) > 5:
+        return {"error": "Storyboard must have 1-5 panels"}
+
+    for i, panel in enumerate(storyboard):
+        if not panel.get("prompt", "").strip():
+            return {"error": f"Panel {i+1} is missing a prompt"}
+
+    dialogues = body.get("dialogues")
+    shapes = body.get("shapes")
+    ref_path = body.get("ref_path")
+    manga_filter = body.get("filter", "none")
+    style = body.get("style", "bw")
+    if style == "custom":
+        style = None
+
+    from src.tools.comfyui.comfy_image import generate_manga_page
+    result = await generate_manga_page(
+        storyboard=storyboard,
+        dialogues=dialogues,
+        shapes=shapes,
+        ref_image_path=ref_path,
+        manga_filter=manga_filter,
+        style=style,
+        user=user,
+    )
+    return result
+
+
 @app.post("/api/image-studio/compose-prompt")
 async def api_image_studio_compose_prompt(request: Request):
     """Use the brain LLM to rewrite a user prompt into an optimized image generation prompt.

@@ -661,3 +661,143 @@ class TestImageStudioReferenceUI:
         with open(page_path, "r", encoding="utf-8") as f:
             content = f.read()
         assert "body.ref_path = rp" in content
+
+
+class TestComfyOutputCleanup:
+    """Test that ComfyUI output files are cleaned up after download."""
+
+    def test_cleanup_removes_file(self, tmp_path):
+        from src.tools.comfyui.comfy_image import _cleanup_comfy_output
+        # Create a fake file in the output dir
+        fake_file = tmp_path / "test_output.png"
+        fake_file.write_bytes(b"fake image data")
+        with patch("src.tools.comfyui.comfy_image.COMFY_OUTPUT_DIR", str(tmp_path)):
+            _cleanup_comfy_output("test_output.png")
+        assert not fake_file.exists()
+
+    def test_cleanup_nonexistent_file_no_error(self, tmp_path):
+        from src.tools.comfyui.comfy_image import _cleanup_comfy_output
+        with patch("src.tools.comfyui.comfy_image.COMFY_OUTPUT_DIR", str(tmp_path)):
+            _cleanup_comfy_output("nonexistent.png")  # Should not raise
+
+    def test_cleanup_called_after_image_save(self):
+        """_run_image_job should call _cleanup_comfy_output after saving."""
+        import inspect
+        from src.tools.comfyui.comfy_image import _run_image_job
+        source = inspect.getsource(_run_image_job)
+        assert "_cleanup_comfy_output" in source
+
+    def test_video_cleanup_in_source(self):
+        """comfy_ltx._run_video_job should clean up ComfyUI output."""
+        import inspect
+        from src.tools.comfyui.comfy_ltx import _run_video_job
+        source = inspect.getsource(_run_video_job)
+        assert "os.remove" in source
+        assert "Cleaned up ComfyUI video" in source
+
+
+class TestMangaPanelJob:
+    """Test the manga panel generation job."""
+
+    def test_panel_job_function_exists(self):
+        from src.tools.comfyui.comfy_image import _run_manga_panel_job
+        assert callable(_run_manga_panel_job)
+
+    def test_panel_job_accepts_ip_weight(self):
+        import inspect
+        from src.tools.comfyui.comfy_image import _run_manga_panel_job
+        sig = inspect.signature(_run_manga_panel_job)
+        assert "ip_weight" in sig.parameters
+        assert "input_image_name" in sig.parameters
+
+    def test_generate_manga_page_function_exists(self):
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        assert callable(generate_manga_page)
+
+    @pytest.mark.asyncio
+    async def test_generate_manga_page_no_server(self):
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=False):
+            result = await generate_manga_page([{"prompt": "test"}])
+        assert "error" in result
+        assert "ComfyUI" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_generate_manga_page_validates_panel_count(self):
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
+            result = await generate_manga_page([])
+        assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_generate_manga_page_too_many_panels(self):
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
+            result = await generate_manga_page([{"prompt": f"p{i}"} for i in range(6)])
+        assert "error" in result
+
+
+class TestMangaPageEndpoint:
+    """Test the manga page API endpoint."""
+
+    def test_manga_page_route_exists(self):
+        from src.interface.server import app
+        routes = [r.path for r in app.routes]
+        assert "/api/image-studio/generate-manga-page" in routes
+
+    def test_manga_page_endpoint_source_validates(self):
+        """Endpoint should validate storyboard panels."""
+        import inspect
+        from src.interface.server import api_image_studio_generate_manga_page
+        source = inspect.getsource(api_image_studio_generate_manga_page)
+        assert "storyboard" in source
+        assert "1-5 panels" in source
+
+
+class TestMangaStoryboardUI:
+    """Test Image Studio storyboard mode UI elements."""
+
+    def test_image_studio_has_page_mode_toggle(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "pageModeToggle" in content
+        assert "Single Panel" in content
+        assert "Storyboard" in content
+
+    def test_image_studio_has_panel_count_selector(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "panelCountRow" in content
+        assert "setPanelCount" in content
+
+    def test_image_studio_has_filter_selector(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "filterRow" in content
+        assert "Greyscale" in content
+        assert "Ink" in content
+
+    def test_image_studio_has_storyboard_js(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "generateMangaPage" in content
+        assert "buildPanelCards" in content
+        assert "PANEL_DEFAULTS" in content
+
+    def test_image_studio_has_ip_weight_slider(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "ip-weight-row" in content
+        assert "IP Weight" in content
+
+    def test_image_studio_has_dialogue_input(self):
+        page_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "image_studio.html")
+        with open(page_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "panelDialogue" in content
+        assert "panelShape" in content

@@ -421,6 +421,135 @@
       background: var(--accent-glow);
     }
 
+    /* --- STORYBOARD MODE --- */
+    .page-mode-toggle {
+      display: none;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .page-mode-toggle.visible { display: flex; }
+    .page-mode-btn {
+      flex: 1;
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+      color: var(--text-dim);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+    .page-mode-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .page-mode-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-glow);
+    }
+    .storyboard-section { display: none; }
+    .storyboard-section.visible { display: block; }
+    .panel-count-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .panel-count-btn {
+      width: 40px; height: 40px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-color);
+      color: var(--text-dim);
+      font-size: 16px; font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .panel-count-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .panel-count-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-glow);
+    }
+    .panel-card {
+      background: var(--bg-color);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .panel-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .panel-card .form-textarea {
+      min-height: 50px;
+      margin-bottom: 8px;
+    }
+    .panel-card .form-row {
+      gap: 8px;
+    }
+    .panel-card .form-input {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .ip-weight-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .ip-weight-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+    .ip-weight-row .ip-value {
+      font-size: 12px;
+      color: var(--accent);
+      min-width: 36px;
+      text-align: right;
+    }
+    .dialogue-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .dialogue-row .form-input { flex: 1; }
+    .dialogue-row select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg-color);
+      color: var(--text-dim);
+      font-size: 12px;
+    }
+    .filter-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .filter-btn {
+      padding: 6px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg-color);
+      color: var(--text-dim);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .filter-btn:hover { background: var(--surface-hover); color: var(--text-main); }
+    .filter-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-glow);
+    }
+
     /* --- RESPONSIVE --- */
     @media (max-width: 600px) {
       .container { padding: 14px 12px; }
@@ -429,6 +558,7 @@
       .btn-row { flex-direction: column; }
       .past-results-grid { grid-template-columns: 1fr; }
       .main-display { min-height: 150px; }
+      .panel-card .form-row { flex-direction: column; }
     }
   </style>
 </head>
@@ -504,6 +634,38 @@
         </div>
       </div>
       <div class="form-hint">Manga default: 832x1216 (portrait). Adjust for panels.</div>
+
+      <!-- Page Mode Toggle (Single Panel vs Storyboard) -->
+      <div class="page-mode-toggle visible" id="pageModeToggle">
+        <button class="page-mode-btn active" data-pagemode="single" onclick="setPageMode('single')">Single Panel</button>
+        <button class="page-mode-btn" data-pagemode="storyboard" onclick="setPageMode('storyboard')">Storyboard</button>
+      </div>
+    </div>
+
+    <!-- Storyboard Section (visible only in manga + storyboard mode) -->
+    <div class="storyboard-section" id="storyboardSection">
+      <div class="form-group">
+        <label class="form-label">Panel Count</label>
+        <div class="panel-count-row" id="panelCountRow">
+          <button class="panel-count-btn" data-count="1" onclick="setPanelCount(1)">1</button>
+          <button class="panel-count-btn" data-count="2" onclick="setPanelCount(2)">2</button>
+          <button class="panel-count-btn active" data-count="3" onclick="setPanelCount(3)">3</button>
+          <button class="panel-count-btn" data-count="4" onclick="setPanelCount(4)">4</button>
+          <button class="panel-count-btn" data-count="5" onclick="setPanelCount(5)">5</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Post-Processing Filter</label>
+        <div class="filter-row" id="filterRow">
+          <button class="filter-btn active" data-filter="none" onclick="setFilter('none')">None</button>
+          <button class="filter-btn" data-filter="greyscale" onclick="setFilter('greyscale')">Greyscale</button>
+          <button class="filter-btn" data-filter="ink" onclick="setFilter('ink')">Ink</button>
+          <button class="filter-btn" data-filter="binary" onclick="setFilter('binary')">Binary</button>
+        </div>
+      </div>
+
+      <div id="panelCards"></div>
     </div>
 
     <div class="video-options" id="videoOptions">
@@ -526,7 +688,7 @@
 
     <div class="btn-row">
       <button id="btnCompose" class="btn-compose" onclick="composePrompt()">Compose Prompt</button>
-      <button id="btnGenerate" class="btn-generate" onclick="currentMode === 'video' ? generateVideo() : generateImage()">Generate</button>
+      <button id="btnGenerate" class="btn-generate" onclick="handleGenerate()">Generate</button>
     </div>
   </div>
 
@@ -594,6 +756,18 @@
   let comfyRunning = false;
   let refPath = null;           // server-side path of uploaded reference
   let refSource = null;         // 'upload' or 'canvas'
+  let pageMode = 'single';     // 'single' or 'storyboard'
+  let panelCount = 3;
+  let mangaFilter = 'none';
+
+  // Default panel presets (from comfy_manga.py storyboard)
+  const PANEL_DEFAULTS = {
+    1: [{w: 832, h: 1216, ip: 0.65, shot: 'Full Page'}],
+    2: [{w: 1216, h: 512, ip: 0, shot: 'Establishing'}, {w: 832, h: 832, ip: 0.65, shot: 'Close-Up'}],
+    3: [{w: 1216, h: 512, ip: 0, shot: 'Establishing'}, {w: 832, h: 832, ip: 0.65, shot: 'Close-Up'}, {w: 704, h: 1216, ip: 0.45, shot: 'Climax'}],
+    4: [{w: 1216, h: 512, ip: 0, shot: 'Establishing'}, {w: 832, h: 832, ip: 0.65, shot: 'Close-Up'}, {w: 832, h: 832, ip: 0.55, shot: 'Reaction'}, {w: 704, h: 1216, ip: 0.45, shot: 'Climax'}],
+    5: [{w: 832, h: 832, ip: 0, shot: 'Establishing'}, {w: 832, h: 832, ip: 0.65, shot: 'Close-Up'}, {w: 1216, h: 512, ip: 0.55, shot: 'Wide'}, {w: 832, h: 832, ip: 0.5, shot: 'Reaction'}, {w: 704, h: 1216, ip: 0.45, shot: 'Climax'}],
+  };
 
   const MANGA_STYLES = {
     color: {
@@ -621,6 +795,14 @@
     });
     document.getElementById('mangaOptions').classList.toggle('visible', mode === 'manga');
     document.getElementById('videoOptions').classList.toggle('visible', mode === 'video');
+    // Hide storyboard when leaving manga mode
+    if (mode !== 'manga') {
+      document.getElementById('storyboardSection').classList.remove('visible');
+      pageMode = 'single';
+      document.querySelectorAll('.page-mode-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.pagemode === 'single');
+      });
+    }
 
     const neg = document.getElementById('negative');
     if (mode === 'manga') {
@@ -637,6 +819,153 @@
     document.querySelectorAll('.style-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.style === style);
     });
+  }
+
+  function setPageMode(mode) {
+    pageMode = mode;
+    document.querySelectorAll('.page-mode-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.pagemode === mode);
+    });
+    document.getElementById('storyboardSection').classList.toggle('visible', mode === 'storyboard');
+    if (mode === 'storyboard') {
+      buildPanelCards();
+    }
+  }
+
+  function setPanelCount(count) {
+    panelCount = count;
+    document.querySelectorAll('.panel-count-btn').forEach(b => {
+      b.classList.toggle('active', parseInt(b.dataset.count) === count);
+    });
+    buildPanelCards();
+  }
+
+  function setFilter(f) {
+    mangaFilter = f;
+    document.querySelectorAll('.filter-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.filter === f);
+    });
+  }
+
+  function buildPanelCards() {
+    const container = document.getElementById('panelCards');
+    container.innerHTML = '';
+    const defaults = PANEL_DEFAULTS[panelCount] || PANEL_DEFAULTS[3];
+    for (let i = 0; i < panelCount; i++) {
+      const d = defaults[i] || {w: 832, h: 1216, ip: 0.65, shot: 'Panel'};
+      const card = document.createElement('div');
+      card.className = 'panel-card';
+      card.innerHTML = `
+        <div class="panel-card-header">
+          <span>Panel ${i+1} — ${d.shot}</span>
+        </div>
+        <textarea class="form-textarea" id="panelPrompt${i}" placeholder="Panel ${i+1} prompt..."></textarea>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Width</label>
+            <input class="form-input" id="panelW${i}" type="number" value="${d.w}" min="256" max="2048" step="64">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Height</label>
+            <input class="form-input" id="panelH${i}" type="number" value="${d.h}" min="256" max="2048" step="64">
+          </div>
+        </div>
+        <div class="ip-weight-row">
+          <label class="form-label" style="margin-bottom:0;min-width:80px;">IP Weight</label>
+          <input type="range" min="0" max="1" step="0.05" value="${d.ip}" id="panelIP${i}" oninput="document.getElementById('ipVal${i}').textContent=this.value">
+          <span class="ip-value" id="ipVal${i}">${d.ip}</span>
+        </div>
+        <div class="dialogue-row">
+          <input class="form-input" id="panelDialogue${i}" type="text" placeholder="Dialogue (optional)">
+          <select id="panelShape${i}">
+            <option value="bubble">Bubble</option>
+            <option value="box">Box</option>
+            <option value="ellipse">Ellipse</option>
+          </select>
+        </div>
+      `;
+      container.appendChild(card);
+    }
+  }
+
+  function handleGenerate() {
+    if (currentMode === 'video') {
+      generateVideo();
+    } else if (currentMode === 'manga' && pageMode === 'storyboard') {
+      generateMangaPage();
+    } else {
+      generateImage();
+    }
+  }
+
+  async function generateMangaPage() {
+    const btn = document.getElementById('btnGenerate');
+    btn.disabled = true;
+    btn.textContent = 'Generating Page...';
+    showStatus(`Generating ${panelCount}-panel manga page (this may take several minutes)...`);
+
+    const storyboard = [];
+    const dialogues = [];
+    const shapes = [];
+
+    for (let i = 0; i < panelCount; i++) {
+      const prompt = (document.getElementById(`panelPrompt${i}`)?.value || '').trim();
+      if (!prompt) {
+        showStatus(`Panel ${i+1} needs a prompt`, 3000);
+        btn.disabled = false;
+        btn.textContent = 'Generate';
+        return;
+      }
+      storyboard.push({
+        prompt: prompt,
+        negative: document.getElementById('negative').value.trim() || undefined,
+        width: parseInt(document.getElementById(`panelW${i}`).value) || 832,
+        height: parseInt(document.getElementById(`panelH${i}`).value) || 1216,
+        ip_weight: parseFloat(document.getElementById(`panelIP${i}`).value) || 0.65,
+      });
+      dialogues.push((document.getElementById(`panelDialogue${i}`)?.value || '').trim() || null);
+      shapes.push(document.getElementById(`panelShape${i}`)?.value || 'bubble');
+    }
+
+    const body = {
+      storyboard,
+      dialogues: dialogues.some(d => d) ? dialogues : undefined,
+      shapes: shapes,
+      filter: mangaFilter,
+      style: currentStyle,
+    };
+
+    const rp = getRefPath();
+    if (rp) body.ref_path = rp;
+
+    try {
+      const resp = await fetch('/api/image-studio/generate-manga-page', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-token': sessionToken,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data = await resp.json();
+
+      if (data.error) {
+        showStatus('Error: ' + data.error, 4000);
+      } else {
+        showStatus('Manga page generated!', 2000);
+        if (currentMainUrl) {
+          const el = document.getElementById(currentMainType === 'video' ? 'mainVideo' : 'mainImage');
+          addToPastResults(currentMainUrl, el.alt || 'result');
+        }
+        setMainDisplay(data.url, data.filename);
+      }
+    } catch (e) {
+      showStatus('Network error: ' + e.message, 4000);
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Generate';
   }
 
   function setMainDisplay(url, filename) {

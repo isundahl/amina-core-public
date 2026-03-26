@@ -126,6 +126,17 @@ def _get_image(filename, subfolder, folder_type):
     return response.read()
 
 
+def _cleanup_comfy_output(filename, subfolder=""):
+    """Remove a file from ComfyUI's output directory after we've saved our copy."""
+    source_path = os.path.join(COMFY_OUTPUT_DIR, subfolder, filename) if subfolder else os.path.join(COMFY_OUTPUT_DIR, filename)
+    if os.path.exists(source_path):
+        try:
+            os.remove(source_path)
+            logger.debug(f"Cleaned up ComfyUI output: {source_path}")
+        except Exception as e:
+            logger.warning(f"Failed to cleanup ComfyUI output {source_path}: {e}")
+
+
 def _upload_file(file_path):
     """Upload a file to ComfyUI's input directory for use as reference."""
     if not os.path.exists(file_path):
@@ -252,6 +263,7 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
                             with open(save_path, "wb") as f:
                                 f.write(image_data)
                             logger.info(f"Image saved: {save_path}")
+                            _cleanup_comfy_output(image['filename'], image['subfolder'])
                             return save_path
         except Exception as e:
             logger.debug(f"Polling: {e}")
@@ -329,3 +341,178 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
         return {"url": image_url, "filename": filename}
     else:
         return {"error": "Image generation failed"}
+
+
+def _run_manga_panel_job(positive_text, negative_text=None,
+                         width=832, height=1216,
+                         input_image_name=None, ip_weight=0.65,
+                         user=None):
+    """Generate a single manga panel with IP-Adapter weight control.
+
+    Unlike _run_image_job, this always uses the 'manga' workflow and accepts
+    an already-uploaded ComfyUI image name (not a local path) plus ip_weight.
+    Returns raw image bytes or None on failure.
+    """
+    wf_config = WORKFLOWS["manga"]
+    wf_file = wf_config["file"]
+
+    if not os.path.exists(wf_file):
+        logger.error(f"Manga workflow file not found: {wf_file}")
+        return None
+
+    with open(wf_file, "r", encoding="utf-8") as f:
+        workflow = json.load(f)
+
+    # Set prompt, seed, negative, dimensions
+    workflow[wf_config["prompt_node"]]["inputs"]["text"] = positive_text
+    workflow[wf_config["seed_node"]]["inputs"]["seed"] = random.randint(1, 10000000000)
+
+    if negative_text:
+        workflow[wf_config["negative_node"]]["inputs"]["text"] = negative_text
+
+    workflow[wf_config["size_node"]]["inputs"]["width"] = width
+    workflow[wf_config["size_node"]]["inputs"]["height"] = height
+
+    # IP-Adapter weight and model wiring
+    if "18" in workflow:
+        if ip_weight > 0 and input_image_name:
+            workflow["18"]["inputs"]["weight"] = ip_weight
+            # Wire sampler model through IPAdapter
+            workflow["3"]["inputs"]["model"] = ["18", 0]
+            # Set reference image on LoadImage nodes
+            for node_id, node_data in workflow.items():
+                if isinstance(node_data, dict) and node_data.get("class_type") == "LoadImage":
+                    node_data["inputs"]["image"] = input_image_name
+        else:
+            # Bypass IPAdapter — wire sampler directly to checkpoint
+            workflow["3"]["inputs"]["model"] = ["4", 0]
+
+    # Queue and poll
+    try:
+        prompt_id = _queue_prompt(workflow)
+    except Exception as e:
+        logger.error(f"Failed to queue manga panel: {e}")
+        return None
+
+    for _ in range(120):
+        try:
+            history = _get_history(prompt_id)
+            if prompt_id in history:
+                outputs = history[prompt_id].get("outputs", {})
+                for node_id in outputs:
+                    node_output = outputs[node_id]
+                    if 'images' in node_output:
+                        for image in node_output['images']:
+                            image_data = _get_image(
+                                image['filename'],
+                                image['subfolder'],
+                                image['type']
+                            )
+                            _cleanup_comfy_output(image['filename'], image['subfolder'])
+                            return image_data
+        except Exception as e:
+            logger.debug(f"Polling panel: {e}")
+        time.sleep(1)
+
+    logger.error("Manga panel generation timed out.")
+    return None
+
+
+async def generate_manga_page(storyboard, dialogues=None, shapes=None,
+                               ref_image_path=None, manga_filter=None,
+                               style=None, user=None):
+    """Generate a multi-panel manga page with character consistency.
+
+    Args:
+        storyboard: list of dicts with: prompt, negative, width, height, ip_weight
+        dialogues: optional list of dialogue strings (one per panel)
+        shapes: optional list of bubble shapes per panel
+        ref_image_path: optional local path to character reference image
+        manga_filter: optional filter ("greyscale", "ink", "binary", or None)
+        style: manga style for auto-prepending tags ("color", "bw", "watercolor")
+        user: user ID for per-user output directory
+
+    Returns:
+        dict with url/filename or error
+    """
+    from PIL import Image as PILImage
+    from src.tools.comfyui.manga_assembler import (
+        apply_manga_filter,
+        assemble_manga_page,
+        image_to_bytes,
+    )
+    import io
+
+    if not _ensure_server_running():
+        return {"error": "ComfyUI is not running and could not be started"}
+
+    if not storyboard or len(storyboard) > 5:
+        return {"error": "Storyboard must have 1-5 panels"}
+
+    # Style tags for auto-prepending
+    _style_tags = {
+        "color": "anime coloring, vibrant colors, cel shading, detailed",
+        "bw": "monochrome, greyscale, manga, screentone, ink, traditional media",
+        "watercolor": "watercolor (medium), soft colors, painted, fluid brushstrokes",
+    }
+
+    # Upload reference image once if provided
+    uploaded_image_name = None
+    if ref_image_path and os.path.exists(ref_image_path):
+        try:
+            uploaded_image_name = await asyncio.to_thread(_upload_file, ref_image_path)
+            logger.info(f"Character reference uploaded: {uploaded_image_name}")
+        except Exception as e:
+            logger.warning(f"Failed to upload character reference: {e}")
+
+    # Generate each panel
+    panel_images = []
+    for i, panel in enumerate(storyboard):
+        prompt = panel.get("prompt", "")
+        negative = panel.get("negative")
+        w = panel.get("width", 832)
+        h = panel.get("height", 1216)
+        ip_w = panel.get("ip_weight", 0.65)
+
+        # Auto-prepend style tags
+        if style and style in _style_tags:
+            prompt = f"{_style_tags[style]}, {prompt}"
+
+        logger.info(f"Generating panel {i+1}/{len(storyboard)} ({w}x{h}, ip={ip_w})")
+
+        image_data = await asyncio.to_thread(
+            _run_manga_panel_job,
+            prompt, negative, w, h,
+            uploaded_image_name, ip_w, user,
+        )
+
+        if image_data is None:
+            return {"error": f"Panel {i+1} generation failed"}
+
+        img = PILImage.open(io.BytesIO(image_data))
+        panel_images.append(img)
+
+    # Apply manga filter to each panel if requested
+    if manga_filter and manga_filter != "none":
+        panel_images = [apply_manga_filter(img, manga_filter) for img in panel_images]
+        # Convert filtered images back to RGB for assembly
+        panel_images = [img.convert("RGB") if img.mode != "RGB" else img for img in panel_images]
+
+    # Assemble the page
+    page = assemble_manga_page(panel_images, dialogues=dialogues, shapes=shapes)
+    if page is None:
+        return {"error": "Page assembly failed"}
+
+    # Save assembled page
+    save_dir = IMAGE_OUTPUT_DIR
+    if user:
+        save_dir = os.path.join(IMAGE_OUTPUT_DIR, user)
+        os.makedirs(save_dir, exist_ok=True)
+
+    filename = f"manga_page_{int(time.time())}.png"
+    save_path = os.path.join(save_dir, filename)
+    page.save(save_path, "PNG")
+    logger.info(f"Manga page assembled and saved: {save_path}")
+
+    image_url = f"/api/images/{user}/{filename}" if user else f"/api/images/{filename}"
+    return {"url": image_url, "filename": filename}

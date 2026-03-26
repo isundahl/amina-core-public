@@ -364,6 +364,16 @@ def _run_video_job(pos_prompt, neg_prompt="", workflow_name="t2v",
     with open(save_path, "wb") as f:
         f.write(video_data)
     logger.info(f"Video saved: {save_path} ({len(video_data)} bytes)")
+
+    # Clean up ComfyUI output to avoid duplicates
+    comfy_source = os.path.join(COMFY_OUTPUT_DIR, subfolder, fname) if subfolder else os.path.join(COMFY_OUTPUT_DIR, fname)
+    if os.path.exists(comfy_source):
+        try:
+            os.remove(comfy_source)
+            logger.debug(f"Cleaned up ComfyUI video output: {comfy_source}")
+        except Exception as e:
+            logger.warning(f"Failed to cleanup ComfyUI video output: {e}")
+
     return save_path
 
 
