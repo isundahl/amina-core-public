@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Story Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0a0a0f;
+    color: #e0e0e0;
+    min-height: 100vh;
+  }
+  a { color: #bb86fc; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Nav */
+  .nav { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: #111118; border-bottom: 1px solid #222; }
+  .nav-title { font-size: 18px; font-weight: 600; flex: 1; }
+
+  /* Phases */
+  .phase { display: none; padding: 20px; max-width: 900px; margin: 0 auto; }
+  .phase.active { display: block; }
+
+  /* Design form */
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 13px; color: #999; margin-bottom: 4px; }
+  .form-group input, .form-group textarea, .form-group select {
+    width: 100%; padding: 10px 12px; background: #1a1a24; border: 1px solid #333; border-radius: 6px;
+    color: #e0e0e0; font-size: 14px; font-family: inherit;
+  }
+  .form-group textarea { resize: vertical; min-height: 80px; }
+  .form-group select { cursor: pointer; }
+
+  /* Buttons */
+  .btn {
+    padding: 10px 20px; border: none; border-radius: 6px; font-size: 14px;
+    cursor: pointer; font-weight: 500; transition: background 0.2s;
+  }
+  .btn-primary { background: #bb86fc; color: #000; }
+  .btn-primary:hover { background: #d0a0ff; }
+  .btn-primary:disabled { background: #555; color: #888; cursor: not-allowed; }
+  .btn-secondary { background: #2a2a3a; color: #e0e0e0; }
+  .btn-secondary:hover { background: #3a3a4a; }
+  .btn-danger { background: #cf6679; color: #000; }
+  .btn-danger:hover { background: #e08090; }
+  .btn-small { padding: 6px 12px; font-size: 12px; }
+  .btn-row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+
+  /* Chapter cards */
+  .chapter-card {
+    background: #14141e; border: 1px solid #2a2a3a; border-radius: 8px;
+    padding: 16px; margin-bottom: 12px;
+  }
+  .chapter-card .ch-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  }
+  .chapter-card .ch-num {
+    background: #bb86fc; color: #000; border-radius: 50%; width: 28px; height: 28px;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0;
+  }
+  .chapter-card .ch-title { font-size: 15px; font-weight: 600; flex: 1; }
+  .chapter-card .ch-field { margin-bottom: 8px; }
+  .chapter-card .ch-field label { font-size: 11px; color: #777; display: block; margin-bottom: 2px; }
+  .chapter-card .ch-field input, .chapter-card .ch-field textarea {
+    width: 100%; padding: 6px 8px; background: #1a1a24; border: 1px solid #333;
+    border-radius: 4px; color: #e0e0e0; font-size: 13px; font-family: inherit;
+  }
+  .chapter-card .ch-field textarea { resize: vertical; min-height: 50px; }
+  .chapter-card .ch-actions { display: flex; gap: 6px; margin-top: 8px; }
+
+  /* Story viewer */
+  .story-viewer { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  .chapter-display {
+    background: #14141e; border-radius: 12px; overflow: hidden;
+    margin-bottom: 20px; border: 1px solid #2a2a3a;
+  }
+  .chapter-image {
+    width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block;
+    background: #1a1a24;
+  }
+  .chapter-image-placeholder {
+    width: 100%; aspect-ratio: 16/9; display: flex; align-items: center;
+    justify-content: center; background: #1a1a24; color: #555; font-size: 14px;
+  }
+  .chapter-content { padding: 24px; }
+  .chapter-content h2 { font-size: 22px; margin-bottom: 16px; color: #bb86fc; }
+  .chapter-text {
+    font-size: 16px; line-height: 1.8; color: #d0d0d0;
+    white-space: pre-wrap; word-wrap: break-word;
+  }
+
+  /* Progress overlay */
+  .progress-bar-container {
+    background: #1a1a24; border-radius: 8px; padding: 16px; margin-bottom: 16px;
+    border: 1px solid #2a2a3a;
+  }
+  .progress-bar-track { background: #2a2a3a; border-radius: 4px; height: 8px; overflow: hidden; margin: 8px 0; }
+  .progress-bar-fill { height: 100%; background: #bb86fc; border-radius: 4px; transition: width 0.5s ease; }
+  .progress-text { font-size: 13px; color: #999; }
+
+  /* Audio controls */
+  .audio-controls {
+    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    background: #1a1a24; border-radius: 8px; margin-bottom: 16px;
+    border: 1px solid #2a2a3a;
+  }
+  .audio-controls .btn { flex-shrink: 0; }
+  .audio-controls .audio-status { font-size: 13px; color: #999; flex: 1; }
+
+  /* Chapter nav */
+  .chapter-nav {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    padding: 16px; background: #111118; border-radius: 8px; margin-bottom: 16px;
+  }
+  .chapter-nav .btn { min-width: 80px; }
+  .chapter-nav .chapter-indicator { font-size: 14px; color: #999; }
+
+  /* Past stories */
+  .past-stories { margin-top: 24px; }
+  .past-story-card {
+    background: #14141e; border: 1px solid #2a2a3a; border-radius: 8px;
+    padding: 12px 16px; margin-bottom: 8px; cursor: pointer; transition: border-color 0.2s;
+  }
+  .past-story-card:hover { border-color: #bb86fc; }
+  .past-story-card .psc-title { font-weight: 600; font-size: 15px; }
+  .past-story-card .psc-meta { font-size: 12px; color: #777; margin-top: 4px; }
+
+  /* Loading spinner */
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #555; border-top-color: #bb86fc; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Mobile */
+  @media (max-width: 600px) {
+    .nav { padding: 10px 14px; }
+    .phase { padding: 14px; }
+    .chapter-content { padding: 16px; }
+    .chapter-text { font-size: 15px; line-height: 1.7; }
+  }
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <a href="/">Menu</a>
+  <div class="nav-title">Story Studio</div>
+</div>
+
+<!-- Phase 1: Design -->
+<div id="phase-design" class="phase active">
+  <h2 style="margin-bottom: 16px;">Create a New Story</h2>
+
+  <div class="form-group">
+    <label>Story Title</label>
+    <input type="text" id="inp-title" placeholder="The Last Garden" maxlength="120">
+  </div>
+
+  <div class="form-group">
+    <label>Genre</label>
+    <select id="inp-genre">
+      <option value="fantasy">Fantasy</option>
+      <option value="sci-fi">Sci-Fi</option>
+      <option value="romance">Romance</option>
+      <option value="horror">Horror</option>
+      <option value="mystery">Mystery</option>
+      <option value="adventure">Adventure</option>
+      <option value="drama">Drama</option>
+      <option value="comedy">Comedy</option>
+      <option value="thriller">Thriller</option>
+      <option value="slice of life">Slice of Life</option>
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label>Perspective</label>
+    <select id="inp-perspective">
+      <option value="third">Third Person (narrator)</option>
+      <option value="first">First Person (Amina's perspective)</option>
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label>Number of Chapters</label>
+    <input type="number" id="inp-count" value="5" min="1" max="30">
+  </div>
+
+  <div class="form-group">
+    <label>Story Premise (optional)</label>
+    <textarea id="inp-description" placeholder="A brief description of what the story is about..."></textarea>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn btn-primary" id="btn-plan" onclick="generatePlan()">Plan Story</button>
+  </div>
+
+  <div class="past-stories" id="past-stories-section">
+    <h3 style="margin-bottom: 12px; color: #999;">Past Stories</h3>
+    <div id="past-stories-list"></div>
+  </div>
+</div>
+
+<!-- Phase 2: Workshop -->
+<div id="phase-workshop" class="phase">
+  <h2 id="workshop-title" style="margin-bottom: 4px;"></h2>
+  <p id="workshop-meta" style="color: #777; font-size: 13px; margin-bottom: 16px;"></p>
+
+  <div id="chapter-cards"></div>
+
+  <div class="btn-row">
+    <button class="btn btn-primary" onclick="startGeneration()">Generate Story</button>
+    <button class="btn btn-secondary" onclick="goToDesign()">Back to Design</button>
+  </div>
+</div>
+
+<!-- Phase 3: Generating -->
+<div id="phase-generating" class="phase">
+  <h2 style="margin-bottom: 16px;">Generating Story...</h2>
+  <div class="progress-bar-container">
+    <div class="progress-text" id="gen-status">Preparing...</div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="gen-bar" style="width: 0%"></div>
+    </div>
+    <div class="progress-text" id="gen-detail"></div>
+  </div>
+</div>
+
+<!-- Phase 4: Reading -->
+<div id="phase-reading" class="phase">
+  <div class="story-viewer">
+    <div class="audio-controls" id="audio-controls">
+      <button class="btn btn-small btn-secondary" id="btn-play-pause" onclick="toggleNarration()">Play</button>
+      <div class="audio-status" id="audio-status">Ready</div>
+      <button class="btn btn-small btn-danger" onclick="resetStory()">Reset</button>
+    </div>
+
+    <div class="chapter-nav" id="chapter-nav">
+      <button class="btn btn-small btn-secondary" id="btn-prev-ch" onclick="prevChapter()">Prev</button>
+      <span class="chapter-indicator" id="ch-indicator">Chapter 1 / 1</span>
+      <button class="btn btn-small btn-secondary" id="btn-next-ch" onclick="nextChapter()">Next</button>
+    </div>
+
+    <div class="chapter-display" id="chapter-display">
+      <div class="chapter-image-placeholder" id="ch-img-placeholder">No image</div>
+      <img class="chapter-image" id="ch-img" style="display:none;" alt="Chapter illustration">
+      <div class="chapter-content">
+        <h2 id="ch-display-title"></h2>
+        <div class="chapter-text" id="ch-display-text"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<audio id="narration-audio" style="display:none;"></audio>
+
+<script>
+const SESSION_KEY = "amina_session";
+let storyPlan = null;
+let generatedChapters = [];
+let currentChapter = 0;
+let isPlaying = false;
+let isPaused = false;
+let ws = null;
+
+function getStoredSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    return (s && s.token) ? s : null;
+  } catch { return null; }
+}
+
+function _authHeaders() {
+  const s = getStoredSession();
+  return s ? { "Content-Type": "application/json", "x-session-token": s.token } : { "Content-Type": "application/json" };
+}
+
+function authUrl(url) {
+  const s = getStoredSession();
+  if (!s) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return url + sep + 'session_token=' + encodeURIComponent(s.token);
+}
+
+// Auth check
+(function() {
+  const s = getStoredSession();
+  if (!s) { window.location.href = '/'; return; }
+  fetch('/api/auth/status', { headers: { 'x-session-token': s.token } })
+    .then(r => r.json())
+    .then(d => { if (!d.user) window.location.href = '/'; })
+    .catch(() => {});
+  connectWS();
+  loadPastStories();
+})();
+
+// WebSocket
+function connectWS() {
+  const s = getStoredSession();
+  if (!s) return;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws?token=' + encodeURIComponent(s.token));
+  ws.onmessage = (evt) => {
+    try {
+      const data = JSON.parse(evt.data);
+      handleWSEvent(data);
+    } catch {}
+  };
+  ws.onclose = () => { setTimeout(connectWS, 3000); };
+}
+
+function handleWSEvent(data) {
+  if (data.type === 'story_progress') {
+    handleStoryProgress(data);
+  } else if (data.type === 'chapter_ready') {
+    handleChapterReady(data);
+  }
+}
+
+function handleStoryProgress(data) {
+  if (data.status === 'starting') {
+    showPhase('generating');
+    document.getElementById('gen-status').textContent = 'Starting story generation...';
+    document.getElementById('gen-bar').style.width = '0%';
+  } else if (data.status === 'generating') {
+    const pct = Math.round((data.current - 1) / data.total * 100);
+    document.getElementById('gen-bar').style.width = pct + '%';
+    document.getElementById('gen-status').textContent = 'Generating chapter ' + data.current + ' of ' + data.total + '...';
+    document.getElementById('gen-detail').textContent = data.chapter_title || '';
+  } else if (data.status === 'complete') {
+    document.getElementById('gen-bar').style.width = '100%';
+    document.getElementById('gen-status').textContent = 'Story complete!';
+    setTimeout(() => {
+      if (generatedChapters.length > 0) {
+        currentChapter = 0;
+        displayCurrentChapter();
+        showPhase('reading');
+      }
+    }, 1000);
+  }
+}
+
+function handleChapterReady(data) {
+  generatedChapters.push({
+    chapter: data.chapter,
+    title: data.chapter_title || 'Chapter ' + data.chapter,
+    text: data.text || '',
+    image_url: data.image_url || null,
+    narration_url: data.narration_url || null,
+  });
+  // Auto-show first chapter
+  if (generatedChapters.length === 1) {
+    currentChapter = 0;
+    displayCurrentChapter();
+    showPhase('reading');
+  }
+  updateChapterNav();
+}
+
+// Phase management
+function showPhase(name) {
+  document.querySelectorAll('.phase').forEach(p => p.classList.remove('active'));
+  const el = document.getElementById('phase-' + name);
+  if (el) el.classList.add('active');
+}
+
+function goToDesign() {
+  showPhase('design');
+}
+
+// Plan generation
+async function generatePlan() {
+  const btn = document.getElementById('btn-plan');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Planning...';
+
+  const body = {
+    title: document.getElementById('inp-title').value.trim() || 'Untitled Story',
+    genre: document.getElementById('inp-genre').value,
+    perspective: document.getElementById('inp-perspective').value,
+    chapter_count: parseInt(document.getElementById('inp-count').value) || 5,
+    description: document.getElementById('inp-description').value.trim(),
+  };
+
+  try {
+    const resp = await fetch('/api/story/plan', { method: 'POST', headers: _authHeaders(), body: JSON.stringify(body) });
+    const data = await resp.json();
+    if (data.error) { alert('Error: ' + data.error); return; }
+    storyPlan = data;
+    renderWorkshop();
+    showPhase('workshop');
+  } catch (e) {
+    alert('Failed to generate plan: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Plan Story';
+  }
+}
+
+// Workshop rendering
+function renderWorkshop() {
+  if (!storyPlan) return;
+  document.getElementById('workshop-title').textContent = storyPlan.title;
+  document.getElementById('workshop-meta').textContent =
+    storyPlan.genre + ' | ' + (storyPlan.perspective === 'first' ? '1st person' : '3rd person') +
+    ' | ' + storyPlan.chapters.length + ' chapters';
+
+  const container = document.getElementById('chapter-cards');
+  container.innerHTML = '';
+
+  storyPlan.chapters.forEach((ch, i) => {
+    const card = document.createElement('div');
+    card.className = 'chapter-card';
+    card.innerHTML = `
+      <div class="ch-header">
+        <div class="ch-num">${ch.chapter_number}</div>
+        <div class="ch-title">${escapeHTML(ch.title)}</div>
+      </div>
+      <div class="ch-field">
+        <label>Title</label>
+        <input type="text" value="${escapeAttr(ch.title)}" onchange="updateChapter(${i}, 'title', this.value)">
+      </div>
+      <div class="ch-field">
+        <label>Summary</label>
+        <textarea onchange="updateChapter(${i}, 'summary', this.value)">${escapeHTML(ch.summary)}</textarea>
+      </div>
+      <div class="ch-field">
+        <label>Visual Description</label>
+        <textarea onchange="updateChapter(${i}, 'visual_description', this.value)">${escapeHTML(ch.visual_description)}</textarea>
+      </div>
+      <div class="ch-field">
+        <label>Characters</label>
+        <input type="text" value="${escapeAttr(ch.characters)}" onchange="updateChapter(${i}, 'characters', this.value)">
+      </div>
+      <div class="ch-actions">
+        <button class="btn btn-small btn-secondary" onclick="reworkChapter(${i})">Rework with AI</button>
+        <button class="btn btn-small btn-danger" onclick="removeChapter(${i})">Remove</button>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function updateChapter(index, field, value) {
+  if (storyPlan && storyPlan.chapters[index]) {
+    storyPlan.chapters[index][field] = value;
+  }
+}
+
+async function reworkChapter(index) {
+  if (!storyPlan) return;
+  const ch = storyPlan.chapters[index];
+  const feedback = prompt('What should change about this chapter?');
+  if (!feedback) return;
+
+  const storyContext = storyPlan.title + ' (' + storyPlan.genre + ')';
+  try {
+    const resp = await fetch('/api/story/replan-chapter', {
+      method: 'POST', headers: _authHeaders(),
+      body: JSON.stringify({ chapter: ch, feedback: feedback, story_context: storyContext }),
+    });
+    const data = await resp.json();
+    if (data.chapter) {
+      storyPlan.chapters[index] = data.chapter;
+      renderWorkshop();
+    }
+  } catch (e) {
+    alert('Rework failed: ' + e.message);
+  }
+}
+
+function removeChapter(index) {
+  if (!storyPlan) return;
+  if (!confirm('Remove chapter ' + storyPlan.chapters[index].chapter_number + '?')) return;
+  storyPlan.chapters.splice(index, 1);
+  // Renumber
+  storyPlan.chapters.forEach((ch, i) => { ch.chapter_number = i + 1; });
+  renderWorkshop();
+}
+
+// Generation
+async function startGeneration() {
+  if (!storyPlan || !storyPlan.chapters.length) return;
+  generatedChapters = [];
+  currentChapter = 0;
+
+  showPhase('generating');
+  try {
+    const resp = await fetch('/api/story/generate', {
+      method: 'POST', headers: _authHeaders(),
+      body: JSON.stringify(storyPlan),
+    });
+    const data = await resp.json();
+    if (data.error) {
+      alert('Error: ' + data.error);
+      showPhase('workshop');
+    }
+  } catch (e) {
+    alert('Generation failed: ' + e.message);
+    showPhase('workshop');
+  }
+}
+
+// Story viewer
+function displayCurrentChapter() {
+  if (currentChapter < 0 || currentChapter >= generatedChapters.length) return;
+  const ch = generatedChapters[currentChapter];
+
+  document.getElementById('ch-display-title').textContent = 'Chapter ' + ch.chapter + ': ' + ch.title;
+  document.getElementById('ch-display-text').textContent = ch.text;
+
+  const img = document.getElementById('ch-img');
+  const placeholder = document.getElementById('ch-img-placeholder');
+  if (ch.image_url) {
+    img.src = authUrl(ch.image_url);
+    img.style.display = 'block';
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+
+  updateChapterNav();
+}
+
+function updateChapterNav() {
+  const total = generatedChapters.length;
+  document.getElementById('ch-indicator').textContent = 'Chapter ' + (currentChapter + 1) + ' / ' + total;
+  document.getElementById('btn-prev-ch').disabled = currentChapter <= 0;
+  document.getElementById('btn-next-ch').disabled = currentChapter >= total - 1;
+}
+
+function prevChapter() {
+  if (currentChapter > 0) {
+    currentChapter--;
+    displayCurrentChapter();
+    stopNarration();
+  }
+}
+
+function nextChapter() {
+  if (currentChapter < generatedChapters.length - 1) {
+    currentChapter++;
+    displayCurrentChapter();
+    stopNarration();
+  }
+}
+
+// Narration
+function toggleNarration() {
+  const audio = document.getElementById('narration-audio');
+  if (isPlaying && !isPaused) {
+    audio.pause();
+    isPaused = true;
+    document.getElementById('btn-play-pause').textContent = 'Resume';
+    document.getElementById('audio-status').textContent = 'Paused';
+  } else if (isPaused) {
+    audio.play();
+    isPaused = false;
+    document.getElementById('btn-play-pause').textContent = 'Pause';
+    document.getElementById('audio-status').textContent = 'Narrating...';
+  } else {
+    playCurrentChapterNarration();
+  }
+}
+
+function playCurrentChapterNarration() {
+  if (currentChapter >= generatedChapters.length) return;
+  const ch = generatedChapters[currentChapter];
+  if (!ch.narration_url) {
+    document.getElementById('audio-status').textContent = 'No narration available';
+    return;
+  }
+  const audio = document.getElementById('narration-audio');
+  audio.src = authUrl(ch.narration_url);
+  audio.onplay = () => {
+    isPlaying = true;
+    isPaused = false;
+    document.getElementById('btn-play-pause').textContent = 'Pause';
+    document.getElementById('audio-status').textContent = 'Narrating chapter ' + ch.chapter + '...';
+  };
+  audio.onended = () => {
+    isPlaying = false;
+    isPaused = false;
+    document.getElementById('btn-play-pause').textContent = 'Play';
+    document.getElementById('audio-status').textContent = 'Finished';
+    // Auto-advance to next chapter
+    if (currentChapter < generatedChapters.length - 1) {
+      currentChapter++;
+      displayCurrentChapter();
+      setTimeout(() => playCurrentChapterNarration(), 1000);
+    }
+  };
+  audio.play().catch(() => {
+    document.getElementById('audio-status').textContent = 'Playback blocked — click Play again';
+  });
+}
+
+function stopNarration() {
+  const audio = document.getElementById('narration-audio');
+  audio.pause();
+  audio.currentTime = 0;
+  isPlaying = false;
+  isPaused = false;
+  document.getElementById('btn-play-pause').textContent = 'Play';
+  document.getElementById('audio-status').textContent = 'Ready';
+}
+
+function resetStory() {
+  if (!confirm('Reset the current story viewing session?')) return;
+  stopNarration();
+  generatedChapters = [];
+  currentChapter = 0;
+  showPhase('design');
+  loadPastStories();
+}
+
+// Past stories
+async function loadPastStories() {
+  try {
+    const resp = await fetch('/api/story/list', { headers: _authHeaders() });
+    const data = await resp.json();
+    const list = document.getElementById('past-stories-list');
+    list.innerHTML = '';
+    if (!data.stories || data.stories.length === 0) {
+      list.innerHTML = '<p style="color:#555; font-size:13px;">No stories yet.</p>';
+      return;
+    }
+    data.stories.forEach(story => {
+      const card = document.createElement('div');
+      card.className = 'past-story-card';
+      card.onclick = () => loadPastStory(story);
+      const date = story.created ? new Date(story.created * 1000).toLocaleDateString() : '';
+      card.innerHTML = `
+        <div class="psc-title">${escapeHTML(story.title || story.folder)}</div>
+        <div class="psc-meta">${escapeHTML(story.genre || '')} | ${story.total_chapters || 0} chapters${date ? ' | ' + date : ''}${story.in_progress ? ' | In Progress' : ''}</div>
+      `;
+      list.appendChild(card);
+    });
+  } catch {}
+}
+
+async function loadPastStory(story) {
+  // Load chapter text files from saved story
+  if (!story.chapters || story.chapters.length === 0) {
+    alert('This story has no generated chapters yet.');
+    return;
+  }
+  generatedChapters = [];
+  const s = getStoredSession();
+  const user = s ? (await fetch('/api/auth/status', { headers: { 'x-session-token': s.token } }).then(r => r.json()).then(d => d.user)) : null;
+  if (!user) return;
+
+  story.chapters.forEach(ch => {
+    generatedChapters.push({
+      chapter: ch.chapter_number,
+      title: ch.title || 'Chapter ' + ch.chapter_number,
+      text: '',  // Will be loaded if we add a chapter text endpoint
+      image_url: ch.image_url || null,
+      narration_url: ch.narration_url || null,
+    });
+  });
+
+  if (generatedChapters.length > 0) {
+    currentChapter = 0;
+    displayCurrentChapter();
+    showPhase('reading');
+  }
+}
+
+// Helpers
+function escapeHTML(s) {
+  const div = document.createElement('div');
+  div.textContent = s || '';
+  return div.innerHTML;
+}
+
+function escapeAttr(s) {
+  return (s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+</script>
+</body>
+</html>

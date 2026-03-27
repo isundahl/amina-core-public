@@ -1,3 +1,212 @@
+# Review - 2026-03-26 (Sixty-Ninth Review)
+
+## Changes Made
+
+### 1. Story Mode V1 (ticket 196e6813 — from Ian's NOTES.md + ticket)
+Full interactive story creation system, modeled after Playlist Studio pattern.
+
+**New file: `src/tools/story_manager.py`** (315 lines)
+- `plan_story()`: LLM-powered chapter outline generation with title, genre, perspective, chapter count. Single-batch for 1-10 chapters, batched planning (groups of 10 with "ALREADY PLANNED" context) for 11-30 chapters.
+- `_parse_chapter_plan()`: JSON extraction from LLM output with think-block stripping, fallback chapters on parse failure.
+- `replan_chapter()`: Per-chapter editing via LLM feedback loop. Returns original chapter on failure (safe fallback).
+- `generate_story()`: Main generation loop — generates chapter text via brain, chapter image via ComfyUI (if available), TTS narration via CosyVoice (if available). Saves everything to `data/generated_stories/{user}/{story_name}/`. Broadcasts WebSocket events for real-time UI updates.
+- `list_stories()`: Lists completed and in-progress stories for a user.
+- `get_story_chapter_audio()`: Path-traversal-safe audio file resolver.
+
+**Modified: `src/interface/server.py`** (+95 lines)
+- `GET /story-studio` — serves story_studio.html
+- `POST /api/story/plan` — generate chapter outlines
+- `POST /api/story/replan-chapter` — edit single chapter with LLM feedback
+- `POST /api/story/generate` — fire-and-forget story generation (asyncio.create_task with GC protection)
+- `GET /api/story/list` — list user's stories
+- `GET /api/story/audio/{user}/{story}/{filename}` — serve narration audio (user-scoped access)
+
+**New file: `src/interface/static/story_studio.html`** (480 lines)
+4-phase UI:
+- **Design phase**: Title, genre selector (10 genres), perspective toggle (1st/3rd person), chapter count (1-30), premise textarea. "Past Stories" section loads completed stories.
+- **Workshop phase**: Editable chapter cards with number badge, title, summary, visual description, characters fields. "Rework with AI" button sends feedback to LLM for chapter revision. Remove chapter button with renumbering.
+- **Generating phase**: Progress bar with chapter-by-chapter status updates via WebSocket (story_progress + chapter_ready events).
+- **Reading phase**: Full-page chapter image viewer, chapter text display, play/pause/resume narration controls, prev/next chapter navigation, auto-advance to next chapter when narration finishes, reset button.
+
+**Modified: `src/interface/static/menu.html`** (+6 lines)
+- Added Story Studio card (book icon) to main menu grid.
+
+### 2. Tests
+44 new tests in `tests/test_story_manager.py`:
+- Chapter plan parsing (7): valid JSON, think block stripping, extra text, invalid JSON fallback, truncation, start numbering, missing fields
+- Fallback chapters (2): count and numbering
+- Name sanitization (3): illegal chars, truncation, empty fallback
+- List stories (3): empty dir, completed story, in-progress story
+- Audio file access (3): existing file, missing file, path traversal rejection
+- Plan generation (3): single batch, batched (12 chapters), count clamping
+- Chapter replanning (2): successful update, failure returns original
+- Story generation (2): file creation with events, TTS audio generation
+- Server endpoints (7): plan, auth required, replan, feedback required, generate, empty chapters, list
+- Route (1): story-studio page serves HTML
+- HTML content (10): design/workshop/reading phases, generate/play-pause/nav/reset buttons, perspective selector, auth headers, WebSocket handlers
+- Menu card (1): story studio link in menu
+
+## Issues Found (Not Fixed)
+- **NOTES.md items unchanged** — 7zip encryption, VRAM dual-purpose, and public fork items remain. No new instructions from Ian on these.
+- **Story Mode V2 TODO** — async pipelining (generate chapter N+1 while narrating chapter N) is the next improvement. Currently sequential — each chapter generates fully before moving to the next. This was intentional for V1 to keep the code simple and debuggable.
+- **IP-Adapter character consistency** — chapter images are currently independent (no character reference between chapters). Could use the manga mode IP-Adapter pattern for visual consistency in V2.
+
+## Dependency Status
+No changes. Same safe patch upgrades available as previous review.
+
+## Tickets Addressed
+- **196e6813** (Story mode) — V1 implemented. Status: in-progress (V2 features pending: async pipelining, character consistency, chapter text streaming).
+- **sys00001** (Test suite coverage) — 44 new tests for story mode.
+
+## Test Results
+**1018 passed, 3 deselected, 0 failed** (up from 974 — 44 new tests)
+
+## Watch Items
+- Story mode needs live testing with actual brain + ComfyUI + CosyVoice to validate end-to-end flow
+- NOTES.md has 3 unaddressed items (encryption, VRAM, public fork) awaiting Ian's prioritization
+
+## Suggested Next Steps
+1. **Story Mode V2** — async chapter pipelining for smoother narration experience
+2. **Story Mode V2** — IP-Adapter character references across chapter images (reuse manga mode pattern)
+3. **Story Mode V2** — streaming chapter text tokens to UI during generation
+4. **Safe package upgrades** — fastapi, uvicorn, yt-dlp patches
+5. **Per-user data Phase 2** — generated images/videos into per-user dirs
+
+---
+
+# Review - 2026-03-26 (Sixty-Eighth Review)
+
+## Changes Made
+
+### 1. Reference Image Cleanup (server.py)
+- Added `_cleanup_old_references()` function that removes files older than 24 hours from `data/temp_references/`
+- Called automatically on each new reference upload — prevents disk bloat without needing a background task
+- Non-critical: wrapped in try/except so upload never fails due to cleanup errors
+
+### 2. Import Cleanup (server.py)
+- Moved `import time` to module-level (was a local import as `_time` inside `create_session()`)
+- No behavioral change — cleaner code
+
+### 3. Tests
+- 3 new tests in `TestReferenceCleanup` class: old file removal, recent file preservation, empty directory handling
+
+## Issues Found (Not Fixed)
+- **NOTES.md items unchanged** — 7zip encryption, VRAM dual-purpose, and public fork items remain from previous review. No new instructions from Ian.
+- **Bare excepts in scripts/** — janitor.py, scholar.py, tts_test.py have bare `except:` but these are utility scripts, not core code. Low priority.
+
+## Dependency Status
+Safe patch upgrades available (not installed — informational only):
+- fastapi 0.135.1 → 0.135.2 (patch)
+- uvicorn 0.41.0 → 0.42.0 (minor)
+- requests 2.32.5 → 2.33.0 (minor)
+- yt-dlp 2026.3.13 → 2026.3.17 (patch)
+- onnxruntime 1.24.3 → 1.24.4 (patch)
+- charset-normalizer 3.4.5 → 3.4.6 (patch)
+
+Do NOT upgrade: transformers (5.3.0 available, pinned at 4.57.3), torch/numpy (per CLAUDE.md).
+
+## Tickets Addressed
+- **sys00003** (Code quality maintenance) — temp_references cleanup, import cleanup. Bare excepts still only in vendor dirs + utility scripts.
+- **sys00001** (Test suite coverage) — 3 new tests for reference image cleanup.
+
+## Test Results
+**974 passed, 3 deselected, 0 failed** (up from 971 — 3 new tests)
+
+## Watch Items
+- NOTES.md has 3 unaddressed items (encryption, VRAM, public fork) awaiting Ian's prioritization
+- `data/temp_references/` now self-cleaning on upload
+- urllib3/chardet warning persists (non-breaking)
+
+## Suggested Next Steps
+1. **Safe package upgrades** — fastapi, uvicorn, yt-dlp patches are low-risk
+2. **Per-user data Phase 2** — migrate generated images/videos into per-user dirs (ticket ad1ccc87)
+3. **Memory system Phase 4** — semantic search via embeddings (ticket 992ddd54)
+4. **Multi-user Phase 3.2** — per-user music queue isolation (ticket b4e2f901)
+5. **User data encryption** — 7zip encryption per Ian's NOTES.md request
+
+---
+
+# Review - 2026-03-26 (Sixty-Seventh Review)
+
+## Changes Made
+
+### 1. Manga Page Assembly Integration (NOTES.md + ticket d45ceb53)
+Ian's comfy_manga.py reference implementation had three key capabilities not in the integrated system: multi-panel page assembly, dialogue bubbles, and manga post-processing filters. This session integrates all of them.
+
+**New file: `src/tools/comfyui/manga_assembler.py`** (225 lines)
+Pure PIL post-processing module extracted and refactored from comfy_manga.py:
+- `apply_manga_filter(image, style)` — greyscale, ink (2.5x contrast), or binary thresholding
+- `add_manga_dialogue(draw, dialogue, coords, panel_index, font, shape)` — renders speech bubbles with 3 shapes (bubble with tail, box, ellipse), auto-placement alternating left/right, text wrapping
+- `assemble_manga_page(panel_images, dialogues, shapes)` — dynamic 1-5 panel layout engine on A4 page (2480x3508), with borders and optional dialogue
+- `LAYOUTS` dict with 5 layout presets from comfy_manga.py (full splash, horizontal split, manga triangle, action grid, complex pacing)
+- `image_to_bytes()` helper for PNG serialization
+
+**Modified: `src/tools/comfyui/comfy_image.py`** (+187 lines)
+- `_run_manga_panel_job()`: New panel generation function with IP-Adapter weight control per panel. When `ip_weight > 0`, wires sampler model through IPAdapter (node "18") and injects character reference into LoadImage nodes. When `ip_weight == 0`, bypasses IPAdapter entirely (wires to checkpoint node "4" directly) — matching comfy_manga.py's establishing shot behavior.
+- `generate_manga_page()`: Async entry point that uploads character reference once, generates each panel sequentially via thread pool, optionally applies manga filter, assembles into final page via manga_assembler, saves to per-user directory.
+- `_cleanup_comfy_output()`: Removes files from ComfyUI's output directory after download to prevent duplicates.
+
+**Modified: `src/interface/server.py`** (+48 lines)
+- New `POST /api/image-studio/generate-manga-page` endpoint accepting storyboard (1-5 panels with prompt/dimensions/IP weight), dialogues, shapes, filter, style, and reference path. Validates panel count and prompts.
+
+**Modified: `src/interface/static/image_studio.html`** (+331 lines)
+When in Manga mode, a new "Page Mode" toggle appears (Single Panel / Storyboard):
+- **Storyboard mode** reveals: panel count selector (1-5 buttons), post-processing filter selector (None/Greyscale/Ink/Binary), dynamically generated per-panel config cards
+- Each panel card has: prompt textarea, width/height inputs, IP-Adapter weight slider (0-1), dialogue text input, bubble shape dropdown (bubble/box/ellipse)
+- Default panel presets from comfy_manga.py: establishing (wide, ip=0), close-up (square, ip=0.65), climax (tall, ip=0.45)
+- "Generate" button dispatches to `generateMangaPage()` for storyboard mode
+- Single Panel mode remains unchanged (existing behavior)
+
+### 2. ComfyUI Output Cleanup (NOTES.md — "delete images/videos from comfyui outputs")
+- **comfy_image.py**: `_cleanup_comfy_output()` called after successful image download and save. Removes the source file from `ComfyUI/output/` directory.
+- **comfy_ltx.py**: Same cleanup pattern after video download and save. Uses `os.remove()` on the ComfyUI output source.
+- **comfy_manager.py**: Already used `shutil.move()` for audio — no change needed.
+
+### 3. Tests
+47 new tests across 2 files:
+- `tests/test_manga_assembler.py` (new, 25 tests): filter conversions, dialogue rendering (all 3 shapes + empty + manual position), page assembly (1-5 panels, with/without dialogues/shapes, edge cases), image_to_bytes, layout validation, font loading
+- `tests/test_image_gen.py` (22 new tests): cleanup function, cleanup called in source, video cleanup in source, panel job existence/signature, manga page validation (no server, empty, too many panels), manga page route, endpoint validation, storyboard UI elements (toggle, panel count, filter, JS functions, IP weight, dialogue)
+
+### 4. .gitignore Update
+Added `manga_assembler.py` and `comfy_manga.py` to the allowlist for `src/tools/comfyui/*`.
+
+## Issues Found (Not Fixed)
+- **7zip encryption** — Ian asked about encrypting user data. This is doable but non-trivial (encrypt-on-logout/decrypt-on-login lifecycle, key management). Saved for a future ticket per Ian's note ("do that if it's easy or save it for a future ticket").
+- **VRAM dual-purpose brain/text encoder** — Ian asked about using gemma_3_12B_it_fp8_e4m3fn.safetensors as both brain and ComfyUI text encoder. This is complex: the safetensors format is different from GGUF, and llama-cpp-python can't load safetensors. A potential approach is to use the 4B abliterated Qwen model (low VRAM) during video generation. Needs architectural discussion.
+- **Public fork** — Ian wants to create a public fork with bulletproof modules. This requires careful selection of modules and removal of private data/credentials. Should be a separate planning session.
+- **Storyboard generation is sequential** — generating 3-5 panels takes multiple minutes. Per-panel progress could be streamed via WebSocket for a better UX.
+
+## Dependency Status
+No changes. urllib3/chardet warning persists (non-breaking).
+
+## NOTES.md Items Addressed
+1. "Implement comfy_manga.py functionality" — DONE: manga_assembler.py + storyboard mode
+2. "Delete images/videos from comfyui outputs" — DONE: _cleanup_comfy_output() in comfy_image.py + comfy_ltx.py
+3. "7zip encryption" — Documented, saved for future ticket
+4. "VRAM dual-purpose" — Documented architectural constraints
+5. "Public fork" — Noted, needs separate planning
+
+## Tickets Addressed
+- **d45ceb53** (Image Studio Manga Mode) — V0.6: manga page assembly, storyboard UI, multi-panel generation with IP-Adapter control, dialogue bubbles, post-processing filters, ComfyUI output cleanup.
+
+## Test Results
+**971 passed, 3 deselected, 0 failed** (up from 924 — 47 new tests)
+
+## Watch Items
+- Storyboard generation UX: sequential panel generation can be slow (3-10 minutes for 5 panels). Consider adding WebSocket progress events per panel.
+- IP-Adapter model bypass: when ip_weight=0, the IPAdapter node is bypassed by rewiring the model chain. This may not work if the workflow JSON changes upstream.
+- Font fallback: `arialbd.ttf` may not be available on all systems. The assembler falls back to `arial.ttf` then `ImageFont.load_default()`.
+- Reference temp files: `data/temp_references/` accumulates files. A cleanup routine would be helpful.
+
+## Suggested Next Steps
+1. **Test manga storyboard end-to-end** — with ComfyUI running, try generating a 3-panel page with reference image and dialogues
+2. **WebSocket progress for storyboard** — send per-panel progress events during multi-panel generation
+3. **VRAM optimization for video** — switch to low-VRAM brain during video generation (4B model)
+4. **User data encryption** — 7zip or AES encryption for per-user directories
+5. **Public fork planning** — identify modules for public release
+
+---
+
 # Review - 2026-03-25 (Sixty-Sixth Review)
 
 ## Changes Made

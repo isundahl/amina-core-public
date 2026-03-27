@@ -242,6 +242,13 @@ def music_studio_page():
         return HTMLResponse("<h1>Error: music_browser.html not found.</h1>")
     return HTMLResponse(page_file.read_text(encoding="utf-8"))
 
+@app.get("/story-studio")
+def story_studio_page():
+    page_file = static_path / "story_studio.html"
+    if not page_file.exists():
+        return HTMLResponse("<h1>Error: story_studio.html not found.</h1>")
+    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
     user = _get_request_user(request)
@@ -3805,3 +3812,124 @@ async def stream_music(path: str, request: Request):
     if not resolved.exists():
         return {"error": "File not found"}
     return FileResponse(str(resolved), media_type="audio/mpeg", filename=resolved.name)
+
+# ---------------------------------------------------------------------------
+# Story Studio API
+# ---------------------------------------------------------------------------
+
+@app.post("/api/story/plan")
+async def api_story_plan(request: Request):
+    """Generate a story chapter plan for the workshop UI.
+
+    Body: {"title": "...", "genre": "fantasy", "perspective": "third",
+           "chapter_count": 5, "description": "..."}
+    """
+    if not _get_request_user(request):
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    title = data.get("title", "").strip() or "Untitled Story"
+    genre = data.get("genre", "fantasy").strip()
+    perspective = data.get("perspective", "third")
+    chapter_count = max(1, min(int(data.get("chapter_count", 5)), 30))
+    description = data.get("description", "").strip()
+
+    from src.tools.story_manager import plan_story
+    try:
+        plan = await plan_story(brain, title, genre, perspective, chapter_count, description)
+        return plan
+    except Exception as e:
+        log.error("Story plan generation failed: %s", e)
+        return {"error": str(e)}
+
+@app.post("/api/story/replan-chapter")
+async def api_story_replan_chapter(request: Request):
+    """Re-plan a single chapter based on user feedback.
+
+    Body: {"chapter": {...}, "feedback": "...", "story_context": "..."}
+    """
+    if not _get_request_user(request):
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    chapter = data.get("chapter", {})
+    feedback = data.get("feedback", "").strip()
+    story_context = data.get("story_context", "")
+
+    if not feedback:
+        return {"error": "No feedback provided"}
+
+    from src.tools.story_manager import replan_chapter
+    updated = await replan_chapter(brain, chapter, feedback, story_context)
+    return {"chapter": updated}
+
+@app.post("/api/story/generate")
+async def api_story_generate(request: Request):
+    """Start story generation from a finalized plan (fire-and-forget).
+
+    Body: {"title": "...", "genre": "...", "perspective": "...", "chapters": [...]}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    if not _deps:
+        return {"error": "Services not ready"}
+    brain = _deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    chapters = data.get("chapters", [])
+    if not chapters:
+        return {"error": "No chapters in plan"}
+
+    plan = {
+        "title": data.get("title", "Untitled Story"),
+        "genre": data.get("genre", "fiction"),
+        "perspective": data.get("perspective", "third"),
+        "description": data.get("description", ""),
+        "chapters": chapters,
+    }
+
+    from src.tools import story_manager as sm
+    task = asyncio.create_task(
+        sm.generate_story(plan, _deps, user, broadcast_fn=broadcast_event)
+    )
+    sm._background_tasks.add(task)
+    task.add_done_callback(sm._background_tasks.discard)
+
+    return {"status": "generating", "title": plan["title"], "chapter_count": len(chapters)}
+
+@app.get("/api/story/list")
+def api_story_list(request: Request):
+    """List all generated stories for the current user."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    from src.tools.story_manager import list_stories
+    return {"stories": list_stories(user)}
+
+@app.get("/api/story/audio/{user}/{story_folder}/{filename}")
+def api_story_audio(user: str, story_folder: str, filename: str, request: Request):
+    """Serve a chapter audio file."""
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+    # Users can only access their own story audio
+    if caller != user:
+        return {"error": "Access denied"}
+    from src.tools.story_manager import get_story_chapter_audio
+    audio_path = get_story_chapter_audio(user, story_folder, filename)
+    if not audio_path:
+        return {"error": "Audio file not found"}
+    return FileResponse(str(audio_path), media_type="audio/wav", filename=filename)

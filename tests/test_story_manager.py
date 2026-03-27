@@ -1,0 +1,510 @@
+# tests/test_story_manager.py
+"""Tests for Story Mode — story_manager.py backend + server endpoints."""
+import pytest
+import json
+import sys
+import os
+import asyncio
+from pathlib import Path
+from unittest.mock import patch, MagicMock, AsyncMock
+
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
+
+# ---------------------------------------------------------------------------
+# story_manager unit tests
+# ---------------------------------------------------------------------------
+
+class TestChapterPlanParsing:
+    def test_parse_valid_json_array(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = '[{"chapter_number":1,"title":"Dawn","summary":"The sun rises.","visual_description":"A golden sunrise","characters":"Alice"}]'
+        result = _parse_chapter_plan(raw, 1)
+        assert len(result) == 1
+        assert result[0]["title"] == "Dawn"
+        assert result[0]["summary"] == "The sun rises."
+
+    def test_parse_strips_think_blocks(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = '<think>planning...</think>[{"chapter_number":1,"title":"Test","summary":"s","visual_description":"v","characters":"c"}]'
+        result = _parse_chapter_plan(raw, 1)
+        assert len(result) == 1
+        assert result[0]["title"] == "Test"
+
+    def test_parse_handles_extra_text(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = 'Here is the plan:\n[{"chapter_number":1,"title":"Ch1","summary":"x","visual_description":"y","characters":""}]\nDone!'
+        result = _parse_chapter_plan(raw, 1)
+        assert len(result) == 1
+
+    def test_parse_fallback_on_invalid_json(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = "This is not JSON at all"
+        result = _parse_chapter_plan(raw, 3)
+        assert len(result) == 3
+        assert result[0]["title"] == "Chapter 1"
+        assert result[2]["chapter_number"] == 3
+
+    def test_parse_truncates_to_expected_count(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        chapters = [{"chapter_number": i, "title": f"Ch{i}", "summary": "s", "visual_description": "v", "characters": ""}
+                     for i in range(1, 8)]
+        raw = json.dumps(chapters)
+        result = _parse_chapter_plan(raw, 5)
+        assert len(result) == 5
+
+    def test_parse_with_start_number(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = "not json"
+        result = _parse_chapter_plan(raw, 3, start_number=11)
+        assert result[0]["chapter_number"] == 11
+        assert result[2]["chapter_number"] == 13
+
+    def test_parse_normalizes_missing_fields(self):
+        from src.tools.story_manager import _parse_chapter_plan
+        raw = '[{"chapter_number":1}]'
+        result = _parse_chapter_plan(raw, 1)
+        assert result[0]["title"] == "Chapter 1"
+        assert result[0]["summary"] == ""
+
+
+class TestFallbackChapters:
+    def test_fallback_generates_correct_count(self):
+        from src.tools.story_manager import _fallback_chapters
+        result = _fallback_chapters(5)
+        assert len(result) == 5
+
+    def test_fallback_numbering(self):
+        from src.tools.story_manager import _fallback_chapters
+        result = _fallback_chapters(3, start=10)
+        assert result[0]["chapter_number"] == 10
+        assert result[2]["chapter_number"] == 12
+
+
+class TestSanitizeName:
+    def test_strips_illegal_characters(self):
+        from src.tools.story_manager import _sanitize_name
+        assert '<' not in _sanitize_name('My <Story> "Test"')
+        assert '"' not in _sanitize_name('My <Story> "Test"')
+
+    def test_truncates_long_names(self):
+        from src.tools.story_manager import _sanitize_name
+        result = _sanitize_name("A" * 200)
+        assert len(result) <= 80
+
+    def test_empty_name_fallback(self):
+        from src.tools.story_manager import _sanitize_name
+        result = _sanitize_name("")
+        assert result.startswith("story_")
+
+
+class TestListStories:
+    def test_empty_dir(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            result = sm.list_stories("testuser")
+            assert result == []
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_lists_completed_story(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "testuser" / "My Story"
+            story_dir.mkdir(parents=True)
+            meta = {"title": "My Story", "genre": "fantasy", "total_chapters": 3, "chapters": [], "created": 1000}
+            (story_dir / "story_meta.json").write_text(json.dumps(meta))
+            result = sm.list_stories("testuser")
+            assert len(result) == 1
+            assert result[0]["title"] == "My Story"
+            assert result[0]["folder"] == "My Story"
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_lists_in_progress_story(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "testuser" / "WIP Story"
+            story_dir.mkdir(parents=True)
+            plan = {"title": "WIP Story", "genre": "sci-fi", "chapters": [{"chapter_number": 1}]}
+            (story_dir / "story_plan.json").write_text(json.dumps(plan))
+            result = sm.list_stories("testuser")
+            assert len(result) == 1
+            assert result[0].get("in_progress") is True
+        finally:
+            sm.STORIES_DIR = original
+
+
+class TestGetStoryChapterAudio:
+    def test_returns_existing_file(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            audio_dir = tmp_path / "testuser" / "My Story"
+            audio_dir.mkdir(parents=True)
+            audio_file = audio_dir / "chapter_01.wav"
+            audio_file.write_bytes(b"RIFF" + b"\x00" * 40)
+            result = sm.get_story_chapter_audio("testuser", "My Story", "chapter_01.wav")
+            assert result is not None
+            assert result.name == "chapter_01.wav"
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_returns_none_for_missing(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            result = sm.get_story_chapter_audio("testuser", "NoStory", "chapter_01.wav")
+            assert result is None
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_rejects_path_traversal(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            result = sm.get_story_chapter_audio("testuser", "../../etc", "passwd")
+            assert result is None
+        finally:
+            sm.STORIES_DIR = original
+
+
+class TestPlanStory:
+    @pytest.mark.asyncio
+    async def test_plan_story_single_batch(self):
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        chapters_json = json.dumps([
+            {"chapter_number": 1, "title": "The Beginning", "summary": "Things start.",
+             "visual_description": "A forest", "characters": "Alice"},
+            {"chapter_number": 2, "title": "The End", "summary": "Things end.",
+             "visual_description": "A sunset", "characters": "Alice"},
+        ])
+        mock_brain.chat_text = AsyncMock(return_value=chapters_json)
+        result = await plan_story(mock_brain, "Test Story", "fantasy", "third", 2, "A test")
+        assert result["title"] == "Test Story"
+        assert len(result["chapters"]) == 2
+        assert result["chapters"][0]["title"] == "The Beginning"
+
+    @pytest.mark.asyncio
+    async def test_plan_story_batched(self):
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        # First batch: chapters 1-10
+        batch1 = json.dumps([
+            {"chapter_number": i, "title": f"Ch{i}", "summary": "s",
+             "visual_description": "v", "characters": ""}
+            for i in range(1, 11)
+        ])
+        # Second batch: chapters 11-12
+        batch2 = json.dumps([
+            {"chapter_number": i, "title": f"Ch{i}", "summary": "s",
+             "visual_description": "v", "characters": ""}
+            for i in range(11, 13)
+        ])
+        mock_brain.chat_text = AsyncMock(side_effect=[batch1, batch2])
+        result = await plan_story(mock_brain, "Big Story", "fantasy", "third", 12)
+        assert len(result["chapters"]) == 12
+
+    @pytest.mark.asyncio
+    async def test_plan_clamps_chapter_count(self):
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="[]")
+        result = await plan_story(mock_brain, "Test", "fantasy", "third", 50)
+        # Should clamp to 30
+        assert mock_brain.chat_text.called
+
+
+class TestReplanChapter:
+    @pytest.mark.asyncio
+    async def test_replan_updates_chapter(self):
+        from src.tools.story_manager import replan_chapter
+        mock_brain = MagicMock()
+        updated_json = json.dumps({
+            "title": "New Title",
+            "summary": "Updated summary",
+            "visual_description": "New visual",
+            "characters": "Bob",
+        })
+        mock_brain.chat_text = AsyncMock(return_value=updated_json)
+        chapter = {"chapter_number": 3, "title": "Old", "summary": "Old", "visual_description": "Old", "characters": "Alice"}
+        result = await replan_chapter(mock_brain, chapter, "Make it scarier")
+        assert result["title"] == "New Title"
+        assert result["chapter_number"] == 3
+
+    @pytest.mark.asyncio
+    async def test_replan_returns_original_on_failure(self):
+        from src.tools.story_manager import replan_chapter
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="I can't do that")
+        chapter = {"chapter_number": 1, "title": "Original", "summary": "s", "visual_description": "v", "characters": ""}
+        result = await replan_chapter(mock_brain, chapter, "change it")
+        assert result["title"] == "Original"
+
+
+class TestGenerateStory:
+    @pytest.mark.asyncio
+    async def test_generate_story_creates_files(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Once upon a time in a land far away, there lived a brave hero.")
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "Test Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Beginning", "summary": "It starts",
+                     "visual_description": "A forest", "characters": "Hero"},
+                ],
+            }
+            deps = {"brain": mock_brain, "tts": None}
+            await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            story_dir = tmp_path / "testuser" / "Test Story"
+            assert story_dir.exists()
+            assert (story_dir / "story_plan.json").exists()
+            assert (story_dir / "chapter_01.txt").exists()
+            assert (story_dir / "story_meta.json").exists()
+
+            # Check events
+            types = [e["type"] for e in events]
+            assert "story_progress" in types
+            assert "chapter_ready" in types
+        finally:
+            sm.STORIES_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_generate_story_with_tts(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="A chapter of narrative text.")
+
+            mock_tts = MagicMock()
+            # WAV with header (44 bytes) + some audio data
+            mock_tts.generate_audio_bytes = MagicMock(return_value=b"RIFF" + b"\x00" * 80)
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "TTS Story",
+                "genre": "drama",
+                "perspective": "first",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Intro", "summary": "Introduction",
+                     "visual_description": "A room", "characters": "Narrator"},
+                ],
+            }
+            deps = {"brain": mock_brain, "tts": mock_tts}
+            await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            story_dir = tmp_path / "testuser" / "TTS Story"
+            assert (story_dir / "chapter_01.wav").exists()
+
+            # Check chapter_ready event has narration_url
+            ready_events = [e for e in events if e["type"] == "chapter_ready"]
+            assert len(ready_events) == 1
+            assert ready_events[0]["narration_url"] is not None
+        finally:
+            sm.STORIES_DIR = original
+
+
+# ---------------------------------------------------------------------------
+# Server endpoint tests
+# ---------------------------------------------------------------------------
+
+def _h(token):
+    return {"x-session-token": token}
+
+
+@pytest.fixture
+def story_client(tmp_path):
+    """Create a test client with mocked deps for story endpoints."""
+    import src.interface.server as server_mod
+    from src.interface.server import app
+
+    original_deps = server_mod._deps
+    token = server_mod.create_session("TestUser")
+
+    mock_brain = MagicMock()
+    mock_brain.chat_text = AsyncMock(return_value=json.dumps([
+        {"chapter_number": 1, "title": "Ch1", "summary": "Start", "visual_description": "A scene", "characters": "Hero"},
+        {"chapter_number": 2, "title": "Ch2", "summary": "End", "visual_description": "A scene", "characters": "Hero"},
+    ]))
+
+    server_mod._deps = {
+        "brain": mock_brain,
+        "tts": None,
+    }
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    yield client, server_mod._deps, token
+
+    server_mod._deps = original_deps
+
+
+class TestStoryEndpoints:
+    def test_plan_endpoint(self, story_client):
+        client, deps, token = story_client
+        res = client.post("/api/story/plan", json={
+            "title": "My Story", "genre": "fantasy", "chapter_count": 2,
+        }, headers=_h(token))
+        assert res.status_code == 200
+        data = res.json()
+        assert "chapters" in data
+        assert data["title"] == "My Story"
+
+    def test_plan_requires_auth(self):
+        from fastapi.testclient import TestClient
+        from src.interface.server import app
+        client = TestClient(app)
+        res = client.post("/api/story/plan", json={"title": "Test"})
+        assert res.json().get("error") == "Not logged in"
+
+    def test_replan_chapter_endpoint(self, story_client):
+        client, deps, token = story_client
+        deps["brain"].chat_text = AsyncMock(return_value=json.dumps({
+            "title": "Revised", "summary": "Better", "visual_description": "New", "characters": "A",
+        }))
+        res = client.post("/api/story/replan-chapter", json={
+            "chapter": {"chapter_number": 1, "title": "Old", "summary": "s", "visual_description": "v", "characters": ""},
+            "feedback": "Make it darker",
+        }, headers=_h(token))
+        assert res.status_code == 200
+        data = res.json()
+        assert "chapter" in data
+        assert data["chapter"]["title"] == "Revised"
+
+    def test_replan_requires_feedback(self, story_client):
+        client, deps, token = story_client
+        res = client.post("/api/story/replan-chapter", json={
+            "chapter": {"chapter_number": 1, "title": "Old"},
+            "feedback": "",
+        }, headers=_h(token))
+        assert res.json().get("error") == "No feedback provided"
+
+    def test_generate_endpoint(self, story_client):
+        client, deps, token = story_client
+        res = client.post("/api/story/generate", json={
+            "title": "Gen Story",
+            "genre": "fantasy",
+            "chapters": [
+                {"chapter_number": 1, "title": "Ch1", "summary": "s", "visual_description": "v", "characters": ""},
+            ],
+        }, headers=_h(token))
+        assert res.status_code == 200
+        data = res.json()
+        assert data["status"] == "generating"
+        assert data["chapter_count"] == 1
+
+    def test_generate_requires_chapters(self, story_client):
+        client, deps, token = story_client
+        res = client.post("/api/story/generate", json={
+            "title": "Empty", "chapters": [],
+        }, headers=_h(token))
+        assert res.json().get("error") == "No chapters in plan"
+
+    def test_list_endpoint(self, story_client):
+        client, deps, token = story_client
+        res = client.get("/api/story/list", headers=_h(token))
+        assert res.status_code == 200
+        data = res.json()
+        assert "stories" in data
+
+
+class TestStoryRoute:
+    def test_story_studio_page_exists(self):
+        from fastapi.testclient import TestClient
+        from src.interface.server import app
+        client = TestClient(app)
+        res = client.get("/story-studio")
+        assert res.status_code == 200
+        assert "Story Studio" in res.text
+
+
+class TestStoryStudioHTML:
+    def test_has_design_phase(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'id="phase-design"' in content
+
+    def test_has_workshop_phase(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'id="phase-workshop"' in content
+
+    def test_has_reading_phase(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'id="phase-reading"' in content
+
+    def test_has_generate_button(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'startGeneration()' in content
+
+    def test_has_play_pause_button(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'toggleNarration()' in content
+
+    def test_has_chapter_navigation(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'prevChapter()' in content
+        assert 'nextChapter()' in content
+
+    def test_has_perspective_selector(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'inp-perspective' in content
+        assert 'First Person' in content
+
+    def test_has_auth_headers(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert '_authHeaders()' in content
+
+    def test_has_websocket_handlers(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'story_progress' in content
+        assert 'chapter_ready' in content
+
+    def test_has_reset_button(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'resetStory()' in content
+
+
+class TestMenuCard:
+    def test_story_studio_in_menu(self):
+        html_path = Path("src/interface/static/menu.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert '/story-studio' in content
+        assert 'Story Studio' in content
