@@ -293,7 +293,8 @@ class TestGenerateStory:
             sm.STORIES_DIR = original
 
     @pytest.mark.asyncio
-    async def test_generate_story_with_tts(self, tmp_path):
+    async def test_generate_story_with_cosyvoice(self, tmp_path):
+        """Test story generation with CosyVoice TTS (background audio tasks)."""
         from src.tools import story_manager as sm
         original = sm.STORIES_DIR
         sm.STORIES_DIR = tmp_path
@@ -301,9 +302,10 @@ class TestGenerateStory:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="A chapter of narrative text.")
 
-            mock_tts = MagicMock()
-            # WAV with header (44 bytes) + some audio data
-            mock_tts.generate_audio_bytes = MagicMock(return_value=b"RIFF" + b"\x00" * 80)
+            # Mock CosyVoice manager — running property + get_url method
+            mock_cosyvoice = MagicMock()
+            mock_cosyvoice.running = True
+            mock_cosyvoice.get_url.return_value = "http://localhost:8999"
 
             events = []
             async def mock_broadcast(payload, user):
@@ -318,16 +320,24 @@ class TestGenerateStory:
                      "visual_description": "A room", "characters": "Narrator"},
                 ],
             }
-            deps = {"brain": mock_brain, "tts": mock_tts}
-            await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+            deps = {"brain": mock_brain, "cosyvoice_manager": mock_cosyvoice}
+
+            # Mock requests.post to return WAV bytes
+            with patch("requests.post") as mock_post:
+                mock_resp = MagicMock()
+                mock_resp.content = b"RIFF" + b"\x00" * 80
+                mock_resp.raise_for_status = MagicMock()
+                mock_post.return_value = mock_resp
+
+                await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
 
             story_dir = tmp_path / "testuser" / "TTS Story"
             assert (story_dir / "chapter_01.wav").exists()
 
-            # Check chapter_ready event has narration_url
-            ready_events = [e for e in events if e["type"] == "chapter_ready"]
-            assert len(ready_events) == 1
-            assert ready_events[0]["narration_url"] is not None
+            # Audio is now delivered via audio_ready event (not chapter_ready)
+            audio_events = [e for e in events if e["type"] == "audio_ready"]
+            assert len(audio_events) == 1
+            assert audio_events[0]["narration_url"] is not None
         finally:
             sm.STORIES_DIR = original
 
@@ -381,14 +391,17 @@ class TestStoryEndpoints:
 
     def test_plan_with_empty_title(self, story_client):
         client, deps, token = story_client
+        # When title is blank, plan_story auto-generates one via _generate_title()
+        # Mock brain returns the JSON array for planning, but _generate_title calls chat_text first
+        # so the auto-generated title will be whatever chat_text returns (stripped)
         res = client.post("/api/story/plan", json={
             "genre": "drama", "chapter_count": 1,
         }, headers=_h(token))
         assert res.status_code == 200
         data = res.json()
         assert "chapters" in data
-        # Title should be empty string (user left it blank)
-        assert data["title"] == ""
+        # Title should be auto-generated (not empty)
+        assert len(data["title"]) > 0
 
     def test_plan_requires_auth(self):
         from fastapi.testclient import TestClient
@@ -732,3 +745,89 @@ class TestStoryStudioHTMLV2:
         content = html_path.read_text(encoding="utf-8")
         assert 'chapter-text' in content
         assert '/api/story/chapter-text/' in content
+
+
+class TestVoiceDynamics:
+    """Tests for emotional TTS voice instructions in story narration."""
+
+    def test_genre_voice_styles_defined(self):
+        from src.tools.story_manager import _GENRE_VOICE_STYLES
+        assert "horror" in _GENRE_VOICE_STYLES
+        assert "romance" in _GENRE_VOICE_STYLES
+        assert "comedy" in _GENRE_VOICE_STYLES
+        assert len(_GENRE_VOICE_STYLES) >= 10
+
+    def test_get_voice_instruction_returns_string(self):
+        from src.tools.story_manager import _get_voice_instruction
+        result = _get_voice_instruction("horror", {"summary": "A scary scene"}, 1, 5)
+        assert isinstance(result, str)
+        assert len(result) > 20
+
+    def test_get_voice_instruction_first_chapter(self):
+        from src.tools.story_manager import _get_voice_instruction
+        result = _get_voice_instruction("fantasy", {}, 1, 5)
+        assert "opening" in result.lower() or "engaging" in result.lower()
+
+    def test_get_voice_instruction_last_chapter(self):
+        from src.tools.story_manager import _get_voice_instruction
+        result = _get_voice_instruction("drama", {}, 5, 5)
+        assert "conclusion" in result.lower() or "finality" in result.lower()
+
+    def test_get_voice_instruction_multi_genre(self):
+        from src.tools.story_manager import _get_voice_instruction
+        result = _get_voice_instruction("horror, romance", {}, 3, 5)
+        # Should pick the first matching genre (horror)
+        assert "tense" in result.lower() or "narrator" in result.lower()
+
+    def test_get_voice_instruction_unknown_genre(self):
+        from src.tools.story_manager import _get_voice_instruction
+        result = _get_voice_instruction("unknown_genre", {}, 2, 5)
+        # Falls back to default style
+        assert "narrator" in result.lower()
+
+
+class TestPerspectiveLabel:
+    """Tests for _perspective_label function including direct speech mode."""
+
+    def test_first_person(self):
+        from src.tools.story_manager import _perspective_label
+        assert "first person" in _perspective_label("first")
+
+    def test_third_person(self):
+        from src.tools.story_manager import _perspective_label
+        assert "third person" in _perspective_label("third")
+
+    def test_direct_speech(self):
+        from src.tools.story_manager import _perspective_label
+        result = _perspective_label("direct")
+        assert "second person" in result
+        assert "direct speech" in result
+
+    def test_default_is_third(self):
+        from src.tools.story_manager import _perspective_label
+        assert "third person" in _perspective_label("anything_else")
+
+
+class TestImmersiveUI:
+    """Tests for the immersive reading layout."""
+
+    def test_has_text_toggle(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'text-toggle' in content
+        assert 'toggleTextExpand' in content
+
+    def test_has_collapsed_style(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert '.collapsed' in content
+
+    def test_has_combined_toolbar(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'story-toolbar' in content
+
+    def test_has_audio_ready_handler(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'audio_ready' in content

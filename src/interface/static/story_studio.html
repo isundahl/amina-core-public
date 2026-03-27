@@ -87,29 +87,41 @@
   .chapter-card .ch-field textarea { resize: vertical; min-height: 50px; }
   .chapter-card .ch-actions { display: flex; gap: 6px; margin-top: 8px; }
 
-  /* Story viewer — large image + scrolling caption */
-  .story-viewer { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  /* Story viewer — immersive fullscreen-style */
+  .story-viewer { max-width: 100%; margin: 0 auto; padding: 0; position: relative; }
   .chapter-display {
-    background: #14141e; border-radius: 12px; overflow: hidden;
-    margin-bottom: 20px; border: 1px solid #2a2a3a;
+    background: #000; overflow: hidden;
+    margin-bottom: 0; position: relative; min-height: calc(100vh - 100px);
   }
   .chapter-image {
-    width: 100%; max-height: 70vh; object-fit: contain; display: block;
-    background: #0a0a0f;
+    width: 100%; height: calc(100vh - 100px); object-fit: contain; display: block;
+    background: #000;
   }
   .chapter-image-placeholder {
-    width: 100%; height: 200px; display: flex; align-items: center;
-    justify-content: center; background: #1a1a24; color: #555; font-size: 14px;
+    width: 100%; height: calc(100vh - 100px); display: flex; align-items: center;
+    justify-content: center; background: #050510; color: #333; font-size: 14px;
   }
-  .chapter-content { padding: 24px; }
-  .chapter-content h2 { font-size: 22px; margin-bottom: 16px; color: #bb86fc; }
+  .chapter-content {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: linear-gradient(transparent, rgba(0,0,0,0.85) 20%, rgba(0,0,0,0.95));
+    padding: 60px 40px 24px 40px; max-height: 55vh; overflow-y: auto;
+    transition: max-height 0.4s ease;
+  }
+  .chapter-content.collapsed { max-height: 80px; cursor: pointer; }
+  .chapter-content.collapsed .caption-box { display: none; }
+  .chapter-content h2 { font-size: 22px; margin-bottom: 12px; color: #bb86fc; font-weight: 300; letter-spacing: 0.5px; }
+  .text-toggle {
+    display: inline-block; font-size: 12px; color: #777; cursor: pointer;
+    margin-bottom: 8px; user-select: none;
+  }
+  .text-toggle:hover { color: #bb86fc; }
   .caption-box {
-    max-height: 300px; overflow-y: auto; padding: 16px; background: #0d0d14;
-    border: 1px solid #2a2a3a; border-radius: 8px; margin-top: 12px;
+    max-height: 40vh; overflow-y: auto; padding: 8px 0;
   }
   .chapter-text {
-    font-size: 16px; line-height: 1.8; color: #d0d0d0;
+    font-size: 16px; line-height: 1.85; color: #ccc;
     white-space: pre-wrap; word-wrap: break-word;
+    font-family: Georgia, 'Times New Roman', serif;
   }
 
   /* Progress overlay */
@@ -121,22 +133,15 @@
   .progress-bar-fill { height: 100%; background: #bb86fc; border-radius: 4px; transition: width 0.5s ease; }
   .progress-text { font-size: 13px; color: #999; }
 
-  /* Audio controls */
-  .audio-controls {
-    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
-    background: #1a1a24; border-radius: 8px; margin-bottom: 16px;
-    border: 1px solid #2a2a3a;
+  /* Audio + chapter nav combined toolbar */
+  .story-toolbar {
+    display: flex; align-items: center; gap: 10px; padding: 8px 16px;
+    background: #0a0a12ee; backdrop-filter: blur(6px);
+    border-bottom: 1px solid #1a1a2a;
   }
-  .audio-controls .btn { flex-shrink: 0; }
-  .audio-controls .audio-status { font-size: 13px; color: #999; flex: 1; }
-
-  /* Chapter nav */
-  .chapter-nav {
-    display: flex; align-items: center; justify-content: center; gap: 12px;
-    padding: 16px; background: #111118; border-radius: 8px; margin-bottom: 16px;
-  }
-  .chapter-nav .btn { min-width: 80px; }
-  .chapter-nav .chapter-indicator { font-size: 14px; color: #999; }
+  .story-toolbar .btn { flex-shrink: 0; }
+  .story-toolbar .audio-status { font-size: 12px; color: #777; flex: 1; text-align: center; }
+  .story-toolbar .chapter-indicator { font-size: 13px; color: #999; white-space: nowrap; }
 
   /* Past stories */
   .past-stories { margin-top: 24px; }
@@ -156,9 +161,11 @@
   @media (max-width: 600px) {
     .nav { padding: 10px 14px; }
     .phase { padding: 14px; }
-    .chapter-content { padding: 16px; }
+    #phase-reading { padding: 0 !important; }
+    .chapter-content { padding: 40px 16px 16px 16px; }
     .chapter-text { font-size: 15px; line-height: 1.7; }
-    .caption-box { max-height: 200px; }
+    .caption-box { max-height: 40vh; }
+    .story-toolbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
   }
 </style>
 </head>
@@ -200,6 +207,7 @@
     <select id="inp-perspective">
       <option value="third">Third Person (narrator)</option>
       <option value="first">First Person (Amina's perspective)</option>
+      <option value="direct">Direct Speech (Amina speaks to you)</option>
     </select>
   </div>
 
@@ -258,24 +266,22 @@
 </div>
 
 <!-- Phase 4: Reading -->
-<div id="phase-reading" class="phase">
+<div id="phase-reading" class="phase" style="padding: 0; max-width: 100%;">
   <div class="story-viewer">
-    <div class="audio-controls" id="audio-controls">
-      <button class="btn btn-small btn-secondary" id="btn-play-pause" onclick="toggleNarration()">Play</button>
-      <div class="audio-status" id="audio-status">Ready</div>
-      <button class="btn btn-small btn-danger" onclick="resetStory()">Reset</button>
-    </div>
-
-    <div class="chapter-nav" id="chapter-nav">
+    <div class="story-toolbar">
       <button class="btn btn-small btn-secondary" id="btn-prev-ch" onclick="prevChapter()">Prev</button>
       <span class="chapter-indicator" id="ch-indicator">Chapter 1 / 1</span>
       <button class="btn btn-small btn-secondary" id="btn-next-ch" onclick="nextChapter()">Next</button>
+      <div class="audio-status" id="audio-status">Ready</div>
+      <button class="btn btn-small btn-secondary" id="btn-play-pause" onclick="toggleNarration()">Play</button>
+      <button class="btn btn-small btn-danger" onclick="resetStory()">Exit</button>
     </div>
 
     <div class="chapter-display" id="chapter-display">
-      <div class="chapter-image-placeholder" id="ch-img-placeholder">No image</div>
+      <div class="chapter-image-placeholder" id="ch-img-placeholder">Generating...</div>
       <img class="chapter-image" id="ch-img" style="display:none;" alt="Chapter illustration">
-      <div class="chapter-content">
+      <div class="chapter-content" id="chapter-content" onclick="toggleTextExpand(event)">
+        <span class="text-toggle" id="text-toggle">Show text</span>
         <h2 id="ch-display-title"></h2>
         <div class="caption-box" id="caption-box">
           <div class="chapter-text" id="ch-display-text"></div>
@@ -382,9 +388,11 @@ function handleStoryProgress(data) {
     document.getElementById('gen-status').textContent = 'Starting story generation...';
     document.getElementById('gen-bar').style.width = '0%';
   } else if (data.status === 'generating') {
-    const pct = Math.round((data.current - 1) / data.total * 100);
+    // Server sends pre-calculated percent; fallback to local calculation
+    const pct = data.percent != null ? data.percent : Math.round((data.current - 1) / data.total * 100);
     document.getElementById('gen-bar').style.width = pct + '%';
-    document.getElementById('gen-status').textContent = 'Generating chapter ' + data.current + ' of ' + data.total + '...';
+    const phaseLabel = data.phase === 'image' ? ' (generating image)' : ' (writing)';
+    document.getElementById('gen-status').textContent = 'Chapter ' + data.current + ' of ' + data.total + phaseLabel;
     document.getElementById('gen-detail').textContent = data.chapter_title || '';
   } else if (data.status === 'generating_audio') {
     // Show audio generation status if we are already reading
@@ -574,12 +582,32 @@ async function startGeneration() {
 }
 
 // Story viewer
+let textExpanded = false;
+
+function toggleTextExpand(event) {
+  // Only toggle if clicking the toggle link or the content header area (not scrolling text)
+  const content = document.getElementById('chapter-content');
+  const toggle = document.getElementById('text-toggle');
+  if (!content) return;
+  textExpanded = !textExpanded;
+  content.classList.toggle('collapsed', !textExpanded);
+  toggle.textContent = textExpanded ? 'Hide text' : 'Show text';
+}
+
 function displayCurrentChapter() {
   if (currentChapter < 0 || currentChapter >= generatedChapters.length) return;
   const ch = generatedChapters[currentChapter];
 
   document.getElementById('ch-display-title').textContent = 'Chapter ' + ch.chapter + ': ' + ch.title;
   document.getElementById('ch-display-text').textContent = ch.text;
+
+  // Start collapsed (immersive image view) — user clicks to expand text
+  const content = document.getElementById('chapter-content');
+  const toggle = document.getElementById('text-toggle');
+  if (!textExpanded) {
+    content.classList.add('collapsed');
+    toggle.textContent = 'Show text';
+  }
 
   // Scroll caption box to top when switching chapters
   const captionBox = document.getElementById('caption-box');

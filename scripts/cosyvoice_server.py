@@ -153,6 +153,53 @@ def synthesize(text: str, ref_speech=None, ref_transcript=None) -> bytes:
     return buf.getvalue()
 
 
+def synthesize_instruct(text: str, instruct: str, ref_speech=None) -> bytes:
+    """Synthesize text with emotional/style instructions via inference_instruct2.
+
+    The instruct parameter controls voice tone, emotion, speed etc.
+    Examples: "Speak with excitement and energy", "A calm, soothing narrator voice"
+    """
+    if not model:
+        raise RuntimeError("Model not loaded")
+
+    speech = ref_speech if ref_speech is not None else reference_speech
+    if speech is None:
+        raise RuntimeError("No reference voice loaded")
+
+    # Ensure instruct ends with the required token
+    if "<|endofprompt|>" not in instruct:
+        instruct = instruct + "<|endofprompt|>"
+
+    if not hasattr(model, 'inference_instruct2'):
+        logger.warning("Model does not support inference_instruct2, falling back to zero_shot")
+        return synthesize(text)
+
+    chunks = []
+    for chunk in model.inference_instruct2(text, instruct, speech):
+        chunks.append(chunk["tts_speech"])
+
+    if not chunks:
+        return b""
+
+    full_audio = torch.cat(chunks, dim=1)
+    audio_np = full_audio.squeeze().cpu().numpy().astype(np.float32)
+
+    pcm = (audio_np * 32767).clip(-32768, 32767).astype(np.int16)
+
+    buf = io.BytesIO()
+    num_samples = len(pcm)
+    data_size = num_samples * 2
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + data_size))
+    buf.write(b"WAVE")
+    buf.write(b"fmt ")
+    buf.write(struct.pack("<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16))
+    buf.write(b"data")
+    buf.write(struct.pack("<I", data_size))
+    buf.write(pcm.tobytes())
+    return buf.getvalue()
+
+
 def create_app():
     from fastapi import FastAPI, Request
     from fastapi.responses import Response, JSONResponse
@@ -183,6 +230,36 @@ def create_app():
         except Exception as e:
             logger.error(f"Synthesis error: {e}")
             return JSONResponse({"error": str(e)}, status_code=500)
+
+    @app.post("/tts/synthesize-instruct")
+    async def tts_synthesize_instruct(request: Request):
+        """Synthesize with emotional/style instructions.
+
+        Body: {"text": "...", "instruct": "Speak with warm excitement"}
+        The instruct text controls voice emotion, speed, style etc.
+        """
+        data = await request.json()
+        text = data.get("text", "").strip()
+        instruct = data.get("instruct", "").strip()
+        if not text:
+            return JSONResponse({"error": "No text provided"}, status_code=400)
+        if not instruct:
+            # Fall back to normal synthesis if no instruct
+            return await tts_synthesize(request)
+
+        try:
+            start = time.time()
+            wav_bytes = synthesize_instruct(text, instruct)
+            elapsed = time.time() - start
+            logger.info(f"Instruct synth {len(text)} chars ({instruct[:50]}) in {elapsed:.2f}s ({len(wav_bytes)} bytes)")
+            return Response(content=wav_bytes, media_type="audio/wav")
+        except Exception as e:
+            logger.error(f"Instruct synthesis error: {e}, falling back to zero_shot")
+            try:
+                wav_bytes = synthesize(text)
+                return Response(content=wav_bytes, media_type="audio/wav")
+            except Exception as e2:
+                return JSONResponse({"error": str(e2)}, status_code=500)
 
     @app.post("/tts/set_voice")
     async def set_voice(request: Request):

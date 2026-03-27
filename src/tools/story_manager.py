@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+import wave
 from pathlib import Path
 
 log = logging.getLogger("Amina.StoryManager")
@@ -48,6 +49,10 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
     """
     chapter_count = max(1, min(chapter_count, 30))
 
+    # Auto-generate title if blank
+    if not title:
+        title = await _generate_title(brain, genre, description, personality)
+
     if chapter_count <= 10:
         chapters = await _plan_chapters_single(brain, title, genre, perspective,
                                                chapter_count, description,
@@ -67,9 +72,43 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
     }
 
 
+async def _generate_title(brain, genre: str, description: str, personality: str = "") -> str:
+    """Ask the LLM to generate a story title when the user leaves it blank."""
+    prompt = [{
+        "role": "system",
+        "content": (
+            f"Generate a single creative title for a {genre} story.\n"
+            f"{'Premise: ' + description if description else ''}\n"
+            f"{('Narrator: ' + personality[:200]) if personality else ''}\n"
+            "Output ONLY the title text — no quotes, no commentary, no punctuation besides the title itself."
+        ),
+    }]
+    try:
+        raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=64)
+        raw = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', raw, flags=re.DOTALL).strip()
+        # Strip surrounding quotes if present
+        raw = raw.strip('"\'')
+        # Take only the first line
+        title = raw.split('\n')[0].strip()
+        if title:
+            return title
+    except Exception as e:
+        log.warning("Auto-title generation failed: %s", e)
+    return f"Story {int(time.time()) % 100000}"
+
+
+def _perspective_label(perspective: str) -> str:
+    """Convert perspective key to a descriptive label for prompts."""
+    if perspective == "first":
+        return "first person"
+    elif perspective == "direct":
+        return "second person direct speech (the narrator speaks directly to the reader as 'you', like an interactive roleplay where the narrator and reader are both active participants)"
+    return "third person"
+
+
 async def _plan_chapters_single(brain, title, genre, perspective, count, description,
                                 nsfw=False, personality=""):
-    perspective_label = "first person" if perspective == "first" else "third person"
+    perspective_label = _perspective_label(perspective)
     title_line = f' titled "{title}"' if title else ''
     nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
     persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
@@ -118,7 +157,7 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
             )
             already_planned = f"\nALREADY PLANNED chapters:\n{summaries}\n\nContinue from chapter {start_num}. Do NOT repeat earlier chapters.\n"
 
-        perspective_label = "first person" if perspective == "first" else "third person"
+        perspective_label = _perspective_label(perspective)
         title_line = f' titled "{title}"' if title else ''
         nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
         persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
@@ -236,6 +275,48 @@ async def replan_chapter(brain, chapter: dict, feedback: str,
 
 
 # ---------------------------------------------------------------------------
+# Voice dynamics for narration
+# ---------------------------------------------------------------------------
+
+# Maps genres to emotional voice instructions for CosyVoice instruct2
+_GENRE_VOICE_STYLES = {
+    "horror": "A tense, slightly hushed narrator voice with dramatic pauses.",
+    "romance": "A warm, intimate narrator voice with gentle emotion.",
+    "comedy": "A lively, playful narrator voice with comedic timing.",
+    "thriller": "A suspenseful, intense narrator voice that builds tension.",
+    "drama": "A deeply emotional narrator voice with gravitas.",
+    "adventure": "An energetic, exciting narrator voice full of wonder.",
+    "sci-fi": "A clear, measured narrator voice with a sense of awe.",
+    "fantasy": "A rich, storytelling narrator voice with wonder and mystique.",
+    "mystery": "A thoughtful, intriguing narrator voice with subtle suspense.",
+    "smut": "A sultry, intimate narrator voice with sensual undertones.",
+    "slice of life": "A gentle, conversational narrator voice that feels personal.",
+}
+
+_DEFAULT_VOICE_STYLE = "A skilled narrator voice with clear diction and emotional depth."
+
+
+def _get_voice_instruction(genre: str, chapter: dict, chapter_num: int, total: int) -> str:
+    """Build a CosyVoice instruct2 instruction for this chapter's narration."""
+    # Pick the best genre match from comma-separated genre string
+    genres = [g.strip().lower() for g in genre.split(",")]
+    style = _DEFAULT_VOICE_STYLE
+    for g in genres:
+        if g in _GENRE_VOICE_STYLES:
+            style = _GENRE_VOICE_STYLES[g]
+            break
+
+    # Add chapter-specific emotional cues
+    summary = chapter.get("summary", "")[:100]
+    if chapter_num == 1:
+        style += " Start with an engaging opening that draws the listener in."
+    elif chapter_num == total:
+        style += " Deliver the conclusion with emotional weight and finality."
+
+    return style
+
+
+# ---------------------------------------------------------------------------
 # Story generation (the main execution loop)
 # ---------------------------------------------------------------------------
 
@@ -313,7 +394,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     for i, chapter in enumerate(chapters):
         chapter_num = i + 1
 
-        await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "chapter_title": chapter.get("title", f"Chapter {chapter_num}")})
+        await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "text", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": max(3, round((chapter_num - 1) / total * 100))})
 
         # 1. Text Generation
         chapter_text = await _generate_chapter_text(
@@ -321,6 +402,8 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         )
         text_path = story_dir / f"chapter_{chapter_num:02d}.txt"
         text_path.write_text(chapter_text, encoding="utf-8")
+
+        await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "image", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": round(((chapter_num - 1) + 0.5) / total * 100)})
 
         # 2. Image Generation
         image_url = None
@@ -356,14 +439,27 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         # 4. Background Audio Task
         tts_mgr = deps.get('cosyvoice_manager')
         if tts_mgr and tts_mgr.running:
-            async def _do_audio(c_num, c_text, meta_ref):
+            voice_instruct = _get_voice_instruction(genre, chapter, chapter_num, total)
+
+            async def _do_audio(c_num, c_text, meta_ref, v_instruct):
                 try:
                     import requests
                     url = tts_mgr.get_url()
                     def fetch_bytes():
-                        resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
-                        resp.raise_for_status()
-                        return resp.content
+                        # Try instruct endpoint for emotional dynamics, fall back to plain
+                        try:
+                            resp = requests.post(
+                                f"{url}/tts/synthesize-instruct",
+                                json={"text": c_text, "instruct": v_instruct},
+                                timeout=1200,
+                            )
+                            resp.raise_for_status()
+                            return resp.content
+                        except Exception:
+                            log.warning("Instruct TTS failed for ch%d, using standard synthesis", c_num)
+                            resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
+                            resp.raise_for_status()
+                            return resp.content
                     wav_data = await asyncio.to_thread(fetch_bytes)
                     
                     if wav_data and len(wav_data) > 44:
@@ -384,7 +480,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
                 return None
             
             # Launch task and continue loop
-            task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta))
+            task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta, voice_instruct))
             audio_tasks.append(task)
 
         previous_text = chapter_text
@@ -413,7 +509,7 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
     previous_text is the FULL text of the preceding chapter so the narrator
     can continue seamlessly from where it left off.
     """
-    perspective_label = "first person" if perspective == "first" else "third person"
+    perspective_label = _perspective_label(perspective)
     title = plan.get("title", "Untitled")
     genre = plan.get("genre", "fiction")
 
