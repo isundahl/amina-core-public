@@ -379,6 +379,17 @@ class TestStoryEndpoints:
         assert "chapters" in data
         assert data["title"] == "My Story"
 
+    def test_plan_with_empty_title(self, story_client):
+        client, deps, token = story_client
+        res = client.post("/api/story/plan", json={
+            "genre": "drama", "chapter_count": 1,
+        }, headers=_h(token))
+        assert res.status_code == 200
+        data = res.json()
+        assert "chapters" in data
+        # Title should be empty string (user left it blank)
+        assert data["title"] == ""
+
     def test_plan_requires_auth(self):
         from fastapi.testclient import TestClient
         from src.interface.server import app
@@ -502,9 +513,222 @@ class TestStoryStudioHTML:
         assert 'resetStory()' in content
 
 
+class TestGetStoryChapterText:
+    def test_returns_existing_chapter_text(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "testuser" / "My Story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Once upon a time...", encoding="utf-8")
+            result = sm.get_story_chapter_text("testuser", "My Story", 1)
+            assert result == "Once upon a time..."
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_returns_none_for_missing(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            result = sm.get_story_chapter_text("testuser", "NoStory", 1)
+            assert result is None
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_rejects_path_traversal(self, tmp_path):
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            result = sm.get_story_chapter_text("testuser", "../../etc", 1)
+            assert result is None
+        finally:
+            sm.STORIES_DIR = original
+
+
+class TestPlanStoryNSFW:
+    @pytest.mark.asyncio
+    async def test_nsfw_flag_passed_to_planner(self):
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        chapters_json = json.dumps([
+            {"chapter_number": 1, "title": "Ch1", "summary": "s",
+             "visual_description": "v", "characters": "c"},
+        ])
+        mock_brain.chat_text = AsyncMock(return_value=chapters_json)
+        result = await plan_story(mock_brain, "Test", "romance", "first", 1, "desc",
+                                  nsfw=True)
+        assert result["nsfw"] is True
+        # Check that the LLM prompt included uncensored instruction
+        call_args = mock_brain.chat_text.call_args[0][0]
+        assert "uncensored" in call_args[0]["content"].lower()
+
+    @pytest.mark.asyncio
+    async def test_personality_passed_to_planner(self):
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        chapters_json = json.dumps([
+            {"chapter_number": 1, "title": "Ch1", "summary": "s",
+             "visual_description": "v", "characters": "c"},
+        ])
+        mock_brain.chat_text = AsyncMock(return_value=chapters_json)
+        result = await plan_story(mock_brain, "Test", "drama", "third", 1,
+                                  personality="I am a snarky narrator")
+        # Check that personality was injected into the prompt
+        call_args = mock_brain.chat_text.call_args[0][0]
+        assert "snarky narrator" in call_args[0]["content"]
+
+
+class TestGenerateStoryChapterLength:
+    @pytest.mark.asyncio
+    async def test_chapter_prompt_requests_long_text(self, tmp_path):
+        """Verify the chapter generation prompt asks for 800+ words."""
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="A long chapter text " * 100)
+
+            plan = {
+                "title": "Length Test",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain, "tts": None}
+            await sm.generate_story(plan, deps, "testuser")
+
+            # Check the prompt requested 800+ words
+            call_args = mock_brain.chat_text.call_args[0][0]
+            assert "800" in call_args[0]["content"]
+            assert "1200" in call_args[0]["content"] or "1500" in call_args[0]["content"]
+        finally:
+            sm.STORIES_DIR = original
+
+
+class TestGenerateStoryNoServices:
+    @pytest.mark.asyncio
+    async def test_generate_without_image_or_tts(self, tmp_path):
+        """Story generation should complete even with no image gen or TTS."""
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text here.")
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "No Services",
+                "genre": "drama",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+            }
+            # No image_gen, no TTS in deps
+            deps = {"brain": mock_brain}
+            await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            # Should complete without error
+            complete_events = [e for e in events if e.get("status") == "complete"]
+            assert len(complete_events) == 1
+
+            # Chapter ready should have None for image and narration
+            ready_events = [e for e in events if e["type"] == "chapter_ready"]
+            assert ready_events[0]["image_url"] is None
+            assert ready_events[0]["narration_url"] is None
+        finally:
+            sm.STORIES_DIR = original
+
+
+class TestStoryChapterTextEndpoint:
+    def test_chapter_text_endpoint(self, story_client, tmp_path):
+        client, deps, token = story_client
+        # Create a story with chapter text
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "TestUser" / "Test Story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Chapter one text.", encoding="utf-8")
+            res = client.get("/api/story/chapter-text/Test%20Story/1", headers=_h(token))
+            assert res.status_code == 200
+            data = res.json()
+            assert data["text"] == "Chapter one text."
+        finally:
+            sm.STORIES_DIR = original
+
+    def test_chapter_text_missing(self, story_client, tmp_path):
+        client, deps, token = story_client
+        from src.tools import story_manager as sm
+        original = sm.STORIES_DIR
+        sm.STORIES_DIR = tmp_path
+        try:
+            res = client.get("/api/story/chapter-text/NoStory/1", headers=_h(token))
+            assert res.json().get("error") == "Chapter text not found"
+        finally:
+            sm.STORIES_DIR = original
+
+
 class TestMenuCard:
     def test_story_studio_in_menu(self):
         html_path = Path("src/interface/static/menu.html")
         content = html_path.read_text(encoding="utf-8")
         assert '/story-studio' in content
         assert 'Story Studio' in content
+
+
+class TestStoryStudioHTMLV2:
+    """Tests for V1.1 Story Studio HTML updates."""
+
+    def test_has_genre_checkboxes(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'genre-grid' in content
+        assert 'checkbox' in content
+        assert 'smut' in content.lower()
+
+    def test_has_nsfw_toggle(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'chk-nsfw' in content
+        assert 'NSFW' in content
+
+    def test_has_personality_toggle(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'chk-personality' in content
+        assert 'personality' in content.lower()
+
+    def test_has_caption_box(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'caption-box' in content
+
+    def test_title_is_optional(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'optional' in content.lower()
+
+    def test_has_auto_play(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'autoPlay' in content
+
+    def test_loads_past_story_text(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'chapter-text' in content
+        assert '/api/story/chapter-text/' in content

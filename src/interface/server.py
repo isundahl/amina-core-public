@@ -3833,15 +3833,29 @@ async def api_story_plan(request: Request):
         return {"error": "Brain not available"}
 
     data = await request.json()
-    title = data.get("title", "").strip() or "Untitled Story"
+    title = data.get("title", "").strip()  # optional — empty is OK
     genre = data.get("genre", "fantasy").strip()
     perspective = data.get("perspective", "third")
     chapter_count = max(1, min(int(data.get("chapter_count", 5)), 30))
     description = data.get("description", "").strip()
+    nsfw = bool(data.get("nsfw", False))
+
+    # Personality injection (optional)
+    personality = ""
+    if data.get("use_personality"):
+        user = _get_request_user(request)
+        if user:
+            p_path = _user_path(user, "personality.txt")
+            if p_path.exists():
+                try:
+                    personality = p_path.read_text(encoding="utf-8").strip()
+                except OSError:
+                    pass
 
     from src.tools.story_manager import plan_story
     try:
-        plan = await plan_story(brain, title, genre, perspective, chapter_count, description)
+        plan = await plan_story(brain, title, genre, perspective, chapter_count,
+                                description, nsfw=nsfw, personality=personality)
         return plan
     except Exception as e:
         log.error("Story plan generation failed: %s", e)
@@ -3893,11 +3907,23 @@ async def api_story_generate(request: Request):
     if not chapters:
         return {"error": "No chapters in plan"}
 
+    # Personality injection if requested
+    personality = ""
+    if data.get("use_personality"):
+        p_path = _user_path(user, "personality.txt")
+        if p_path.exists():
+            try:
+                personality = p_path.read_text(encoding="utf-8").strip()
+            except OSError:
+                pass
+
     plan = {
-        "title": data.get("title", "Untitled Story"),
+        "title": data.get("title", "") or "Untitled Story",
         "genre": data.get("genre", "fiction"),
         "perspective": data.get("perspective", "third"),
         "description": data.get("description", ""),
+        "nsfw": bool(data.get("nsfw", False)),
+        "personality": personality,
         "chapters": chapters,
     }
 
@@ -3918,6 +3944,18 @@ def api_story_list(request: Request):
         return {"error": "Not logged in"}
     from src.tools.story_manager import list_stories
     return {"stories": list_stories(user)}
+
+@app.get("/api/story/chapter-text/{story_folder}/{chapter_num}")
+def api_story_chapter_text(story_folder: str, chapter_num: int, request: Request):
+    """Retrieve the text content of a specific chapter from a past story."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    from src.tools.story_manager import get_story_chapter_text
+    text = get_story_chapter_text(user, story_folder, chapter_num)
+    if text is None:
+        return {"error": "Chapter text not found"}
+    return {"text": text}
 
 @app.get("/api/story/audio/{user}/{story_folder}/{filename}")
 def api_story_audio(user: str, story_folder: str, filename: str, request: Request):

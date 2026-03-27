@@ -19,43 +19,67 @@ _background_tasks = set()
 
 STORIES_DIR = Path("data/generated_stories")
 
+
+def get_story_chapter_text(user: str, story_folder: str, chapter_num: int) -> str | None:
+    """Get the text content of a specific chapter, with path traversal protection."""
+    safe_folder = Path(story_folder).name
+    text_path = (STORIES_DIR / user / safe_folder / f"chapter_{chapter_num:02d}.txt").resolve()
+    if not str(text_path).startswith(str(STORIES_DIR.resolve())):
+        return None
+    if not text_path.exists():
+        return None
+    try:
+        return text_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
 # ---------------------------------------------------------------------------
 # Chapter planning
 # ---------------------------------------------------------------------------
 
 async def plan_story(brain, title: str, genre: str, perspective: str,
-                     chapter_count: int, description: str = "") -> dict:
+                     chapter_count: int, description: str = "",
+                     nsfw: bool = False, personality: str = "") -> dict:
     """Generate a structured story outline via LLM.
 
     Returns dict with keys: title, genre, perspective, chapters.
     Each chapter: {chapter_number, title, summary, visual_description, characters}.
+    genre can be a comma-separated string of multiple genres.
     """
     chapter_count = max(1, min(chapter_count, 30))
 
     if chapter_count <= 10:
         chapters = await _plan_chapters_single(brain, title, genre, perspective,
-                                               chapter_count, description)
+                                               chapter_count, description,
+                                               nsfw=nsfw, personality=personality)
     else:
         chapters = await _plan_chapters_batched(brain, title, genre, perspective,
-                                                chapter_count, description)
+                                                chapter_count, description,
+                                                nsfw=nsfw, personality=personality)
 
     return {
         "title": title,
         "genre": genre,
         "perspective": perspective,
         "description": description,
+        "nsfw": nsfw,
         "chapters": chapters,
     }
 
 
-async def _plan_chapters_single(brain, title, genre, perspective, count, description):
+async def _plan_chapters_single(brain, title, genre, perspective, count, description,
+                                nsfw=False, personality=""):
     perspective_label = "first person" if perspective == "first" else "third person"
+    title_line = f' titled "{title}"' if title else ''
+    nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
+    persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
     prompt = [{
         "role": "system",
         "content": (
             f"You are a creative story planner. Generate exactly {count} chapter outlines "
-            f"for a {genre} story titled \"{title}\" written in {perspective_label}.\n"
-            f"{'Story premise: ' + description if description else ''}\n\n"
+            f"for a {genre} story{title_line} written in {perspective_label}.\n"
+            f"{'Story premise: ' + description if description else ''}\n"
+            f"{persona_block}\n"
             "Output ONLY a JSON array. Each element:\n"
             "{\n"
             '  "chapter_number": <int>,\n'
@@ -68,6 +92,7 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
             "- Each chapter should advance the plot naturally\n"
             "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
             "- Include a satisfying story arc: setup, rising action, climax, resolution\n"
+            f"{nsfw_rule}\n"
             "- Output valid JSON only, no commentary"
         ),
     }]
@@ -75,7 +100,8 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
     return _parse_chapter_plan(raw, count)
 
 
-async def _plan_chapters_batched(brain, title, genre, perspective, count, description):
+async def _plan_chapters_batched(brain, title, genre, perspective, count, description,
+                                 nsfw=False, personality=""):
     """Plan chapters in batches of 10 (same pattern as playlist batched planner)."""
     all_chapters = []
     remaining = count
@@ -93,13 +119,17 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
             already_planned = f"\nALREADY PLANNED chapters:\n{summaries}\n\nContinue from chapter {start_num}. Do NOT repeat earlier chapters.\n"
 
         perspective_label = "first person" if perspective == "first" else "third person"
+        title_line = f' titled "{title}"' if title else ''
+        nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
+        persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
         prompt = [{
             "role": "system",
             "content": (
                 f"You are a creative story planner. Generate exactly {batch_size} chapter outlines "
                 f"(chapters {start_num}-{start_num + batch_size - 1}) "
-                f"for a {genre} story titled \"{title}\" written in {perspective_label}.\n"
+                f"for a {genre} story{title_line} written in {perspective_label}.\n"
                 f"{'Story premise: ' + description if description else ''}\n"
+                f"{persona_block}"
                 f"{already_planned}\n"
                 "Output ONLY a JSON array. Each element:\n"
                 "{\n"
@@ -109,6 +139,7 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
                 '  "visual_description": "<1 sentence scene description for image generation>",\n'
                 '  "characters": "<comma-separated character names appearing>"\n'
                 "}\n"
+                f"{nsfw_rule}\n"
                 "Output valid JSON only, no commentary."
             ),
         }]
@@ -212,11 +243,11 @@ async def generate_story(plan: dict, deps: dict, user: str,
                          broadcast_fn=None):
     """Generate a full story from a finalized plan.
 
-    Pipeline: generate chapter N text + image, narrate it via TTS,
-    while pre-generating chapter N+1 in parallel.
+    Each chapter is generated, broadcast to the UI immediately, and then
+    the next chapter begins.  Image and TTS are optional — if the services
+    are not running they are silently skipped (no blocking).
     """
     brain = deps.get('brain')
-    tts = deps.get('tts')
     if not brain:
         log.error("Cannot generate story: brain not available")
         return
@@ -226,9 +257,11 @@ async def generate_story(plan: dict, deps: dict, user: str,
         log.error("Cannot generate story: no chapters in plan")
         return
 
-    title = plan.get("title", "Untitled Story")
+    title = plan.get("title", "") or "Untitled Story"
     genre = plan.get("genre", "fiction")
     perspective = plan.get("perspective", "third")
+    nsfw = plan.get("nsfw", False)
+    personality = plan.get("personality", "")
     safe_name = _sanitize_name(title)
 
     # Create story directory
@@ -241,7 +274,7 @@ async def generate_story(plan: dict, deps: dict, user: str,
 
     total = len(chapters)
     generated_chapters = []  # accumulate for context
-    previous_summary = ""
+    previous_text = ""  # full previous chapter text for continuity
 
     async def _broadcast(payload):
         if broadcast_fn:
@@ -258,9 +291,6 @@ async def generate_story(plan: dict, deps: dict, user: str,
         "total": total,
     })
 
-    # Check if image generation is available
-    has_image_gen = deps.get('image_gen') is not None
-
     for i, chapter in enumerate(chapters):
         chapter_num = i + 1
 
@@ -276,16 +306,16 @@ async def generate_story(plan: dict, deps: dict, user: str,
         # Generate chapter text
         chapter_text = await _generate_chapter_text(
             brain, plan, chapter, chapter_num, total,
-            previous_summary, perspective
+            previous_text, perspective, nsfw=nsfw, personality=personality
         )
 
         # Save chapter text
         text_path = story_dir / f"chapter_{chapter_num:02d}.txt"
         text_path.write_text(chapter_text, encoding="utf-8")
 
-        # Generate chapter image (if available)
+        # Generate chapter image — skip gracefully if service unavailable
         image_url = None
-        if has_image_gen:
+        if deps.get('image_gen') is not None:
             try:
                 from src.tools.comfyui.comfy_image import generate_image_studio
                 visual = chapter.get("visual_description", chapter.get("title", ""))
@@ -300,8 +330,9 @@ async def generate_story(plan: dict, deps: dict, user: str,
             except Exception as e:
                 log.warning("Chapter %d image generation failed: %s", chapter_num, e)
 
-        # Generate narration audio (if TTS available)
+        # Generate narration audio — skip gracefully if TTS unavailable
         narration_url = None
+        tts = deps.get('tts')
         if tts:
             try:
                 wav_data = await asyncio.to_thread(tts.generate_audio_bytes, chapter_text)
@@ -313,8 +344,8 @@ async def generate_story(plan: dict, deps: dict, user: str,
             except Exception as e:
                 log.warning("Chapter %d narration failed: %s", chapter_num, e)
 
-        # Build context for next chapter
-        previous_summary = f"Chapter {chapter_num} ({chapter.get('title', '')}): " + chapter_text[:500]
+        # Build context for next chapter — full text for better continuity
+        previous_text = chapter_text
         generated_chapters.append({
             "chapter_number": chapter_num,
             "title": chapter.get("title", ""),
@@ -323,7 +354,7 @@ async def generate_story(plan: dict, deps: dict, user: str,
             "narration_url": narration_url,
         })
 
-        # Broadcast chapter ready
+        # Broadcast chapter ready — UI receives it in real time
         await _broadcast({
             "type": "chapter_ready",
             "story": title,
@@ -367,32 +398,53 @@ async def generate_story(plan: dict, deps: dict, user: str,
 
 
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
-                                 previous_summary, perspective):
-    """Generate the narrative text for a single chapter."""
+                                 previous_text, perspective,
+                                 nsfw=False, personality=""):
+    """Generate the narrative text for a single chapter.
+
+    previous_text is the FULL text of the preceding chapter so the narrator
+    can continue seamlessly from where it left off.
+    """
     perspective_label = "first person" if perspective == "first" else "third person"
     title = plan.get("title", "Untitled")
     genre = plan.get("genre", "fiction")
 
     context_block = ""
-    if previous_summary:
-        context_block = f"\nPrevious chapter summary:\n{previous_summary}\n"
+    if previous_text:
+        # Include up to ~2000 chars of the previous chapter ending for continuity
+        tail = previous_text[-2000:] if len(previous_text) > 2000 else previous_text
+        context_block = (
+            "\n--- PREVIOUS CHAPTER TEXT (continue directly from where this left off) ---\n"
+            f"{tail}\n"
+            "--- END OF PREVIOUS CHAPTER ---\n"
+        )
+
+    nsfw_rule = (
+        "This story is NSFW and uncensored. Write mature, explicit content as the story requires. "
+        "Do not censor or fade to black.\n"
+    ) if nsfw else ""
+
+    persona_block = f"\nYour narrator personality:\n{personality}\n" if personality else ""
 
     prompt = [{
         "role": "system",
         "content": (
             f"You are a skilled narrator writing chapter {chapter_num} of {total} "
             f"of a {genre} story titled \"{title}\" in {perspective_label}.\n\n"
+            f"{nsfw_rule}"
+            f"{persona_block}"
             f"Chapter title: {chapter.get('title', '')}\n"
             f"Chapter objective: {chapter.get('summary', '')}\n"
             f"Characters: {chapter.get('characters', '')}\n"
             f"{context_block}\n"
-            "Write 400-800 words of engaging narrative prose.\n"
+            "IMPORTANT: Write a LONG, detailed chapter — at least 800 words, ideally 1200-1500 words.\n"
+            "Continue EXACTLY from where the previous chapter left off. Do not recap or repeat.\n"
             "Include vivid descriptions, dialogue, and emotional depth.\n"
             "End with a natural transition or hook for the next chapter.\n"
             "Output the story text only — no metadata, no chapter headers, no commentary."
         ),
     }]
-    text = await brain.chat_text(prompt, inject_persona=False, max_tokens=1536)
+    text = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
     # Strip think blocks
     text = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', text, flags=re.DOTALL).strip()
     return text

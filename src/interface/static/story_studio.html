@@ -33,6 +33,23 @@
   .form-group textarea { resize: vertical; min-height: 80px; }
   .form-group select { cursor: pointer; }
 
+  /* Genre checkboxes */
+  .genre-grid {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px;
+  }
+  .genre-chip {
+    display: flex; align-items: center; gap: 4px; padding: 6px 12px;
+    background: #1a1a24; border: 1px solid #333; border-radius: 16px;
+    font-size: 13px; cursor: pointer; user-select: none; transition: all 0.2s;
+  }
+  .genre-chip input { display: none; }
+  .genre-chip.selected { background: #bb86fc22; border-color: #bb86fc; color: #bb86fc; }
+
+  /* Toggle row */
+  .toggle-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .toggle-item { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .toggle-item input[type="checkbox"] { accent-color: #bb86fc; width: 16px; height: 16px; }
+
   /* Buttons */
   .btn {
     padding: 10px 20px; border: none; border-radius: 6px; font-size: 14px;
@@ -70,22 +87,26 @@
   .chapter-card .ch-field textarea { resize: vertical; min-height: 50px; }
   .chapter-card .ch-actions { display: flex; gap: 6px; margin-top: 8px; }
 
-  /* Story viewer */
-  .story-viewer { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  /* Story viewer — large image + scrolling caption */
+  .story-viewer { max-width: 1100px; margin: 0 auto; padding: 20px; }
   .chapter-display {
     background: #14141e; border-radius: 12px; overflow: hidden;
     margin-bottom: 20px; border: 1px solid #2a2a3a;
   }
   .chapter-image {
-    width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block;
-    background: #1a1a24;
+    width: 100%; max-height: 70vh; object-fit: contain; display: block;
+    background: #0a0a0f;
   }
   .chapter-image-placeholder {
-    width: 100%; aspect-ratio: 16/9; display: flex; align-items: center;
+    width: 100%; height: 200px; display: flex; align-items: center;
     justify-content: center; background: #1a1a24; color: #555; font-size: 14px;
   }
   .chapter-content { padding: 24px; }
   .chapter-content h2 { font-size: 22px; margin-bottom: 16px; color: #bb86fc; }
+  .caption-box {
+    max-height: 300px; overflow-y: auto; padding: 16px; background: #0d0d14;
+    border: 1px solid #2a2a3a; border-radius: 8px; margin-top: 12px;
+  }
   .chapter-text {
     font-size: 16px; line-height: 1.8; color: #d0d0d0;
     white-space: pre-wrap; word-wrap: break-word;
@@ -137,6 +158,7 @@
     .phase { padding: 14px; }
     .chapter-content { padding: 16px; }
     .chapter-text { font-size: 15px; line-height: 1.7; }
+    .caption-box { max-height: 200px; }
   }
 </style>
 </head>
@@ -152,24 +174,25 @@
   <h2 style="margin-bottom: 16px;">Create a New Story</h2>
 
   <div class="form-group">
-    <label>Story Title</label>
-    <input type="text" id="inp-title" placeholder="The Last Garden" maxlength="120">
+    <label>Story Title (optional)</label>
+    <input type="text" id="inp-title" placeholder="Leave blank to let Amina choose..." maxlength="120">
   </div>
 
   <div class="form-group">
-    <label>Genre</label>
-    <select id="inp-genre">
-      <option value="fantasy">Fantasy</option>
-      <option value="sci-fi">Sci-Fi</option>
-      <option value="romance">Romance</option>
-      <option value="horror">Horror</option>
-      <option value="mystery">Mystery</option>
-      <option value="adventure">Adventure</option>
-      <option value="drama">Drama</option>
-      <option value="comedy">Comedy</option>
-      <option value="thriller">Thriller</option>
-      <option value="slice of life">Slice of Life</option>
-    </select>
+    <label>Genres (select one or more)</label>
+    <div class="genre-grid" id="genre-grid">
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="fantasy"> Fantasy</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="sci-fi"> Sci-Fi</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="romance"> Romance</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="horror"> Horror</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="mystery"> Mystery</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="adventure"> Adventure</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="drama"> Drama</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="comedy"> Comedy</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="thriller"> Thriller</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="slice of life"> Slice of Life</label>
+      <label class="genre-chip" onclick="toggleGenre(this)"><input type="checkbox" value="smut"> Smut</label>
+    </div>
   </div>
 
   <div class="form-group">
@@ -186,8 +209,17 @@
   </div>
 
   <div class="form-group">
-    <label>Story Premise (optional)</label>
-    <textarea id="inp-description" placeholder="A brief description of what the story is about..."></textarea>
+    <label>Story Premise / Prompt</label>
+    <textarea id="inp-description" placeholder="Tell Amina what story you want — this is the main input..." rows="4"></textarea>
+  </div>
+
+  <div class="toggle-row">
+    <label class="toggle-item">
+      <input type="checkbox" id="chk-nsfw"> NSFW (uncensored)
+    </label>
+    <label class="toggle-item">
+      <input type="checkbox" id="chk-personality"> Use Amina's personality & memories
+    </label>
   </div>
 
   <div class="btn-row">
@@ -245,7 +277,9 @@
       <img class="chapter-image" id="ch-img" style="display:none;" alt="Chapter illustration">
       <div class="chapter-content">
         <h2 id="ch-display-title"></h2>
-        <div class="chapter-text" id="ch-display-text"></div>
+        <div class="caption-box" id="caption-box">
+          <div class="chapter-text" id="ch-display-text"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -260,6 +294,7 @@ let generatedChapters = [];
 let currentChapter = 0;
 let isPlaying = false;
 let isPaused = false;
+let autoPlay = true;  // auto-play narration as chapters arrive
 let ws = null;
 
 function getStoredSession() {
@@ -281,6 +316,18 @@ function authUrl(url) {
   if (!s) return url;
   const sep = url.includes('?') ? '&' : '?';
   return url + sep + 'session_token=' + encodeURIComponent(s.token);
+}
+
+// Genre chip toggle
+function toggleGenre(chip) {
+  const cb = chip.querySelector('input[type="checkbox"]');
+  cb.checked = !cb.checked;
+  chip.classList.toggle('selected', cb.checked);
+}
+
+function getSelectedGenres() {
+  const chips = document.querySelectorAll('#genre-grid input[type="checkbox"]:checked');
+  return Array.from(chips).map(c => c.value);
 }
 
 // Auth check
@@ -331,13 +378,10 @@ function handleStoryProgress(data) {
   } else if (data.status === 'complete') {
     document.getElementById('gen-bar').style.width = '100%';
     document.getElementById('gen-status').textContent = 'Story complete!';
-    setTimeout(() => {
-      if (generatedChapters.length > 0) {
-        currentChapter = 0;
-        displayCurrentChapter();
-        showPhase('reading');
-      }
-    }, 1000);
+    // If already in reading mode, just update nav
+    if (generatedChapters.length > 0) {
+      updateChapterNav();
+    }
   }
 }
 
@@ -349,11 +393,16 @@ function handleChapterReady(data) {
     image_url: data.image_url || null,
     narration_url: data.narration_url || null,
   });
-  // Auto-show first chapter
+
+  // First chapter: switch to reading mode and auto-play
   if (generatedChapters.length === 1) {
     currentChapter = 0;
     displayCurrentChapter();
     showPhase('reading');
+    // Auto-play narration on first chapter
+    if (autoPlay) {
+      setTimeout(() => playCurrentChapterNarration(), 500);
+    }
   }
   updateChapterNav();
 }
@@ -375,12 +424,17 @@ async function generatePlan() {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Planning...';
 
+  const genres = getSelectedGenres();
+  if (genres.length === 0) genres.push('fantasy');  // default
+
   const body = {
-    title: document.getElementById('inp-title').value.trim() || 'Untitled Story',
-    genre: document.getElementById('inp-genre').value,
+    title: document.getElementById('inp-title').value.trim(),
+    genre: genres.join(', '),
     perspective: document.getElementById('inp-perspective').value,
     chapter_count: parseInt(document.getElementById('inp-count').value) || 5,
     description: document.getElementById('inp-description').value.trim(),
+    nsfw: document.getElementById('chk-nsfw').checked,
+    use_personality: document.getElementById('chk-personality').checked,
   };
 
   try {
@@ -401,10 +455,11 @@ async function generatePlan() {
 // Workshop rendering
 function renderWorkshop() {
   if (!storyPlan) return;
-  document.getElementById('workshop-title').textContent = storyPlan.title;
+  document.getElementById('workshop-title').textContent = storyPlan.title || '(Untitled)';
   document.getElementById('workshop-meta').textContent =
     storyPlan.genre + ' | ' + (storyPlan.perspective === 'first' ? '1st person' : '3rd person') +
-    ' | ' + storyPlan.chapters.length + ' chapters';
+    ' | ' + storyPlan.chapters.length + ' chapters' +
+    (storyPlan.nsfw ? ' | NSFW' : '');
 
   const container = document.getElementById('chapter-cards');
   container.innerHTML = '';
@@ -489,7 +544,11 @@ async function startGeneration() {
   try {
     const resp = await fetch('/api/story/generate', {
       method: 'POST', headers: _authHeaders(),
-      body: JSON.stringify(storyPlan),
+      body: JSON.stringify({
+        ...storyPlan,
+        nsfw: storyPlan.nsfw || false,
+        use_personality: document.getElementById('chk-personality').checked,
+      }),
     });
     const data = await resp.json();
     if (data.error) {
@@ -509,6 +568,10 @@ function displayCurrentChapter() {
 
   document.getElementById('ch-display-title').textContent = 'Chapter ' + ch.chapter + ': ' + ch.title;
   document.getElementById('ch-display-text').textContent = ch.text;
+
+  // Scroll caption box to top when switching chapters
+  const captionBox = document.getElementById('caption-box');
+  if (captionBox) captionBox.scrollTop = 0;
 
   const img = document.getElementById('ch-img');
   const placeholder = document.getElementById('ch-img-placeholder');
@@ -569,7 +632,15 @@ function playCurrentChapterNarration() {
   if (currentChapter >= generatedChapters.length) return;
   const ch = generatedChapters[currentChapter];
   if (!ch.narration_url) {
-    document.getElementById('audio-status').textContent = 'No narration available';
+    document.getElementById('audio-status').textContent = 'No narration available (TTS not running)';
+    // Auto-advance even without narration — wait a few seconds then move on
+    if (autoPlay && currentChapter < generatedChapters.length - 1) {
+      setTimeout(() => {
+        currentChapter++;
+        displayCurrentChapter();
+        playCurrentChapterNarration();
+      }, 3000);
+    }
     return;
   }
   const audio = document.getElementById('narration-audio');
@@ -585,11 +656,11 @@ function playCurrentChapterNarration() {
     isPaused = false;
     document.getElementById('btn-play-pause').textContent = 'Play';
     document.getElementById('audio-status').textContent = 'Finished';
-    // Auto-advance to next chapter
+    // Auto-advance to next chapter — seamless continuous narration
     if (currentChapter < generatedChapters.length - 1) {
       currentChapter++;
       displayCurrentChapter();
-      setTimeout(() => playCurrentChapterNarration(), 1000);
+      setTimeout(() => playCurrentChapterNarration(), 500);
     }
   };
   audio.play().catch(() => {
@@ -642,25 +713,32 @@ async function loadPastStories() {
 }
 
 async function loadPastStory(story) {
-  // Load chapter text files from saved story
   if (!story.chapters || story.chapters.length === 0) {
     alert('This story has no generated chapters yet.');
     return;
   }
   generatedChapters = [];
-  const s = getStoredSession();
-  const user = s ? (await fetch('/api/auth/status', { headers: { 'x-session-token': s.token } }).then(r => r.json()).then(d => d.user)) : null;
-  if (!user) return;
 
-  story.chapters.forEach(ch => {
+  // Load chapter text for each chapter from the server
+  for (const ch of story.chapters) {
+    let text = '';
+    try {
+      const resp = await fetch(
+        '/api/story/chapter-text/' + encodeURIComponent(story.folder) + '/' + ch.chapter_number,
+        { headers: _authHeaders() }
+      );
+      const data = await resp.json();
+      if (data.text) text = data.text;
+    } catch {}
+
     generatedChapters.push({
       chapter: ch.chapter_number,
       title: ch.title || 'Chapter ' + ch.chapter_number,
-      text: '',  // Will be loaded if we add a chapter text endpoint
+      text: text,
       image_url: ch.image_url || null,
       narration_url: ch.narration_url || null,
     });
-  });
+  }
 
   if (generatedChapters.length > 0) {
     currentChapter = 0;
