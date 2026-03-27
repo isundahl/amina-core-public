@@ -362,6 +362,17 @@ function handleWSEvent(data) {
     handleStoryProgress(data);
   } else if (data.type === 'chapter_ready') {
     handleChapterReady(data);
+  } else if (data.type === 'audio_ready') {
+    // Audio is done! Update the array
+    const ch = generatedChapters.find(c => c.chapter === data.chapter);
+    if (ch) {
+      ch.narration_url = data.narration_url;
+      // If we are currently looking at this chapter, update the player and auto-play
+      if (generatedChapters[currentChapter].chapter === data.chapter) {
+        document.getElementById('audio-status').textContent = 'Narration ready!';
+        if (autoPlay) playCurrentChapterNarration();
+      }
+    }
   }
 }
 
@@ -375,13 +386,13 @@ function handleStoryProgress(data) {
     document.getElementById('gen-bar').style.width = pct + '%';
     document.getElementById('gen-status').textContent = 'Generating chapter ' + data.current + ' of ' + data.total + '...';
     document.getElementById('gen-detail').textContent = data.chapter_title || '';
-  } else if (data.status === 'complete') {
-    document.getElementById('gen-bar').style.width = '100%';
-    document.getElementById('gen-status').textContent = 'Story complete!';
-    // If already in reading mode, just update nav
-    if (generatedChapters.length > 0) {
-      updateChapterNav();
+  } else if (data.status === 'generating_audio') {
+    // Show audio generation status if we are already reading
+    if (document.getElementById('phase-reading').classList.contains('active')) {
+      document.getElementById('audio-status').textContent = 'Synthesizing audio (this takes ~2-3 mins)...';
     }
+  } else if (data.status === 'complete') {
+    updateChapterNav();
   }
 }
 
@@ -394,12 +405,13 @@ function handleChapterReady(data) {
     narration_url: data.narration_url || null,
   });
 
-  // First chapter: switch to reading mode and auto-play
+  // Switch to reading phase immediately when Chapter 1 is ready
   if (generatedChapters.length === 1) {
     currentChapter = 0;
     displayCurrentChapter();
     showPhase('reading');
-    // Auto-play narration on first chapter
+    
+    // Auto-play the audio
     if (autoPlay) {
       setTimeout(() => playCurrentChapterNarration(), 500);
     }
@@ -631,18 +643,16 @@ function toggleNarration() {
 function playCurrentChapterNarration() {
   if (currentChapter >= generatedChapters.length) return;
   const ch = generatedChapters[currentChapter];
+  
   if (!ch.narration_url) {
-    document.getElementById('audio-status').textContent = 'No narration available (TTS not running)';
-    // Auto-advance even without narration — wait a few seconds then move on
-    if (autoPlay && currentChapter < generatedChapters.length - 1) {
-      setTimeout(() => {
-        currentChapter++;
-        displayCurrentChapter();
-        playCurrentChapterNarration();
-      }, 3000);
-    }
+    // Audio is still processing in the background. Don't throw an error, just wait.
+    document.getElementById('audio-status').textContent = 'Generating audio... please wait.';
+    
+    // We explicitly DO NOT auto-advance here. We wait for the 'audio_ready' WebSocket 
+    // event, which will call playCurrentChapterNarration() again once the file exists.
     return;
   }
+  
   const audio = document.getElementById('narration-audio');
   audio.src = authUrl(ch.narration_url);
   audio.onplay = () => {
@@ -656,7 +666,6 @@ function playCurrentChapterNarration() {
     isPaused = false;
     document.getElementById('btn-play-pause').textContent = 'Play';
     document.getElementById('audio-status').textContent = 'Finished';
-    // Auto-advance to next chapter — seamless continuous narration
     if (currentChapter < generatedChapters.length - 1) {
       currentChapter++;
       displayCurrentChapter();
