@@ -14,6 +14,8 @@ import time
 import wave
 from pathlib import Path
 
+from src.brain.llm_client import strip_llm_thinking
+
 log = logging.getLogger("Amina.StoryManager")
 
 _background_tasks = set()
@@ -96,7 +98,7 @@ async def _generate_title(brain, genre: str, description: str, personality: str 
     }]
     try:
         raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=64)
-        raw = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', raw, flags=re.DOTALL).strip()
+        raw = strip_llm_thinking(raw).strip()
         # Strip surrounding quotes if present
         raw = raw.strip('"\'')
         # Take only the first line
@@ -219,8 +221,7 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
 
 def _parse_chapter_plan(raw: str, expected_count: int, start_number: int = 1) -> list:
     """Extract JSON array of chapter dicts from LLM output."""
-    # Strip think blocks
-    raw = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', raw, flags=re.DOTALL)
+    raw = strip_llm_thinking(raw)
     # Find JSON array
     match = re.search(r'\[.*\]', raw, re.DOTALL)
     if not match:
@@ -283,7 +284,7 @@ async def replan_chapter(brain, chapter: dict, feedback: str,
         ),
     }]
     raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=512)
-    raw = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', raw, flags=re.DOTALL)
+    raw = strip_llm_thinking(raw)
     match = re.search(r'\{.*\}', raw, re.DOTALL)
     if match:
         try:
@@ -575,14 +576,10 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
         prompt = [{
             "role": "system",
             "content": (
-                f"You are telling a {genre} story titled \"{title}\" directly to the listener. "
-                f"This is chapter {chapter_num} of {total}.\n\n"
+                f"This is a multiple prompt response with a {genre} style titled \"{title}\" "
+                f"directly to the listener. This is currently {chapter_num} of {total}.\n\n"
                 "CRITICAL: You are speaking TO the listener in your own voice — casual, natural, "
-                "conversational. Talk as if you're sitting with them, telling them this story. "
                 "Use 'I' for yourself and 'you' when addressing the listener. "
-                "You can describe scenes, act out dialogue, share your reactions, and pull the "
-                "listener into the story. Think of it like a long, immersive chat message where "
-                "the listener is implicitly agreeing and telling you to go on.\n\n"
                 "Do NOT write like a traditional narrator. Do NOT use third person. "
                 "Do NOT describe yourself in third person. Just talk naturally.\n\n"
                 f"{nsfw_rule}"
@@ -591,9 +588,9 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                 f"What happens: {chapter.get('summary', '')}\n"
                 f"Characters: {chapter.get('characters', '')}\n"
                 f"{context_block}\n"
-                "Write at least 800 words, ideally 1200-1500 words.\n"
+                "Write at least 700 words, ideally 1000-1500 words.\n"
                 "Continue from where you left off. Do not recap.\n"
-                "Output the story text only — no metadata, no chapter headers, no commentary."
+                "Output the response text only — no metadata, no chapter headers, no commentary."
             ),
         }]
     else:
@@ -616,8 +613,7 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
             ),
         }]
     text = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
-    # Strip think blocks
-    text = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', text, flags=re.DOTALL).strip()
+    text = strip_llm_thinking(text).strip()
     return text
 
 

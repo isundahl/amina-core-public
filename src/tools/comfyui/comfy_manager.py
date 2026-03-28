@@ -319,7 +319,7 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
         4. **DURATION**: Target length in seconds (maximum and default is 120).
         5. **BPM**: Beats per minute in seconds. 
         6. **KEY**: Options: {VALID_KEYS}
-        7. **TIME_SIGNATURE: 
+        7. **TIME_SIGNATURE**: One of: 2, 3, 4, 6 (ONLY these values are valid)
 
         ### FORMAT:
         TITLE: <Title>
@@ -423,13 +423,15 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
         return "Failed to start producer."
         
 def parse_block_response(text):
+    from src.brain.llm_client import strip_llm_thinking
+    text = strip_llm_thinking(text)
     plan = {
         "title": "Untitled", "artist": "Amina", "style": "",
         "reference_song": None, "reference_artist": None, "lora": None,
         "duration": 120, "hype_intro": None, "lyrics": None,
         "bpm": 120, "keyscale": None, "timesignature": "4"
     }
-    
+
     try:
         def clean(val):
             if not val: return ""
@@ -457,10 +459,16 @@ def parse_block_response(text):
             
             plan["keyscale"] = matched_key # Will be None if it hallucinates
         ts_match = re.search(r"TIME_SIGNATURE:\s*(.*)", text, re.IGNORECASE)
-        if ts_match: 
+        if ts_match:
             # Safely extract just the numerator if it generates "4/4"
             ts_raw = clean(ts_match.group(1))
-            plan["timesignature"] = ts_raw.split('/')[0] if '/' in ts_raw else ts_raw
+            ts_val = ts_raw.split('/')[0] if '/' in ts_raw else ts_raw
+            # ACE Step only accepts 2, 3, 4, 6 — clamp invalid values
+            if ts_val in ('2', '3', '4', '6'):
+                plan["timesignature"] = ts_val
+            else:
+                logger.warning(f"Invalid time signature '{ts_val}', defaulting to '4'")
+                plan["timesignature"] = "4"
         
         # 2. Parse Style & Hype
         style_match = re.search(r"STYLE[:\s\*]+(.*)", text, re.IGNORECASE)

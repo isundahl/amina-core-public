@@ -16,7 +16,7 @@ from enum import Enum
 # Path setup
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.brain.llm_client import AsyncLlamaCPP
+from src.brain.llm_client import AsyncLlamaCPP, strip_llm_thinking
 from src.brain.orchestrator import background_tool_processor
 from src.brain.service_manager import ServiceManager
 from src.inputs.microphone import MicrophoneListener
@@ -650,12 +650,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         logger.error(f"❌ CRITICAL ERROR in Trigger Logic: {e}")
     
     # 4. Clean Reply & Archive
-    # Strip <think>/<thinking> blocks first (Qwen 3.5 reasoning models)
-    clean_reply = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', full_buffer, flags=re.DOTALL | re.IGNORECASE)
-    clean_reply = re.sub(r'</?think(?:ing)?>', '', clean_reply, flags=re.IGNORECASE)
-    # Strip Harmony format tokens (GPT-OSS models)
-    clean_reply = re.sub(r'<\|start\|>.*?<\|end\|>', '', clean_reply, flags=re.DOTALL)
-    clean_reply = re.sub(r'<\|(start|end|message|channel)\|>', '', clean_reply)
+    clean_reply = strip_llm_thinking(full_buffer)
     tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags

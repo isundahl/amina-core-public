@@ -234,6 +234,74 @@ def test_strips_harmony_multiline_block():
     assert "Here is my answer." in result
 
 
+def test_strip_llm_thinking_xml_tags():
+    """strip_llm_thinking handles <think>/<thinking> XML blocks."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = "<think>\nReasoning about the request.\n</think>\nHello world."
+    result = strip_llm_thinking(text)
+    assert "Reasoning" not in result
+    assert "Hello world." in result
+
+
+def test_strip_llm_thinking_plain_text():
+    """strip_llm_thinking handles untagged 'Thinking Process:' preambles (Qwen 3.5)."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = (
+        "Thinking Process:1.  **Analyze the Request:**\n"
+        "    *   User: Ian.\n"
+        "    *   Task: Create a playlist name.\n"
+        "2.  **Brainstorming:**\n"
+        "    *   Name 1: Cool Beats\n"
+        "TITLE: Cool Beats"
+    )
+    result = strip_llm_thinking(text)
+    assert "Brainstorming" not in result
+    assert "TITLE: Cool Beats" in result
+
+
+def test_strip_llm_thinking_harmony_tokens():
+    """strip_llm_thinking handles Harmony format tokens."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = "<|start|>assistant<|channel|>analysis<|message|>Thinking...<|end|>\nReal output."
+    result = strip_llm_thinking(text)
+    assert "<|start|>" not in result
+    assert "Real output." in result
+
+
+def test_strip_llm_thinking_no_false_positives():
+    """strip_llm_thinking doesn't mangle normal text."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = "Here is a creative playlist name: Neon Bambara Pulse"
+    result = strip_llm_thinking(text)
+    assert result == text
+
+
+def test_parse_block_response_invalid_timesig():
+    """parse_block_response clamps invalid time signatures to '4'."""
+    from src.tools.comfyui.comfy_manager import parse_block_response
+    text = "TITLE: Test Song\nARTIST: Test\nSTYLE: rock\nDURATION: 120\nBPM: 120\nKEY: C Major\nTIME_SIGNATURE: 7"
+    plan = parse_block_response(text)
+    assert plan["timesignature"] == "4"  # 7 is invalid, should default
+
+
+def test_parse_block_response_valid_timesig():
+    """parse_block_response accepts valid time signatures."""
+    from src.tools.comfyui.comfy_manager import parse_block_response
+    for valid in ('2', '3', '4', '6'):
+        text = f"TITLE: Test\nARTIST: Test\nSTYLE: rock\nTIME_SIGNATURE: {valid}"
+        plan = parse_block_response(text)
+        assert plan["timesignature"] == valid, f"Failed for timesig {valid}"
+
+
+def test_parse_block_response_strips_thinking():
+    """parse_block_response strips think blocks before parsing metadata."""
+    from src.tools.comfyui.comfy_manager import parse_block_response
+    text = "<think>The user wants a rock song...</think>\nTITLE: Rock Anthem\nARTIST: The Rockers\nSTYLE: hard rock"
+    plan = parse_block_response(text)
+    assert plan["title"] == "Rock Anthem"
+    assert plan["artist"] == "The Rockers"
+
+
 def test_chat_html_has_markdown_renderer():
     """Chat page should have a renderMarkdown function for bot messages."""
     from pathlib import Path

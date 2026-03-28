@@ -696,8 +696,9 @@ class TestStoryChapterTextEndpoint:
 
 
 class TestMenuCard:
-    def test_story_studio_in_menu(self):
-        html_path = Path("src/interface/static/menu.html")
+    def test_story_studio_in_chat_header(self):
+        """Story Studio link moved from menu to chat page header per Ian's request."""
+        html_path = Path("src/interface/static/index.html")
         content = html_path.read_text(encoding="utf-8")
         assert '/story-studio' in content
         assert 'Story Studio' in content

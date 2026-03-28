@@ -11,6 +11,26 @@ from typing import List, Any
 logger = logging.getLogger("Amina.Brain")
 
 
+def strip_llm_thinking(text):
+    """Strip thinking blocks from LLM output — both XML-tagged and plain-text forms.
+
+    Handles:
+    - <think>...</think> and <thinking>...</thinking> XML blocks
+    - Orphan <think>/<thinking> tags
+    - Plain-text "Thinking Process:" / "Thinking:" preambles (Qwen 3.5 untagged)
+    - Harmony format tokens (<|start|>...<|end|>)
+    """
+    # 1. XML think blocks
+    text = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r'</?think(?:ing)?>', '', text, flags=re.IGNORECASE)
+    # 2. Harmony format tokens (GPT-OSS models)
+    text = re.sub(r'<\|start\|>.*?<\|end\|>', '', text, flags=re.DOTALL)
+    text = re.sub(r'<\|(start|end|message|channel)\|>', '', text)
+    # 3. Plain-text thinking preambles (Qwen 3.5 sometimes outputs untagged)
+    text = re.sub(r'^Thinking(?:\s+Process)?:.*?(?=\n[A-Z][A-Za-z\s]{1,30}:|\Z)', '', text, flags=re.DOTALL | re.IGNORECASE)
+    return text
+
+
 # --- HARMONY CHAT FORMAT (GPT-OSS-20B) ---
 # Registers once at module load so Llama(chat_format="harmony") works globally.
 @_lcf.register_chat_format("harmony")
@@ -202,10 +222,5 @@ class AsyncLlamaCPP:
                 )
             response = await asyncio.to_thread(_run)
             content = response['choices'][0]['message']['content']
-            # Strip <think>/<thinking> blocks from reasoning models (e.g. Qwen 3.5)
-            content = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', content, flags=re.DOTALL | re.IGNORECASE)
-            content = re.sub(r'</?think(?:ing)?>', '', content, flags=re.IGNORECASE)
-            # Strip Harmony format tokens (GPT-OSS models)
-            content = re.sub(r'<\|start\|>.*?<\|end\|>', '', content, flags=re.DOTALL)
-            content = re.sub(r'<\|(start|end|message|channel)\|>', '', content)
+            content = strip_llm_thinking(content)
             return content.strip()
