@@ -853,6 +853,39 @@ class TestDirectDialoguePrompt:
         assert "skilled narrator" in prompt_content
 
 
+class TestDirectPlannerPrompt:
+    """Direct mode planner should NOT say 'creative story planner'."""
+
+    @pytest.mark.asyncio
+    async def test_plan_single_direct_no_story_planner(self):
+        from src.tools.story_manager import _plan_chapters_single
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='[{"chapter_number":1,"title":"T","summary":"S","visual_description":"V","characters":"C"}]')
+        await _plan_chapters_single(brain, "Test", "horror", "direct", 1, "A scary tale")
+        prompt_content = brain.chat_text.call_args[0][0][0]["content"]
+        assert "creative story planner" not in prompt_content.lower()
+        assert "multiple turns" in prompt_content.lower()
+
+    @pytest.mark.asyncio
+    async def test_plan_single_third_person_uses_story_planner(self):
+        from src.tools.story_manager import _plan_chapters_single
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='[{"chapter_number":1,"title":"T","summary":"S","visual_description":"V","characters":"C"}]')
+        await _plan_chapters_single(brain, "Test", "horror", "third", 1, "A scary tale")
+        prompt_content = brain.chat_text.call_args[0][0][0]["content"]
+        assert "creative story planner" in prompt_content.lower()
+
+    @pytest.mark.asyncio
+    async def test_plan_batched_direct_no_story_planner(self):
+        from src.tools.story_manager import _plan_chapters_batched
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='[{"chapter_number":1,"title":"T","summary":"S","visual_description":"V","characters":"C"}]')
+        await _plan_chapters_batched(brain, "Test", "horror", "direct", 1, "A scary tale")
+        prompt_content = brain.chat_text.call_args[0][0][0]["content"]
+        assert "creative story planner" not in prompt_content.lower()
+        assert "multiple turns" in prompt_content.lower()
+
+
 class TestCancellation:
     """Tests for story generation cancellation support."""
 

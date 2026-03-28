@@ -8,6 +8,8 @@ import asyncio
 import subprocess
 import time
 
+import requests
+
 logger = logging.getLogger("Amina.Playlist")
 
 # Max chars for a playlist folder name (leaves room for path prefix)
@@ -550,11 +552,9 @@ Output ONLY the lines, nothing else."""}]
 
         If intro_text is provided, uses that directly. Otherwise falls back to a default.
         """
-        tts = deps.get('router', None)
-        if tts:
-            tts = getattr(tts, 'tts', None)
-        if not tts or not hasattr(tts, 'generate_audio_bytes'):
-            logger.warning(f"DJ intro skipped for track {track_number}: TTS not available")
+        tts_mgr = deps.get('cosyvoice_manager')
+        if not tts_mgr or not tts_mgr.running:
+            logger.warning(f"DJ intro skipped for track {track_number}: CosyVoice TTS not available")
             return None
 
         if not intro_text:
@@ -564,7 +564,12 @@ Output ONLY the lines, nothing else."""}]
             else:
                 intro_text = f"Next up, {track_title} by {track_artist}."
         try:
-            wav_bytes = await asyncio.to_thread(tts.generate_audio_bytes, intro_text)
+            tts_url = tts_mgr.get_url()
+            def _synth():
+                resp = requests.post(f"{tts_url}/tts/synthesize", json={"text": intro_text}, timeout=120)
+                resp.raise_for_status()
+                return resp.content
+            wav_bytes = await asyncio.to_thread(_synth)
             if not wav_bytes:
                 logger.warning(f"DJ intro for track {track_number}: TTS returned empty audio")
                 return None

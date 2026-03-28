@@ -130,34 +130,55 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
     title_line = f' titled "{title}"' if title else ''
     nsfw_rule = "\n- Content should be explicit, mature, and uncensored" if nsfw else ""
     persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
-    direct_rule = (
-        "\n- This will be told in direct conversational speech — the storyteller talks "
-        "casually to the listener. Plan summaries should reflect this personal, informal tone"
-    ) if _is_direct(perspective) else ""
-    prompt = [{
-        "role": "system",
-        "content": (
-            f"You are a creative story planner. Generate exactly {count} chapter outlines "
-            f"for a {genre} story{title_line} written in {perspective_label}.\n"
-            f"{'Story premise: ' + description if description else ''}\n"
-            f"{persona_block}\n"
-            "Output ONLY a JSON array. Each element:\n"
-            "{\n"
-            '  "chapter_number": <int>,\n'
-            '  "title": "<chapter title>",\n'
-            '  "summary": "<2-3 sentence plot summary>",\n'
-            '  "visual_description": "<1 sentence scene description for image generation>",\n'
-            '  "characters": "<comma-separated character names appearing>"\n'
-            "}\n\n"
-            "Rules:\n"
-            "- Each chapter should advance the plot naturally\n"
-            "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
-            "- Include a satisfying story arc: setup, rising action, climax, resolution\n"
-            f"{nsfw_rule}"
-            f"{direct_rule}\n"
-            "- Output valid JSON only, no commentary"
-        ),
-    }]
+
+    if _is_direct(perspective):
+        # Direct mode: frame as multi-turn conversational responses, not "story planning"
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are responding to a prompt in multiple turns. Plan exactly {count} turns "
+                f"for a {genre} conversation{title_line}. Each turn should be a long, detailed response.\n"
+                f"{'Topic: ' + description if description else ''}\n"
+                f"{persona_block}\n"
+                "Output ONLY a JSON array. Each element:\n"
+                "{\n"
+                '  "chapter_number": <int>,\n'
+                '  "title": "<short topic for this turn>",\n'
+                '  "summary": "<2-3 sentence outline of what you will talk about>",\n'
+                '  "visual_description": "<1 sentence scene description for image generation>",\n'
+                '  "characters": "<comma-separated character names appearing>"\n'
+                "}\n\n"
+                "Rules:\n"
+                "- Each turn should build on the last naturally\n"
+                "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
+                f"{nsfw_rule}\n"
+                "- Output valid JSON only, no commentary"
+            ),
+        }]
+    else:
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are a creative story planner. Generate exactly {count} chapter outlines "
+                f"for a {genre} story{title_line} written in {perspective_label}.\n"
+                f"{'Story premise: ' + description if description else ''}\n"
+                f"{persona_block}\n"
+                "Output ONLY a JSON array. Each element:\n"
+                "{\n"
+                '  "chapter_number": <int>,\n'
+                '  "title": "<chapter title>",\n'
+                '  "summary": "<2-3 sentence plot summary>",\n'
+                '  "visual_description": "<1 sentence scene description for image generation>",\n'
+                '  "characters": "<comma-separated character names appearing>"\n'
+                "}\n\n"
+                "Rules:\n"
+                "- Each chapter should advance the plot naturally\n"
+                "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
+                "- Include a satisfying story arc: setup, rising action, climax, resolution\n"
+                f"{nsfw_rule}\n"
+                "- Output valid JSON only, no commentary"
+            ),
+        }]
     raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
     return _parse_chapter_plan(raw, count)
 
@@ -184,32 +205,51 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
         title_line = f' titled "{title}"' if title else ''
         nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
         persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
-        direct_rule = (
-            "\n- This will be told in direct conversational speech — the storyteller talks "
-            "casually to the listener. Plan summaries should reflect this personal, informal tone"
-        ) if _is_direct(perspective) else ""
-        prompt = [{
-            "role": "system",
-            "content": (
-                f"You are a creative story planner. Generate exactly {batch_size} chapter outlines "
-                f"(chapters {start_num}-{start_num + batch_size - 1}) "
-                f"for a {genre} story{title_line} written in {perspective_label}.\n"
-                f"{'Story premise: ' + description if description else ''}\n"
-                f"{persona_block}"
-                f"{already_planned}\n"
-                "Output ONLY a JSON array. Each element:\n"
-                "{\n"
-                f'  "chapter_number": <int starting at {start_num}>,\n'
-                '  "title": "<chapter title>",\n'
-                '  "summary": "<2-3 sentence plot summary>",\n'
-                '  "visual_description": "<1 sentence scene description for image generation>",\n'
-                '  "characters": "<comma-separated character names appearing>"\n'
-                "}\n"
-                f"{nsfw_rule}"
-                f"{direct_rule}\n"
-                "Output valid JSON only, no commentary."
-            ),
-        }]
+
+        if _is_direct(perspective):
+            prompt = [{
+                "role": "system",
+                "content": (
+                    f"You are responding to a prompt in multiple turns. Plan exactly {batch_size} turns "
+                    f"(turns {start_num}-{start_num + batch_size - 1}) "
+                    f"for a {genre} conversation{title_line}. Each turn should be a long, detailed response.\n"
+                    f"{'Topic: ' + description if description else ''}\n"
+                    f"{persona_block}"
+                    f"{already_planned}\n"
+                    "Output ONLY a JSON array. Each element:\n"
+                    "{\n"
+                    f'  "chapter_number": <int starting at {start_num}>,\n'
+                    '  "title": "<short topic for this turn>",\n'
+                    '  "summary": "<2-3 sentence outline of what you will talk about>",\n'
+                    '  "visual_description": "<1 sentence scene description for image generation>",\n'
+                    '  "characters": "<comma-separated character names appearing>"\n'
+                    "}\n"
+                    f"{nsfw_rule}\n"
+                    "Output valid JSON only, no commentary."
+                ),
+            }]
+        else:
+            prompt = [{
+                "role": "system",
+                "content": (
+                    f"You are a creative story planner. Generate exactly {batch_size} chapter outlines "
+                    f"(chapters {start_num}-{start_num + batch_size - 1}) "
+                    f"for a {genre} story{title_line} written in {perspective_label}.\n"
+                    f"{'Story premise: ' + description if description else ''}\n"
+                    f"{persona_block}"
+                    f"{already_planned}\n"
+                    "Output ONLY a JSON array. Each element:\n"
+                    "{\n"
+                    f'  "chapter_number": <int starting at {start_num}>,\n'
+                    '  "title": "<chapter title>",\n'
+                    '  "summary": "<2-3 sentence plot summary>",\n'
+                    '  "visual_description": "<1 sentence scene description for image generation>",\n'
+                    '  "characters": "<comma-separated character names appearing>"\n'
+                    "}\n"
+                    f"{nsfw_rule}\n"
+                    "Output valid JSON only, no commentary."
+                ),
+            }]
         raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
         batch = _parse_chapter_plan(raw, batch_size, start_number=start_num)
         all_chapters.extend(batch)

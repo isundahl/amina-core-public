@@ -263,26 +263,33 @@ def test_deduplicated_path_multiple_conflicts(playlist_mgr, tmp_path):
 
 # --- _generate_dj_intro Tests ---
 
+def _make_cosyvoice_deps(running=True):
+    """Helper: build deps dict with a mock cosyvoice_manager."""
+    mgr = MagicMock()
+    mgr.running = running
+    mgr.get_url.return_value = "http://localhost:8999"
+    return {"cosyvoice_manager": mgr}, mgr
+
+
 @pytest.mark.asyncio
 async def test_generate_dj_intro_returns_none_without_tts(playlist_mgr, tmp_path):
-    """If no TTS engine available, return None gracefully."""
-    deps = {"router": MagicMock(spec=[])}
+    """If no CosyVoice manager available, return None gracefully."""
+    deps = {}
     result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
     assert result is None
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_generates_mp3(playlist_mgr, tmp_path):
-    """DJ intro should generate WAV via TTS, convert to MP3, and clean up WAV."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40  # Fake WAV
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    """DJ intro should synthesize via CosyVoice, convert to MP3, and clean up WAV."""
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b"RIFF" + b"\x00" * 40  # Fake WAV
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("subprocess.run") as mock_ffmpeg:
+    with patch("subprocess.run") as mock_ffmpeg, \
+         patch("src.tools.playlist_manager.requests.post", return_value=mock_resp) as mock_post:
         mock_ffmpeg.return_value = MagicMock(returncode=0)
-        # Create the expected output MP3 so the path check works
         mp3_path = os.path.join(str(tmp_path), "_intro_2.mp3")
         with open(mp3_path, "wb") as f:
             f.write(b"fake mp3")
@@ -291,22 +298,22 @@ async def test_generate_dj_intro_generates_mp3(playlist_mgr, tmp_path):
 
     assert result is not None
     assert result.endswith("_intro_2.mp3")
-    mock_tts.generate_audio_bytes.assert_called_once()
-    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
-    assert "Cool Song" in intro_text
-    assert "Artist X" in intro_text
+    mock_post.assert_called_once()
+    sent_text = mock_post.call_args[1]["json"]["text"]
+    assert "Cool Song" in sent_text
+    assert "Artist X" in sent_text
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_first_track_fallback_text(playlist_mgr, tmp_path):
     """First track without custom intro should use 'Kicking things off' fallback."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b"RIFF" + b"\x00" * 40
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("subprocess.run") as mock_ffmpeg:
+    with patch("subprocess.run") as mock_ffmpeg, \
+         patch("src.tools.playlist_manager.requests.post", return_value=mock_resp) as mock_post:
         mock_ffmpeg.return_value = MagicMock(returncode=0)
         mp3_path = os.path.join(str(tmp_path), "_intro_1.mp3")
         with open(mp3_path, "wb") as f:
@@ -314,20 +321,20 @@ async def test_generate_dj_intro_first_track_fallback_text(playlist_mgr, tmp_pat
 
         await playlist_mgr._generate_dj_intro("First Song", "Artist", str(tmp_path), 1, deps, is_first=True)
 
-    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
-    assert "Kicking things off" in intro_text
+    sent_text = mock_post.call_args[1]["json"]["text"]
+    assert "Kicking things off" in sent_text
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_subsequent_track_fallback_text(playlist_mgr, tmp_path):
     """Subsequent track without custom intro should use 'Next up' fallback."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b"RIFF" + b"\x00" * 40
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("subprocess.run") as mock_ffmpeg:
+    with patch("subprocess.run") as mock_ffmpeg, \
+         patch("src.tools.playlist_manager.requests.post", return_value=mock_resp) as mock_post:
         mock_ffmpeg.return_value = MagicMock(returncode=0)
         mp3_path = os.path.join(str(tmp_path), "_intro_3.mp3")
         with open(mp3_path, "wb") as f:
@@ -335,20 +342,20 @@ async def test_generate_dj_intro_subsequent_track_fallback_text(playlist_mgr, tm
 
         await playlist_mgr._generate_dj_intro("Song Three", "Artist", str(tmp_path), 3, deps, is_first=False)
 
-    intro_text = mock_tts.generate_audio_bytes.call_args[0][0]
-    assert "Next up" in intro_text
+    sent_text = mock_post.call_args[1]["json"]["text"]
+    assert "Next up" in sent_text
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_uses_custom_intro_text(playlist_mgr, tmp_path):
     """When intro_text is provided, it should be used instead of fallback."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b"RIFF" + b"\x00" * 40
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("subprocess.run") as mock_ffmpeg:
+    with patch("subprocess.run") as mock_ffmpeg, \
+         patch("src.tools.playlist_manager.requests.post", return_value=mock_resp) as mock_post:
         mock_ffmpeg.return_value = MagicMock(returncode=0)
         mp3_path = os.path.join(str(tmp_path), "_intro_2.mp3")
         with open(mp3_path, "wb") as f:
@@ -359,33 +366,33 @@ async def test_generate_dj_intro_uses_custom_intro_text(playlist_mgr, tmp_path):
             intro_text="Buckle up, this one hits different."
         )
 
-    actual_text = mock_tts.generate_audio_bytes.call_args[0][0]
-    assert actual_text == "Buckle up, this one hits different."
+    sent_text = mock_post.call_args[1]["json"]["text"]
+    assert sent_text == "Buckle up, this one hits different."
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_handles_tts_failure(playlist_mgr, tmp_path):
-    """If TTS returns empty bytes, return None."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b""
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    """If CosyVoice returns empty bytes, return None."""
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b""
+    mock_resp.raise_for_status = MagicMock()
 
-    result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
+    with patch("src.tools.playlist_manager.requests.post", return_value=mock_resp):
+        result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
     assert result is None
 
 
 @pytest.mark.asyncio
 async def test_generate_dj_intro_handles_ffmpeg_failure(playlist_mgr, tmp_path):
     """If ffmpeg fails to convert WAV to MP3, return None."""
-    mock_tts = MagicMock()
-    mock_tts.generate_audio_bytes.return_value = b"RIFF" + b"\x00" * 40
-    mock_router = MagicMock()
-    mock_router.tts = mock_tts
-    deps = {"router": mock_router}
+    deps, _ = _make_cosyvoice_deps()
+    mock_resp = MagicMock()
+    mock_resp.content = b"RIFF" + b"\x00" * 40
+    mock_resp.raise_for_status = MagicMock()
 
-    with patch("subprocess.run") as mock_ffmpeg:
+    with patch("subprocess.run") as mock_ffmpeg, \
+         patch("src.tools.playlist_manager.requests.post", return_value=mock_resp):
         mock_ffmpeg.return_value = MagicMock(returncode=1, stderr=b"ffmpeg error")
         result = await playlist_mgr._generate_dj_intro("Title", "Artist", str(tmp_path), 1, deps)
 
