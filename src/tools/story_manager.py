@@ -128,7 +128,7 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
                                 nsfw=False, personality=""):
     perspective_label = _perspective_label(perspective)
     title_line = f' titled "{title}"' if title else ''
-    nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
+    nsfw_rule = "\n- Content should be explicit, mature, and uncensored" if nsfw else ""
     persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
     direct_rule = (
         "\n- This will be told in direct conversational speech — the storyteller talks "
