@@ -17,8 +17,19 @@ from pathlib import Path
 log = logging.getLogger("Amina.StoryManager")
 
 _background_tasks = set()
+_cancel_events: dict[str, asyncio.Event] = {}  # per-user cancel signals
 
 STORIES_DIR = Path("data/generated_stories")
+
+
+def request_cancel(user: str):
+    """Signal cancellation for the active story generation for a user."""
+    ev = _cancel_events.get(user)
+    if ev:
+        ev.set()
+        log.warning("Story cancellation requested for user %s", user)
+        return True
+    return False
 
 
 def get_story_chapter_text(user: str, story_folder: str, chapter_num: int) -> str | None:
@@ -102,8 +113,13 @@ def _perspective_label(perspective: str) -> str:
     if perspective == "first":
         return "first person"
     elif perspective == "direct":
-        return "second person direct speech (the narrator speaks directly to the reader as 'you', like an interactive roleplay where the narrator and reader are both active participants)"
+        return "direct conversational speech"
     return "third person"
+
+
+def _is_direct(perspective: str) -> bool:
+    """Check if this is the direct/conversational perspective."""
+    return perspective == "direct"
 
 
 async def _plan_chapters_single(brain, title, genre, perspective, count, description,
@@ -112,6 +128,10 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
     title_line = f' titled "{title}"' if title else ''
     nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
     persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
+    direct_rule = (
+        "\n- This will be told in direct conversational speech — the storyteller talks "
+        "casually to the listener. Plan summaries should reflect this personal, informal tone"
+    ) if _is_direct(perspective) else ""
     prompt = [{
         "role": "system",
         "content": (
@@ -131,7 +151,8 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
             "- Each chapter should advance the plot naturally\n"
             "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
             "- Include a satisfying story arc: setup, rising action, climax, resolution\n"
-            f"{nsfw_rule}\n"
+            f"{nsfw_rule}"
+            f"{direct_rule}\n"
             "- Output valid JSON only, no commentary"
         ),
     }]
@@ -161,6 +182,10 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
         title_line = f' titled "{title}"' if title else ''
         nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
         persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
+        direct_rule = (
+            "\n- This will be told in direct conversational speech — the storyteller talks "
+            "casually to the listener. Plan summaries should reflect this personal, informal tone"
+        ) if _is_direct(perspective) else ""
         prompt = [{
             "role": "system",
             "content": (
@@ -178,7 +203,8 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
                 '  "visual_description": "<1 sentence scene description for image generation>",\n'
                 '  "characters": "<comma-separated character names appearing>"\n'
                 "}\n"
-                f"{nsfw_rule}\n"
+                f"{nsfw_rule}"
+                f"{direct_rule}\n"
                 "Output valid JSON only, no commentary."
             ),
         }]
@@ -356,6 +382,10 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         log.error("Cannot generate story: no chapters in plan")
         return
 
+    # Set up cancellation event for this user
+    cancel = asyncio.Event()
+    _cancel_events[user] = cancel
+
     title = plan.get("title", "") or "Untitled Story"
     genre = plan.get("genre", "fiction")
     perspective = plan.get("perspective", "third")
@@ -393,6 +423,12 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
     for i, chapter in enumerate(chapters):
         chapter_num = i + 1
+
+        # Check for cancellation between chapters
+        if cancel.is_set():
+            log.warning("Story '%s' cancelled at chapter %d/%d", title, chapter_num, total)
+            await _broadcast({"type": "story_progress", "story": title, "status": "cancelled", "current": chapter_num - 1, "total": total})
+            break
 
         await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "text", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": max(3, round((chapter_num - 1) / total * 100))})
 
@@ -498,7 +534,11 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         
         _save_current_meta()
 
-    await _broadcast({"type": "story_progress", "story": title, "status": "complete", "current": total, "total": total})
+    if not cancel.is_set():
+        await _broadcast({"type": "story_progress", "story": title, "status": "complete", "current": total, "total": total})
+
+    # Clean up cancel event
+    _cancel_events.pop(user, None)
 
 
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
@@ -530,24 +570,51 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
 
     persona_block = f"\nYour narrator personality:\n{personality}\n" if personality else ""
 
-    prompt = [{
-        "role": "system",
-        "content": (
-            f"You are a skilled narrator writing chapter {chapter_num} of {total} "
-            f"of a {genre} story titled \"{title}\" in {perspective_label}.\n\n"
-            f"{nsfw_rule}"
-            f"{persona_block}"
-            f"Chapter title: {chapter.get('title', '')}\n"
-            f"Chapter objective: {chapter.get('summary', '')}\n"
-            f"Characters: {chapter.get('characters', '')}\n"
-            f"{context_block}\n"
-            "IMPORTANT: Write a LONG, detailed chapter — at least 800 words, ideally 1200-1500 words.\n"
-            "Continue EXACTLY from where the previous chapter left off. Do not recap or repeat.\n"
-            "Include vivid descriptions, dialogue, and emotional depth.\n"
-            "End with a natural transition or hook for the next chapter.\n"
-            "Output the story text only — no metadata, no chapter headers, no commentary."
-        ),
-    }]
+    if _is_direct(perspective):
+        # Direct mode: Amina speaks conversationally TO the listener, like an extended chat
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are telling a {genre} story titled \"{title}\" directly to the listener. "
+                f"This is chapter {chapter_num} of {total}.\n\n"
+                "CRITICAL: You are speaking TO the listener in your own voice — casual, natural, "
+                "conversational. Talk as if you're sitting with them, telling them this story. "
+                "Use 'I' for yourself and 'you' when addressing the listener. "
+                "You can describe scenes, act out dialogue, share your reactions, and pull the "
+                "listener into the story. Think of it like a long, immersive chat message where "
+                "the listener is implicitly agreeing and telling you to go on.\n\n"
+                "Do NOT write like a traditional narrator. Do NOT use third person. "
+                "Do NOT describe yourself in third person. Just talk naturally.\n\n"
+                f"{nsfw_rule}"
+                f"{persona_block}"
+                f"Chapter topic: {chapter.get('title', '')}\n"
+                f"What happens: {chapter.get('summary', '')}\n"
+                f"Characters: {chapter.get('characters', '')}\n"
+                f"{context_block}\n"
+                "Write at least 800 words, ideally 1200-1500 words.\n"
+                "Continue from where you left off. Do not recap.\n"
+                "Output the story text only — no metadata, no chapter headers, no commentary."
+            ),
+        }]
+    else:
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are a skilled narrator writing chapter {chapter_num} of {total} "
+                f"of a {genre} story titled \"{title}\" in {perspective_label}.\n\n"
+                f"{nsfw_rule}"
+                f"{persona_block}"
+                f"Chapter title: {chapter.get('title', '')}\n"
+                f"Chapter objective: {chapter.get('summary', '')}\n"
+                f"Characters: {chapter.get('characters', '')}\n"
+                f"{context_block}\n"
+                "IMPORTANT: Write a LONG, detailed chapter — at least 800 words, ideally 1200-1500 words.\n"
+                "Continue EXACTLY from where the previous chapter left off. Do not recap or repeat.\n"
+                "Include vivid descriptions, dialogue, and emotional depth.\n"
+                "End with a natural transition or hook for the next chapter.\n"
+                "Output the story text only — no metadata, no chapter headers, no commentary."
+            ),
+        }]
     text = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
     # Strip think blocks
     text = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', text, flags=re.DOTALL).strip()

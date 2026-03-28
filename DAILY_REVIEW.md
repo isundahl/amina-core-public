@@ -1,3 +1,220 @@
+# Review - 2026-03-27 (Seventy-Second Review)
+
+## Changes Made
+
+### Story Mode Direct Dialogue Fix (NOTES.md feedback)
+
+**Modified: `src/tools/story_manager.py`**
+- Rewrote "direct" perspective to be fundamentally conversational, not narrator-based. Ian's feedback: "She should just be explaining or telling or roleplaying with me... like she's talking right to me for a very long response."
+- New `_is_direct()` helper function for perspective checks.
+- `_generate_chapter_text()` now uses a completely different prompt for direct mode: "You are telling a story directly to the listener... casual, natural, conversational." Instead of "You are a skilled narrator."
+- Updated `_plan_chapters_single()` and `_plan_chapters_batched()` to add a direct-mode hint in planner prompts so chapter summaries reflect the conversational tone.
+- `_perspective_label("direct")` simplified to "direct conversational speech" (was verbose second-person description).
+
+### Story Mode Cancellation Support (NOTES.md feedback)
+
+**Modified: `src/tools/story_manager.py`**
+- Added per-user `_cancel_events` dict (asyncio.Event) for cancel signaling.
+- New `request_cancel(user)` function sets the event and returns True/False.
+- `generate_story()` creates a cancel event on start, checks it between chapters, broadcasts "cancelled" status if triggered, cleans up event on completion.
+
+**Modified: `src/interface/server.py`**
+- New `POST /api/story/cancel` endpoint calls `request_cancel()` for the authenticated user.
+
+**Modified: `src/interface/static/story_studio.html`**
+- Added "Cancel" button to the generating phase UI.
+- `cancelGeneration()` function calls the cancel endpoint.
+- `resetStory()` now also signals cancellation.
+- `handleStoryProgress()` handles "cancelled" status — shows red bar, transitions to reading (if chapters exist) or design after 1.5s.
+
+### Test Suite Consolidation (NOTES.md: "Yes, do that")
+
+**Modified: `tests/test_personaplex.py`** (major consolidation)
+- Reduced from ~900 lines to ~430 lines.
+- Merged 10 V-classes (V3-V10) into 4 consolidated classes:
+  - `TestPersonaPlexHTML` — parameterized HTML element IDs (13), substrings (31), CSS patterns (7), plus buffer size check.
+  - `TestPersonaPlexProxySource` — parameterized proxy feature checks (23 strings).
+  - `TestPersonaPlexSourceCodeFeatures` — parameterized source file checks + functional tests.
+  - `TestPersonaPlexTTSReload` — 2 behavioral async tests preserved.
+- Removed duplicates: ppLaunchBtn checked twice, PP_FRAME_SIZE power-of-2 checked twice, route existence had duplicate "/api/service/personaplex".
+- OGG codec tests consolidated into `TestOggOpusCodec` (merged header tests, kept all functional roundtrip tests).
+
+**Modified: `tests/test_story_manager.py`**
+- Updated `test_direct_speech` for new perspective label.
+- New `test_is_direct` for the `_is_direct()` helper.
+- New `TestDirectDialoguePrompt` (2 tests): verifies direct mode prompt is conversational, third-person mode uses narrator.
+- New `TestCancellation` (3 tests): cancel with no active story, cancel sets event, cancel stops generation before first chapter.
+
+## Issues Found (Not Fixed)
+- **CosyVoice emotional cues**: Ian noted the emotional cues may backfire since audio splits include narration and dialogue. The instruct2 tone may be too strong for mixed content. May need per-sentence rather than per-chapter voice control. Saving for V2.
+- **Story mode shutdown hang**: Still needs cancellation token for the CosyVoice subprocess (current cancel only stops between chapters, not mid-TTS-generation).
+- **Voxtral TTS investigation**: Ian wants to explore Voxtral as CosyVoice replacement for better latency. Need to research availability and GGUF support.
+- **7zip encryption**: Ian said "do this when you get a chance" — deferred to next session.
+
+## Dependency Status
+No changes. Same safe patch upgrades available.
+
+## Tickets Addressed
+- **196e6813** (Story mode) — V1.3: direct dialogue perspective fix, cancellation support. Status: in-progress (V2 features pending).
+- **sys00001** (Test suite) — Consolidated test_personaplex.py from ~900 → ~430 lines. Removed duplicates. Parameterized HTML/source checks.
+
+## Test Results
+**1079 passed, 3 deselected, 0 failed** (up from 1049 — 6 new story tests, parameterized expansion in PersonaPlex adds runtime test cases despite fewer functions)
+
+## Watch Items
+- Direct dialogue mode needs live testing — the conversational prompt is a significant change in LLM behavior
+- Cancellation support needs testing with an actual running story
+- CosyVoice emotional cues may need refinement per Ian's feedback about narration vs dialogue
+- Voxtral TTS research for next session
+
+## Suggested Next Steps
+1. **Live test direct dialogue mode** — verify Amina speaks conversationally, not as a narrator
+2. **CosyVoice emotional cue refinement** — consider per-sentence control or removing instruct for dialogue sections
+3. **7zip encryption for user data** — Ian explicitly requested this
+4. **Voxtral TTS investigation** — research model availability, latency, GGUF support
+5. **More test consolidation** — test_playlist_workshop.py (63 tests) and test_playlist_v2.py (57 tests) are next candidates
+
+---
+
+# Review - 2026-03-27 (Seventy-First Review)
+
+## Changes Made
+
+### Story Mode V1.2 — Immersive UI, Voice Dynamics, Bug Fixes (ticket 196e6813)
+
+**Modified: `src/interface/static/story_studio.html`**
+- Immersive reading layout: chapter image now fills the viewport (100vh - 100px), text overlaid at bottom with gradient background and collapse/expand toggle. Start collapsed so user sees the full illustration while narration plays.
+- Combined toolbar: merged the separate audio controls bar and chapter navigation bar into a single compact toolbar (prev/next, chapter indicator, audio status, play/pause, exit).
+- Text expand/collapse: click "Show text" to expand chapter text overlay, click "Hide text" to collapse back to image-only immersive view.
+- Progress bar: now uses server-provided `percent` field. First chapter text phase shows minimum 3% so bar is visibly moving (was stuck at 0% during the 30-60s text generation).
+- Mobile CSS updated for new toolbar layout.
+
+**Modified: `src/tools/story_manager.py`**
+- **Voice dynamics**: New `_GENRE_VOICE_STYLES` dict maps 11 genres to emotional voice instructions (e.g. horror: "A tense, slightly hushed narrator voice", romance: "A warm, intimate narrator voice"). `_get_voice_instruction()` builds per-chapter instructions with first/last chapter cues.
+- **CosyVoice instruct TTS**: `_do_audio()` now calls `/tts/synthesize-instruct` with genre-based emotional instructions, falls back to standard `/tts/synthesize` if instruct fails.
+- **Perspective fix**: `_plan_chapters_batched()` and `_generate_chapter_text()` now use `_perspective_label()` instead of hardcoded "first person"/"third person". The "direct" perspective (second person direct speech) was silently falling through to third person — now works correctly.
+- **Progress percent**: `story_progress` broadcasts now include pre-calculated `percent` field.
+
+**Modified: `scripts/cosyvoice_server.py`**
+- New `synthesize_instruct()` function: uses CosyVoice3's `inference_instruct2()` for emotional/style-controlled narration. Falls back to `inference_zero_shot()` if the model doesn't support instruct2.
+- New `POST /tts/synthesize-instruct` endpoint: accepts `text` and `instruct` parameters. The `instruct` text controls voice emotion/style (e.g. "Speak with warm excitement"). Falls back gracefully to standard synthesis on error.
+
+**Modified: `tests/test_story_manager.py`**
+- `test_generate_story_with_tts` → `test_generate_story_with_cosyvoice`: updated for CosyVoice background tasks pattern (was using old `deps['tts']` interface). Mocks `requests.post` for CosyVoice HTTP calls.
+- `test_plan_with_empty_title`: updated expectation — blank titles are now auto-generated (not empty string).
+- 14 new tests: `TestVoiceDynamics` (6 tests: genre styles, first/last chapter, multi-genre, unknown genre fallback), `TestPerspectiveLabel` (4 tests: first/third/direct/default), `TestImmersiveUI` (4 tests: text toggle, collapsed style, combined toolbar, audio_ready handler).
+
+## Issues Found (Not Fixed)
+- **CosyVoice takes a long time**: Ian noted CosyVoice takes ~60s for 2847 chars. This is architectural (zero-shot + instruct add overhead). Potential fixes: streaming TTS, shorter chunks, or switching to a faster model. Left for future optimization.
+- **CosyVoice ConnectionResetError**: The `_ProactorBasePipeTransport._call_connection_lost` errors in Ian's logs are Windows asyncio proactor noise — the connection is already done, the callback cleanup fails on `socket.SHUT_RDWR`. Harmless but noisy. Could suppress with a log filter if desired.
+- **Story mode blocks shutdown**: Ian reported story mode prevents shutting down amina-core. This is likely because CosyVoice subprocess isn't getting terminated cleanly when audio tasks are running. The `generate_story` task is fire-and-forget and doesn't have cancellation support. Would need a cancellation token or signal handler.
+- **Interweaved dialogue**: Ian asked about Amina talking to user while telling the story. This would require a fundamentally different prompt approach — the LLM would need to alternate between narration and direct dialogue. Could be a V2 perspective option.
+- **7zip encryption for user data**: Ian asked if user data/images can be encrypted. Feasible with `py7zr` or `cryptography` library. Would encrypt on logout/background, decrypt on login. Moderate complexity — saved for future ticket.
+- **VRAM deload for LTX video**: Ian wants brain deload requirement when using video gen (LTX needs ~24GB). Would need a UI prompt + service check before video generation starts.
+- **Test pruning**: Ian wants fewer tests, better organized. Currently at 1049. Could consolidate HTML feature tests into parameterized tests, but need to be careful not to lose coverage.
+- **Public fork**: Ian wants to create a public version. Would need a separate repo with modular service structure.
+
+## Dependency Status
+No changes. Same safe patch upgrades available.
+
+## Tickets Addressed
+- **196e6813** (Story mode) — V1.2: immersive UI, voice dynamics, perspective fix. Status: in-progress (V2 features pending).
+
+## Test Results
+**1049 passed, 3 deselected, 0 failed** (up from 1035 — 14 new tests)
+
+## Watch Items
+- CosyVoice instruct2 needs live testing — the `inference_instruct2()` method may need specific instruct text formatting for best results
+- Story mode shutdown hang needs investigation (CosyVoice subprocess lifecycle during active audio tasks)
+- CosyVoice latency (~60s per chapter) is the bottleneck for story mode experience
+
+## Suggested Next Steps
+1. **Live test Story Mode V1.2** — verify immersive UI, voice dynamics, progress bar, and direct perspective
+2. **Story mode shutdown fix** — add cancellation token to generate_story task, ensure CosyVoice cleanup on exit
+3. **CosyVoice latency optimization** — investigate chunked/streaming synthesis, or parallel chapter audio gen
+4. **User data encryption** — 7zip or cryptography library for per-user data encryption
+5. **VRAM deload for LTX** — add brain size check before video gen, prompt user to switch to smaller model
+6. **Test consolidation** — parameterize HTML feature tests, merge redundant test classes
+
+---
+
+# Review - 2026-03-26 (Seventieth Review)
+
+## Changes Made
+
+### Story Mode V1.1 — All NOTES.md Feedback Addressed (ticket 196e6813)
+
+**Modified: `src/tools/story_manager.py`**
+- `plan_story()` now accepts `nsfw` (bool) and `personality` (str) params
+- Both `_plan_chapters_single()` and `_plan_chapters_batched()` inject NSFW and personality into LLM prompts
+- `_generate_chapter_text()` now receives full previous chapter text (up to 2000 chars of tail) instead of 500-char summary — chapters continue seamlessly
+- Chapter length prompt changed from "400-800 words" to "800-1500 words", max_tokens bumped 1536→2048
+- NSFW rule: "Write mature, explicit content as the story requires. Do not censor or fade to black."
+- `generate_story()` checks TTS availability per-chapter (not just once at start), so TTS can be started mid-story
+- Image gen check moved inline — no pre-check, just `deps.get('image_gen')` per chapter
+- New `get_story_chapter_text()` function for past story text retrieval with path traversal protection
+- Title is now optional (empty string accepted)
+- Multi-genre supported (comma-separated string from UI)
+
+**Modified: `src/interface/server.py`**
+- `POST /api/story/plan` reads `nsfw` and `use_personality` flags from request, loads personality.txt if requested
+- `POST /api/story/generate` similarly injects personality from user data dir
+- New `GET /api/story/chapter-text/{story_folder}/{chapter_num}` endpoint for past story text
+- Title defaults to empty string (not "Untitled Story") when blank
+
+**Modified: `src/interface/static/story_studio.html`** (major overhaul)
+- Genre: replaced single dropdown with 11-genre checkbox grid (fantasy, sci-fi, romance, horror, mystery, adventure, drama, comedy, thriller, slice of life, smut). Chip-style toggles.
+- NSFW toggle: checkbox with "NSFW (uncensored)" label
+- Personality toggle: checkbox with "Use Amina's personality & memories" label
+- Title marked "(optional)" with new placeholder "Leave blank to let Amina choose..."
+- Premise field relabeled to "Story Premise / Prompt" (emphasized as main input)
+- Image viewer: max-height 70vh with object-fit contain (was 16:9 aspect-ratio crop)
+- Caption box: new scrollable container (300px max-height) below image for chapter text
+- Auto-play: first chapter narration starts automatically when chapter_ready arrives
+- Continuous narration: chapters auto-advance on narration end (500ms delay, was 1000ms)
+- No-TTS graceful handling: when narration_url is null, shows "No narration available (TTS not running)" and auto-advances after 3s
+- `loadPastStory()`: now fetches chapter text from server via `/api/story/chapter-text/` (was empty string)
+- Generation passes `nsfw` and `use_personality` flags through to server
+
+### Tests
+17 new tests in `tests/test_story_manager.py`:
+- `TestGetStoryChapterText` (3): existing text, missing, path traversal
+- `TestPlanStoryNSFW` (2): NSFW flag in prompt, personality injection in prompt
+- `TestGenerateStoryChapterLength` (1): verifies prompt requests 800+ words
+- `TestGenerateStoryNoServices` (1): story completes with no TTS or image gen
+- `TestStoryChapterTextEndpoint` (2): chapter text API endpoint, missing chapter
+- `TestStoryEndpoints::test_plan_with_empty_title` (1): empty title accepted
+- `TestStoryStudioHTMLV2` (7): genre checkboxes, NSFW toggle, personality toggle, caption box, optional title, auto-play, chapter text loading
+
+## Issues Found (Not Fixed)
+- **NOTES.md items still open**: 7zip encryption, VRAM dual-purpose, public fork, ComfyUI cleanup race condition (WinError 32)
+- **ComfyUI cleanup race condition**: Ian reported WinError 32 on file delete during story gen. This is a known Windows file locking issue — the file is still being read by ComfyUI's HTTP API when cleanup runs. Would need a retry with delay. Low priority since the file eventually gets cleaned up on next run.
+- **Story JSON parse error**: Ian saw "Expecting ',' delimiter" from planner. The `_parse_chapter_plan()` already has fallback chapters on parse failure, but it would be better to retry once. Left as-is since fallback works.
+- **Async pipelining**: Story V2 feature — generate chapter N+1 while narrating chapter N. Not implemented yet.
+
+## Dependency Status
+No changes. Same safe patch upgrades available.
+
+## Tickets Addressed
+- **196e6813** (Story mode) — V1.1: all NOTES.md feedback addressed. Status: in-progress (V2 features still pending)
+- **sys00001** (Test suite coverage) — 17 new tests for story mode V1.1
+
+## Test Results
+**1035 passed, 3 deselected, 0 failed** (up from 1018 — 17 new tests)
+
+## Watch Items
+- Story mode needs live testing with actual brain + ComfyUI + CosyVoice to validate NSFW/personality/continuity improvements
+- NOTES.md has 4 unaddressed items: 7zip encryption, VRAM dual-purpose, LTX VRAM deload, public fork
+
+## Suggested Next Steps
+1. **Story Mode V2** — async chapter pipelining for smoother narration experience
+2. **Story Mode V2** — IP-Adapter character references across chapter images
+3. **Test live** — verify NSFW toggle and personality injection work with actual brain model
+4. **ComfyUI cleanup retry** — add delay/retry on WinError 32 during output cleanup
+5. **Per-user data Phase 2** — generated images/videos into per-user dirs
+
+---
+
 # Review - 2026-03-26 (Sixty-Ninth Review)
 
 ## Changes Made

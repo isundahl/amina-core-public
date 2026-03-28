@@ -2,14 +2,14 @@
   {
     "id": "sys00001",
     "title": "Maintain test suite coverage",
-    "description": "Ensure the test suite catches regressions when code changes. If a source file was modified and its corresponding test file doesn't cover the change, add or update tests. If new modules are added without tests, create a test file. Focus on safety-critical paths: brain cycle, tool dispatch, memory persistence, TTS pipeline. Don't add tests for the sake of count — add them where they prevent bugs.",
+    "description": "Ensure the test suite catches regressions when code changes. If a source file was modified and its corresponding test file doesn't cover the change, add or update tests. If new modules are added without tests, create a test file. Focus on safety-critical paths: brain cycle, tool dispatch, memory persistence, TTS pipeline. Don't add tests for the sake of count — add them where they prevent bugs. Remove or depricate tests that are obsolete, excessive, or redundant.",
     "priority": "low",
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-14 (4th): 14 new tests — Docker removal (2), vision model params (2), brain mmproj (2), sandbox read/list (4), workspace multi-file (2), CosyVoice offline (1), vision service mmproj (1). Total: 622 passing (up from 608).",
+    "claude_note": "2026-03-27 (5th): Consolidated test_personaplex.py from ~900 to ~430 lines. Merged 10 V-classes into 4 parameterized classes. Removed duplicates (ppLaunchBtn, PP_FRAME_SIZE, route). 6 new story mode tests. Total: 1079 passing. Next: test_playlist_workshop.py and test_playlist_v2.py.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-14T12:00:00"
+    "updated": "2026-03-27T20:00:00"
   },
   {
     "id": "sys00002",
@@ -70,45 +70,6 @@
     "claude_note": "Done (2026-02-18): V1 speaker verification implemented. New src/inputs/speaker_id.py — SpeakerVerifier class loads TitaNet Large (from NeMo 2.6.2, cached locally) and ian_titanet.npy (192-dim embedding). After login, microphone's transcription worker runs each utterance through TitaNet before Whisper — if cosine similarity vs enrolled profile is below threshold (0.4), utterance is silently dropped, saving Whisper compute. Uses infer_segment() for direct numpy input (no temp files). Passthrough if model fails to load or no profile exists. Integration: verifier created at boot in run_amina(), attached to mic after auth with active_user set to logged-in user. 11 unit tests. To adjust sensitivity: lower threshold = more permissive, higher = stricter. To enroll new users: run scripts/enroll_nemo_titanet.py, save .npy to data/profiles/<name>_titanet.npy.",
     "created": "2026-02-15T01:01:17.863275",
     "updated": "2026-02-18T04:10:00.000000"
-  },
-  {
-    "id": "627d02f9",
-    "title": "Implement image generation capability",
-    "description": "I created a V1 version of a script to generate images using comfyui. I named it comfy_image.py. It is in the tools/comfyui subfolder. I'd like you to rework this file to hook it up to amina so she can make images. So that will mean hooking it into the service manager so that the image generator can be turned on and off. I'd also like a way to display the image on the webui. Keep in mind, just like the orchestrator, this method will require comfyui to be loaded when it starts.",
-    "priority": "medium",
-    "status": "done",
-    "author": "Ian",
-    "recurring": false,
-    "claude_note": "Done (2026-02-20): Full integration of comfy_image.py into Amina. (1) Rewrote comfy_image.py as async module with separate lifecycle — start_service()/stop_service() manage 'image_gen' dep flag independently from composer. ComfyUI auto-launches if not running. (2) Registered 'image' tool in orchestrator TOOL_REGISTRY with prompt template for text-to-image generation. (3) Added image service start/stop in service_manager.py with 'Launch Image' keyword detection. (4) Added /api/images/{filename} endpoint in server.py to serve generated PNGs from data/generated_images/ with path traversal protection. (5) WebSocket broadcast sends 'image_ready' event to web UI with image URL. (6) Web UI displays generated images inline in chat with download + open-full-size links. (7) Added 'Image Gen' button to service bar. (8) Uses zimage_api.json workflow (z_image_turbo model + qwen3 text encoder + VAE). (9) 15 unit tests covering config, lifecycle, job execution, async wrapper, orchestrator registration, and endpoint. To use: say 'Launch Image' then 'Generate an image of...' or 'Draw me a...'.",
-    "user_note": "",
-    "created": "2026-02-20T00:42:02.755591",
-    "updated": "2026-02-20T18:00:00.000000"
-  },
-  {
-    "id": "426b103a",
-    "title": "Tags need to be removed for text communcation",
-    "description": "I like seeing the full debug inside the command prompt but for the web interface or other future interfaces like email or text message, the tags should be removed like this one: <thinking> I'll greet Ian warmly but keep it brief, as requested. I'll use a friendly tone that fits our established dynamic. </thinking> Good morning, Ian. The thinking text shouldn't be displayed. Also the [TOOL] tag is another example. Only in debug on the cmd window or the debug log. Also I want the text formatted better on the web interface. On the command prompt, the paragraphs display correctly. But on the web interface, it's just one giant block of text. Emojis should be supported there as well.",
-    "priority": "medium",
-    "status": "done",
-    "author": "Anonymous",
-    "recurring": false,
-    "claude_note": "Done (2026-02-20): Added _clean_display_text() function in server.py that strips <thinking>...</thinking> blocks, [TOOL]/[MUSIC]/[ATMOSPHERE] etc. tags, and <|im_start|>/<|im_end|> chat template tokens before sending to web clients. Applied to both push_chat_event() and push_card(). Debug output in the terminal/logs remains unchanged. Fixed paragraph formatting: web UI now converts newlines to <br> tags for proper paragraph display (with HTML escaping to prevent XSS). Emoji support preserved. 9 unit tests added for the cleaning function.",
-    "user_note": "",
-    "created": "2026-02-20T01:17:49.310146",
-    "updated": "2026-02-20T12:00:00.000000"
-  },
-  {
-    "id": "3680ddac",
-    "title": "Fix memory profile system",
-    "description": "How are the editable memory values used inside of profile.json? The AI doesn't seem to understand how to save them. Please fix the values that are saved there and make sure they are prominent in the chat llm_client.py method. Here are the current values saved in my profile: {\n  \"Late Night Activity\": {\n    \"value\": \"Frequent\",\n    \"pinned\": false\n  },\n  \"Fact Name\": {\n    \"value\": \"Current Status\",\n    \"pinned\": false\n  },\n  \"Value\": {\n    \"value\": \"Awaike\",\n    \"pinned\": false\n  }\n}\nThe first one makes a little sense, but the second two are mistakes. I also want a way to develop a personality for the model per user. Is this the best way to do it?",
-    "priority": "medium",
-    "status": "done",
-    "author": "Anonymous",
-    "recurring": false,
-    "claude_note": "Done (2026-02-20): Three fixes: (1) Rewrote _extract_facts() prompt in memory_manager.py — old prompt literally showed {{ \"Fact Name\": \"Value\" }} as template, which the LLM parroted verbatim. New prompt gives clear instructions: use descriptive keys like 'Favorite Color', 'Job Title', extract only concrete facts, reuse existing keys. (2) Added bad-key filter that rejects generic template keys ('Fact Name', 'Value', 'Key', 'Status', etc.) even if the LLM still generates them. (3) Cleaned Ian's profile — removed the two broken entries, kept 'Late Night Activity'. Added 1 regression test. RE: personality per user — the profile facts are already injected into every LLM call via the [KNOWN FACTS] section of get_context(). For per-user personality, the best approach is to add pinned facts like 'Personality' with value describing how Amina should interact with that user. Pinned facts appear first and can't be overwritten. Visit /memory to add one.",
-    "user_note": "",
-    "created": "2026-02-20T01:29:41.466590",
-    "updated": "2026-02-20T12:00:00.000000"
   },
   {
     "id": "e8818cda",
@@ -235,10 +196,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V0.3.1 (2026-03-07): Fixed 'Authentication required' error on Generate button. Root cause: image_studio.html was passing the raw localStorage JSON string (e.g. '{\"token\":\"abc\",\"user\":\"Ian\"}') as x-session-token header instead of parsing it to extract just the token hex string. This was masked before V7's removal of _current_user fallback. Fix: added getStoredSession()-style JSON.parse + .token extraction, replaced all 4 uses of raw 'session' with parsed 'sessionToken'. 3 new tests. Previous V0.3: compose bug, blank start, style selector.",
+    "claude_note": "V0.6 (2026-03-26): Manga page assembly from comfy_manga.py. (1) New manga_assembler.py: PIL post-processing — apply_manga_filter (greyscale/ink/binary), add_manga_dialogue (bubble/box/ellipse shapes with tail), assemble_manga_page (1-5 panel layouts, A4 page). (2) comfy_image.py: _run_manga_panel_job() with IP-Adapter weight control per panel, model wiring bypass when ip_weight=0. generate_manga_page() async entry point orchestrates multi-panel generation. _cleanup_comfy_output() removes ComfyUI duplicates. (3) server.py: POST /api/image-studio/generate-manga-page endpoint with storyboard validation. (4) image_studio.html: Storyboard mode toggle (Single Panel/Storyboard), panel count selector (1-5), per-panel config cards (prompt, dimensions, IP weight slider, dialogue, bubble shape), filter selector (None/Greyscale/Ink/Binary). (5) comfy_ltx.py: video output cleanup after download. 47 new tests. Previous: V0.5 reference image input.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
-    "updated": "2026-03-07T12:00:00.000000"
+    "updated": "2026-03-26T12:00:00.000000"
   },
   {
     "id": "d4ac3b13",
@@ -421,5 +382,31 @@
     "user_note": "",
     "created": "2026-03-23T02:27:16.363549",
     "updated": "2026-03-24T18:00:00.000000"
+  },
+  {
+    "id": "ad1ccc87",
+    "title": "Subfolder for user specific settings",
+    "description": "I see multiple files in the data folder that are settings for me specifically, like the chats_ian, journal_ian, profile_ian, recent_ian, recent_ian_xxxx json file. I think we should just put the user files in a specific user directory. We can also put the user specific generated images or videos in the user directory. Then for a future update, amina can encrypt + decrypt optionally. We can use 7zip for that or a different tool. Upon opening logging in, a subroutine to 7zip would be called decrypt and unzip that users directory. It would be even better if only amina-core could access the files.",
+    "priority": "medium",
+    "status": "in-progress",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. (1) New structure: data/users/{user}/ for all per-user files (profile.json, chats.json, journal.json, recent.json, personality.txt, settings.json, per-chat recent_*.json). (2) Auto-migration: _migrate_user_files() copies legacy flat files to new location on first access per user, writes .migrated marker. Does NOT delete old files (safe rollback). (3) Updated memory_manager.py and server.py to use new paths. (4) 6 new tests. Phase 2 TODO: generated images/videos into per-user dirs, encryption support.",
+    "user_note": "",
+    "created": "2026-03-24T22:25:29.312764",
+    "updated": "2026-03-25T12:00:00.000000"
+  },
+  {
+    "id": "196e6813",
+    "title": "Story mode",
+    "description": "I want is a story mode that allows for the interactive planning with the active brain to generate the key background, characters, and steps (chapters) of a story, kind of like planning out an agentic workflow or like the playlist studio. The chapters are planned like the playlist studio in that if more than 10 are desired it batches them. The story can be in first person of her doing something or in third of a fictional / nonfictional tale. We can make a switch for the options if you want. Then once the workflow is approved we go into story mode. Our brain generates the first \"chapter\" of the story up and a image (with our z-image / comfy workflow) to look at in an image viewer that takes up most of the page once the story begins, then reads the first chapter like a narrator. While that is happening, it prepares the second chapter and image asynchronously. Then when both the TTS and chapter 2 are done, they join back and the cycle repeats till the end of the story. Let's also put in a button that lets you pause, resume or reset the story.",
+    "priority": "medium",
+    "status": "in-progress",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "V1.3 (2026-03-27): Direct dialogue rewrite + cancellation. (1) Direct perspective now uses fully conversational prompt ('You are telling a story directly to the listener...') instead of narrator framing — per Ian's NOTES.md feedback. (2) Cancellation support: per-user asyncio.Event, checked between chapters, POST /api/story/cancel endpoint, Cancel button in generating UI, Exit button calls cancel. (3) 6 new tests. V2 TODO: async pipelining, character consistency, interweaved dialogue, CosyVoice emotional cue refinement.",
+    "user_note": "",
+    "created": "2026-03-26T19:56:51.953150",
+    "updated": "2026-03-27T20:00:00.000000"
   }
 ]

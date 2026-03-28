@@ -800,12 +800,106 @@ class TestPerspectiveLabel:
     def test_direct_speech(self):
         from src.tools.story_manager import _perspective_label
         result = _perspective_label("direct")
-        assert "second person" in result
-        assert "direct speech" in result
+        assert "direct" in result
+        assert "conversational" in result
+
+    def test_is_direct(self):
+        from src.tools.story_manager import _is_direct
+        assert _is_direct("direct") is True
+        assert _is_direct("first") is False
+        assert _is_direct("third") is False
 
     def test_default_is_third(self):
         from src.tools.story_manager import _perspective_label
         assert "third person" in _perspective_label("anything_else")
+
+
+class TestDirectDialoguePrompt:
+    """Tests that direct mode uses conversational framing, not narrator framing."""
+
+    @pytest.mark.asyncio
+    async def test_direct_mode_prompt_is_conversational(self):
+        """Direct mode should frame the LLM as speaking TO the listener, not as a narrator."""
+        from src.tools.story_manager import _generate_chapter_text
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="Once upon a time...")
+        plan = {"title": "Test Story", "genre": "fantasy"}
+        chapter = {"title": "The Beginning", "summary": "It starts.", "characters": "Alice"}
+
+        await _generate_chapter_text(brain, plan, chapter, 1, 3, "", "direct")
+
+        # Check the prompt passed to brain
+        call_args = brain.chat_text.call_args
+        prompt_content = call_args[0][0][0]["content"]
+        # Direct mode should NOT say "You are a skilled narrator"
+        assert "skilled narrator" not in prompt_content
+        # Should have conversational framing
+        assert "conversational" in prompt_content.lower() or "listener" in prompt_content.lower()
+
+    @pytest.mark.asyncio
+    async def test_third_person_mode_uses_narrator(self):
+        """Third person mode should use traditional narrator framing."""
+        from src.tools.story_manager import _generate_chapter_text
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="The knight rode forth...")
+        plan = {"title": "Test Story", "genre": "fantasy"}
+        chapter = {"title": "The Beginning", "summary": "It starts.", "characters": "Alice"}
+
+        await _generate_chapter_text(brain, plan, chapter, 1, 3, "", "third")
+
+        call_args = brain.chat_text.call_args
+        prompt_content = call_args[0][0][0]["content"]
+        assert "skilled narrator" in prompt_content
+
+
+class TestCancellation:
+    """Tests for story generation cancellation support."""
+
+    def test_request_cancel_no_active_story(self):
+        from src.tools.story_manager import request_cancel, _cancel_events
+        _cancel_events.clear()
+        assert request_cancel("test_user") is False
+
+    def test_request_cancel_sets_event(self):
+        from src.tools.story_manager import request_cancel, _cancel_events
+        ev = asyncio.Event()
+        _cancel_events["test_user"] = ev
+        assert request_cancel("test_user") is True
+        assert ev.is_set()
+        _cancel_events.clear()
+
+    @pytest.mark.asyncio
+    async def test_generate_story_respects_cancel(self):
+        """If cancel is signalled before first chapter, story should stop."""
+        from src.tools.story_manager import generate_story, _cancel_events
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="Chapter text here...")
+        plan = {
+            "title": "Cancel Test",
+            "genre": "fiction",
+            "perspective": "third",
+            "chapters": [
+                {"chapter_number": 1, "title": "Ch1", "summary": "s", "visual_description": "v", "characters": "c"},
+                {"chapter_number": 2, "title": "Ch2", "summary": "s", "visual_description": "v", "characters": "c"},
+            ],
+        }
+        broadcasts = []
+        async def mock_broadcast(payload, user):
+            broadcasts.append(payload)
+            # Cancel after the "starting" broadcast
+            if payload.get("status") == "starting":
+                _cancel_events.get("test_user", asyncio.Event()).set()
+
+        deps = {"brain": brain}
+        import tempfile, os
+        with patch("src.tools.story_manager.STORIES_DIR", Path(tempfile.mkdtemp())):
+            await generate_story(plan, deps, "test_user", broadcast_fn=mock_broadcast)
+
+        # Should have received a cancelled broadcast
+        statuses = [b.get("status") for b in broadcasts]
+        assert "cancelled" in statuses
+        # Should NOT have called brain.chat_text (cancelled before first chapter)
+        brain.chat_text.assert_not_called()
 
 
 class TestImmersiveUI:

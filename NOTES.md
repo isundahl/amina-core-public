@@ -9,10 +9,38 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Can you work on implementing all the functionality from my comfy_manga.py example file into our manga mode / amina core. It supports text or text + image inputs. Can you also delete the images and videos from the comfyui outputs after you copy them. Or even better, just move them. I just don't want two copies of each video or image. (DONE) — Manga page assembly integrated: manga_assembler.py (PIL filter/dialogue/layout), storyboard mode in Image Studio UI, multi-panel generation with IP-Adapter weights, POST /api/image-studio/generate-manga-page endpoint. ComfyUI output cleanup added to comfy_image.py and comfy_ltx.py (files deleted after download).
+## Issues Found (Not Fixed)
 
-Can you use 7zip or other encryption method to leave the personal data and images encrypted so that other users couldn't have access to them? Do that if it's easy or save it for a future ticket?
+- **CosyVoice takes a long time**: Ian noted CosyVoice takes ~60s for 2847 chars. This is architectural (zero-shot + instruct add overhead). Potential fixes: streaming TTS, shorter chunks, or switching to a faster model. Left for future optimization.
 
-We have a persistent issue with VRAM. Is it possible to dual purpose: C:\Users\Ian\Desktop\amina-core\src\tools\comfyui\ComfyUI_windows_portable\ComfyUI\models\text_encoders\gemma_3_12B_it_fp8_e4m3fn.safetensors as our brain and the text encoder for our video model when we are using the video prompt? Like we switch to that model to workshop our prompts and then we can save the VRAM of a brain when trying to do video prompts. Either that one or a low VRAM model like the 4B abliterated qwen one we have. So that we don't have VRAM issues.
+We can save this for an upgrade to our TTS. I'm thinking of just switching to voxtral. Any optimizations you can find should definitely be implemented because the latency is unnacceptable at this point for real time TTS. 
 
-I want to create a public fork of our project. I'm thinking of creating a seperate folder that we can move our most bullet proof modules in one by one with the tests to create a public fork. 
+By the way, I think we need to be careful with the emotional cues. The dialogue was actually working really well before we added this, the cosy voice model might have been handling it naturally. This could backfire since the audio splits usually include narration and dialogue. It'll be weird if the tone is maxxed for narration for example.
+
+- **CosyVoice ConnectionResetError**: The `_ProactorBasePipeTransport._call_connection_lost` errors in Ian's logs are Windows asyncio proactor noise — the connection is already done, the callback cleanup fails on `socket.SHUT_RDWR`. Harmless but noisy. Could suppress with a log filter if desired.
+
+That's fine, we don't have to suppress it. 
+
+- **Story mode blocks shutdown**: Ian reported story mode prevents shutting down amina-core. This is likely because CosyVoice subprocess isn't getting terminated cleanly when audio tasks are running. The `generate_story` task is fire-and-forget and doesn't have cancellation support. Would need a cancellation token or signal handler.
+
+Yes, that seems like the issue, cancellation support would be nice. (DONE — cancellation between chapters via asyncio.Event + Cancel button in UI. Full subprocess kill during mid-TTS still TODO.)
+
+- **Interweaved dialogue**: Ian asked about Amina talking to user while telling the story. This would require a fundamentally different prompt approach — the LLM would need to alternate between narration and direct dialogue. Could be a V2 perspective option.
+
+This would be interesting but my main issue is direct dialouge. Amina still is talking in third person on direct dialogue mode. This mode should be fundamentally the same as chat mode for the text except it's generating mutiple steps for the text. She should just be explaining or telling or roleplaying with me for the entiriety like she's talking right to me for a very long response and I'm implicitly agreeing or telling her to go on. Does that make sense? (DONE — rewrote direct mode prompt to be fully conversational, not narrator-based)
+
+- **7zip encryption for user data**: Ian asked if user data/images can be encrypted. Feasible with `py7zr` or `cryptography` library. Would encrypt on logout/background, decrypt on login. Moderate complexity — saved for future ticket.
+
+Yes, that sounds good. Do this when you get a chance.
+
+- **VRAM deload for LTX video**: Ian wants brain deload requirement when using video gen (LTX needs ~24GB). Would need a UI prompt + service check before video generation starts.
+
+The requirement would be similar to like the workspace when we switch to an "agent brain", we'd just make sure our brain is less than 8 GB or that our total brain + (other tools) is not more than 8 GB.
+
+- **Test pruning**: Ian wants fewer tests, better organized. Currently at 1049. Could consolidate HTML feature tests into parameterized tests, but need to be careful not to lose coverage.
+
+Yes, do that. (DONE — consolidated test_personaplex.py from ~900 to ~430 lines, parameterized. More files to do.)
+
+- **Public fork**: Ian wants to create a public version. Would need a separate repo with modular service structure.
+
+Let's make this another reoccuring ticket. We would need like 5-10 steps of this. I'd like to optimize our branch at the same time, because we wanted a microservice / containerized model. The same as the public fork. The only think we wouldn't fork over to the public repo is any personal stuff.

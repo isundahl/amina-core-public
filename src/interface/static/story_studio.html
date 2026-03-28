@@ -263,6 +263,7 @@
     </div>
     <div class="progress-text" id="gen-detail"></div>
   </div>
+  <button class="btn btn-small btn-danger" style="margin-top: 16px;" onclick="cancelGeneration()">Cancel</button>
 </div>
 
 <!-- Phase 4: Reading -->
@@ -398,6 +399,16 @@ function handleStoryProgress(data) {
     // Show audio generation status if we are already reading
     if (document.getElementById('phase-reading').classList.contains('active')) {
       document.getElementById('audio-status').textContent = 'Synthesizing audio (this takes ~2-3 mins)...';
+    }
+  } else if (data.status === 'cancelled') {
+    document.getElementById('gen-status').textContent = 'Story cancelled.';
+    document.getElementById('gen-bar').style.width = '100%';
+    document.getElementById('gen-bar').style.background = '#e74c3c';
+    // If we already have chapters, switch to reading mode
+    if (generatedChapters.length > 0) {
+      setTimeout(() => { showPhase('reading'); updateChapterNav(); }, 1500);
+    } else {
+      setTimeout(() => showPhase('design'), 1500);
     }
   } else if (data.status === 'complete') {
     updateChapterNav();
@@ -715,8 +726,15 @@ function stopNarration() {
   document.getElementById('audio-status').textContent = 'Ready';
 }
 
+function cancelGeneration() {
+  if (!confirm('Cancel story generation?')) return;
+  fetch('/api/story/cancel', { method: 'POST', headers: _authHeaders() }).catch(() => {});
+}
+
 function resetStory() {
-  if (!confirm('Reset the current story viewing session?')) return;
+  if (!confirm('Stop and exit the current story?')) return;
+  // Signal server to cancel generation if in progress
+  fetch('/api/story/cancel', { method: 'POST', headers: _authHeaders() }).catch(() => {});
   stopNarration();
   generatedChapters = [];
   currentChapter = 0;

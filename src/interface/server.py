@@ -3936,6 +3936,16 @@ async def api_story_generate(request: Request):
 
     return {"status": "generating", "title": plan["title"], "chapter_count": len(chapters)}
 
+@app.post("/api/story/cancel")
+def api_story_cancel(request: Request):
+    """Cancel the active story generation for the current user."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    from src.tools.story_manager import request_cancel
+    cancelled = request_cancel(user)
+    return {"cancelled": cancelled}
+
 @app.get("/api/story/list")
 def api_story_list(request: Request):
     """List all generated stories for the current user."""
