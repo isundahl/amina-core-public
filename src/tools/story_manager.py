@@ -113,7 +113,7 @@ async def _generate_title(brain, genre: str, description: str, personality: str 
 def _perspective_label(perspective: str) -> str:
     """Convert perspective key to a descriptive label for prompts."""
     if perspective == "first":
-        return "first person"
+        return "first person (CRITICAL: Write from YOUR own perspective. YOU are Amina, the 'I' in the story)"
     elif perspective == "direct":
         return "direct conversational speech"
     return "third person"
@@ -130,9 +130,21 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
     title_line = f' titled "{title}"' if title else ''
     nsfw_rule = "\n- Content should be explicit, mature, and uncensored" if nsfw else ""
     persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
+    is_dir = _is_direct(perspective)
 
-    if _is_direct(perspective):
-        # Direct mode: frame as multi-turn conversational responses, not "story planning"
+    if is_dir:
+        json_example = """[
+  {
+    "chapter_number": 1,
+    "summary": "Detailed 2-3 sentence outline of the first response.",
+    "visual_description": "A vivid 1 sentence scene description for image generation."
+  },
+  {
+    "chapter_number": 2,
+    "summary": "Detailed outline of the next turn in the conversation.",
+    "visual_description": "A vivid scene description."
+  }
+]"""
         prompt = [{
             "role": "system",
             "content": (
@@ -140,22 +152,33 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
                 f"for a {genre} conversation{title_line}. Each turn should be a long, detailed response.\n"
                 f"{'Topic: ' + description if description else ''}\n"
                 f"{persona_block}\n"
-                "Output ONLY a JSON array. Each element:\n"
-                "{\n"
-                '  "chapter_number": <int>,\n'
-                '  "title": "<short topic for this turn>",\n'
-                '  "summary": "<2-3 sentence outline of what you will talk about>",\n'
-                '  "visual_description": "<1 sentence scene description for image generation>",\n'
-                '  "characters": "<comma-separated character names appearing>"\n'
-                "}\n\n"
+                f"Output ONLY a valid JSON array containing EXACTLY {count} objects matching this structure:\n"
+                f"{json_example}\n\n"
                 "Rules:\n"
-                "- Each turn should build on the last naturally\n"
-                "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
+                f"- You MUST generate all {count} turns in the array.\n"
+                "- Each turn should build on the last naturally.\n"
+                "- Visual descriptions should be vivid and concrete.\n"
                 f"{nsfw_rule}\n"
-                "- Output valid JSON only, no commentary"
+                "- Output valid JSON only, no markdown, no commentary."
             ),
         }]
     else:
+        json_example = """[
+  {
+    "chapter_number": 1,
+    "title": "Example Title 1",
+    "summary": "Detailed 2-3 sentence outline of the events.",
+    "visual_description": "A vivid 1 sentence scene description.",
+    "characters": "Amina, Ian"
+  },
+  {
+    "chapter_number": 2,
+    "title": "Example Title 2",
+    "summary": "Outline of the next events.",
+    "visual_description": "A vivid scene description.",
+    "characters": "Amina, Ian"
+  }
+]"""
         prompt = [{
             "role": "system",
             "content": (
@@ -163,29 +186,24 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
                 f"for a {genre} story{title_line} written in {perspective_label}.\n"
                 f"{'Story premise: ' + description if description else ''}\n"
                 f"{persona_block}\n"
-                "Output ONLY a JSON array. Each element:\n"
-                "{\n"
-                '  "chapter_number": <int>,\n'
-                '  "title": "<chapter title>",\n'
-                '  "summary": "<2-3 sentence plot summary>",\n'
-                '  "visual_description": "<1 sentence scene description for image generation>",\n'
-                '  "characters": "<comma-separated character names appearing>"\n'
-                "}\n\n"
+                f"Output ONLY a valid JSON array containing EXACTLY {count} objects matching this structure:\n"
+                f"{json_example}\n\n"
                 "Rules:\n"
-                "- Each chapter should advance the plot naturally\n"
-                "- Visual descriptions should be vivid and concrete (setting, lighting, mood)\n"
-                "- Include a satisfying story arc: setup, rising action, climax, resolution\n"
+                f"- You MUST generate all {count} chapters in the array.\n"
+                "- Each chapter should advance the plot naturally.\n"
+                "- Include a satisfying story arc.\n"
                 f"{nsfw_rule}\n"
-                "- Output valid JSON only, no commentary"
+                "- Output valid JSON only, no markdown, no commentary."
             ),
         }]
+        
     raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
-    return _parse_chapter_plan(raw, count)
+    return _parse_chapter_plan(raw, count, is_direct=is_dir)
 
 
 async def _plan_chapters_batched(brain, title, genre, perspective, count, description,
                                  nsfw=False, personality=""):
-    """Plan chapters in batches of 10 (same pattern as playlist batched planner)."""
+    """Plan chapters in batches of 10."""
     all_chapters = []
     remaining = count
     batch_num = 0
@@ -193,42 +211,69 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
     while remaining > 0:
         batch_size = min(10, remaining)
         start_num = batch_num * 10 + 1
+        is_dir = _is_direct(perspective)
         already_planned = ""
+        
         if all_chapters:
-            summaries = "\n".join(
-                f"  Ch{c['chapter_number']}: {c['title']} - {c['summary']}"
-                for c in all_chapters
-            )
-            already_planned = f"\nALREADY PLANNED chapters:\n{summaries}\n\nContinue from chapter {start_num}. Do NOT repeat earlier chapters.\n"
+            summary_lines = []
+            for c in all_chapters:
+                ch_num = c.get('chapter_number')
+                ch_title = c.get('title', f"Turn {ch_num}" if is_dir else f"Chapter {ch_num}")
+                summary_lines.append(f"  {ch_num}: {ch_title} - {c.get('summary', '')}")
+            
+            summaries = "\n".join(summary_lines)
+            already_planned = f"\nALREADY PLANNED:\n{summaries}\n\nContinue from step {start_num}. Do NOT repeat earlier steps.\n"
 
         perspective_label = _perspective_label(perspective)
         title_line = f' titled "{title}"' if title else ''
         nsfw_rule = "\n- Content may be explicit, mature, and uncensored" if nsfw else ""
         persona_block = f"\nNarrator personality:\n{personality}\n" if personality else ""
 
-        if _is_direct(perspective):
+        if is_dir:
+            json_example = f"""[
+  {{
+    "chapter_number": {start_num},
+    "summary": "Detailed outline of what you will talk about.",
+    "visual_description": "A vivid scene description for image generation."
+  }},
+  {{
+    "chapter_number": {start_num + 1},
+    "summary": "Outline of the next turn in the conversation.",
+    "visual_description": "A vivid scene description."
+  }}
+]"""
             prompt = [{
                 "role": "system",
                 "content": (
                     f"You are responding to a prompt in multiple turns. Plan exactly {batch_size} turns "
                     f"(turns {start_num}-{start_num + batch_size - 1}) "
-                    f"for a {genre} conversation{title_line}. Each turn should be a long, detailed response.\n"
+                    f"for a {genre} conversation{title_line}.\n"
                     f"{'Topic: ' + description if description else ''}\n"
                     f"{persona_block}"
                     f"{already_planned}\n"
-                    "Output ONLY a JSON array. Each element:\n"
-                    "{\n"
-                    f'  "chapter_number": <int starting at {start_num}>,\n'
-                    '  "title": "<short topic for this turn>",\n'
-                    '  "summary": "<2-3 sentence outline of what you will talk about>",\n'
-                    '  "visual_description": "<1 sentence scene description for image generation>",\n'
-                    '  "characters": "<comma-separated character names appearing>"\n'
-                    "}\n"
+                    f"Output ONLY a valid JSON array containing EXACTLY {batch_size} objects matching this structure:\n"
+                    f"{json_example}\n"
                     f"{nsfw_rule}\n"
-                    "Output valid JSON only, no commentary."
+                    "Output valid JSON only, no markdown, no commentary."
                 ),
             }]
         else:
+            json_example = f"""[
+  {{
+    "chapter_number": {start_num},
+    "title": "Example Title",
+    "summary": "Detailed outline of the events.",
+    "visual_description": "A vivid scene description for image generation.",
+    "characters": "Amina, Ian"
+  }},
+  {{
+    "chapter_number": {start_num + 1},
+    "title": "Example Title 2",
+    "summary": "Outline of the next events.",
+    "visual_description": "A vivid scene description for image generation.",
+    "characters": "Amina, Ian"
+  }}
+]"""
             prompt = [{
                 "role": "system",
                 "content": (
@@ -238,20 +283,15 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
                     f"{'Story premise: ' + description if description else ''}\n"
                     f"{persona_block}"
                     f"{already_planned}\n"
-                    "Output ONLY a JSON array. Each element:\n"
-                    "{\n"
-                    f'  "chapter_number": <int starting at {start_num}>,\n'
-                    '  "title": "<chapter title>",\n'
-                    '  "summary": "<2-3 sentence plot summary>",\n'
-                    '  "visual_description": "<1 sentence scene description for image generation>",\n'
-                    '  "characters": "<comma-separated character names appearing>"\n'
-                    "}\n"
+                    f"Output ONLY a valid JSON array containing EXACTLY {batch_size} objects matching this structure:\n"
+                    f"{json_example}\n"
                     f"{nsfw_rule}\n"
-                    "Output valid JSON only, no commentary."
+                    "Output valid JSON only, no markdown, no commentary."
                 ),
             }]
+            
         raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
-        batch = _parse_chapter_plan(raw, batch_size, start_number=start_num)
+        batch = _parse_chapter_plan(raw, batch_size, start_number=start_num, is_direct=is_dir)
         all_chapters.extend(batch)
         remaining -= batch_size
         batch_num += 1
@@ -259,129 +299,83 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
     return all_chapters
 
 
-def _parse_chapter_plan(raw: str, expected_count: int, start_number: int = 1) -> list:
-    """Extract JSON array of chapter dicts from LLM output."""
-    raw = strip_llm_thinking(raw)
-    # Find JSON array
+def _parse_chapter_plan(raw: str, expected_count: int, start_number: int = 1, is_direct: bool = False) -> list:
+    """Extract JSON array of chapter dicts, with robust auto-padding if the LLM is lazy."""
+    raw = strip_llm_thinking(raw).strip()
+    
+    chapters = []
+    
+    # Attempt 1: Try to find a standard JSON array
     match = re.search(r'\[.*\]', raw, re.DOTALL)
-    if not match:
-        log.warning("Could not find JSON array in chapter plan output")
-        return _fallback_chapters(expected_count, start_number)
-    try:
-        chapters = json.loads(match.group(0))
-        if not isinstance(chapters, list):
-            return _fallback_chapters(expected_count, start_number)
-        # Validate and normalize
-        result = []
-        for i, ch in enumerate(chapters[:expected_count]):
-            result.append({
-                "chapter_number": ch.get("chapter_number", start_number + i),
-                "title": ch.get("title", f"Chapter {start_number + i}"),
-                "summary": ch.get("summary", ""),
-                "visual_description": ch.get("visual_description", ""),
-                "characters": ch.get("characters", ""),
-            })
-        return result
-    except (json.JSONDecodeError, TypeError) as e:
-        log.warning("Failed to parse chapter plan JSON: %s", e)
-        return _fallback_chapters(expected_count, start_number)
+    if match:
+        try:
+            chapters = json.loads(match.group(0))
+        except json.JSONDecodeError as e:
+            log.warning("Found array brackets but JSON decode failed: %s", e)
+            
+    # Attempt 2: If array parsing failed, try finding a single JSON object
+    if not chapters:
+        single_match = re.search(r'\{.*\}', raw, re.DOTALL)
+        if single_match:
+            try:
+                obj = json.loads(single_match.group(0))
+                # Handle case where LLM wraps the array in a parent dict: {"chapters": [...]}
+                found_list = False
+                for key, val in obj.items():
+                    if isinstance(val, list):
+                        chapters = val
+                        found_list = True
+                        break
+                
+                # If it's just a single bare object, wrap it in a list
+                if not found_list:
+                    chapters = [obj]
+            except json.JSONDecodeError:
+                pass
+
+    # Attempt 3: If we STILL have no chapters, the LLM probably refused the prompt or hallucinated
+    if not chapters or not isinstance(chapters, list):
+        log.warning("CRITICAL: Could not parse JSON from LLM. Raw output was:\n%s", raw[:800])
+        return _fallback_chapters(expected_count, start_number, is_direct)
+        
+    # Normalize the extracted chapters
+    result = []
+    for i, ch in enumerate(chapters[:expected_count]):
+        title_default = f"Turn {start_number + i}" if is_direct else f"Chapter {start_number + i}"
+        result.append({
+            "chapter_number": ch.get("chapter_number", start_number + i),
+            "title": ch.get("title", title_default),
+            "summary": ch.get("summary", "Continued conversation..."),
+            "visual_description": ch.get("visual_description", ""),
+            "characters": ch.get("characters", ""),
+        })
+        
+    # If the LLM output 1 turn but we asked for 5, automatically pad the remaining 4!
+    if len(result) < expected_count:
+        missing = expected_count - len(result)
+        log.warning("LLM only generated %d steps. Padding %d missing steps.", len(result), missing)
+        result.extend(_fallback_chapters(missing, start_number + len(result), is_direct))
+        
+    return result
 
 
-def _fallback_chapters(count: int, start: int = 1) -> list:
-    """Generate placeholder chapters when LLM output parsing fails."""
+def _fallback_chapters(count: int, start: int = 1, is_direct: bool = False) -> list:
+    """Generate placeholder chapters/turns when LLM output parsing fails or stops early."""
     return [
         {
             "chapter_number": start + i,
-            "title": f"Chapter {start + i}",
-            "summary": "A new chapter unfolds...",
-            "visual_description": "A dramatic scene",
-            "characters": "",
+            "title": f"Turn {start + i}" if is_direct else f"Chapter {start + i}",
+            "summary": "Continued conversation..." if is_direct else "A new chapter unfolds...",
+            "visual_description": "A focused view of Amina speaking." if is_direct else "A dramatic scene",
+            "characters": "Amina, User" if is_direct else "",
         }
         for i in range(count)
     ]
-
-
-# ---------------------------------------------------------------------------
-# Chapter replanning (edit single chapter via LLM)
-# ---------------------------------------------------------------------------
-
-async def replan_chapter(brain, chapter: dict, feedback: str,
-                         story_context: str = "") -> dict:
-    """Re-plan a single chapter based on user feedback."""
-    prompt = [{
-        "role": "system",
-        "content": (
-            "You are a story planner. Revise this chapter outline based on the user's feedback.\n\n"
-            f"Story context: {story_context}\n\n"
-            f"Current chapter:\n"
-            f"  Title: {chapter.get('title', '')}\n"
-            f"  Summary: {chapter.get('summary', '')}\n"
-            f"  Visual: {chapter.get('visual_description', '')}\n"
-            f"  Characters: {chapter.get('characters', '')}\n\n"
-            f"User feedback: {feedback}\n\n"
-            "Output ONLY a JSON object with keys: title, summary, visual_description, characters.\n"
-            "Keep chapter_number unchanged. Output valid JSON only."
-        ),
-    }]
-    raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=512)
-    raw = strip_llm_thinking(raw)
-    match = re.search(r'\{.*\}', raw, re.DOTALL)
-    if match:
-        try:
-            updated = json.loads(match.group(0))
-            return {
-                "chapter_number": chapter.get("chapter_number", 1),
-                "title": updated.get("title", chapter.get("title", "")),
-                "summary": updated.get("summary", chapter.get("summary", "")),
-                "visual_description": updated.get("visual_description", chapter.get("visual_description", "")),
-                "characters": updated.get("characters", chapter.get("characters", "")),
-            }
-        except (json.JSONDecodeError, TypeError):
-            pass
-    return chapter  # Return unchanged on failure
-
-
+    
 # ---------------------------------------------------------------------------
 # Voice dynamics for narration
 # ---------------------------------------------------------------------------
-
-# Maps genres to emotional voice instructions for CosyVoice instruct2
-_GENRE_VOICE_STYLES = {
-    "horror": "A tense, slightly hushed narrator voice with dramatic pauses.",
-    "romance": "A warm, intimate narrator voice with gentle emotion.",
-    "comedy": "A lively, playful narrator voice with comedic timing.",
-    "thriller": "A suspenseful, intense narrator voice that builds tension.",
-    "drama": "A deeply emotional narrator voice with gravitas.",
-    "adventure": "An energetic, exciting narrator voice full of wonder.",
-    "sci-fi": "A clear, measured narrator voice with a sense of awe.",
-    "fantasy": "A rich, storytelling narrator voice with wonder and mystique.",
-    "mystery": "A thoughtful, intriguing narrator voice with subtle suspense.",
-    "smut": "A sultry, intimate narrator voice with sensual undertones.",
-    "slice of life": "A gentle, conversational narrator voice that feels personal.",
-}
-
 _DEFAULT_VOICE_STYLE = "A skilled narrator voice with clear diction and emotional depth."
-
-
-def _get_voice_instruction(genre: str, chapter: dict, chapter_num: int, total: int) -> str:
-    """Build a CosyVoice instruct2 instruction for this chapter's narration."""
-    # Pick the best genre match from comma-separated genre string
-    genres = [g.strip().lower() for g in genre.split(",")]
-    style = _DEFAULT_VOICE_STYLE
-    for g in genres:
-        if g in _GENRE_VOICE_STYLES:
-            style = _GENRE_VOICE_STYLES[g]
-            break
-
-    # Add chapter-specific emotional cues
-    summary = chapter.get("summary", "")[:100]
-    if chapter_num == 1:
-        style += " Start with an engaging opening that draws the listener in."
-    elif chapter_num == total:
-        style += " Deliver the conclusion with emotional weight and finality."
-
-    return style
-
 
 # ---------------------------------------------------------------------------
 # Story generation (the main execution loop)
@@ -471,12 +465,24 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             await _broadcast({"type": "story_progress", "story": title, "status": "cancelled", "current": chapter_num - 1, "total": total})
             break
 
+        # Re-check brain health each chapter (may have been corrupted by CUDA error)
+        brain = deps.get('brain')
+        if not brain:
+            log.error("Story '%s' aborted at chapter %d/%d: brain no longer available", title, chapter_num, total)
+            await _broadcast({"type": "story_progress", "story": title, "status": "error", "current": chapter_num, "total": total, "error": "Brain unavailable"})
+            break
+
         await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "text", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": max(3, round((chapter_num - 1) / total * 100))})
 
         # 1. Text Generation
-        chapter_text = await _generate_chapter_text(
-            brain, plan, chapter, chapter_num, total, previous_text, perspective, nsfw=nsfw, personality=personality
-        )
+        try:
+            chapter_text = await _generate_chapter_text(
+                brain, plan, chapter, chapter_num, total, previous_text, perspective, nsfw=nsfw, personality=personality
+            )
+        except RuntimeError as e:
+            log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)
+            await _broadcast({"type": "story_progress", "story": title, "status": "error", "current": chapter_num, "total": total, "error": str(e)})
+            break
         text_path = story_dir / f"chapter_{chapter_num:02d}.txt"
         text_path.write_text(chapter_text, encoding="utf-8")
 
@@ -516,48 +522,40 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         # 4. Background Audio Task
         tts_mgr = deps.get('cosyvoice_manager')
         if tts_mgr and tts_mgr.running:
-            voice_instruct = _get_voice_instruction(genre, chapter, chapter_num, total)
-
-            async def _do_audio(c_num, c_text, meta_ref, v_instruct):
+            async def _do_audio(c_num, c_text, meta_ref):
                 try:
                     import requests
                     url = tts_mgr.get_url()
                     def fetch_bytes():
-                        # Try instruct endpoint for emotional dynamics, fall back to plain
-                        try:
-                            resp = requests.post(
-                                f"{url}/tts/synthesize-instruct",
-                                json={"text": c_text, "instruct": v_instruct},
-                                timeout=1200,
-                            )
-                            resp.raise_for_status()
-                            return resp.content
-                        except Exception:
-                            log.warning("Instruct TTS failed for ch%d, using standard synthesis", c_num)
-                            resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
-                            resp.raise_for_status()
-                            return resp.content
+                        # Direct standard one-shot synthesis
+                        resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
+                        resp.raise_for_status()
+                        return resp.content
+                        
                     wav_data = await asyncio.to_thread(fetch_bytes)
-                    
-                    if wav_data and len(wav_data) > 44:
+
+                    if wav_data and len(wav_data) > 44 and wav_data[:4] == b'RIFF':
                         audio_filename = f"chapter_{c_num:02d}.wav"
                         audio_path = story_dir / audio_filename
                         audio_path.write_bytes(wav_data)
                         n_url = f"/api/story/audio/{user}/{safe_name}/{audio_filename}"
-                        
+
                         # Mutate dictionary & Resave
-                        meta_ref["narration_url"] = n_url  
+                        meta_ref["narration_url"] = n_url
                         _save_current_meta()
-                        
+
                         # Alert UI
                         await _broadcast({"type": "audio_ready", "chapter": c_num, "narration_url": n_url})
                         return audio_path
+                    elif wav_data:
+                        log.warning("Chapter %d TTS returned invalid data (%d bytes, header=%r) — skipping narration",
+                                    c_num, len(wav_data), wav_data[:4] if wav_data else b'')
                 except Exception as e:
                     log.error("Chapter %d narration failed: %s", c_num, e, exc_info=True)
                 return None
             
             # Launch task and continue loop
-            task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta, voice_instruct))
+            task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta))
             audio_tasks.append(task)
 
         previous_text = chapter_text
@@ -585,23 +583,26 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                                  previous_text, perspective,
                                  nsfw=False, personality=""):
-    """Generate the narrative text for a single chapter.
+    """Generate the narrative text for a single chapter or conversational turn.
 
-    previous_text is the FULL text of the preceding chapter so the narrator
+    previous_text is the FULL text of the preceding step so the narrator
     can continue seamlessly from where it left off.
     """
     perspective_label = _perspective_label(perspective)
     title = plan.get("title", "Untitled")
     genre = plan.get("genre", "fiction")
 
+    is_dir = _is_direct(perspective)
+    prev_label = "PREVIOUS RESPONSE" if is_dir else "PREVIOUS CHAPTER"
+
     context_block = ""
     if previous_text:
-        # Include up to ~2000 chars of the previous chapter ending for continuity
+        # Include up to ~2000 chars of the previous ending for continuity
         tail = previous_text[-2000:] if len(previous_text) > 2000 else previous_text
         context_block = (
-            "\n--- PREVIOUS CHAPTER TEXT (continue directly from where this left off) ---\n"
+            f"\n--- {prev_label} TEXT (continue directly from where this left off) ---\n"
             f"{tail}\n"
-            "--- END OF PREVIOUS CHAPTER ---\n"
+            f"--- END OF {prev_label} ---\n"
         )
 
     nsfw_rule = (
@@ -611,29 +612,57 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
 
     persona_block = f"\nYour narrator personality:\n{personality}\n" if personality else ""
 
-    if _is_direct(perspective):
-        # Direct mode: Amina speaks conversationally TO the listener, like an extended chat
-        prompt = [{
-            "role": "system",
-            "content": (
-                f"This is a multiple prompt response with a {genre} style titled \"{title}\" "
-                f"directly to the listener. This is currently {chapter_num} of {total}.\n\n"
-                "CRITICAL: You are speaking TO the listener in your own voice — casual, natural, "
-                "Use 'I' for yourself and 'you' when addressing the listener. "
-                "Do NOT write like a traditional narrator. Do NOT use third person. "
-                "Do NOT describe yourself in third person. Just talk naturally.\n\n"
-                f"{nsfw_rule}"
-                f"{persona_block}"
-                f"Chapter topic: {chapter.get('title', '')}\n"
-                f"What happens: {chapter.get('summary', '')}\n"
-                f"Characters: {chapter.get('characters', '')}\n"
-                f"{context_block}\n"
-                "Write at least 700 words, ideally 1000-1500 words.\n"
-                "Continue from where you left off. Do not recap.\n"
-                "Output the response text only — no metadata, no chapter headers, no commentary."
-            ),
-        }]
+    if is_dir:
+        # --- THE CHAT MIMICRY ARCHITECTURE ---
+        summary_target = chapter.get('summary', '')
+        fake_user_msg = "Please continue."
+
+        # 1. Generate the "Fake User" response to bridge the turns naturally
+        if previous_text:
+            bridge_prompt = [{
+                "role": "system",
+                "content": (
+                    "You are the listener in a conversation. "
+                    "Write a VERY short reply (under 10 words) urging the speaker to continue. "
+                    f"Prompt them to talk about this exact topic: {summary_target}\n"
+                    "Examples: 'Tell me more about...' or 'Keep going, what about...?'"
+                )
+            }, {
+                "role": "user",
+                "content": f"The speaker's last message:\n{previous_text[-800:]}"
+            }]
+            try:
+                fake_user_msg = await brain.chat_text(bridge_prompt, inject_persona=False, max_tokens=50)
+                fake_user_msg = strip_llm_thinking(fake_user_msg).strip().strip('"\'')
+            except Exception as e:
+                log.warning("Failed to generate simulated user response: %s", e)
+                fake_user_msg = f"Go on. Tell me more about {summary_target}."
+        elif chapter_num == 1:
+            fake_user_msg = f"Amina, let's talk about {summary_target}."
+
+        # 2. Build the actual chat history for Amina to respond to
+        prompt = []
+        sys_msg = (
+            "CRITICAL REQUIREMENT: You MUST write an exceptionally LONG, deep, and detailed response. "
+            "Your absolute minimum length is 1000 words. Do not summarize; expand extensively.\n\n"
+            "You are engaging in a continuous, direct monologue with the listener.\n"
+            f"{persona_block}\n"
+            f"{nsfw_rule}\n"
+            "Speak directly. Do not use asterisks. Do not narrate physical actions."
+        )
+        prompt.append({"role": "system", "content": sys_msg})
+        
+        # Inject the previous response so the LLM knows what it just said
+        if previous_text:
+            # Pass more of the tail to ensure it doesn't repeat itself on long generations
+            tail = previous_text[-2500:] if len(previous_text) > 2500 else previous_text
+            prompt.append({"role": "assistant", "content": tail})
+            
+        # Inject the fake user response to trigger the next turn naturally
+        prompt.append({"role": "user", "content": fake_user_msg})
+
     else:
+        # Standard story mode
         prompt = [{
             "role": "system",
             "content": (
@@ -652,9 +681,56 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                 "Output the story text only — no metadata, no chapter headers, no commentary."
             ),
         }]
+    
     text = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
     text = strip_llm_thinking(text).strip()
     return text
+
+# ---------------------------------------------------------------------------
+# Chapter replanning (edit single chapter via LLM)
+# ---------------------------------------------------------------------------
+
+async def replan_chapter(brain, chapter: dict, feedback: str,
+                         story_context: str = "") -> dict:
+    """Re-plan a single chapter/turn based on user feedback."""
+    
+    # Check if we have characters to determine if it's direct mode or story mode
+    has_chars = "characters" in chapter and chapter["characters"]
+    
+    prompt = [{
+        "role": "system",
+        "content": (
+            "You are a planner. Revise this outline step based on the user's feedback.\n\n"
+            f"Context: {story_context}\n\n"
+            f"Current plan:\n"
+            f"  Title/Topic: {chapter.get('title', '')}\n"
+            f"  Summary: {chapter.get('summary', '')}\n"
+            f"  Visual: {chapter.get('visual_description', '')}\n"
+            + (f"  Characters: {chapter.get('characters', '')}\n\n" if has_chars else "\n") +
+            f"User feedback: {feedback}\n\n"
+            "Output ONLY a JSON object with keys: title, summary, visual_description" 
+            + (", characters.\n" if has_chars else ".\n") +
+            "Keep chapter_number unchanged. Output valid JSON only."
+        ),
+    }]
+    raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=512)
+    raw = strip_llm_thinking(raw)
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        try:
+            updated = json.loads(match.group(0))
+            result = {
+                "chapter_number": chapter.get("chapter_number", 1),
+                "title": updated.get("title", chapter.get("title", "")),
+                "summary": updated.get("summary", chapter.get("summary", "")),
+                "visual_description": updated.get("visual_description", chapter.get("visual_description", "")),
+            }
+            if has_chars:
+                result["characters"] = updated.get("characters", chapter.get("characters", ""))
+            return result
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return chapter  # Return unchanged on failure
 
 
 # ---------------------------------------------------------------------------

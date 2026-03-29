@@ -122,6 +122,13 @@ class AsyncLlamaCPP:
             logger.critical(f"❌ FATAL: Could not load model: {e}")
             raise e
 
+    def _check_model_health(self):
+        """Verify the underlying model is usable (not corrupted by CUDA errors)."""
+        if self.model is None:
+            raise RuntimeError("Brain model is not loaded")
+        if getattr(self.model, 'tokenizer_', 'MISSING') is None:
+            raise RuntimeError("Brain model tokenizer is corrupted (likely CUDA error) — restart required")
+
     # --- HELPER: ENSURE SYSTEM PROMPT ---
     def _inject_system_prompt(self, messages):
         """Ensures the Ume persona is always the first message."""
@@ -147,6 +154,7 @@ class AsyncLlamaCPP:
             messages = self._inject_system_prompt(messages)
 
         async with self.lock:
+            self._check_model_health()
             loop = asyncio.get_running_loop()
             token_queue = asyncio.Queue()
             stop_event = threading.Event()
@@ -192,8 +200,9 @@ class AsyncLlamaCPP:
     async def chat_json(self, messages):
         # ✅ UPDATED: Ensure persona is present even for JSON calls so she knows to use tools
         messages = self._inject_system_prompt(messages)
-        
-        async with self.lock: 
+
+        async with self.lock:
+            self._check_model_health()
             def _run():
                 kwargs = {
                     "messages": messages,
@@ -214,6 +223,7 @@ class AsyncLlamaCPP:
         if inject_persona:
             messages = self._inject_system_prompt(messages)
         async with self.lock:
+            self._check_model_health()
             def _run():
                 return self.model.create_chat_completion(
                     messages=messages,

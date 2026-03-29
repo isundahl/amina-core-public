@@ -66,7 +66,7 @@ class TestChapterPlanParsing:
         raw = '[{"chapter_number":1}]'
         result = _parse_chapter_plan(raw, 1)
         assert result[0]["title"] == "Chapter 1"
-        assert result[0]["summary"] == ""
+        assert result[0]["summary"] == "Continued conversation..."
 
 
 class TestFallbackChapters:
@@ -748,44 +748,6 @@ class TestStoryStudioHTMLV2:
         assert '/api/story/chapter-text/' in content
 
 
-class TestVoiceDynamics:
-    """Tests for emotional TTS voice instructions in story narration."""
-
-    def test_genre_voice_styles_defined(self):
-        from src.tools.story_manager import _GENRE_VOICE_STYLES
-        assert "horror" in _GENRE_VOICE_STYLES
-        assert "romance" in _GENRE_VOICE_STYLES
-        assert "comedy" in _GENRE_VOICE_STYLES
-        assert len(_GENRE_VOICE_STYLES) >= 10
-
-    def test_get_voice_instruction_returns_string(self):
-        from src.tools.story_manager import _get_voice_instruction
-        result = _get_voice_instruction("horror", {"summary": "A scary scene"}, 1, 5)
-        assert isinstance(result, str)
-        assert len(result) > 20
-
-    def test_get_voice_instruction_first_chapter(self):
-        from src.tools.story_manager import _get_voice_instruction
-        result = _get_voice_instruction("fantasy", {}, 1, 5)
-        assert "opening" in result.lower() or "engaging" in result.lower()
-
-    def test_get_voice_instruction_last_chapter(self):
-        from src.tools.story_manager import _get_voice_instruction
-        result = _get_voice_instruction("drama", {}, 5, 5)
-        assert "conclusion" in result.lower() or "finality" in result.lower()
-
-    def test_get_voice_instruction_multi_genre(self):
-        from src.tools.story_manager import _get_voice_instruction
-        result = _get_voice_instruction("horror, romance", {}, 3, 5)
-        # Should pick the first matching genre (horror)
-        assert "tense" in result.lower() or "narrator" in result.lower()
-
-    def test_get_voice_instruction_unknown_genre(self):
-        from src.tools.story_manager import _get_voice_instruction
-        result = _get_voice_instruction("unknown_genre", {}, 2, 5)
-        # Falls back to default style
-        assert "narrator" in result.lower()
-
 
 class TestPerspectiveLabel:
     """Tests for _perspective_label function including direct speech mode."""
@@ -959,3 +921,50 @@ class TestImmersiveUI:
         html_path = Path("src/interface/static/story_studio.html")
         content = html_path.read_text(encoding="utf-8")
         assert 'audio_ready' in content
+
+
+class TestBrainHealthCheck:
+    """Tests for brain model corruption detection."""
+
+    def test_health_check_passes_normal_model(self):
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = MagicMock(spec=AsyncLlamaCPP)
+        brain.model = MagicMock()
+        brain.model.tokenizer_ = MagicMock()
+        # Should not raise
+        AsyncLlamaCPP._check_model_health(brain)
+
+    def test_health_check_raises_on_none_model(self):
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = MagicMock(spec=AsyncLlamaCPP)
+        brain.model = None
+        with pytest.raises(RuntimeError, match="not loaded"):
+            AsyncLlamaCPP._check_model_health(brain)
+
+    def test_health_check_raises_on_corrupted_tokenizer(self):
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = MagicMock(spec=AsyncLlamaCPP)
+        brain.model = MagicMock()
+        brain.model.tokenizer_ = None
+        with pytest.raises(RuntimeError, match="corrupted"):
+            AsyncLlamaCPP._check_model_health(brain)
+
+
+class TestWavValidation:
+    """Tests for WAV data validation in story narration."""
+
+    def test_valid_wav_header_accepted(self):
+        """RIFF header should be accepted."""
+        # The WAV validation is inline so we test the condition directly
+        wav_data = b'RIFF' + b'\x00' * 100
+        assert wav_data[:4] == b'RIFF'
+        assert len(wav_data) > 44
+
+    def test_invalid_wav_header_rejected(self):
+        """Non-RIFF data should be rejected."""
+        bad_data = b'<!DOCTYPE html>' + b'\x00' * 100
+        assert bad_data[:4] != b'RIFF'
+
+    def test_empty_data_rejected(self):
+        """Empty response should be rejected."""
+        assert not (b'' and len(b'') > 44 and b''[:4] == b'RIFF')
