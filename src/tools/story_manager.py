@@ -610,7 +610,7 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
         "Do not censor or fade to black.\n"
     ) if nsfw else ""
 
-    persona_block = f"\nYour narrator personality:\n{personality}\n" if personality else ""
+    persona_block = f"\nYour personality:\n{personality}\n" if personality else ""
 
     if is_dir:
         # --- THE CHAT MIMICRY ARCHITECTURE ---
@@ -644,11 +644,10 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
         prompt = []
         sys_msg = (
             "CRITICAL REQUIREMENT: You MUST write an exceptionally LONG, deep, and detailed response. "
-            "Your absolute minimum length is 1000 words. Do not summarize; expand extensively.\n\n"
+            "Your absolute minimum length is 800 words. Do not summarize; expand extensively.\n\n"
             "You are engaging in a continuous, direct monologue with the listener.\n"
             f"{persona_block}\n"
             f"{nsfw_rule}\n"
-            "Speak directly. Do not use asterisks. Do not narrate physical actions."
         )
         prompt.append({"role": "system", "content": sys_msg})
         
