@@ -1198,6 +1198,51 @@ def test_brain_cycle_logs_model_name():
     assert "Brain cycle using:" in source
 
 
+# ── V4 Tests: file linking, run tool, step snapshot removal ─────────────
+
+def test_workspace_iframe_uses_src_not_srcdoc():
+    """Workspace iframe should use src URL so relative CSS/JS paths resolve."""
+    from pathlib import Path
+    html = Path("src/interface/static/workspace.html").read_text(encoding="utf-8")
+    assert "frame.src = data.url" in html
+    # srcdoc should only be fallback when no URL is provided
+    assert "frame.srcdoc = data.html_content" in html
+
+
+def test_workspace_no_step_snapshot_html():
+    """Workspace should NOT create step_N.html snapshot files (removed in V4)."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert 'step_{step_num}.html' not in source
+
+
+def test_workspace_prompt_has_run_tool():
+    """Workspace agent prompt should document the run tool."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "TOOL: run" in source
+
+
+def test_workspace_agent_run_dispatch():
+    """Workspace agent tool loop handles 'run' command."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert 'cmd == "run"' in source
+    assert "run_python_script" in source
+
+
+def test_workspace_prompt_has_file_linking_guidance():
+    """Workspace prompt should guide the agent on using relative paths for CSS/JS linking."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "FILE LINKING" in source
+    assert "rel=" in source or 'stylesheet' in source
+
+
 def test_metadata_centralized_reader():
     """_load_track_meta should check data/song_metadata/ before sidecar."""
     import inspect

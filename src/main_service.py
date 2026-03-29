@@ -710,6 +710,18 @@ async def transition_to_background():
         except Exception as e:
             logger.warning(f"Session consolidation failed: {e}")
 
+    # Encrypt user data if setting is enabled
+    user_id = deps.get('current_user_id')
+    if user_id:
+        try:
+            from src.interface.server import _load_user_settings
+            user_settings = _load_user_settings(user_id)
+            if user_settings.get("encrypt_data", False):
+                from src.memory.user_encryption import encrypt_user_data
+                encrypt_user_data("data", user_id)
+        except Exception as e:
+            logger.warning(f"User data encryption failed: {e}")
+
     # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
     async with _brain_lock:
         _unload_brain()
@@ -762,6 +774,14 @@ async def transition_to_active(user: str, source: str = "voice"):
     deps['current_user_id'] = user
     set_current_user(user)
     set_service_state_hook(_service_state.value)
+
+    # Decrypt user data if an encrypted archive exists
+    try:
+        from src.memory.user_encryption import decrypt_user_data, is_encrypted
+        if is_encrypted("data", user):
+            decrypt_user_data("data", user)
+    except Exception as e:
+        logger.warning(f"User data decryption failed: {e}")
 
     # Activate speaker gate (only if mic is already running — STT auto-start handled below)
     mic = deps.get('mic')

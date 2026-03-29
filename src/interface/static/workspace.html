@@ -369,11 +369,15 @@
         switchTab('plan');
       }
       else if (data.type === "render_subpage") {
-        document.getElementById("sandboxFrame").srcdoc = data.html_content;
+        const frame = document.getElementById("sandboxFrame");
         const popout = document.getElementById("popoutLink");
         if (data.url) {
+          // Use src URL so relative CSS/JS paths resolve correctly
+          frame.src = data.url;
           popout.href = data.url;
           popout.style.display = "inline-block";
+        } else {
+          frame.srcdoc = data.html_content;
         }
         switchTab('render');
       }

@@ -1,0 +1,154 @@
+"""Encrypt/decrypt per-user data directories using 7zip (AES-256).
+
+Encrypts data/users/{user}/ into data/users/{user}.7z on logout/background.
+Decrypts back on login/active transition.
+Encryption key derived from user_registry.json passcodes (already hashed).
+"""
+import os
+import shutil
+import logging
+from pathlib import Path
+
+logger = logging.getLogger("Amina.Encryption")
+
+_ARCHIVE_EXT = ".7z"
+
+
+def _get_user_dir(base_data_dir: str, user: str) -> Path:
+    return Path(base_data_dir) / "users" / user
+
+
+def _get_archive_path(base_data_dir: str, user: str) -> Path:
+    return Path(base_data_dir) / "users" / f"{user}{_ARCHIVE_EXT}"
+
+
+def _get_encryption_key(user: str) -> str | None:
+    """Derive encryption key from the user's passcode hash in user_registry.json."""
+    import json
+    registry_path = Path("data/user_registry.json")
+    if not registry_path.exists():
+        return None
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        users = registry.get("users", {})
+        user_entry = users.get(user)
+        if user_entry:
+            # Use the stored hash as the encryption key
+            return user_entry.get("hash", "")
+        return None
+    except Exception as e:
+        logger.warning(f"Failed to read encryption key for {user}: {e}")
+        return None
+
+
+def encrypt_user_data(base_data_dir: str, user: str) -> bool:
+    """Encrypt the user's data directory into a password-protected 7z archive.
+
+    Called during transition_to_background. The original directory is removed
+    after successful archival.
+
+    Returns True on success, False on failure (original dir preserved).
+    """
+    user_dir = _get_user_dir(base_data_dir, user)
+    archive_path = _get_archive_path(base_data_dir, user)
+
+    if not user_dir.is_dir():
+        logger.debug(f"No data directory for {user}, skipping encryption.")
+        return False
+
+    key = _get_encryption_key(user)
+    if not key:
+        logger.debug(f"No encryption key for {user}, skipping encryption.")
+        return False
+
+    try:
+        import py7zr
+
+        # Remove stale archive if it exists
+        if archive_path.exists():
+            archive_path.unlink()
+
+        # Create encrypted 7z archive of the user directory
+        with py7zr.SevenZipFile(str(archive_path), mode='w', password=key) as archive:
+            for file_path in sorted(user_dir.rglob("*")):
+                if file_path.is_file():
+                    arcname = str(file_path.relative_to(user_dir))
+                    archive.write(file_path, arcname)
+
+        # Verify archive was created and is non-empty
+        if not archive_path.exists() or archive_path.stat().st_size == 0:
+            logger.error(f"Encryption failed: archive is empty for {user}")
+            return False
+
+        # Remove the original directory only after successful encryption
+        shutil.rmtree(user_dir)
+        logger.info(f"User data encrypted: {user} ({archive_path.stat().st_size} bytes)")
+        return True
+
+    except Exception as e:
+        logger.error(f"Failed to encrypt data for {user}: {e}")
+        # Clean up partial archive
+        if archive_path.exists():
+            try:
+                archive_path.unlink()
+            except Exception:
+                pass
+        return False
+
+
+def decrypt_user_data(base_data_dir: str, user: str) -> bool:
+    """Decrypt the user's 7z archive back into the data directory.
+
+    Called during transition_to_active. The archive is removed after
+    successful extraction.
+
+    Returns True on success, False on failure or if no archive exists.
+    """
+    user_dir = _get_user_dir(base_data_dir, user)
+    archive_path = _get_archive_path(base_data_dir, user)
+
+    if not archive_path.exists():
+        # No archive — user data is already decrypted or doesn't exist
+        return False
+
+    if user_dir.is_dir():
+        # Directory already exists alongside archive — skip decryption
+        logger.warning(f"Both archive and directory exist for {user}, using directory.")
+        return False
+
+    key = _get_encryption_key(user)
+    if not key:
+        logger.error(f"Cannot decrypt: no key found for {user}")
+        return False
+
+    try:
+        import py7zr
+
+        # Create the user directory
+        user_dir.mkdir(parents=True, exist_ok=True)
+
+        # Extract archive
+        with py7zr.SevenZipFile(str(archive_path), mode='r', password=key) as archive:
+            archive.extractall(path=str(user_dir))
+
+        # Verify extraction produced files
+        extracted = list(user_dir.rglob("*"))
+        if not extracted:
+            logger.error(f"Decryption produced no files for {user}")
+            return False
+
+        # Remove the archive after successful decryption
+        archive_path.unlink()
+        logger.info(f"User data decrypted: {user} ({len(extracted)} files)")
+        return True
+
+    except Exception as e:
+        logger.error(f"Failed to decrypt data for {user}: {e}")
+        return False
+
+
+def is_encrypted(base_data_dir: str, user: str) -> bool:
+    """Check if a user's data is currently encrypted (archive exists, no dir)."""
+    archive_path = _get_archive_path(base_data_dir, user)
+    user_dir = _get_user_dir(base_data_dir, user)
+    return archive_path.exists() and not user_dir.is_dir()

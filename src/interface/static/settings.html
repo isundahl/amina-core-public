@@ -501,6 +501,16 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Encrypt User Data</div>
+          <div class="setting-hint">When enabled, your data directory is encrypted (AES-256) when you log out or Amina goes to background. Decrypted on login.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="encryptDataToggle" onchange="saveSetting('encrypt_data', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
           <div class="setting-label">Vision Mode</div>
@@ -651,6 +661,7 @@
       document.getElementById('thinkingModeToggle').checked = s.thinking_mode === true;
       document.getElementById('ttsToggle').checked = s.tts_enabled === true;
       document.getElementById('sttToggle').checked = s.stt_enabled === true;
+      document.getElementById('encryptDataToggle').checked = s.encrypt_data === true;
       document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail

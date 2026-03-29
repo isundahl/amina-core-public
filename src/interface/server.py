@@ -1590,7 +1590,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False, "encrypt_data": False}
 
 # Per-model default inference parameters — models not listed use _DEFAULT_MODEL_PARAMS
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
@@ -2290,7 +2290,7 @@ async def _run_workspace_agent(user: str, session: dict):
 
         # Build file listing for context
         all_files = sandbox.list_files()
-        file_listing = "\n".join(f"- {f}" for f in all_files if not f.startswith("step_")) if all_files else "(no files yet)"
+        file_listing = "\n".join(f"- {f}" for f in all_files) if all_files else "(no files yet)"
 
         # Build the execution prompt with cumulative HTML context
         context = "\n".join(completed_work) if completed_work else "(First step — no previous work)"
@@ -2350,14 +2350,25 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
   --- TOOL: note <text> ---
   Write a note to AGENT_NOTES.md (persistent across steps). Use this to track decisions, known issues, or direction changes.
 
+  --- TOOL: run <filename> ---
+  Execute a Python script and get stdout/stderr output. Use this to test your code.
+
 After tool commands, STOP output. You will receive the tool results and can then continue with more tools or file output.
 
-SANDBOX — you have full control over file names and directory structure inside the project sandbox. You can create subdirectories freely:
+SANDBOX — you have full control over file names and directory structure. Create any files you need:
+  --- FILE: index.html ---
+  --- FILE: styles.css ---
+  --- FILE: app.js ---
   --- FILE: src/utils/helpers.js ---
-  --- FILE: assets/data.json ---
-  --- FILE: lib/engine.py ---
+  --- FILE: data/config.json ---
 Parent directories are created automatically.
 {_get_available_libraries()}
+
+FILE LINKING — when creating multi-file projects, use relative paths for links:
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js"></script>
+  <img src="assets/logo.png">
+All files live in the same sandbox directory, so relative paths work correctly.
 
 OUTPUT RULES:
 1. You may start with tool calls to inspect the project, then write files.
@@ -2450,6 +2461,15 @@ OUTPUT RULES:
                             tool_results.append(f"--- RESULT: diff {args} ---\n{diff_text}")
                         else:
                             tool_results.append(f"--- RESULT: diff {args} ---\nFile not found: {args}")
+                    elif cmd == "run":
+                        if args.endswith('.py'):
+                            try:
+                                output = await sandbox.run_python_script(args)
+                                tool_results.append(f"--- RESULT: run {args} ---\n{output[:2000]}")
+                            except Exception as run_err:
+                                tool_results.append(f"--- RESULT: run {args} ---\nExecution error: {run_err}")
+                        else:
+                            tool_results.append(f"--- RESULT: run {args} ---\nOnly .py files can be executed.")
                     elif cmd == "note":
                         # Append to AGENT_NOTES.md
                         notes_file = "AGENT_NOTES.md"
@@ -2499,7 +2519,7 @@ OUTPUT RULES:
                     sandbox.write_file(fname, fcontent)
                     files_written.append(fname)
                     # Track ALL files for cumulative context
-                    if not fname.startswith("step_") and fname != "PROJECT.md":
+                    if fname != "PROJECT.md" and fname != "AGENT_NOTES.md":
                         project_files[fname] = fcontent
                     if fname.endswith(('.html', '.htm')):
                         html_file = fname
@@ -2507,7 +2527,6 @@ OUTPUT RULES:
 
                 # Render the HTML file if one was written
                 if html_file:
-                    sandbox.write_file(f"step_{step_num}.html", sandbox.read_file(html_file) or "")
                     try:
                         screenshot, console_errors = await sandbox.render_and_screenshot(html_file)
                         if screenshot:
@@ -2548,7 +2567,7 @@ OUTPUT RULES:
                                 if fence_m:
                                     fcontent = fence_m.group(1).strip()
                                 sandbox.write_file(fname, fcontent)
-                                if not fname.startswith("step_") and fname != "PROJECT.md":
+                                if fname != "PROJECT.md" and fname != "AGENT_NOTES.md":
                                     project_files[fname] = fcontent
                                 if fname.endswith(('.html', '.htm')):
                                     html_file = fname
@@ -2583,10 +2602,9 @@ OUTPUT RULES:
                 is_python = result.strip().startswith(("import ", "from ", "def ", "class ", "#!"))
 
                 if is_html:
-                    # Write to a single project file (cumulative) + per-step snapshot
+                    # Write to a single project file (cumulative)
                     filename = "project.html"
                     sandbox.write_file(filename, result)
-                    sandbox.write_file(f"step_{step_num}.html", result)  # Snapshot for history
                     project_html = result  # Update cumulative state
                     project_files[filename] = result  # Track for context
 
@@ -2609,8 +2627,9 @@ OUTPUT RULES:
                     await broadcast_event({"type": "chat", "text": f"Step {step_num} complete: {step_desc} ({len(result)} chars written){error_summary}"}, user)
 
                 elif is_python:
-                    filename = f"step_{step_num}.py"
+                    filename = "main.py"
                     sandbox.write_file(filename, result)
+                    project_files[filename] = result
                     # Execute the script
                     await push_agent_state("testing", f"Running {filename}...", user)
                     try:
@@ -2641,7 +2660,7 @@ OUTPUT RULES:
             # List all project files (excluding step snapshots)
             current_files = sandbox.list_files()
             files_section = "\n".join(
-                f"- {f}" for f in current_files if not f.startswith("step_")
+                f"- {f}" for f in current_files
             ) or "- (no files yet)"
             # Include unresolved console errors in PROJECT.md
             errors_section = ""

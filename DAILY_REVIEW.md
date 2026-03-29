@@ -1,3 +1,296 @@
+# Review - 2026-03-29 (Seventy-Sixth Review)
+
+## Changes Made
+
+### Workspace V4.0 — File Linking Fix (NOTES.md: ticket 70e54a14)
+
+**Modified: `src/interface/static/workspace.html`**
+- Fixed the root cause of CSS/JS file linking being broken: iframe was using `srcdoc` which creates an `about:blank` origin, making relative paths (`href="styles.css"`, `src="app.js"`) impossible to resolve
+- Now uses `frame.src = data.url` to load from the `/sandbox/{project}/` static mount — relative paths resolve correctly against the server URL
+- `srcdoc` kept as fallback only when no URL is provided
+
+**Modified: `src/interface/server.py`**
+- Removed `step_N.html` snapshot creation (Ian: "the way we have the iterations cause issues") — these were unused files cluttering the sandbox
+- New `run` tool: agent can execute Python scripts via `--- TOOL: run <filename> ---` and get stdout/stderr output for testing
+- Added "FILE LINKING" section to agent prompt with explicit guidance on using relative paths for CSS/JS links
+- Python files now named `main.py` instead of `step_N.py` (tracked in project_files for context)
+- Cleaned up file tracking: `AGENT_NOTES.md` excluded from project context alongside `PROJECT.md`
+- Removed `step_` prefix filters from file listing and PROJECT.md (no longer creating step snapshots)
+
+### User Data Encryption (NOTES.md: 7zip encryption request)
+
+**New: `src/memory/user_encryption.py`**
+- `encrypt_user_data(base_data_dir, user)` — creates AES-256 encrypted 7z archive of `data/users/{user}/`, removes original directory after verification
+- `decrypt_user_data(base_data_dir, user)` — extracts archive back to directory, removes archive after verification
+- `is_encrypted(base_data_dir, user)` — checks if user data is currently archived
+- Encryption key derived from `user_registry.json` password hash (already stored per user)
+- Safety: archive verified non-empty before deleting source; partial archives cleaned up on failure
+
+**Modified: `src/main_service.py`**
+- `transition_to_background()`: after memory consolidation, encrypts user data if `encrypt_data` setting is True
+- `transition_to_active()`: before loading brain/memory, decrypts user data if an encrypted archive exists (no settings check needed — archive existence implies encryption was enabled)
+
+**Modified: `src/interface/static/settings.html`**
+- New "Encrypt User Data" toggle in the settings section with descriptive hint about AES-256 encryption on logout/background
+
+**Modified: `src/interface/server.py`**
+- Added `encrypt_data: False` to `_DEFAULT_SETTINGS`
+
+### Tests
+
+**New: `tests/test_user_encryption.py`** — 10 tests
+- Encrypt creates archive and removes directory
+- Decrypt restores all files (including nested subdirectories)
+- Edge cases: no directory, no key, no archive, both exist
+- Round-trip preserves all file contents
+- Settings page UI verification
+- Transition hook verification (source inspection)
+
+**Modified: `tests/test_workspace_v2.py`** — 5 new tests
+- `test_workspace_iframe_uses_src_not_srcdoc` — verifies iframe uses src URL
+- `test_workspace_no_step_snapshot_html` — verifies step snapshots removed
+- `test_workspace_prompt_has_run_tool` — verifies run tool documented
+- `test_workspace_agent_run_dispatch` — verifies run tool handler
+- `test_workspace_prompt_has_file_linking_guidance` — verifies linking guidance
+
+## Issues Found (Not Fixed)
+- **VRAM deload for LTX video**: Still needs UI prompt + service check before video generation (NOTES.md request)
+- **Public fork**: Ian wants recurring ticket — needs modular/containerized architecture planning
+- **TurboQuant**: Watch item — waiting for native llama.cpp support (ticket baec8464)
+
+## Dependency Status
+No changes. py7zr 1.1.0 already installed (used for encryption feature).
+
+## Tickets Addressed
+- **70e54a14** (Workspace improvements) — V4.0: file linking fix, run tool, step snapshot removal. Status: in-progress.
+- **ad1ccc87** (User data subfolder) — Phase 2: encryption support. Status: in-progress.
+- **sys00001** (Tests) — 15 new tests (5 workspace, 10 encryption). Total: 1104 passing.
+- **sys00003** (Code quality) — Workspace cleanup, encryption module.
+
+## Test Results
+**1104 passed, 3 deselected, 0 failed** (+15 from previous 1089)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Voxtral TTS — research model availability, latency, GGUF support
+- Workspace agent quality — V4 fixes may significantly improve multi-file projects
+- Encryption in practice — monitor for any issues with login/logout flow
+
+## Suggested Next Steps
+1. **Test workspace V4 with a multi-file project** — verify CSS/JS linking works end-to-end
+2. **VRAM deload for LTX video** — UI prompt before video gen if brain > 8GB
+3. **Public fork prep** — create recurring ticket, plan modular architecture
+4. **Multi-user Phase 3.2** — per-user music queue isolation
+5. **Workspace agent prompt tuning** — observe model performance, adjust guidance
+
+---
+
+# Review - 2026-03-29 (Seventy-Fifth Review)
+
+## Changes Made
+
+### Brain Model Health Check (NOTES.md: NoneType tokenize crash)
+
+**Modified: `src/brain/llm_client.py`**
+- New `_check_model_health()` method on `AsyncLlamaCPP` — detects two corruption states:
+  1. `self.model is None` — model was unloaded
+  2. `self.model.tokenizer_` is None — internal tokenizer corrupted by CUDA error
+- Called at the start of all 3 LLM paths: `stream_chat()`, `chat_json()`, `chat_text()`
+- Raises `RuntimeError` with clear message instead of cryptic `AttributeError: 'NoneType' object has no attribute 'tokenize'`
+
+### Story Manager Hardening (NOTES.md: both reported errors)
+
+**Modified: `src/tools/story_manager.py`**
+- Per-chapter brain re-check: `deps.get('brain')` verified before each chapter, not just at start. If brain disappears mid-story, broadcasts error status and breaks cleanly.
+- RuntimeError catch around `_generate_chapter_text()` — catches the new health check exception and broadcasts error to UI instead of leaving an unhandled task exception.
+- WAV RIFF validation: TTS response data must have `RIFF` header before writing to disk. Prevents corrupted files from entering `_concatenate_wavs()` (fixes "file does not start with RIFF id" error).
+- Warning log when TTS returns invalid data — includes byte count and header preview for debugging.
+
+### Test Cleanup
+
+**Modified: `tests/test_story_manager.py`**
+- Removed 6 obsolete `TestVoiceDynamics` tests — `_GENRE_VOICE_STYLES` and `_get_voice_instruction` were removed from story_manager.py by Ian
+- Fixed `test_parse_normalizes_missing_fields` — default summary is now `"Continued conversation..."` not empty string
+- Added 3 new `TestBrainHealthCheck` tests (normal model, None model, corrupted tokenizer)
+- Added 3 new `TestWavValidation` tests (valid RIFF, invalid header, empty data)
+
+## Issues Found (Not Fixed)
+- **CosyVoice ConnectionResetError**: The asyncio pipe cleanup errors in NOTES.md (WinError 10054) are benign Windows asyncio noise — CosyVoice synthesis completed successfully (23.88s speech, 140.59s total). No fix needed.
+- **CUDA error on brain reload**: The CUDA error from NOTES.md line 23 (`ggml-cuda.cu:97`) may indicate VRAM fragmentation during model loads under pressure. The new health check will detect the aftermath but can't prevent the CUDA error itself.
+
+## Dependency Status
+No changes. Same patch upgrades available.
+
+## Tickets Addressed
+- **sys00001** (Tests) — 6 new tests, 6 obsolete removed, 1 fixed. Total: 1089 passing.
+- **sys00003** (Code quality) — Brain health check, WAV validation.
+- **196e6813** (Story mode) — V1.5: crash resilience hardening.
+
+## Test Results
+**1089 passed, 3 deselected, 0 failed** (same count — 6 obsolete removed, 6 new added, 1 assertion fixed)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Voxtral TTS — research model availability, latency, GGUF support
+- Brain reload CUDA error — now detected cleanly but root cause in VRAM management remains
+- CosyVoice emotional cues — per-sentence control for story mode V2
+
+## Suggested Next Steps
+1. **7zip encryption for user data** — Ian explicitly requested
+2. **Voxtral TTS investigation** — research model, latency, GGUF support
+3. **Workspace improvements** (ticket 70e54a14) — error detection/retry per NOTES.md
+4. **Public fork prep** — Ian wants recurring work toward modular/containerized architecture
+5. **Multi-user Phase 3.2** — per-user music queue isolation
+
+---
+
+# Review - 2026-03-28 (Seventy-Fourth Review)
+
+## Changes Made
+
+### Playlist Manager TTS Dependency Fix (NOTES.md: TTS settings page bug)
+
+**Modified: `src/tools/playlist_manager.py`**
+- DJ intro generation was using `deps.get('router').tts` (stale reference from pre-CosyVoice era)
+- When TTS was enabled via the settings page, CosyVoice started but the router's `.tts` attribute wasn't updated
+- Fixed: now checks `deps.get('cosyvoice_manager')` and makes direct HTTP requests to CosyVoice endpoint
+- Matches the pattern already working in `story_manager.py` (line 477)
+- Added `import requests` at module level for the HTTP calls
+- Other modules checked — `main_service.py`'s `deps['router'].tts` references are live streaming usage (not availability checks), no fix needed
+
+### Story Manager Direct Speech Planner Rewrite (NOTES.md: "creative planner" in direct mode)
+
+**Modified: `src/tools/story_manager.py`**
+- `_plan_chapters_single()`: Direct mode now says "You are responding to a prompt in multiple turns" instead of "You are a creative story planner"
+- `_plan_chapters_batched()`: Same fix applied (was using identical "creative story planner" framing)
+- Both functions now have separate if/else branches for direct vs. narrator modes
+- Third-person/first-person modes unchanged ("creative story planner" still correct for those)
+- `_generate_chapter_text()` was already fixed in V1.3 (commit 398e0b1) — no changes needed
+
+### Test Updates
+
+**Modified: `tests/test_playlist_v2.py`**
+- All 7 DJ intro tests updated from `router.tts` mock to `cosyvoice_manager` mock pattern
+- New `_make_cosyvoice_deps()` helper builds mock deps with `running=True` and `get_url()`
+- Tests now mock `requests.post` instead of `tts.generate_audio_bytes` (matching new HTTP pattern)
+
+**Modified: `tests/test_story_manager.py`**
+- 3 new tests in `TestDirectPlannerPrompt` class:
+  - `test_plan_single_direct_no_story_planner` — verifies direct mode omits "creative story planner"
+  - `test_plan_single_third_person_uses_story_planner` — verifies third person keeps it
+  - `test_plan_batched_direct_no_story_planner` — verifies batched planner also fixed
+
+## Issues Found (Not Fixed)
+- **CosyVoice latency**: Ian flagged ~60s for 2847 chars as unacceptable. Voxtral mentioned as potential replacement. Needs research.
+- **CosyVoice emotional cues**: May backfire on mixed narration/dialogue audio splits per Ian's feedback
+- **CUDA error on brain reload**: NOTES.md mentions transient CUDA error during Qwen 3.5 load — needs monitoring
+- **7zip encryption for user data**: Ian explicitly requested, deferred to next session
+
+## Dependency Status
+No changes. Same patch upgrades available.
+
+## Tickets Addressed
+- **sys00001** (Tests) — 3 new planner tests, 7 DJ intro tests updated. Total: 1089 passing.
+- **sys00003** (Code quality) — Playlist manager TTS deps bug fixed.
+- **196e6813** (Story mode) — V1.4: direct speech planner prompt rewrite.
+
+## Test Results
+**1089 passed, 3 deselected, 0 failed** (up from 1086 — 3 new tests)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases for `cache_type_k`/`cache_type_v`
+- Voxtral TTS — research model availability, latency, GGUF support
+- Brain reload CUDA error — may recur under VRAM pressure
+- CosyVoice emotional cues — per-sentence control needed for story mode V2
+
+## Suggested Next Steps
+1. **7zip encryption for user data** — Ian explicitly requested, moderate complexity
+2. **Voxtral TTS investigation** — research model, latency, GGUF support
+3. **Test consolidation** — test_playlist_workshop.py and test_playlist_v2.py are next candidates
+4. **Public fork prep** — Ian wants recurring work toward modular/containerized architecture
+5. **Multi-user Phase 3.2** — per-user music queue isolation, atmosphere per-user
+
+---
+
+# Review - 2026-03-28 (Seventy-Third Review)
+
+## Changes Made
+
+### Centralized Think Block Stripping (NOTES.md: Qwen 3.5 thinking bug)
+
+**New: `src/brain/llm_client.py` — `strip_llm_thinking()` function**
+- Handles 3 forms of thinking output:
+  1. XML `<think>...</think>` and `<thinking>...</thinking>` blocks
+  2. Plain-text "Thinking Process:" preambles (Qwen 3.5 sometimes outputs thinking without XML tags — this was the root cause of Ian's playlist name bug)
+  3. Harmony format tokens (`<|start|>...<|end|>`)
+- Replaces 6 duplicated regex sites across the codebase
+
+**Modified: `src/brain/llm_client.py`** — `chat_text()` now calls `strip_llm_thinking()` instead of inline regex
+
+**Modified: `src/main_service.py`** — `clean_reply` section now uses `strip_llm_thinking()` (was 4 separate regex calls)
+
+**Modified: `src/tools/story_manager.py`** — All 4 manual think-strip sites replaced with `strip_llm_thinking()` import
+
+**Modified: `src/tools/comfyui/comfy_manager.py`** — `parse_block_response()` now calls `strip_llm_thinking()` before parsing metadata fields
+
+### ACE Step Time Signature Validation (NOTES.md: ComfyUI 400 error)
+
+**Modified: `src/tools/comfyui/comfy_manager.py`**
+- Producer prompt now explicitly lists valid time signatures: "One of: 2, 3, 4, 6 (ONLY these values are valid)"
+- `parse_block_response()` validates extracted time signature against allowed set `('2', '3', '4', '6')`
+- Invalid values (like '7') now log a warning and default to '4' instead of being passed to ComfyUI
+
+### Story Studio Link Moved (NOTES.md: Ian's request)
+
+**Modified: `src/interface/static/menu.html`** — Removed Story Studio card from main menu
+**Modified: `src/interface/static/index.html`** — Added "Story Studio" nav-link in chat page header (next to Menu button)
+
+### Test Updates
+
+**Modified: `tests/test_display_clean.py`** — 7 new tests:
+- `test_strip_llm_thinking_xml_tags` — XML think blocks
+- `test_strip_llm_thinking_plain_text` — Untagged "Thinking Process:" preambles
+- `test_strip_llm_thinking_harmony_tokens` — Harmony format tokens
+- `test_strip_llm_thinking_no_false_positives` — Normal text not mangled
+- `test_parse_block_response_invalid_timesig` — Invalid '7' clamps to '4'
+- `test_parse_block_response_valid_timesig` — All 4 valid values accepted
+- `test_parse_block_response_strips_thinking` — Think blocks stripped before metadata parse
+
+**Modified: `tests/test_story_manager.py`** — Updated `test_story_studio_in_menu` to `test_story_studio_in_chat_header` (checks index.html instead of menu.html)
+
+## Issues Found (Not Fixed)
+- **CosyVoice emotional cues**: Still potentially problematic for mixed narration/dialogue — per Ian's earlier feedback
+- **Story mode shutdown hang**: Mid-TTS cancellation still TODO (cancel only works between chapters)
+- **Voxtral TTS investigation**: Ian mentioned wanting to explore Voxtral for better latency — not yet researched
+- **7zip encryption**: Ian explicitly requested this — deferred to next session
+- **CUDA error on brain reload**: NOTES.md mentions a CUDA error during Qwen 3.5 brain reload — this may be a transient VRAM issue, needs monitoring
+
+## Dependency Status
+No changes. Same safe patch upgrades available.
+
+## Tickets Addressed
+- **sys00001** (Test suite) — 7 new tests for think stripping and time signature validation. Total: 1086 passing.
+- **sys00003** (Code quality) — Centralized 6 duplicated think-strip regex sites into shared `strip_llm_thinking()`.
+- **baec8464** (TurboQuant) — Added watch note. Waiting for native llama.cpp support.
+
+## Test Results
+**1086 passed, 3 deselected, 0 failed** (up from 1079 — 7 new tests)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases for `cache_type_k`/`cache_type_v` support
+- Voxtral TTS — research model availability and GGUF/local inference options
+- Brain reload CUDA error — may recur under VRAM pressure, monitor logs
+- CosyVoice emotional cues — may need per-sentence control for story mode V2
+
+## Suggested Next Steps
+1. **7zip encryption for user data** — Ian explicitly requested, moderate complexity
+2. **Voxtral TTS investigation** — research model, latency characteristics, GGUF support
+3. **Test consolidation** — test_playlist_workshop.py (63 tests) and test_playlist_v2.py (57 tests) are next candidates
+4. **Public fork prep** — Ian wants recurring work toward a modular/containerized architecture
+5. **Multi-user Phase 3.2** — per-user music queue isolation, atmosphere per-user
+
+---
+
 # Review - 2026-03-27 (Seventy-Second Review)
 
 ## Changes Made
@@ -2234,368 +2527,3 @@ No changes. urllib3/chardet version warning persists (non-breaking).
 - Image Studio manga mode (ticket d45ceb53) — LoRA workflow
 
 ---
-
-# Review - 2026-03-18 (Forty-Fourth Review)
-
-## Changes Made
-
-### 1. GC Protection for Fire-and-Forget Tasks in memory_manager.py
-Three `asyncio.create_task()` calls in `add_turn()` were missing GC protection — the tasks for saving the chats index, extracting facts, and archiving conversation chunks could be silently garbage-collected under memory pressure, causing data loss without any error. Added `_background_tasks` class-level set with `add_done_callback(discard)` pattern, matching the established pattern in `main_service.py`.
-
-**Files:** `src/memory/memory_manager.py`
-
-### 2. Duplicate Import Cleanup in server.py
-Removed redundant `import re` at line 420 inside `api_personaplex_generate_prompts()` — `re` was already imported at module level (line 15).
-
-**Files:** `src/interface/server.py`
-
-## Issues Found (Not Fixed)
-- **hardware_monitor.py has uncommitted new methods:** `get_user_idle_time()` and `is_system_idle()` are defined but not called anywhere yet. These appear to be infrastructure for future background task gating (deferring heavy operations when user is active). Windows-specific (ctypes.windll). Not wired into the main loop yet — will be useful for future idle-aware scheduling.
-- **Multi-user Phase 3** (ticket b4e2f901): per-user tool isolation still pending. No new guidance from Ian.
-- **Workspace improvements** (ticket 70e54a14): multi-file context fix was done last session. Further improvements (error detection/retry, visual diff) still pending. No new guidance from Ian.
-
-## Dependency Status
-No changes. urllib3/chardet version warning persists (non-breaking).
-
-## Tickets Addressed
-- **sys00003** (Code quality) — Updated: asyncio GC protection fix + duplicate import removal.
-
-## Test Results
-**678 passed, 0 failed** (unchanged — fixes were code quality, no new tests needed)
-
-## Watch Items
-- hardware_monitor.py new methods: uncommitted, potentially useful for idle-aware background scheduling
-- Multi-user Phase 3 and Workspace improvements await Ian's guidance
-
-## Suggested Next Steps
-- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
-- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
-- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
-
----
-
-# Review - 2026-03-18 (Forty-Third Review)
-
-## Changes Made
-
-### 1. DJ Intros Silent Failure Fix (NOTES.md)
-Ian reported: "I selected medium on the DJ intros but the playlist are making zero intros." No errors in the log.
-
-**Root cause analysis:** The DJ intros code path has multiple silent failure modes in `_generate_dj_intro()`:
-- If TTS is unavailable (router.tts is None or missing generate_audio_bytes), it logged at **DEBUG** level (invisible in normal INFO logs) and returned None silently
-- If TTS returned empty audio bytes, it logged a warning but continued
-- If ffmpeg conversion failed, it logged a warning and returned None
-- The calling code (`generate_playlist_from_plan`) checked `if intro_path:` and silently skipped the intro
-
-The most likely cause for Ian's case: CosyVoice TTS was either not running or failed to respond during the generation. Since the log was at DEBUG level, the "TTS not available" message was invisible.
-
-**Fix:**
-- Upgraded TTS unavailable log from `logger.debug` to `logger.warning` (line 557)
-- Added summary log after DJ intro loop: `"DJ intros: generated X/Y intros"` — visible at INFO level
-- Added zero-intro warning: `"All DJ intros failed — check CosyVoice TTS availability"`
-- Applied to both `generate_playlist` (voice path) and `generate_playlist_from_plan` (workshop path)
-- Added "DJ intros disabled for this playlist" log when toggle is off
-
-**Files:** `src/tools/playlist_manager.py`
-
-### 2. Brain State Redirect — All Pages (NOTES.md)
-Ian requested: "We should somehow force all the pages to reroute to the login page if a brain isn't loaded."
-
-**Fix:** All 7 web pages now check `/api/service/state` on load. If the brain is in BACKGROUND state, the page redirects to `/` (menu/login):
-- **Sub-pages** (chat, vision, workspace, image studio, memory, playlist studio): check service state after session validation, redirect if BACKGROUND
-- **Menu page**: if session is valid but brain is in BACKGROUND, shows the login overlay instead of the menu cards — user re-authenticates to trigger `transition_to_active()` which loads brain, TTS, etc.
-
-**Files:** `src/interface/static/index.html`, `vision.html`, `workspace.html`, `image_studio.html`, `memory.html`, `playlist_workshop.html`, `menu.html`
-
-### 3. Multi-Chat Feature V1 (Ticket a2b8d1c5)
-Ian requested: "We need a feature to have multiple chats... save the recent history per chat... delete chat function."
-
-**Implementation:**
-
-**Memory Manager** (`src/memory/memory_manager.py`):
-- Added `current_chat_id` property (default: "default")
-- Chat index stored in `data/chats_{user}.json` — list of `{id, title, created, updated}`
-- Each user auto-gets a "General" default chat on first load
-- `create_chat(title)`: generates UUID-based ID, adds to index, switches to new chat
-- `switch_chat(id)`: saves current recent to `recent_{user}_{chatId}.json`, loads target chat's recent
-- `delete_chat(id)`: removes from index + deletes recent file, switches to remaining chat. Cannot delete last chat.
-- `rename_chat(id, title)`: updates title in index
-- `add_turn()`: updates chat's `updated` timestamp, auto-titles "New Chat" from first message
-- `switch_user()`: resets chat state, loads new user's chat index
-
-**Server API** (`src/interface/server.py`):
-- `GET /api/chats` — list chats + active chat ID
-- `POST /api/chats` — create new chat
-- `POST /api/chats/{id}/switch` — switch active chat
-- `DELETE /api/chats/{id}` — delete chat
-- `PUT /api/chats/{id}` — rename chat
-- `/api/auth/status` now returns `active_chat` field
-
-**Chat UI** (`src/interface/static/index.html`):
-- Collapsible sidebar (slides from left, like ChatGPT/Claude)
-- "Chats" button in nav opens sidebar
-- Chat list with title + relative time ("2h ago", "Yesterday")
-- "New Chat" button creates empty chat and switches to it
-- Per-chat rename (pencil icon) and delete (x icon) on hover
-- localStorage uses per-chat keys: `amina_chat_history_{chatId}`
-- Legacy key migration: existing `amina_chat_history` auto-migrates to `amina_chat_history_default`
-- Mobile responsive: sidebar goes full-width on small screens
-
-**Also fixed:** `/api/chat` POST was missing session token header (pre-existing auth bug)
-
-**Design decisions:**
-- Journal and profile remain **global** per user (cross-chat) — per ticket spec
-- Recent history is **per-chat** — each chat has isolated conversation context
-- No change to INPUT_QUEUE format — chat ID is tracked server-side per user
-- Visual context remains global (not per-chat) — appropriate since screenshots are device-level
-
-**Files:** `src/memory/memory_manager.py`, `src/interface/server.py`, `src/interface/static/index.html`, `tests/test_chats.py` (new)
-
-## Issues Found (Not Fixed)
-
-- **DJ intro root cause still uncertain:** The logging improvements will reveal the exact failure path next time Ian generates a playlist with DJ intros. If CosyVoice is down during generation, the new WARNING log will make it clear. If the toggle was actually off, the "disabled" log will show it.
-- **Chat deletion doesn't remove journal entries:** Journal entries that were archived from a deleted chat remain in the global journal. This is by design (journals are searchable long-term memory), but the ticket mentioned "deletes the memories made from that chat." Journal entries don't track which chat they came from, so untangling them would require a chat_id tag in journal entries — future enhancement if needed.
-- **Vision context is global:** When switching chats, the vision context (what Amina sees on screen) persists. This is correct for now (it's device-level), but could be confusing if chats have different contexts.
-
-## Dependency Status
-No dependency changes. urllib3/chardet version warning persists (non-breaking).
-
-## Tickets Addressed
-- **a2b8d1c5** (Chats feature) — Done. Multi-chat V1 with full CRUD, sidebar UI, per-chat history, 18 tests.
-
-## NOTES.md Items Addressed
-1. DJ intros zero intros → Fixed (upgraded silent debug log to warning, added summary counts)
-2. Brain state redirect → Done (all pages redirect to login when brain is in BACKGROUND)
-
-## Test Results
-**678 passed, 0 failed** (up from 657 — 3 brain state/DJ intro tests + 18 chat tests)
-
-## Watch Items
-- Test the multi-chat feature by: opening /chat, clicking "Chats" button, creating a new chat, sending messages, switching back, verifying each chat has its own history
-- Test chat deletion: create a chat, send messages, delete it, verify it disappears and history is gone
-- Test brain state redirect: let brain go to background, try to access any page — should redirect to menu with login overlay
-- DJ intros: next playlist generation with intros enabled will show whether the issue was TTS availability or something else, thanks to the new WARNING-level logging
-
-## Suggested Next Steps
-- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
-- Workspace improvements (ticket 70e54a14) — error detection/retry, visual diff
-- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
-
----
-
-# Review - 2026-03-17 (Forty-Second Review)
-
-## Changes Made
-
-### 1. TTS Audio Overlap Fix — Sequential Playback Queue (NOTES.md)
-Ian reported: Both TTS sentences ("Loud and clear." + "What can I do for you today?") played simultaneously on phone.
-
-**Root cause:** Both `index.html` and `vision.html` had no audio queuing. When two WAV chunks arrived over WebSocket in quick succession:
-- `index.html` created a **new AudioContext** for every blob and called `source.start(0)` — both started at time 0, playing simultaneously
-- `vision.html` reused one AudioContext but still called `src.start()` immediately — concurrent playback
-
-**Fix:** Added a sequential audio queue to both pages:
-- Single persistent AudioContext (not recreated per chunk)
-- `_audioQueue` array buffers incoming chunks
-- `_playNextAudio()` plays one chunk at a time, using `src.onended` callback to trigger the next
-- If a decode error occurs, the queue advances to the next chunk (no stall)
-
-**Files:** `src/interface/static/index.html`, `src/interface/static/vision.html`
-
-**RE: Latency (5s):** This breaks down as brain TTFT 2.9s (model thinking time) + CosyVoice synthesis 3.2s for 15-char text. CosyVoice warns "synthesis text too short than prompt text" — very short texts take disproportionately long. The second sentence (28 chars) only took 1.6s. This is inherent to CosyVoice's zero-shot architecture, not something we can optimize on our end. Brain TTFT depends on model choice (HauhauCS-Aggressive 27B is much larger than the Mistral 3 variant Ian compared against).
-
-### 2. Workspace Multi-File Context Fix (Ticket 70e54a14)
-Ian reported: "It seems to rewrite the file with every step too. It'd be nice if it could start with the base files it created and just add on or fix errors."
-
-**Root cause:** The workspace agent only tracked `project_html` (the last HTML file written). In multi-file output mode (index.html + styles.css + script.js), CSS and JS file contents were **completely lost** between steps. The next step's prompt only included the HTML — no styles, no scripts. The LLM had no choice but to regenerate everything from scratch because it couldn't see what CSS/JS already existed.
-
-**Fix:**
-- Added `project_files = {}` dict that tracks ALL project file contents (HTML, CSS, JS, etc.)
-- Multi-file output handler now updates `project_files[fname] = fcontent` for every file written (excluding step snapshots and PROJECT.md)
-- Single-file output handler also updates `project_files`
-- Context builder passes ALL file contents to the next step's prompt (up to 24K char threshold), with syntax-highlighted code blocks per file
-- Prompt updated: tells LLM to only output files that need changes, unchanged files will be kept as-is
-- Added 3 new tests verifying multi-file tracking, all-file-type context, and incremental modification instruction
-
-**Files:** `src/interface/server.py`, `tests/test_workspace_v2.py`
-
-## Issues Found (Not Fixed)
-
-- **CosyVoice short text penalty:** Very short synthesis texts (< reference transcript length) have significantly worse RTF (0.84 vs 0.44 for longer text). This is a known CosyVoice behavior documented in their warning message. No server-side fix possible — it's the model's internal LLM conditioning behavior.
-- **Workspace could benefit from error detection:** Currently if Playwright render shows a blank page or JS errors, the agent doesn't know. A future improvement could capture console.log/error from Playwright and feed it back to the agent for self-correction.
-- **Workspace large project threshold (24K chars):** When project files exceed 24K total chars, the agent only gets a summary instead of full code. This could cause regressions on larger projects. May need to increase threshold or switch to a diff-based approach.
-
-## Dependency Status
-No dependency changes. urllib3/chardet version warning persists (non-breaking).
-
-## Tickets Addressed
-- **70e54a14** (Workspace improvements) — Set to in-progress. Fixed the critical multi-file context loss bug that caused rewrites from scratch. Further improvements pending (error detection, visual diff).
-
-## NOTES.md Items Addressed
-1. TTS simultaneous streaming → Fixed (browser-side audio queue with sequential playback)
-2. TTS latency (~5s) → Documented (brain TTFT 2.9s + CosyVoice short-text penalty, not fixable server-side)
-
-## Test Results
-**657 passed, 0 failed** (up from 654 — 3 new workspace tests)
-
-## Watch Items
-- Test the audio queue fix on phone — sentences should now play one after another, not simultaneously
-- Test workspace with a multi-file project (e.g. "create a calculator app with separate HTML, CSS, JS") — should now preserve CSS/JS between steps
-- CosyVoice latency for short texts remains an issue. If it's too slow for greetings, could try batching short sentences together before synthesis
-- Chats feature (ticket a2b8d1c5) ready to start — conversation history UI
-
-## Suggested Next Steps
-- Workspace error detection: capture Playwright console errors, feed to agent for self-correction
-- Chats feature (ticket a2b8d1c5) — multiple conversation threads with per-chat history
-- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
-- Image Studio manga mode (ticket d45ceb53) — LoRA workflow
-
----
-
-# Review - 2026-03-17 (Forty-First Review)
-
-## Changes Made
-
-### 1. CosyVoice Audio Bleed Fix — Reference WAV Truncation (NOTES.md #1)
-Ian reported: "Cosy voice is still using the last couple seconds of its sample audio for the audio out."
-
-**Root cause:** The previous fix only truncated the text transcript. The actual WAV audio file (`amina_reference.wav` at 27.86 seconds, `emo_neutral_sentences.wav` at variable lengths) was passed in full to CosyVoice's zero-shot encoder. The encoder extracts acoustic features from the entire file, and for short TTS outputs (greetings, DJ intros), the tail-end audio characteristics bleed into the output.
-
-**Fix:** Added automatic WAV truncation in `load_reference_voice()` — clips to 5 seconds max (80,000 samples at 16kHz). This applies to ALL voice loading paths (server startup, voice switch API, login voice apply) because they all go through this function on the CosyVoice server.
-
-**Files:** `scripts/cosyvoice_server.py` — `load_reference_voice()` now has `max_duration` param
-
-### 2. Wrong Default Voice Fix — p001 → p014 (NOTES.md #3)
-Ian reported: "I am getting an old male british voice as my default."
-
-**Root cause:** Two issues combined:
-- **Bootstrap voice:** Both `cosyvoice_server.py` and `cosyvoice_manager.py` used `sorted(os.listdir(ears_dir))` to pick the default voice, selecting p001 (male German speaker, age 36-45) alphabetically first. Ian's preferred p014 (female American English, age 26-35) was never selected at startup.
-- **Race condition:** The "Access Granted" login greeting was synthesized BEFORE `transition_to_active()` applied the user's voice preference. Since CosyVoice starts with p001 and the voice switch happens in `transition_to_active()`, the first TTS output always used the wrong voice.
-
-**Fix:**
-- Changed bootstrap in both files to prefer p014 over alphabetical ordering
-- Also fixed the `_find_default_voice()` transcript to use first-sentence-only (was still using all 3 sentences in the manager)
-- Moved the "Access Granted" voice dispatch to AFTER `transition_to_active()` completes, so the user's voice preference is applied before the first synthesis
-
-**Files:** `scripts/cosyvoice_server.py`, `src/tools/cosyvoice_manager.py`, `src/main_service.py`
-
-### 3. Brain Swap Memory Manager Fix (NOTES.md #2)
-Ian reported: "We cannot load the brain after being in background mode."
-
-**Root cause analysis:** The logs show the brain loads successfully, sentinel unblocks the main loop, /api/chat returns 200, but no brain cycle output appears. The `swap_brain_model()` function was only doing `deps['memory'].brain = deps['brain']` after swapping — this reassigns the attribute but doesn't re-initialize the memory manager's internal state that may be tied to the old brain's characteristics.
-
-**Fix:**
-- `swap_brain_model()` now fully re-creates the memory manager: `deps['memory'] = AsyncMemoryManager(deps['brain'])`, then switches user and updates the server reference
-- Added diagnostic logging in the ACTIVE section main loop: every message received from the queue is logged with source, user, and text preview. This will help trace if messages are being silently dropped in the future.
-
-**Files:** `src/main_service.py` — `swap_brain_model()` memory re-creation + ACTIVE section queue logging
-
-## Issues Found (Not Fixed)
-
-- **Brain BACKGROUND→ACTIVE root cause uncertain:** The memory manager re-creation may not be the full fix. The deeper issue could be that the asyncio event loop gets stuck or that messages are consumed by the AUTH GATE and silently dropped. The new diagnostic logging ("ACTIVE queue recv") will reveal whether the main loop actually receives chat messages after brain swap. If Ian still experiences the issue, the logs will show exactly where messages are going.
-
-## Dependency Status
-No dependency changes this session. 654 tests pass.
-
-## Tickets Addressed
-No ticket work this session — all effort on NOTES.md bug reports (3 persistent issues).
-
-## NOTES.md Items Addressed
-1. CosyVoice audio bleed → Fixed (5-second WAV truncation in load_reference_voice)
-2. Brain not responding after background → Fixed (memory manager re-creation + diagnostic logging)
-3. Wrong default voice → Fixed (p014 preferred default + login greeting race condition)
-
-## Test Results
-**654 passed, 0 failed** (unchanged from previous session)
-
-## Watch Items
-- The 5-second WAV truncation might affect voice cloning quality — shorter reference = less speaker characteristics for the model to learn from. If voice quality degrades, try increasing to 8-10 seconds.
-- The brain background recovery fix needs real-world testing. If it still fails, the diagnostic log line will show whether the ACTIVE section receives messages or not.
-- The login greeting now happens AFTER brain load, which means there's a longer delay before the user hears "Access Granted." Previously it spoke while the brain was loading (faster feedback). This is a tradeoff — correct voice vs faster response.
-
-## Suggested Next Steps
-- Test all 3 fixes by: going to background → brain swap → chatting → verify voice is correct and no audio bleed
-- Chats feature (ticket a2b8d1c5) — conversation history UI, newly submitted by Ian
-- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
-- Image Studio manga mode (ticket d45ceb53) — in-progress, needs LoRA workflow
-
----
-
-# Review - 2026-03-16 (Fortieth Review)
-
-## Changes Made
-
-### 1. Brain Reload Fix — BACKGROUND→ACTIVE via API Brain Swap (NOTES.md)
-Ian reported that after the brain goes to background state, swapping brains via the UI doesn't restore responsiveness. "Nothing gets the brain back besides shutting down and restarting the entire amina core."
-
-**Root cause:** When `swap_brain_model()` is called from `/api/brain/swap` while the main loop is blocked at `INPUT_QUEUE.get()` inside the AUTH GATE, the state transitions to ACTIVE but the main loop doesn't know. The next message gets consumed by AUTH GATE, fails the auth keyword check, and is silently dropped. The system appears alive (brain loaded, WebSocket connected) but never processes chat.
-
-**Fix:** After brain swap completes from BACKGROUND state, inject a sentinel `"__brain_swap_sentinel__"` into INPUT_QUEUE. The AUTH GATE section recognizes this sentinel and `continue`s (skipping auth check), which lets the main loop re-evaluate `_service_state` and fall through to the ACTIVE section. A guard in the ACTIVE section also skips sentinels.
-
-**Files:** `src/main_service.py` — `swap_brain_model()`, AUTH GATE section, ACTIVE section
-
-### 2. Playlist Filename Sanitization (NOTES.md)
-Ian hit `OSError: [WinError 123] The filename, directory name, or volume label syntax is incorrect` because the LLM returned its entire roleplay narration as the playlist name ("Amina's violet eyes flicker with interest...Late Night Study Session...").
-
-**Root cause:** Weak regex sanitization only stripped `<>:"/\|?*` but didn't enforce length limits or detect multi-sentence LLM narration.
-
-**Fix:** Created `_sanitize_playlist_name()` helper: 80-char max, multi-space collapse, dot stripping, sentence extraction for long names (finds first 3-60 char phrase before `.!?`). Added OSError fallback in `generate_playlist_from_plan()` that creates a timestamped generic folder name if makedirs still fails. Applied to all 3 sanitization sites.
-
-**Files:** `src/tools/playlist_manager.py` — new function + 3 call sites + OSError handler
-
-### 3. Action Narration Toggle (NOTES.md)
-Ian requested: "I also don't like the action narration unless we are specifically roleplaying. We should have a checkbox for that. Replace the lyric checkbox in the memory/settings page."
-
-**Fix:**
-- Added `action_narration: False` to `_DEFAULT_SETTINGS` (disabled by default per Ian's request)
-- Replaced the "Lyrics Density" dropdown in `/memory` settings page with an "Action Narration" toggle switch (matching the existing free_use_tools toggle style)
-- When `action_narration` is False, `_build_chat_system_prompt()` appends: "Do NOT use action narration or roleplay actions (e.g. *smiles*, *tilts head*, *eyes flicker*). Respond in direct speech only."
-- Lyrics density setting remains in `_DEFAULT_SETTINGS` and is still accessible from Playlist Studio (it was only removed from the memory settings UI, per Ian's instruction)
-
-**Files:** `src/interface/server.py`, `src/interface/static/memory.html`, `src/main_service.py`
-
-### 4. CosyVoice Reference Transcript Leak Fix (NOTES.md)
-Ian reported: "every-time I prompt it, it starts with 'the store closes at 8pm tonight' which must be from the prompt."
-
-**Root cause:** The reference transcript for `emo_neutral_sentences` is 3 full sentences ("That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight."). CosyVoice concatenates `prompt_text` tokens into the LLM input. For short synthesis texts (greetings, DJ intros), the LLM's attention weights the longer prompt text heavily, causing it to reproduce the reference text content in the audio output.
-
-**Fix:** Truncate the reference transcript to only the first sentence in ALL voice-loading paths:
-- `scripts/cosyvoice_server.py` — startup default voice
-- `src/main_service.py` — voice setting on login
-- `src/interface/server.py` — voice switch endpoint
-All three now use `t.split(". ")[0] + "."` to extract just the first sentence from `transcripts.json`.
-
-### 5. CosyVoice wetext ModelScope Download Fix (NOTES.md)
-Ian noticed CosyVoice making HTTPS requests to `www.modelscope.cn` on every startup to download wetext models, despite `MODELSCOPE_OFFLINE=True`.
-
-**Root cause:** `wetext.Normalizer()` calls `modelscope.snapshot_download("pengzhendong/wetext")` which makes HEAD requests to check for updates regardless of the offline flag. The models ARE cached locally at `~/.cache/modelscope/hub/pengzhendong/wetext/`.
-
-**Fix:** Added monkey-patch in `scripts/cosyvoice_server.py` that intercepts `modelscope.snapshot_download` before wetext is imported. For wetext requests, it returns the cached directory path directly, skipping all network calls. Non-wetext downloads fall through to the original function.
-
-## Issues Found
-
-- **Voice mismatch on startup:** CosyVoice server loads p001 (first alphabetically) as default. The user's voice setting (e.g. p014) is only applied on login via `transition_to_active()`. If the user swaps brains without a full login cycle, they may hear p001's voice. Not fixed this session — the voice switch on login path handles this correctly.
-
-## Test Results
-**654 passed, 0 failed** (unchanged from previous session)
-
-## Tickets
-No ticket work this session — all effort on NOTES.md bug reports.
-
-## NOTES.md Items Addressed
-1. CosyVoice "store closes at 8pm" transcript leak → Fixed (first-sentence truncation)
-2. Brain not responding after background state → Fixed (sentinel injection)
-3. Playlist filename OSError → Fixed (sanitization + fallback)
-4. Action narration toggle → Done (replaces lyrics density in /memory settings)
-5. CosyVoice wetext download → Fixed (monkey-patch snapshot_download)
-
-## Watch Items
-- The CosyVoice transcript fix uses first-sentence truncation. If Ian reports voice quality degradation (less accurate voice cloning), we may need to find a better balance between transcript length and leak prevention.
-- Action narration default is OFF. If Ian wants it back for specific users/modes, we'll need a roleplay-mode concept.
-- The monkey-patch for wetext depends on the cache being present at `~/.cache/modelscope/hub/pengzhendong/wetext/`. If the cache is cleared, CosyVoice will need network access for the first run.
-
-## Suggested Next Steps
-- Multi-user Phase 3 (ticket b4e2f901) — per-user tool isolation
-- Chats feature (ticket a2b8d1c5) — conversation history UI
-- Test the brain reload fix by: going to background → brain swap → sending a message
-- Test CosyVoice with the shorter transcript to verify voice quality is acceptable
