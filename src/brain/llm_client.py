@@ -1,4 +1,5 @@
 import os
+import copy
 import re
 import asyncio
 import logging
@@ -131,22 +132,23 @@ class AsyncLlamaCPP:
 
     # --- HELPER: ENSURE SYSTEM PROMPT ---
     def _inject_system_prompt(self, messages):
-        """Ensures the Ume persona is always the first message."""
+        """Ensures the persona is always the first message without mutating global state."""
         if not self.system_prompt:
             return messages
             
-        # If no messages, just return the system prompt
-        if not messages:
+        # 🚨 Deep copy prevents polluting the orchestrator's shared history
+        msgs = copy.deepcopy(messages)
+
+        if not msgs:
             return [{"role": "system", "content": self.system_prompt}]
 
-        if messages[0]['role'] != 'system':
-            messages.insert(0, {"role": "system", "content": self.system_prompt})
+        if msgs[0]['role'] != 'system':
+            msgs.insert(0, {"role": "system", "content": self.system_prompt})
         else:
-            # If a system message exists but it's not ours, verify we aren't doubling up
-            if self.system_prompt not in messages[0]['content']:
-                messages[0]['content'] = self.system_prompt + "\n\n" + messages[0]['content']
+            if self.system_prompt not in msgs[0]['content']:
+                msgs[0]['content'] = self.system_prompt + "\n\n" + msgs[0]['content']
         
-        return messages
+        return msgs
 
     # --- PATH 1: STREAMING CHAT ---
     async def stream_chat(self, messages, inject_persona=True, max_tokens=None, temperature=None):
@@ -193,7 +195,6 @@ class AsyncLlamaCPP:
                     yield token
             except asyncio.CancelledError:
                 stop_event.set()
-                await asyncio.to_thread(t.join)
                 raise
 
     # --- PATH 2: JSON TOOL PATH ---

@@ -767,8 +767,6 @@ async def transition_to_active(user: str, source: str = "voice"):
         return
 
     logger.info(f"☀️ Transitioning to ACTIVE state for {user}...")
-    _service_state = ServiceState.ACTIVE
-    LAST_INTERACTION = time.time()
 
     from src.interface.server import set_current_user, set_memory_manager, set_service_state_hook
     deps['current_user_id'] = user
@@ -920,6 +918,8 @@ async def transition_to_active(user: str, source: str = "voice"):
     if mic is not None:
         mic.last_amina_speech = ""
 
+    _service_state = ServiceState.ACTIVE
+    LAST_INTERACTION = time.time()
     logger.info("☀️ ACTIVE state ready.")
 
 
@@ -1014,9 +1014,7 @@ async def swap_brain_model(user: str):
         # Activate state and deps WITHOUT loading the default brain — we'll load the target
         # brain directly. This avoids: load default → unload default → load target (wasteful,
         # and the double VRAM churn causes CUDA OOM on large models).
-        logger.info(f"Brain swap requested from {_service_state.value} state — activating (skip default brain load).")
-        _service_state = ServiceState.ACTIVE
-        LAST_INTERACTION = time.time()
+        logger.info(f"Brain swap requested from {_service_state.value} state — activating (skip default brain load).")\
 
         from src.interface.server import set_current_user, set_service_state_hook
         deps['current_user_id'] = user
@@ -1181,6 +1179,8 @@ async def swap_brain_model(user: str):
     # If we activated from BACKGROUND, the main loop may be stuck at INPUT_QUEUE.get()
     # inside the AUTH GATE. Inject a sentinel to unblock it.
     if was_background:
+        _service_state = ServiceState.ACTIVE
+        LAST_INTERACTION = time.time()
         await INPUT_QUEUE.put(("__brain_swap_sentinel__", "text", user))
         logger.info("Injected sentinel to unblock main loop from AUTH GATE.")
 
