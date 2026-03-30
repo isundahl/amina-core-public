@@ -22,7 +22,7 @@ def _get_archive_path(base_data_dir: str, user: str) -> Path:
     return Path(base_data_dir) / "users" / f"{user}{_ARCHIVE_EXT}"
 
 
-def _get_encryption_key(user: str) -> str | None:
+def _get_encryption_key(base_data_dir: str, user: str) -> str | None:
     """Derive encryption key from the user's passcode keywords in user_registry.json.
 
     Registry format: {"Ian": ["code", "821"], "Maia": ["silly", "bunny"], ...}
@@ -30,9 +30,26 @@ def _get_encryption_key(user: str) -> str | None:
     """
     import json
     import hashlib
-    registry_path = Path("data/user_registry.json")
-    if not registry_path.exists():
+    
+    # main_service.py creates user_registry.json in the working directory (often root)
+    root_dir = Path(base_data_dir).parent
+    
+    candidates = [
+        root_dir / "user_registry.json",
+        Path("user_registry.json"),
+        Path(base_data_dir) / "user_registry.json"
+    ]
+    
+    registry_path = None
+    for c in candidates:
+        if c.exists():
+            registry_path = c
+            break
+            
+    if not registry_path:
+        logger.error(f"Cannot find user_registry.json to derive encryption key for {user}")
         return None
+        
     try:
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
         keywords = registry.get(user)
@@ -42,7 +59,7 @@ def _get_encryption_key(user: str) -> str | None:
             return hashlib.sha256(raw.encode()).hexdigest()
         return None
     except Exception as e:
-        logger.warning(f"Failed to read encryption key for {user}: {e}")
+        logger.error(f"Failed to read encryption key for {user}: {e}")
         return None
 
 
@@ -58,12 +75,12 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
     archive_path = _get_archive_path(base_data_dir, user)
 
     if not user_dir.is_dir():
-        logger.debug(f"No data directory for {user}, skipping encryption.")
+        logger.warning(f"No data directory found at {user_dir}, skipping encryption.")
         return False
 
-    key = _get_encryption_key(user)
+    key = _get_encryption_key(base_data_dir, user)
     if not key:
-        logger.debug(f"No encryption key for {user}, skipping encryption.")
+        logger.error(f"No encryption key derived for {user}, skipping encryption.")
         return False
 
     try:
@@ -90,6 +107,9 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
         logger.info(f"User data encrypted: {user} ({archive_path.stat().st_size} bytes)")
         return True
 
+    except ImportError:
+        logger.error("Missing dependency. Please run: pip install py7zr")
+        return False
     except Exception as e:
         logger.error(f"Failed to encrypt data for {user}: {e}")
         # Clean up partial archive
@@ -121,7 +141,7 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
         logger.warning(f"Both archive and directory exist for {user}, using directory.")
         return False
 
-    key = _get_encryption_key(user)
+    key = _get_encryption_key(base_data_dir, user)
     if not key:
         logger.error(f"Cannot decrypt: no key found for {user}")
         return False
@@ -147,6 +167,9 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
         logger.info(f"User data decrypted: {user} ({len(extracted)} files)")
         return True
 
+    except ImportError:
+        logger.error("Missing dependency. Please run: pip install py7zr")
+        return False
     except Exception as e:
         logger.error(f"Failed to decrypt data for {user}: {e}")
         return False

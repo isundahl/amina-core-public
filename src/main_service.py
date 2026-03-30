@@ -695,15 +695,34 @@ async def transition_to_background():
     """Unload brain and heavy resources, keep server alive."""
     global _service_state
 
-    # 1. Handle User Session & Encryption FIRST (Executes even if already in background)
     user_id = deps.get('current_user_id')
+
+    if _service_state == ServiceState.BACKGROUND:
+        # Failsafe: clear user if we are somehow stuck here
+        if user_id:
+            from src.interface.server import set_current_user
+            set_current_user(None)
+            deps['current_user_id'] = None
+        return
+
+    logger.info("Transitioning to BACKGROUND state...")
+    _service_state = ServiceState.BACKGROUND
+
+    # 1. Consolidate Memory FIRST (finalize all disk writes)
+    mem = deps.get('memory')
+    if mem and 'brain' in deps:
+        try:
+            await mem.consolidate_session()
+        except Exception as e:
+            logger.warning(f"Session consolidation failed: {e}")
+
+    # 2. Encrypt Data SECOND (lock the finalized files)
     if user_id:
         try:
             from src.interface.server import _load_user_settings
             user_settings = _load_user_settings(user_id)
             if user_settings.get("encrypt_data", False):
                 from src.memory.user_encryption import encrypt_user_data
-                # Force absolute path to the root data folder
                 data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
                 encrypt_user_data(data_dir, user_id)
                 logger.info(f"🔒 Encrypted data for user: {user_id}")
@@ -716,26 +735,11 @@ async def transition_to_background():
         deps['current_user_id'] = None
         set_service_state_hook(_service_state.value)
 
-    # 2. State Check
-    if _service_state == ServiceState.BACKGROUND:
-        return
-
-    logger.info("Transitioning to BACKGROUND state...")
-    _service_state = ServiceState.BACKGROUND
-
-    # Consolidate memory before unloading brain
-    mem = deps.get('memory')
-    if mem and 'brain' in deps:
-        try:
-            await mem.consolidate_session()
-        except Exception as e:
-            logger.warning(f"Session consolidation failed: {e}")
-
-    # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
+    # 3. Unload Brain (frees ~4GB VRAM)
     async with _brain_lock:
         _unload_brain()
 
-    # Stop mic listener
+    # 4. Stop Background Listeners
     mic = deps.get('mic')
     if mic is not None:
         try:
@@ -744,13 +748,12 @@ async def transition_to_background():
             pass
         logger.info("Microphone stopped.")
 
-    # Stop vision watcher if running
     watcher = deps.get('vision_watcher')
     if watcher and watcher.running:
         await watcher.stop()
         logger.info("👁️ Vision watcher stopped.")
 
-    # Only recreate mic for background auth if STT was running
+    # 5. Recreate Mic for Background Auth (if enabled)
     if mic is not None:
         deps['mic'] = MicrophoneListener()
         deps['mic'].last_amina_speech = ""
