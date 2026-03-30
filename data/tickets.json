@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-27 (5th): Consolidated test_personaplex.py from ~900 to ~430 lines. Merged 10 V-classes into 4 parameterized classes. Removed duplicates (ppLaunchBtn, PP_FRAME_SIZE, route). 6 new story mode tests. Total: 1079 passing. Next: test_playlist_workshop.py and test_playlist_v2.py.",
+    "claude_note": "2026-03-30 (11th): Consolidated test_image_gen.py (841→634 lines, 25% reduction via parameterization). Fixed encryption key test broken by Ian's signature change. Total: 1141 passing. Previous: encryption tests, workspace V4.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-27T20:00:00"
+    "updated": "2026-03-30T08:00:00"
   },
   {
     "id": "sys00002",
@@ -31,9 +31,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-19 (6th): Removed 3 dead imports: StreamingResponse from server.py, USER_IS_SPEAKING from main_service.py, atmosphere manager alias from main_service.py. Fixed missing stop targets for composer/image/personaplex in main loop (stops were silently falling through to brain cycle). Previous: asyncio GC protection, duplicate import.",
+    "claude_note": "2026-03-30 (12th): Fixed transition_to_background state hook bug — set_service_state_hook was inside if user_id block, web UI not notified on no-user transitions. Trailing newline fix on user_encryption.py. Previous: encryption 3 root causes, grammar fix.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-19T12:00:00"
+    "updated": "2026-03-30T08:00:00"
   },
   {
     "id": "e2e5101d",
@@ -326,10 +326,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-03-22: V3.0 — Agent tools per Ian's NOTES.md. (1) Tool-calling loop: agent can invoke tools mid-step (read_file, search, delete_file) via --- TOOL: markers, get results back, and continue. Up to 5 tool rounds per step. (2) File read tool: agent can inspect specific project files during execution. (3) Search tool: text search across all project files with line numbers. (4) Delete tool: remove unwanted files. (5) Console error auto-retry: when Playwright finds JS errors, agent gets one automatic retry within the same step to fix them. (6) PROJECT.md Known Issues: console errors now written into PROJECT.md so they persist across steps. (7) diff_file() added to SandboxManager for future diff-based workflows. Previous: V2.7 console error capture, V2.6 multi-file tracking. 13 new tests.",
+    "claude_note": "2026-03-29: V4.0 — File linking fix + flexibility per NOTES.md. (1) FIXED: iframe now uses src URL instead of srcdoc — relative CSS/JS paths (href='styles.css', src='app.js') now resolve correctly because files are served from /sandbox/ static mount. srcdoc only used as fallback when no URL available. (2) Removed step_N.html snapshot files (unused, caused confusion per Ian). (3) New 'run' tool: agent can execute Python scripts via --- TOOL: run <filename> --- and get stdout/stderr. (4) File linking guidance in agent prompt: explicit instruction on using relative paths for CSS/JS. (5) Cleaned up file tracking: AGENT_NOTES.md excluded from project context (was being tracked unnecessarily). (6) Python files now named main.py instead of step_N.py. 5 new tests. Previous: V3.0 agent tools.",
     "user_note": "",
     "created": "2026-03-17T11:36:12.631217",
-    "updated": "2026-03-22T18:00:00.000000"
+    "updated": "2026-03-29T18:00:00.000000"
   },
   {
     "id": "c74b3928",
@@ -391,10 +391,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. (1) New structure: data/users/{user}/ for all per-user files (profile.json, chats.json, journal.json, recent.json, personality.txt, settings.json, per-chat recent_*.json). (2) Auto-migration: _migrate_user_files() copies legacy flat files to new location on first access per user, writes .migrated marker. Does NOT delete old files (safe rollback). (3) Updated memory_manager.py and server.py to use new paths. (4) 6 new tests. Phase 2 TODO: generated images/videos into per-user dirs, encryption support.",
+    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. Phase 2 (2026-03-29): User data encryption module. Phase 2.1 (2026-03-29): ENCRYPTION BUG FIX — 3 root causes found and fixed: (1) _get_encryption_key() was looking for nested {users:{hash:...}} format but actual registry is flat {user:[keywords]} — rewrote to derive SHA-256 key from keyword list. (2) Logout API only deleted session token, never called transition_to_background — added set_logout_callback hook so logout triggers full background transition (memory consolidation, encryption, brain unload). (3) tickets.html and story_studio.html were accessible when logged out — added /api/service/state redirect check. 4 new tests. Phase 3 TODO: generated images/videos into per-user dirs.",
     "user_note": "",
     "created": "2026-03-24T22:25:29.312764",
-    "updated": "2026-03-25T12:00:00.000000"
+    "updated": "2026-03-29T22:00:00.000000"
   },
   {
     "id": "196e6813",
@@ -404,9 +404,22 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V1.3 (2026-03-27): Direct dialogue rewrite + cancellation. (1) Direct perspective now uses fully conversational prompt ('You are telling a story directly to the listener...') instead of narrator framing — per Ian's NOTES.md feedback. (2) Cancellation support: per-user asyncio.Event, checked between chapters, POST /api/story/cancel endpoint, Cancel button in generating UI, Exit button calls cancel. (3) 6 new tests. V2 TODO: async pipelining, character consistency, interweaved dialogue, CosyVoice emotional cue refinement.",
+    "claude_note": "V1.5 (2026-03-29): Per-chapter brain health re-check + RuntimeError handling (graceful abort on CUDA crash). WAV RIFF validation prevents invalid TTS data from corrupting full_story.wav concatenation. Previous V1.4: direct speech planner fix.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
-    "updated": "2026-03-27T20:00:00.000000"
+    "updated": "2026-03-29T12:00:00.000000"
+  },
+  {
+    "id": "baec8464",
+    "title": "Implement TurboQuant",
+    "description": "I had Gemini write up a quick summary of the newly release Google technique named TurboQuant: \"TurboQuant effectively decapitates the memory bottleneck of long-context local inference. While standard quantization (like GGUF/EXL2) focuses on model weights, the KV Cache (the AI's working memory) remains a massive VRAM hog, often consuming 10GB+ for large context windows. TurboQuant uses a mathematically 'data-oblivious' approach—combining PolarQuant (rotating data into polar coordinates) and QJL (1-bit error correction)—to compress the KV Cache by 6x with zero accuracy loss. For our RTX 5090, this translates to an 8x speedup in attention calculations and allows us to run 70B+ models with 128k+ context windows entirely in VRAM, a feat previously impossible without sacrificing model intelligence or offloading to slow system RAM.\" Gemini also gave this summary for implementing it: \"Update CUDA: Ensure you are on CUDA 12.8 (13.1 is currently unstable for Blackwell MMQ).\n\nRebuild llama.cpp: Use the following specific CMake flags for the 5090:\n\ncmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120 -DGGML_CUDA_FORCE_CUBLAS=OFF\n\nEnable Flags: Append --cache-type-k tq3 and --cache-type-v tq3 to your run commands.\n\nVerify Flash Attention: TurboQuant requires Flash Attention to be active (--flash-attn on) to maintain its 8x speed advantage.\"   We should probably wait until it works natively in llama cpp though. I made this ticket anyways so we have a watch item.",
+    "priority": "medium",
+    "status": "open",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "2026-03-28: Watch item — as Ian noted, waiting for native llama.cpp support. TurboQuant KV cache quantization (tq3) would allow 70B+ models with 128k context on RTX 5090. Our current setup uses flash_attn=True already which is a prerequisite. When llama-cpp-python (JamePeng fork) adds cache_type_k/cache_type_v params, we can enable this by adding those params to AsyncLlamaCPP initialization. Will check for updates each review session.",
+    "user_note": "",
+    "created": "2026-03-27T21:52:40.004595",
+    "updated": "2026-03-28T12:00:00.000000"
   }
 ]

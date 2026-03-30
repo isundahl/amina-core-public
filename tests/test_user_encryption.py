@@ -168,21 +168,18 @@ def test_logout_callback_hook_exists():
     assert "transition_to_background" in source
 
 
-def test_encryption_key_derives_from_keywords():
+def test_encryption_key_derives_from_keywords(enc_env, monkeypatch):
     """_get_encryption_key should derive a SHA-256 key from the user's keyword list."""
-    import json
     import hashlib
-    from pathlib import Path
-    from unittest.mock import patch
 
-    registry = {"TestUser": ["code", "821"]}
-    expected = hashlib.sha256("code|821".encode()).hexdigest()
+    data_dir, _ = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
 
-    with patch.object(Path, 'exists', return_value=True), \
-         patch.object(Path, 'read_text', return_value=json.dumps(registry)):
-        from src.memory.user_encryption import _get_encryption_key
-        key = _get_encryption_key("TestUser")
-        assert key == expected
+    expected = hashlib.sha256("test|password".encode()).hexdigest()
+
+    from src.memory.user_encryption import _get_encryption_key
+    key = _get_encryption_key(data_dir, "TestUser")
+    assert key == expected
 
 
 def test_subpages_have_state_redirect():

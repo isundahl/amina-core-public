@@ -729,11 +729,12 @@ async def transition_to_background():
         except Exception as e:
             logger.error(f"❌ User data encryption failed: {e}")
 
-        # Clear current user session
-        from src.interface.server import set_current_user, set_service_state_hook
+    # Clear current user session and notify web UI
+    from src.interface.server import set_current_user, set_service_state_hook
+    if user_id:
         set_current_user(None)
         deps['current_user_id'] = None
-        set_service_state_hook(_service_state.value)
+    set_service_state_hook(_service_state.value)
 
     # 3. Unload Brain (frees ~4GB VRAM)
     async with _brain_lock:
