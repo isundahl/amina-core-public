@@ -883,6 +883,83 @@ def test_user_data_migration_no_overwrite(tmp_path):
     assert json.loads((udir / "profile.json").read_text())["new"] is True
 
 
+def test_user_media_migration_copies_dirs(tmp_path):
+    """_migrate_user_media should copy legacy media dirs into per-user directory."""
+    from src.memory.memory_manager import _migrate_user_media, _raw_user_dir
+
+    # Create legacy media directories
+    (tmp_path / "generated_images" / "Alice").mkdir(parents=True)
+    (tmp_path / "generated_images" / "Alice" / "pic.png").write_bytes(b"PNG")
+    (tmp_path / "generated_videos" / "Alice").mkdir(parents=True)
+    (tmp_path / "generated_videos" / "Alice" / "vid.mp4").write_bytes(b"MP4")
+    (tmp_path / "generated_stories" / "Alice" / "My Story").mkdir(parents=True)
+    (tmp_path / "generated_stories" / "Alice" / "My Story" / "meta.json").write_text("{}")
+
+    _migrate_user_media(str(tmp_path), "Alice")
+
+    udir = Path(_raw_user_dir(str(tmp_path), "Alice"))
+    assert (udir / "generated_images" / "pic.png").exists()
+    assert (udir / "generated_videos" / "vid.mp4").exists()
+    assert (udir / "generated_stories" / "My Story" / "meta.json").exists()
+    assert (udir / ".media_migrated").exists()
+
+
+def test_user_media_migration_skips_if_marker_exists(tmp_path):
+    """_migrate_user_media should skip if .media_migrated marker exists."""
+    from src.memory.memory_manager import _migrate_user_media, _raw_user_dir
+
+    udir = Path(_raw_user_dir(str(tmp_path), "Bob"))
+    (udir / ".media_migrated").write_text("done")
+    (tmp_path / "generated_images" / "Bob").mkdir(parents=True)
+    (tmp_path / "generated_images" / "Bob" / "pic.png").write_bytes(b"PNG")
+
+    _migrate_user_media(str(tmp_path), "Bob")
+
+    # Should NOT have copied because marker existed
+    assert not (udir / "generated_images").exists()
+
+
+def test_user_media_migration_no_overwrite(tmp_path):
+    """_migrate_user_media should not overwrite existing new dirs."""
+    from src.memory.memory_manager import _migrate_user_media, _raw_user_dir
+
+    udir = Path(_raw_user_dir(str(tmp_path), "Carol"))
+    (udir / "generated_images").mkdir(parents=True)
+    (udir / "generated_images" / "new.png").write_bytes(b"NEW")
+    (tmp_path / "generated_images" / "Carol").mkdir(parents=True)
+    (tmp_path / "generated_images" / "Carol" / "old.png").write_bytes(b"OLD")
+
+    _migrate_user_media(str(tmp_path), "Carol")
+
+    # New dir should be preserved (copytree only runs if target doesn't exist)
+    assert (udir / "generated_images" / "new.png").exists()
+    assert not (udir / "generated_images" / "old.png").exists()
+
+
+def test_image_gen_user_dir_helper():
+    """_get_user_image_dir returns per-user path under data/users/."""
+    from src.tools.comfyui.comfy_image import _get_user_image_dir
+    d = _get_user_image_dir("TestUser")
+    assert "users" in d
+    assert d.endswith(os.path.join("users", "TestUser", "generated_images"))
+
+
+def test_video_gen_user_dir_helper():
+    """_get_user_video_dir returns per-user path under data/users/."""
+    from src.tools.comfyui.comfy_ltx import _get_user_video_dir
+    d = _get_user_video_dir("TestUser")
+    assert "users" in d
+    assert d.endswith(os.path.join("users", "TestUser", "generated_videos"))
+
+
+def test_story_user_dir_helper():
+    """_get_user_stories_dir returns per-user path under data/users/."""
+    from src.tools.story_manager import _get_user_stories_dir
+    d = _get_user_stories_dir("TestUser")
+    assert "users" in str(d)
+    assert str(d).endswith(os.path.join("users", "TestUser", "generated_stories"))
+
+
 def test_speaker_verifier_deferred_at_startup():
     """SpeakerVerifier should NOT be loaded at startup (deferred until STT enabled)."""
     import src.main_service as ms

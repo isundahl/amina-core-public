@@ -21,7 +21,21 @@ log = logging.getLogger("Amina.StoryManager")
 _background_tasks = set()
 _cancel_events: dict[str, asyncio.Event] = {}  # per-user cancel signals
 
-STORIES_DIR = Path("data/generated_stories")
+# Base data directory (project_root/data)
+_DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+
+# Legacy path (kept for backward-compat migration check)
+STORIES_DIR = _DATA_DIR / "generated_stories"
+
+
+def _get_user_stories_dir(user: str) -> Path:
+    """Return the stories directory for a user. Creates it if needed.
+
+    New structure: data/users/{user}/generated_stories/
+    """
+    d = _DATA_DIR / "users" / user / "generated_stories"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def request_cancel(user: str):
@@ -37,8 +51,9 @@ def request_cancel(user: str):
 def get_story_chapter_text(user: str, story_folder: str, chapter_num: int) -> str | None:
     """Get the text content of a specific chapter, with path traversal protection."""
     safe_folder = Path(story_folder).name
-    text_path = (STORIES_DIR / user / safe_folder / f"chapter_{chapter_num:02d}.txt").resolve()
-    if not str(text_path).startswith(str(STORIES_DIR.resolve())):
+    user_dir = _get_user_stories_dir(user)
+    text_path = (user_dir / safe_folder / f"chapter_{chapter_num:02d}.txt").resolve()
+    if not str(text_path).startswith(str(user_dir.resolve())):
         return None
     if not text_path.exists():
         return None
@@ -428,7 +443,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     personality = plan.get("personality", "")
     safe_name = _sanitize_name(title)
 
-    story_dir = STORIES_DIR / user / safe_name
+    story_dir = _get_user_stories_dir(user) / safe_name
     story_dir.mkdir(parents=True, exist_ok=True)
 
     plan_path = story_dir / "story_plan.json"
@@ -745,7 +760,7 @@ def _sanitize_name(name: str) -> str:
 
 def list_stories(user: str) -> list:
     """List all generated stories for a user."""
-    user_dir = STORIES_DIR / user
+    user_dir = _get_user_stories_dir(user)
     if not user_dir.is_dir():
         return []
     stories = []
@@ -783,8 +798,9 @@ def get_story_chapter_audio(user: str, story_folder: str, filename: str) -> Path
     """Get the path to a chapter audio file, with path traversal protection."""
     safe_folder = Path(story_folder).name
     safe_file = Path(filename).name
-    audio_path = (STORIES_DIR / user / safe_folder / safe_file).resolve()
-    if not str(audio_path).startswith(str(STORIES_DIR.resolve())):
+    user_dir = _get_user_stories_dir(user)
+    audio_path = (user_dir / safe_folder / safe_file).resolve()
+    if not str(audio_path).startswith(str(user_dir.resolve())):
         return None
     if not audio_path.exists():
         return None

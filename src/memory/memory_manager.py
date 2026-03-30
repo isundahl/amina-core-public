@@ -12,14 +12,22 @@ from src.brain.hardware_monitor import HardwareMonitor
 logger = logging.getLogger("Amina.Memory")
 
 
+def _raw_user_dir(base_data_dir: str, user: str) -> str:
+    """Return user dir path and ensure it exists. No migration calls (prevents recursion)."""
+    user_dir = os.path.join(base_data_dir, "users", user)
+    os.makedirs(user_dir, exist_ok=True)
+    return user_dir
+
+
 def user_data_dir(base_data_dir: str, user: str) -> str:
     """Return the per-user data directory, creating it if needed.
 
     Structure: data/users/{user}/
-    On first call, migrates legacy flat files (data/*_{user}.*) into the new directory.
+    On first call, migrates legacy flat files and media folders into the new directory.
     """
-    user_dir = os.path.join(base_data_dir, "users", user)
-    os.makedirs(user_dir, exist_ok=True)
+    user_dir = _raw_user_dir(base_data_dir, user)
+    _migrate_user_files(base_data_dir, user)
+    _migrate_user_media(base_data_dir, user)
     return user_dir
 
 
@@ -29,7 +37,7 @@ def _migrate_user_files(base_data_dir: str, user: str):
     Legacy: data/chats_{user}.json, data/recent_{user}.json, etc.
     New:    data/users/{user}/chats.json, data/users/{user}/recent.json, etc.
     """
-    user_dir = user_data_dir(base_data_dir, user)
+    user_dir = _raw_user_dir(base_data_dir, user)
     marker = os.path.join(user_dir, ".migrated")
     if os.path.exists(marker):
         return  # Already migrated
@@ -81,6 +89,42 @@ def _migrate_user_files(base_data_dir: str, user: str):
                 f.write(f"  {m}\n")
         if migrated:
             logger.info(f"Migrated {len(migrated)} files for user '{user}' to data/users/{user}/")
+    except Exception:
+        pass
+
+
+def _migrate_user_media(base_data_dir: str, user: str):
+    """One-time migration: move legacy per-user media into data/users/{user}/.
+
+    Legacy: data/generated_images/{user}/, data/generated_videos/{user}/, data/generated_stories/{user}/
+    New:    data/users/{user}/generated_images/, data/users/{user}/generated_videos/, data/users/{user}/generated_stories/
+    """
+    user_dir = _raw_user_dir(base_data_dir, user)
+    marker = os.path.join(user_dir, ".media_migrated")
+    if os.path.exists(marker):
+        return  # Already migrated
+
+    import shutil
+    migrated = []
+
+    media_dirs = ["generated_images", "generated_videos", "generated_stories"]
+    for media_name in media_dirs:
+        old_dir = os.path.join(base_data_dir, media_name, user)
+        new_dir = os.path.join(user_dir, media_name)
+        if os.path.isdir(old_dir) and not os.path.isdir(new_dir):
+            try:
+                shutil.copytree(old_dir, new_dir)
+                migrated.append(f"{media_name}/{user}/ -> users/{user}/{media_name}/")
+            except Exception as e:
+                logger.warning(f"Failed to migrate media {media_name}/{user}: {e}")
+
+    try:
+        with open(marker, "w") as f:
+            f.write(f"Migrated {len(migrated)} media directories\n")
+            for m in migrated:
+                f.write(f"  {m}\n")
+        if migrated:
+            logger.info(f"Migrated {len(migrated)} media dirs for user '{user}' to data/users/{user}/")
     except Exception:
         pass
 

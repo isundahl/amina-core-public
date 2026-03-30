@@ -102,20 +102,20 @@ class TestSanitizeName:
 class TestListStories:
     def test_empty_dir(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             result = sm.list_stories("testuser")
             assert result == []
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_lists_completed_story(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
-            story_dir = tmp_path / "testuser" / "My Story"
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "My Story"
             story_dir.mkdir(parents=True)
             meta = {"title": "My Story", "genre": "fantasy", "total_chapters": 3, "chapters": [], "created": 1000}
             (story_dir / "story_meta.json").write_text(json.dumps(meta))
@@ -124,14 +124,14 @@ class TestListStories:
             assert result[0]["title"] == "My Story"
             assert result[0]["folder"] == "My Story"
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_lists_in_progress_story(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
-            story_dir = tmp_path / "testuser" / "WIP Story"
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "WIP Story"
             story_dir.mkdir(parents=True)
             plan = {"title": "WIP Story", "genre": "sci-fi", "chapters": [{"chapter_number": 1}]}
             (story_dir / "story_plan.json").write_text(json.dumps(plan))
@@ -139,16 +139,16 @@ class TestListStories:
             assert len(result) == 1
             assert result[0].get("in_progress") is True
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestGetStoryChapterAudio:
     def test_returns_existing_file(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
-            audio_dir = tmp_path / "testuser" / "My Story"
+            audio_dir = tmp_path / "users" / "testuser" / "generated_stories" / "My Story"
             audio_dir.mkdir(parents=True)
             audio_file = audio_dir / "chapter_01.wav"
             audio_file.write_bytes(b"RIFF" + b"\x00" * 40)
@@ -156,27 +156,27 @@ class TestGetStoryChapterAudio:
             assert result is not None
             assert result.name == "chapter_01.wav"
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_returns_none_for_missing(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             result = sm.get_story_chapter_audio("testuser", "NoStory", "chapter_01.wav")
             assert result is None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_rejects_path_traversal(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             result = sm.get_story_chapter_audio("testuser", "../../etc", "passwd")
             assert result is None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestPlanStory:
@@ -257,8 +257,8 @@ class TestGenerateStory:
     @pytest.mark.asyncio
     async def test_generate_story_creates_files(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="Once upon a time in a land far away, there lived a brave hero.")
@@ -279,7 +279,7 @@ class TestGenerateStory:
             deps = {"brain": mock_brain, "tts": None}
             await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
 
-            story_dir = tmp_path / "testuser" / "Test Story"
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "Test Story"
             assert story_dir.exists()
             assert (story_dir / "story_plan.json").exists()
             assert (story_dir / "chapter_01.txt").exists()
@@ -290,14 +290,14 @@ class TestGenerateStory:
             assert "story_progress" in types
             assert "chapter_ready" in types
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     @pytest.mark.asyncio
     async def test_generate_story_with_cosyvoice(self, tmp_path):
         """Test story generation with CosyVoice TTS (background audio tasks)."""
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="A chapter of narrative text.")
@@ -331,7 +331,7 @@ class TestGenerateStory:
 
                 await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
 
-            story_dir = tmp_path / "testuser" / "TTS Story"
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "TTS Story"
             assert (story_dir / "chapter_01.wav").exists()
 
             # Audio is now delivered via audio_ready event (not chapter_ready)
@@ -339,7 +339,7 @@ class TestGenerateStory:
             assert len(audio_events) == 1
             assert audio_events[0]["narration_url"] is not None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 # ---------------------------------------------------------------------------
@@ -529,36 +529,36 @@ class TestStoryStudioHTML:
 class TestGetStoryChapterText:
     def test_returns_existing_chapter_text(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
-            story_dir = tmp_path / "testuser" / "My Story"
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "My Story"
             story_dir.mkdir(parents=True)
             (story_dir / "chapter_01.txt").write_text("Once upon a time...", encoding="utf-8")
             result = sm.get_story_chapter_text("testuser", "My Story", 1)
             assert result == "Once upon a time..."
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_returns_none_for_missing(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             result = sm.get_story_chapter_text("testuser", "NoStory", 1)
             assert result is None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_rejects_path_traversal(self, tmp_path):
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             result = sm.get_story_chapter_text("testuser", "../../etc", 1)
             assert result is None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestPlanStoryNSFW:
@@ -599,8 +599,8 @@ class TestGenerateStoryChapterLength:
     async def test_chapter_prompt_requests_long_text(self, tmp_path):
         """Verify the chapter generation prompt asks for 800+ words."""
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="A long chapter text " * 100)
@@ -622,7 +622,7 @@ class TestGenerateStoryChapterLength:
             assert "800" in call_args[0]["content"]
             assert "1200" in call_args[0]["content"] or "1500" in call_args[0]["content"]
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestGenerateStoryNoServices:
@@ -630,8 +630,8 @@ class TestGenerateStoryNoServices:
     async def test_generate_without_image_or_tts(self, tmp_path):
         """Story generation should complete even with no image gen or TTS."""
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="Chapter text here.")
@@ -662,7 +662,7 @@ class TestGenerateStoryNoServices:
             assert ready_events[0]["image_url"] is None
             assert ready_events[0]["narration_url"] is None
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestStoryChapterTextEndpoint:
@@ -670,10 +670,10 @@ class TestStoryChapterTextEndpoint:
         client, deps, token = story_client
         # Create a story with chapter text
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
-            story_dir = tmp_path / "TestUser" / "Test Story"
+            story_dir = tmp_path / "users" / "TestUser" / "generated_stories" / "Test Story"
             story_dir.mkdir(parents=True)
             (story_dir / "chapter_01.txt").write_text("Chapter one text.", encoding="utf-8")
             res = client.get("/api/story/chapter-text/Test%20Story/1", headers=_h(token))
@@ -681,18 +681,18 @@ class TestStoryChapterTextEndpoint:
             data = res.json()
             assert data["text"] == "Chapter one text."
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
     def test_chapter_text_missing(self, story_client, tmp_path):
         client, deps, token = story_client
         from src.tools import story_manager as sm
-        original = sm.STORIES_DIR
-        sm.STORIES_DIR = tmp_path
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
         try:
             res = client.get("/api/story/chapter-text/NoStory/1", headers=_h(token))
             assert res.json().get("error") == "Chapter text not found"
         finally:
-            sm.STORIES_DIR = original
+            sm._DATA_DIR = original
 
 
 class TestMenuCard:

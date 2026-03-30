@@ -2963,8 +2963,7 @@ def api_gallery(request: Request):
                 playlist_info["download_url"] = f"/api/playlist_download/{entry.name}/{full_mix.name}"
             result["playlists"].append(playlist_info)
 
-    # --- Images (per-user subdirectories) ---
-    images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
+    # --- Images (per-user directories under data/users/{user}/generated_images/) ---
     image_exts = {".png", ".jpg", ".jpeg", ".webp"}
 
     def _collect_images(directory, url_prefix=""):
@@ -2976,12 +2975,18 @@ def api_gallery(request: Request):
                     imgs.append({"filename": img_file.name, "url": f"/api/images/{url_path}"})
         return imgs
 
-    # User's own images (from their subfolder)
-    user_images_dir = images_dir / caller
+    # User's own images (new: data/users/{user}/generated_images/)
+    user_images_dir = data_dir / "users" / caller / "generated_images"
     result["images"].extend(_collect_images(user_images_dir, caller))
 
+    # Legacy fallback: data/generated_images/{user}/
+    legacy_user_dir = data_dir / "generated_images" / caller
+    if legacy_user_dir.is_dir():
+        result["images"].extend(_collect_images(legacy_user_dir, caller))
+
     # Root-level images are legacy/default — visible to all authenticated users
-    result["images"].extend(_collect_images(images_dir))
+    legacy_root = data_dir / "generated_images"
+    result["images"].extend(_collect_images(legacy_root))
 
     # Cap at 50 most recent
     result["images"] = result["images"][:50]
@@ -3454,51 +3459,64 @@ def api_music_library_search(request: Request, q: str = "", folder: str = "", ra
 
 @app.get("/api/images/{path:path}")
 def api_serve_image(path: str, request: Request):
-    """Serve generated images. Supports user/filename and plain filename paths."""
+    """Serve generated images. Path is 'user/filename.png' or 'filename.png'."""
     caller = _get_request_user(request)
     if not caller:
         return {"error": "Authentication required"}
 
-    images_dir = Path(__file__).parent.parent.parent / "data" / "generated_images"
-    # path can be "filename.png" or "user/filename.png"
-    image_path = (images_dir / path).resolve()
-    # Must be under images_dir
-    if not str(image_path).startswith(str(images_dir.resolve())):
-        return {"error": "Access denied"}
-    if not image_path.exists():
-        return {"error": "Image not found"}
-
-    # Check access: non-protected users can only view their own subfolder or root-level defaults
     parts = Path(path).parts
+
     if len(parts) >= 2:
         # path is "user/filename.png" — check ownership
         owner = parts[0]
         if caller not in PROTECTED_USERS and owner != caller:
             return {"error": "Access denied"}
-    # else: root-level image — accessible to all authenticated users (legacy/default images)
+        filename = parts[1]
+        # Try new per-user path first, then legacy
+        image_path = data_dir / "users" / owner / "generated_images" / filename
+        if not image_path.exists():
+            image_path = data_dir / "generated_images" / owner / filename
+    else:
+        # Root-level image — legacy/default, accessible to all authenticated users
+        filename = parts[0] if parts else path
+        image_path = data_dir / "generated_images" / filename
 
-    safe_name = image_path.name
-    return FileResponse(str(image_path), media_type="image/png", filename=safe_name)
+    image_path = image_path.resolve()
+    # Must be under data_dir
+    if not str(image_path).startswith(str(data_dir.resolve())):
+        return {"error": "Access denied"}
+    if not image_path.exists():
+        return {"error": "Image not found"}
+
+    return FileResponse(str(image_path), media_type="image/png", filename=image_path.name)
 
 @app.get("/api/videos/{path:path}")
 def api_serve_video(path: str, request: Request):
-    """Serve generated videos. Supports user/filename and plain filename paths."""
+    """Serve generated videos. Path is 'user/filename.mp4' or 'filename.mp4'."""
     caller = _get_request_user(request)
     if not caller:
         return {"error": "Authentication required"}
 
-    videos_dir = Path(__file__).parent.parent.parent / "data" / "generated_videos"
-    video_path = (videos_dir / path).resolve()
-    if not str(video_path).startswith(str(videos_dir.resolve())):
-        return {"error": "Access denied"}
-    if not video_path.exists():
-        return {"error": "Video not found"}
-
     parts = Path(path).parts
+
     if len(parts) >= 2:
         owner = parts[0]
         if caller not in PROTECTED_USERS and owner != caller:
             return {"error": "Access denied"}
+        filename = parts[1]
+        # Try new per-user path first, then legacy
+        video_path = data_dir / "users" / owner / "generated_videos" / filename
+        if not video_path.exists():
+            video_path = data_dir / "generated_videos" / owner / filename
+    else:
+        filename = parts[0] if parts else path
+        video_path = data_dir / "generated_videos" / filename
+
+    video_path = video_path.resolve()
+    if not str(video_path).startswith(str(data_dir.resolve())):
+        return {"error": "Access denied"}
+    if not video_path.exists():
+        return {"error": "Video not found"}
 
     return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
 
@@ -3603,20 +3621,32 @@ async def api_gallery_videos(request: Request):
     user = _get_request_user(request)
     if not user:
         return {"error": "Authentication required"}
-    videos_dir = Path(__file__).parent.parent.parent / "data" / "generated_videos"
     results = []
-    # User-specific videos
-    user_dir = videos_dir / user
-    if user_dir.is_dir():
-        for f in sorted(user_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+
+    # User-specific videos (new: data/users/{user}/generated_videos/)
+    user_vid_dir = data_dir / "users" / user / "generated_videos"
+    if user_vid_dir.is_dir():
+        for f in sorted(user_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if f.suffix.lower() == ".mp4":
                 results.append({
                     "filename": f.name,
                     "url": f"/api/videos/{user}/{f.name}",
                 })
+
+    # Legacy fallback: data/generated_videos/{user}/
+    legacy_vid_dir = data_dir / "generated_videos" / user
+    if legacy_vid_dir.is_dir():
+        for f in sorted(legacy_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{user}/{f.name}",
+                })
+
     # Root-level videos (legacy/default, accessible to all authenticated users)
-    if videos_dir.is_dir():
-        for f in sorted(videos_dir.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
+    legacy_root = data_dir / "generated_videos"
+    if legacy_root.is_dir():
+        for f in sorted(legacy_root.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
             if f.is_file() and f.suffix.lower() == ".mp4":
                 results.append({
                     "filename": f.name,

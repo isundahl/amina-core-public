@@ -20,9 +20,25 @@ WORKFLOW_FILE = os.path.join(CURRENT_DIR, "zimage_api.json")
 COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
 
-# Where generated images are saved for Amina to serve (project_root/data/generated_images)
-IMAGE_OUTPUT_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data", "generated_images"))
-os.makedirs(IMAGE_OUTPUT_DIR, exist_ok=True)
+# Base data directory for user media (project_root/data)
+_DATA_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data"))
+
+# Legacy path (kept for backward-compat with root-level default images)
+IMAGE_OUTPUT_DIR = os.path.join(_DATA_DIR, "generated_images")
+
+
+def _get_user_image_dir(user: str | None) -> str:
+    """Return the image output directory for a user. Creates it if needed.
+
+    New structure: data/users/{user}/generated_images/
+    Falls back to legacy data/generated_images/ if no user.
+    """
+    if user:
+        d = os.path.join(_DATA_DIR, "users", user, "generated_images")
+    else:
+        d = IMAGE_OUTPUT_DIR
+    os.makedirs(d, exist_ok=True)
+    return d
 
 # Workflow node IDs (from zimage_api.json)
 POS_PROMPT_NODE = "85"
@@ -181,7 +197,7 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
 
     workflow_name: 'normal' (z-image turbo) or 'manga' (NovaAnimeXL via IPAdapter)
     input_image_path: optional path to a reference image (uploaded to ComfyUI, injected into LoadImage nodes)
-    user: if provided, saves to a per-user subdirectory (data/generated_images/{user}/)
+    user: if provided, saves to per-user directory (data/users/{user}/generated_images/)
     """
     wf_config = WORKFLOWS.get(workflow_name, WORKFLOWS["normal"])
     wf_file = wf_config["file"]
@@ -247,11 +263,8 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
                                 image['subfolder'],
                                 image['type']
                             )
-                            # Save to per-user subdirectory if user is specified
-                            save_dir = IMAGE_OUTPUT_DIR
-                            if user:
-                                save_dir = os.path.join(IMAGE_OUTPUT_DIR, user)
-                                os.makedirs(save_dir, exist_ok=True)
+                            # Save to per-user directory
+                            save_dir = _get_user_image_dir(user)
                             safe_name = "".join(
                                 c for c in output_name
                                 if c.isalnum() or c in (' ', '-', '_', '.')
@@ -504,10 +517,7 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
         return {"error": "Page assembly failed"}
 
     # Save assembled page
-    save_dir = IMAGE_OUTPUT_DIR
-    if user:
-        save_dir = os.path.join(IMAGE_OUTPUT_DIR, user)
-        os.makedirs(save_dir, exist_ok=True)
+    save_dir = _get_user_image_dir(user)
 
     filename = f"manga_page_{int(time.time())}.png"
     save_path = os.path.join(save_dir, filename)

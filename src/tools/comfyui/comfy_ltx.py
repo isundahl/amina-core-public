@@ -19,9 +19,25 @@ COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
 COMFY_INPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "input")
 
-# Where generated videos are saved (project_root/data/generated_videos)
-VIDEO_OUTPUT_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data", "generated_videos"))
-os.makedirs(VIDEO_OUTPUT_DIR, exist_ok=True)
+# Base data directory for user media (project_root/data)
+_DATA_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data"))
+
+# Legacy path (kept for backward-compat with root-level default videos)
+VIDEO_OUTPUT_DIR = os.path.join(_DATA_DIR, "generated_videos")
+
+
+def _get_user_video_dir(user: str | None) -> str:
+    """Return the video output directory for a user. Creates it if needed.
+
+    New structure: data/users/{user}/generated_videos/
+    Falls back to legacy data/generated_videos/ if no user.
+    """
+    if user:
+        d = os.path.join(_DATA_DIR, "users", user, "generated_videos")
+    else:
+        d = VIDEO_OUTPUT_DIR
+    os.makedirs(d, exist_ok=True)
+    return d
 
 # Workflow files
 WORKFLOWS = {
@@ -346,11 +362,8 @@ def _run_video_job(pos_prompt, neg_prompt="", workflow_name="t2v",
         logger.error(f"Failed to download video from ComfyUI: {e}")
         return None
 
-    # Save to per-user subdirectory
-    save_dir = VIDEO_OUTPUT_DIR
-    if user:
-        save_dir = os.path.join(VIDEO_OUTPUT_DIR, user)
-        os.makedirs(save_dir, exist_ok=True)
+    # Save to per-user directory
+    save_dir = _get_user_video_dir(user)
 
     safe_name = "".join(
         c for c in pos_prompt[:60]

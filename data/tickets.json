@@ -7,7 +7,7 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-30 (11th): Consolidated test_image_gen.py (841→634 lines, 25% reduction via parameterization). Fixed encryption key test broken by Ian's signature change. Total: 1141 passing. Previous: encryption tests, workspace V4.",
+    "claude_note": "2026-03-30 (12th): 6 new tests for user media migration (3 migration + 3 helper functions). Updated story manager tests for new per-user paths. Total: 1147 passing. Previous: test_image_gen consolidation.",
     "created": "2026-02-10T15:00:00",
     "updated": "2026-03-30T08:00:00"
   },
@@ -31,7 +31,7 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-30 (12th): Fixed transition_to_background state hook bug — set_service_state_hook was inside if user_id block, web UI not notified on no-user transitions. Trailing newline fix on user_encryption.py. Previous: encryption 3 root causes, grammar fix.",
+    "claude_note": "2026-03-30 (13th): User media consolidation — images/videos/stories now saved under data/users/{user}/ instead of data/generated_*/{user}/. Serving endpoints support both new and legacy paths. Previous: state hook bug fix.",
     "created": "2026-02-10T15:00:00",
     "updated": "2026-03-30T08:00:00"
   },
@@ -391,10 +391,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. Phase 2 (2026-03-29): User data encryption module. Phase 2.1 (2026-03-29): ENCRYPTION BUG FIX — 3 root causes found and fixed: (1) _get_encryption_key() was looking for nested {users:{hash:...}} format but actual registry is flat {user:[keywords]} — rewrote to derive SHA-256 key from keyword list. (2) Logout API only deleted session token, never called transition_to_background — added set_logout_callback hook so logout triggers full background transition (memory consolidation, encryption, brain unload). (3) tickets.html and story_studio.html were accessible when logged out — added /api/service/state redirect check. 4 new tests. Phase 3 TODO: generated images/videos into per-user dirs.",
+    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. Phase 2 (2026-03-29): User data encryption module. Phase 2.1 (2026-03-29): ENCRYPTION BUG FIX — 3 root causes. Phase 3 DONE (2026-03-30): User media consolidation — generated images/videos/stories moved from data/generated_*/{user}/ to data/users/{user}/generated_*/. Updated comfy_image.py, comfy_ltx.py, story_manager.py, server.py (4 endpoints). Auto-migration via _migrate_user_media() on first login. Legacy paths preserved as fallback in serving endpoints. 6 new tests.",
     "user_note": "",
     "created": "2026-03-24T22:25:29.312764",
-    "updated": "2026-03-29T22:00:00.000000"
+    "updated": "2026-03-30T18:00:00.000000"
   },
   {
     "id": "196e6813",
@@ -421,5 +421,17 @@
     "user_note": "",
     "created": "2026-03-27T21:52:40.004595",
     "updated": "2026-03-28T12:00:00.000000"
+  },
+  {
+    "id": "pub00001",
+    "title": "Public fork preparation",
+    "description": "Prepare amina-core for a public version. Steps: (1) Identify and eliminate code duplication. (2) Move toward microservice/containerized architecture. (3) Abstract hardcoded paths into configuration. (4) Separate personal data from core codebase. (5) Create modular service interfaces. (6) Document setup and configuration. (7) Remove personal references from code. (8) Create a clean public repo structure.",
+    "priority": "low",
+    "status": "open",
+    "author": "Ian",
+    "recurring": true,
+    "claude_note": "2026-03-30: Ticket created per Ian's NOTES.md request. First phase should focus on identifying code duplication and hardcoded paths that need abstraction.",
+    "created": "2026-03-30T18:00:00.000000",
+    "updated": "2026-03-30T18:00:00.000000"
   }
 ]
