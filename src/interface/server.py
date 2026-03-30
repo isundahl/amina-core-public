@@ -107,6 +107,7 @@ _memory_manager = None
 _current_user = None
 _service_state = "background"
 _deps = None
+_logout_callback = None  # async callback for transition_to_background
 
 def _write_bytes(path: str, data: bytes):
     with open(path, "wb") as f:
@@ -135,6 +136,10 @@ def set_service_state_hook(state: str):
 def set_deps(deps: dict):
     global _deps
     _deps = deps
+
+def set_logout_callback(func):
+    global _logout_callback
+    _logout_callback = func
 
 # --- STATIC FILES SETUP ---
 base_path = Path(__file__).parent
@@ -291,10 +296,18 @@ async def api_auth_login(request: Request):
 
 @app.post("/api/auth/logout")
 async def api_auth_logout(request: Request):
-    """Invalidate a session token."""
+    """Invalidate session and transition to background (encrypts user data, unloads brain)."""
     token = request.headers.get("x-session-token")
     if token and token in _sessions:
         del _sessions[token]
+
+    # Trigger full background transition (memory consolidation, encryption, brain unload)
+    if _logout_callback and _service_state != "background":
+        try:
+            await _logout_callback()
+        except Exception as e:
+            logger.warning(f"Background transition during logout failed: {e}")
+
     return {"ok": True}
 
 @app.get("/api/service/state")

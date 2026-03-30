@@ -1299,9 +1299,10 @@ async def run_amina():
     deps['service_manager'] = service_mgr
 
     # 4. Link web server hooks
-    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user, set_service_state_hook, set_deps
+    from src.interface.server import set_input_queue, set_transcriber, set_memory_manager, set_current_user, set_service_state_hook, set_deps, set_logout_callback
     set_input_queue(INPUT_QUEUE)
     set_deps(deps)
+    set_logout_callback(transition_to_background)
 
     async def bridge_web_audio(filename):
         mic = deps.get('mic')

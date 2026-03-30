@@ -279,6 +279,21 @@
   </div>
 
 <script>
+  const SESSION_KEY = 'amina_session';
+  function getStoredSession() {
+    try { const r = localStorage.getItem(SESSION_KEY); if (!r) return null; const s = JSON.parse(r); return (s && s.token) ? s : null; } catch { return null; }
+  }
+  // Auth + state guard
+  (async function() {
+    const s = getStoredSession();
+    if (!s) { window.location.href = '/'; return; }
+    try {
+      const stateRes = await fetch("/api/service/state");
+      const stateData = await stateRes.json();
+      if (stateData.state === "BACKGROUND") { window.location.href = "/"; return; }
+    } catch {}
+  })();
+
   const API = '/api/tickets';
   let allTickets = [];
   let currentFilter = 'open';

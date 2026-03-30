@@ -1,3 +1,77 @@
+# Review - 2026-03-29 (Seventy-Seventh Review)
+
+## Changes Made
+
+### Encryption Bug Fix (NOTES.md: 3 root causes)
+
+**Modified: `src/memory/user_encryption.py`**
+- **ROOT CAUSE 1**: `_get_encryption_key()` was looking for `{"users": {"TestUser": {"hash": "..."}}}` format but actual `user_registry.json` is a flat dict `{"Ian": ["code", "821"]}`. Function always returned `None`, so encryption silently skipped.
+- Rewrote to read the flat keyword list, join with `|` separator, and derive a SHA-256 hash as the encryption key.
+
+**Modified: `src/interface/server.py`**
+- **ROOT CAUSE 2**: `/api/auth/logout` only deleted the session token from memory. It never called `transition_to_background()`, so brain stayed loaded, memory wasn't consolidated, and user data was never encrypted.
+- Added `_logout_callback` hook (async function reference) and `set_logout_callback()` setter.
+- Logout endpoint now calls the callback which triggers full background transition: memory consolidation, user data encryption (if enabled), brain unload, mic stop, vision stop.
+
+**Modified: `src/main_service.py`**
+- Wired `set_logout_callback(transition_to_background)` in `run_amina()` alongside other server hooks.
+
+### Subpage Auth Guard Fix (NOTES.md: "can still reach subpages")
+
+**Modified: `src/interface/static/tickets.html`**
+- **ROOT CAUSE 3**: Had zero auth checks — no session validation, no state redirect. Anyone could access the task board.
+- Added `getStoredSession()` + `/api/service/state` BACKGROUND redirect check.
+
+**Modified: `src/interface/static/story_studio.html`**
+- Had session check but was missing the `/api/service/state` BACKGROUND redirect.
+- Added state check before existing auth status check.
+
+### Grammar Fix (NOTES.md: Gemini suggestion)
+
+**Modified: `src/brain/llm_client.py`**
+- `chat_json()` was sending both `grammar` AND `response_format: {"type": "json_object"}` simultaneously, which can cause engine conflicts.
+- Now mutually exclusive: grammar takes priority when available, `response_format` is the fallback.
+- Note: Ian's commit 2c53cea had this change in the diff metadata but the committed file still had the old code. Applied the fix cleanly.
+
+### Tests
+
+**Modified: `tests/test_user_encryption.py`**
+- Fixed 3 pre-existing test failures: `enc_env` fixture was creating registry in old nested format `{"users": {"hash": ...}}`. Updated to flat format `{"TestUser": ["test", "password"]}`.
+- 4 new tests:
+  - `test_logout_endpoint_calls_transition_to_background` — verifies logout calls the callback
+  - `test_logout_callback_hook_exists` — verifies hook wired in run_amina
+  - `test_encryption_key_derives_from_keywords` — verifies SHA-256 key derivation from keyword list
+  - `test_subpages_have_state_redirect` — verifies tickets.html and story_studio.html have state checks
+
+## Issues Found (Not Fixed)
+- **User media consolidation**: Ian wants images, videos, stories all inside per-user folders, then the entire user folder gets encrypted. Currently images are in `data/generated_images/{user}/` and videos in `data/generated_videos/`. Stories are already per-user. Need to consolidate paths.
+- **amina_bg.html**: No auth guard, but it's a standalone background visual component (not a full page), so it may be intentionally unguarded.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **ad1ccc87** (User data subfolder) — Phase 2.1: Encryption bug fix (3 root causes). Status: in-progress.
+- **sys00001** (Tests) — 4 new tests, 3 pre-existing failures fixed. Total: 1108 passing.
+- **sys00003** (Code quality) — Grammar fix, subpage auth guards, encryption key derivation.
+
+## Test Results
+**1108 passed, 3 deselected, 0 failed** (+4 from previous 1104)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Encryption in practice — the full flow (logout → encrypt → login → decrypt) should now work end-to-end. Ian should test with encrypt_data=True.
+- Ian's brain swap commit (2c53cea) — title says "Trying to fix brain swap" but the changes were llm_client grammar fix + cleanup (deleted setup.py, test_comfy.py, voices.bin). May have a separate brain swap issue to investigate.
+
+## Suggested Next Steps
+1. **Test encryption end-to-end** — login, enable encrypt_data in settings, logout, verify .7z created, login again, verify decrypted
+2. **User media consolidation** — move generated images/videos/stories into per-user data dirs
+3. **VRAM deload for LTX video** — UI prompt before video gen if brain > 8GB
+4. **Public fork prep** — create recurring ticket for modular architecture planning
+5. **Brain swap investigation** — if Ian is still having issues with brain swap
+
+---
+
 # Review - 2026-03-29 (Seventy-Sixth Review)
 
 ## Changes Made

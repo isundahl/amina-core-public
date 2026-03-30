@@ -337,10 +337,15 @@ function getSelectedGenres() {
   return Array.from(chips).map(c => c.value);
 }
 
-// Auth check
-(function() {
+// Auth + state check
+(async function() {
   const s = getStoredSession();
   if (!s) { window.location.href = '/'; return; }
+  try {
+    const stateRes = await fetch("/api/service/state");
+    const stateData = await stateRes.json();
+    if (stateData.state === "BACKGROUND") { window.location.href = "/"; return; }
+  } catch {}
   fetch('/api/auth/status', { headers: { 'x-session-token': s.token } })
     .then(r => r.json())
     .then(d => { if (!d.user) window.location.href = '/'; })

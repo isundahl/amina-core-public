@@ -23,18 +23,23 @@ def _get_archive_path(base_data_dir: str, user: str) -> Path:
 
 
 def _get_encryption_key(user: str) -> str | None:
-    """Derive encryption key from the user's passcode hash in user_registry.json."""
+    """Derive encryption key from the user's passcode keywords in user_registry.json.
+
+    Registry format: {"Ian": ["code", "821"], "Maia": ["silly", "bunny"], ...}
+    Key is derived by joining the keyword list with a separator and hashing.
+    """
     import json
+    import hashlib
     registry_path = Path("data/user_registry.json")
     if not registry_path.exists():
         return None
     try:
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
-        users = registry.get("users", {})
-        user_entry = users.get(user)
-        if user_entry:
-            # Use the stored hash as the encryption key
-            return user_entry.get("hash", "")
+        keywords = registry.get(user)
+        if keywords and isinstance(keywords, list):
+            # Derive a stable key from the user's keyword list
+            raw = "|".join(keywords)
+            return hashlib.sha256(raw.encode()).hexdigest()
         return None
     except Exception as e:
         logger.warning(f"Failed to read encryption key for {user}: {e}")

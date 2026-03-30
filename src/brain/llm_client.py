@@ -207,12 +207,14 @@ class AsyncLlamaCPP:
             def _run():
                 kwargs = {
                     "messages": messages,
-                    "temperature": 0.2, # Low temp for tools is correct
+                    "temperature": 0.2,
                     "max_tokens": 1024,
-                    "response_format": {"type": "json_object"} # ✅ UPDATED: Hint to schema
                 }
+                # Use grammar if available; fall back to response_format hint
                 if GRAMMAR is not None:
                     kwargs["grammar"] = GRAMMAR
+                else:
+                    kwargs["response_format"] = {"type": "json_object"}
 
                 return self.model.create_chat_completion(**kwargs)
             
