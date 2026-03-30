@@ -680,22 +680,43 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
 def get_welcome_message(user_name):
     """
-    Returns a custom system prompt to guide Amina's first greeting.
-    You can randomize this or add time-of-day logic later.
+    Returns a custom system prompt to guide the first greeting.
     """
-    # Dynamic time of day check
-    hour = time.localtime().tm_hour
-    time_greeting = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+    # Formats time as "1:53 AM" (strips leading zero on hour)
+    current_time = time.strftime("%I:%M %p").lstrip("0")
     
     return (
         f"System: The user {user_name} has just logged in. "
-        f"The time is {time_greeting}. "
-        f"Greet {user_name} warmly but briefly (max 1 sentence). "
+        f"The current local time is {current_time}. "
+        f"Greet {user_name} naturally based on this specific time. Keep it brief (max 1 sentence)."
     )
 
 async def transition_to_background():
     """Unload brain and heavy resources, keep server alive."""
     global _service_state
+
+    # 1. Handle User Session & Encryption FIRST (Executes even if already in background)
+    user_id = deps.get('current_user_id')
+    if user_id:
+        try:
+            from src.interface.server import _load_user_settings
+            user_settings = _load_user_settings(user_id)
+            if user_settings.get("encrypt_data", False):
+                from src.memory.user_encryption import encrypt_user_data
+                # Force absolute path to the root data folder
+                data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+                encrypt_user_data(data_dir, user_id)
+                logger.info(f"🔒 Encrypted data for user: {user_id}")
+        except Exception as e:
+            logger.error(f"❌ User data encryption failed: {e}")
+
+        # Clear current user session
+        from src.interface.server import set_current_user, set_service_state_hook
+        set_current_user(None)
+        deps['current_user_id'] = None
+        set_service_state_hook(_service_state.value)
+
+    # 2. State Check
     if _service_state == ServiceState.BACKGROUND:
         return
 
@@ -709,18 +730,6 @@ async def transition_to_background():
             await mem.consolidate_session()
         except Exception as e:
             logger.warning(f"Session consolidation failed: {e}")
-
-    # Encrypt user data if setting is enabled
-    user_id = deps.get('current_user_id')
-    if user_id:
-        try:
-            from src.interface.server import _load_user_settings
-            user_settings = _load_user_settings(user_id)
-            if user_settings.get("encrypt_data", False):
-                from src.memory.user_encryption import encrypt_user_data
-                encrypt_user_data("data", user_id)
-        except Exception as e:
-            logger.warning(f"User data encryption failed: {e}")
 
     # Unload brain (frees ~4GB VRAM) — explicitly close to release CUDA memory
     async with _brain_lock:
@@ -741,13 +750,7 @@ async def transition_to_background():
         await watcher.stop()
         logger.info("👁️ Vision watcher stopped.")
 
-    # Clear current user — requires re-auth to go active
-    from src.interface.server import set_current_user, set_service_state_hook
-    set_current_user(None)
-    deps['current_user_id'] = None
-    set_service_state_hook(_service_state.value)
-
-    # Only recreate mic for background auth if STT was running (saves VRAM when off)
+    # Only recreate mic for background auth if STT was running
     if mic is not None:
         deps['mic'] = MicrophoneListener()
         deps['mic'].last_amina_speech = ""
@@ -758,7 +761,6 @@ async def transition_to_background():
         logger.info("STT disabled — mic not recreated. Login via web UI only.")
 
     logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
-
 
 async def transition_to_active(user: str, source: str = "voice"):
     """Load brain, start mic, fully activate."""
@@ -776,8 +778,10 @@ async def transition_to_active(user: str, source: str = "voice"):
     # Decrypt user data if an encrypted archive exists
     try:
         from src.memory.user_encryption import decrypt_user_data, is_encrypted
-        if is_encrypted("data", user):
-            decrypt_user_data("data", user)
+        data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+        if is_encrypted(data_dir, user):
+            decrypt_user_data(data_dir, user)
+            logger.info(f"🔓 Decrypted data for user: {user}")
     except Exception as e:
         logger.warning(f"User data decryption failed: {e}")
 
@@ -920,8 +924,11 @@ async def transition_to_active(user: str, source: str = "voice"):
 
     _service_state = ServiceState.ACTIVE
     LAST_INTERACTION = time.time()
+    
+    # 🚨 ADD THIS LINE: Tell server.py the system is officially awake
+    set_service_state_hook(_service_state.value)
+    
     logger.info("☀️ ACTIVE state ready.")
-
 
 def _get_vram_used_mb() -> int:
     """Get current VRAM usage in MB via nvidia-smi (reliable on Windows). Returns -1 on failure."""

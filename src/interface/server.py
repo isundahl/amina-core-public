@@ -296,17 +296,18 @@ async def api_auth_login(request: Request):
 
 @app.post("/api/auth/logout")
 async def api_auth_logout(request: Request):
-    """Invalidate session and transition to background (encrypts user data, unloads brain)."""
+    """Invalidate session and transition to background."""
     token = request.headers.get("x-session-token")
     if token and token in _sessions:
         del _sessions[token]
 
-    # Trigger full background transition (memory consolidation, encryption, brain unload)
-    if _logout_callback and _service_state != "background":
+    # Unconditionally trigger the callback. main_service handles the logic.
+    if _logout_callback:
         try:
+            logger.info("Logout triggered: Executing background transition...")
             await _logout_callback()
         except Exception as e:
-            logger.warning(f"Background transition during logout failed: {e}")
+            logger.error(f"❌ Background transition during logout failed: {e}")
 
     return {"ok": True}
 
