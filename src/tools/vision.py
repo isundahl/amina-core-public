@@ -24,8 +24,14 @@ VISION_VRAM_THRESHOLD_GB = 6.5
 
 def _find_mmproj(model_path: str) -> str | None:
     """Search for mmproj file alongside the model GGUF."""
+    import re as _re
     model_dir = os.path.dirname(model_path)
     model_stem = os.path.splitext(os.path.basename(model_path))[0]
+
+    # Strip quantization suffix to get base model name
+    # e.g. "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M" → "Qwen3.5-27B-HauhauCS-Aggressive"
+    _quant_suffix = _re.compile(r"[-_](Q\d+_[A-Z0-9_]+|[Ff]\d+|i1-Q\d+_[A-Z0-9]+|GGUF)$", _re.IGNORECASE)
+    model_base = _quant_suffix.sub("", model_stem)
 
     # Build candidates from model stem patterns
     candidates = [
@@ -34,6 +40,9 @@ def _find_mmproj(model_path: str) -> str | None:
         os.path.join(model_dir, f"{model_stem}.mmproj-f16.gguf"),
         os.path.join(model_dir, f"{model_stem}.mmproj-Q8_0.gguf"),
         os.path.join(model_dir, f"mmproj-{model_stem}.gguf"),
+        os.path.join(model_dir, f"mmproj-{model_base}-f16.gguf"),
+        os.path.join(model_dir, f"mmproj-{model_base}-BF16.gguf"),
+        os.path.join(model_dir, f"{model_base}.mmproj-f16.gguf"),
         # Gemma-style: _mmproj_f16.gguf suffix
         os.path.join(model_dir, f"{model_stem.rsplit('_', 1)[0]}_mmproj_f16.gguf"),
     ]

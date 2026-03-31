@@ -1731,12 +1731,21 @@ def find_brain_mmproj(user: str) -> tuple:
     model_stem = model_path.stem
     model_dir = model_path.parent
 
+    # Strip common quantization suffixes to get the base model name
+    # e.g. "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M" → "Qwen3.5-27B-HauhauCS-Aggressive"
+    import re as _re
+    _quant_suffix = _re.compile(r"[-_](Q\d+_[A-Z0-9_]+|[Ff]\d+|i1-Q\d+_[A-Z0-9]+|GGUF)$", _re.IGNORECASE)
+    model_base = _quant_suffix.sub("", model_stem)
+
     # Search for mmproj files that match the brain model
     candidates = [
         model_dir / f"mmproj-{model_stem}.gguf",
         model_dir / f"mmproj-{model_stem}-f16.gguf",
+        model_dir / f"mmproj-{model_base}-f16.gguf",
+        model_dir / f"mmproj-{model_base}-BF16.gguf",
         model_dir / f"{model_stem}.mmproj-f16.gguf",
         model_dir / f"{model_stem}.mmproj-Q8_0.gguf",
+        model_dir / f"{model_base}.mmproj-f16.gguf",
         model_dir / f"{model_stem}-mmproj.gguf",
     ]
     for candidate in candidates:

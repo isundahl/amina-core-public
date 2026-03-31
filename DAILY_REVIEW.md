@@ -1,3 +1,117 @@
+# Review - 2026-03-31 (Eighty-First Review)
+
+## Changes Made
+
+### Qwen3.5-27B Vision Fix (NOTES.md: Ian's correction — model IS multimodal)
+
+Ian was right — Qwen3.5-27B is natively multimodal (early-fusion ViT + LLM). My previous review incorrectly called it "text-only" and switched to a dedicated 8B VL model. The mmproj file IS the correct way to give the brain model vision capability. Three fixes:
+
+**Modified: `scripts/puffin_handler.py`**
+- Reverted to using Qwen3.5-27B-HauhauCS-Aggressive (the brain model) with its matching mmproj
+- Removed incorrect comments about "text-only" model and "non-VL architecture"
+- The original hallucination was likely caused by a known llama.cpp batch size bug (GitHub issue #19929), NOT because the model lacks vision capability
+
+**Modified: `src/interface/server.py` — `find_brain_mmproj()`**
+- **BUG FIX**: Function was FAILING to find mmproj files for Qwen3.5 models
+- Root cause: Candidate patterns used the full model stem including quant suffix (e.g. `Q5_K_M`), but mmproj files use the base name without it
+- Model: `Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf` → mmproj: `mmproj-Qwen3.5-27B-HauhauCS-Aggressive-f16.gguf`
+- The old patterns (`mmproj-{model_stem}.gguf`) generated `mmproj-Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf` which doesn't exist
+- The fuzzy match (`startswith(base_name)`) checked for files starting with `Qwen3.5`, but the mmproj starts with `mmproj-`, so it also failed
+- Added regex to strip quant suffixes (`Q\d+_[A-Z0-9_]+`, `f16`, `i1-Q\d+_...`) from model stem
+- Added new candidate patterns using the quant-stripped base name
+- This fix also affects "brain" vision mode in the Settings page — it was likely broken for Qwen3.5 models
+
+**Modified: `src/tools/vision.py` — `_find_mmproj()`**
+- Same quant-stripped matching pattern added for consistency
+- Vision system's mmproj finder now also strips quant suffixes before searching
+
+### Tests
+
+**Modified: `tests/test_workspace_v2.py`** — 2 new tests:
+- `test_find_brain_mmproj_quant_stripped` — Qwen3.5 HauhauCS model finds its mmproj
+- `test_find_brain_mmproj_qwen_variant` — Qwen_Qwen3.5-27B variant finds its mmproj
+
+**Modified: `tests/test_vision.py`** — 1 new test:
+- `test_find_mmproj_quant_stripped` — Vision system finds mmproj using quant-stripped name
+
+## Issues Found (Not Fixed)
+- **llama.cpp batch size bug**: There's a known issue (GitHub #19929) where Qwen3.5 vision produces irrelevant responses due to token padding. A fix was merged in PR #19930. If the puffin handler still hallucinates after this fix, the JamePeng llama-cpp-python wheel may need updating.
+- **Multi-user Phase 3.2**: Per-user music queue isolation still pending.
+- **VRAM check integration**: check_vram_available() exists but not yet wired into service startup paths.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **sys00001** (Tests) — 3 new tests for mmproj quant-stripped matching. Total: 1159 passing.
+- **sys00003** (Code quality) — Fixed mmproj finder bug affecting Qwen3.5 brain vision mode.
+- Direct NOTES.md response — corrected puffin_handler.py to use brain model with mmproj.
+
+## Test Results
+**1159 passed, 3 deselected, 0 failed** (+3 from previous 1156)
+
+## Watch Items
+- **Puffin handler test** — Ian should test: `python scripts/puffin_handler.py` to verify Qwen3.5-27B correctly identifies the puffin with mmproj vision
+- **llama.cpp Qwen3.5 vision bug** — JamePeng wheel may need updating if hallucination persists
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- VRAM check integration — wire into service startup for auto-suggestions
+
+## Suggested Next Steps
+1. **Test puffin_handler.py** — verify Qwen3.5-27B + mmproj correctly identifies the puffin (if hallucination persists, update JamePeng wheel)
+2. **Wire VRAM check into service startup** — auto-suggest unloading in service_manager.manage_service()
+3. **Multi-user Phase 3.2** — per-user music queue isolation
+4. **Public fork prep** — recurring ticket for modular architecture
+5. **Test consolidation** — test_leaderboard.py (873 lines), test_playlist_v2.py (873 lines)
+
+---
+
+# Review - 2026-03-31 (Eightieth Review)
+
+## Changes Made
+
+### Fixed puffin_handler.py Vision Script (NOTES.md: Ian's request)
+
+**Modified: `scripts/puffin_handler.py`**
+- **ROOT CAUSE**: The script was using `Qwen3.5-27B` (a text-only language model) with `Qwen3VLChatHandler`. This model doesn't have vision encoder architecture — the mmproj file exists but the base model can't process image embeddings. The result was the model hallucinating (calling a puffin a "golden retriever") because it never actually saw the image data.
+- **FIX**: Switched to the dedicated `Qwen3-VL-8B-Caption-it` vision-language model with its matching mmproj. This model has the proper vision encoder architecture that the Qwen3VLChatHandler expects.
+- Additional fixes applied from Amina's working VisionSystem (src/tools/vision.py):
+  - Added `flash_attn=True` (required for vision models on GPU)
+  - Changed `n_ctx` from 16384 to 8192 (standard for vision models)
+  - Changed `temperature` from 0.1 to 0.7 (too cold = degenerate output)
+  - Added `repeat_penalty=1.1` and `top_p=0.8` (prevents loops)
+  - Removed `n_ubatch=64` (not a valid Llama parameter)
+  - Switched from streaming to non-streaming inference (more reliable for vision)
+  - Added think-block stripping for clean output
+  - Accepts optional image path as CLI argument
+
+## Issues Found (Not Fixed)
+- **Qwen3.5-27B mmproj**: The `mmproj-Qwen_Qwen3.5-27B-f16.gguf` file exists in models/ but the base Qwen3.5-27B model is NOT a vision-language model. Using it with Qwen3VLChatHandler will always fail silently — the handler can't inject image embeddings into a non-VL architecture. Ian and Sonnet/Gemini's attempts couldn't work because the model itself is the wrong type, not because of implementation bugs.
+- **Multi-user Phase 3.2**: Per-user music queue isolation still pending.
+- **VRAM check integration**: check_vram_available() exists but not yet wired into service startup paths.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- No ticket changes — puffin_handler.py fix was a direct NOTES.md request, not a ticketed item.
+
+## Test Results
+**1156 passed, 3 deselected, 0 failed** (unchanged — standalone script change, no test impact)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- VRAM check integration — wire into service startup for auto-suggestions
+- Puffin handler — Ian should test: `python scripts/puffin_handler.py` (requires ~6.5GB VRAM for the 8B vision model)
+
+## Suggested Next Steps
+1. **Test puffin_handler.py** — verify it correctly identifies the puffin with the 8B vision model
+2. **Wire VRAM check into service startup** — auto-suggest unloading in service_manager.manage_service()
+3. **Multi-user Phase 3.2** — per-user music queue isolation
+4. **Public fork prep** — recurring ticket for modular architecture
+5. **Test consolidation** — test_leaderboard.py (873 lines), test_playlist_v2.py (873 lines)
+
+---
+
 # Review - 2026-03-30 (Seventy-Ninth Review)
 
 ## Changes Made

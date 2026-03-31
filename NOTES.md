@@ -9,13 +9,18 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-## Issues Found (Not Fixed)
+## Puffin Handler / Qwen3.5-27B Vision (DONE)
+
+You were right — Qwen3.5-27B IS natively multimodal (early-fusion ViT + LLM). I was wrong to call it text-only. The mmproj file is exactly what gives it vision. I've fixed:
+
+1. **puffin_handler.py**: Now uses Qwen3.5-27B-HauhauCS-Aggressive + its mmproj (not the 8B VL model).
+2. **find_brain_mmproj() in server.py**: Was FAILING to find mmproj files for Qwen3.5 models because the quant suffix (Q5_K_M) didn't match the mmproj filename (which uses the base name without quant). Added quant-stripped matching. This likely also affected "brain" vision mode.
+3. **_find_mmproj() in vision.py**: Same quant-stripped pattern fix.
+
+The original hallucination (puffin → golden retriever) may have been caused by a known llama.cpp batch size bug with Qwen3.5 vision (GitHub issue #19929 — token padding issue). Please test: `python scripts/puffin_handler.py`. If it still hallucinates, the JamePeng llama-cpp-python wheel may need updating to include the fix.
 
 
-
-(DONE — images, videos, and stories now save to data/users/{user}/generated_*/. Auto-migration on login. Legacy paths still served as fallback.)
-
-It'd also be nice to have a method to "share" or mark as default which basically moves the media to the legacy path so that any user can access it. The legacy or default user path should all just be the same one so that it's shared across every user. (DONE — POST /api/media/share endpoint copies user media to shared root dir. PROTECTED_USERS only. Supports images and videos.)
+Also, get to these tickets if you have time after:
 
 - **VRAM deload for LTX video**: Ian wants brain deload requirement when using video gen (LTX needs ~24GB). Would need a UI prompt + service check before video generation starts.
 

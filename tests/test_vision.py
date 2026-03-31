@@ -56,6 +56,18 @@ def test_find_mmproj_returns_none_when_missing(tmp_path):
     assert result is None
 
 
+def test_find_mmproj_quant_stripped(tmp_path):
+    """_find_mmproj matches mmproj files using quant-stripped model name."""
+    from src.tools.vision import _find_mmproj
+    model = tmp_path / "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf"
+    mmproj = tmp_path / "mmproj-Qwen3.5-27B-HauhauCS-Aggressive-f16.gguf"
+    model.write_bytes(b"fake")
+    mmproj.write_bytes(b"fake")
+    with patch("src.tools.vision.VISION_MMPROJ_PATH", str(tmp_path / "nonexistent.gguf")):
+        result = _find_mmproj(str(model))
+    assert result == str(mmproj)
+
+
 def test_select_chat_handler_gemma():
     """_select_chat_handler picks Gemma3ChatHandler for gemma models."""
     from src.tools.vision import _select_chat_handler

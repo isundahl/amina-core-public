@@ -788,6 +788,41 @@ def test_find_brain_mmproj_fuzzy_match(tmp_path):
     assert result_mmproj == str(mmproj_file)
 
 
+def test_find_brain_mmproj_quant_stripped(tmp_path):
+    """find_brain_mmproj should match mmproj files that use model name without quant suffix."""
+    from src.interface.server import find_brain_mmproj
+    from unittest.mock import patch
+
+    # Qwen3.5-style: model has quant suffix, mmproj uses base name
+    model_file = tmp_path / "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf"
+    mmproj_file = tmp_path / "mmproj-Qwen3.5-27B-HauhauCS-Aggressive-f16.gguf"
+    model_file.write_bytes(b"fake model data")
+    mmproj_file.write_bytes(b"fake mmproj data")
+
+    with patch("src.interface.server.get_brain_model_path", return_value=(str(model_file), "chatml")):
+        result_model, result_mmproj = find_brain_mmproj("test_user")
+
+    assert result_model == str(model_file)
+    assert result_mmproj == str(mmproj_file)
+
+
+def test_find_brain_mmproj_qwen_variant(tmp_path):
+    """find_brain_mmproj should match mmproj for Qwen_Qwen3.5 variant model names."""
+    from src.interface.server import find_brain_mmproj
+    from unittest.mock import patch
+
+    model_file = tmp_path / "Qwen_Qwen3.5-27B-Q5_K_M.gguf"
+    mmproj_file = tmp_path / "mmproj-Qwen_Qwen3.5-27B-f16.gguf"
+    model_file.write_bytes(b"fake model data")
+    mmproj_file.write_bytes(b"fake mmproj data")
+
+    with patch("src.interface.server.get_brain_model_path", return_value=(str(model_file), "chatml")):
+        result_model, result_mmproj = find_brain_mmproj("test_user")
+
+    assert result_model == str(model_file)
+    assert result_mmproj == str(mmproj_file)
+
+
 def test_settings_html_has_vision_mode():
     """Settings page should have vision mode dropdown."""
     import os
