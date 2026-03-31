@@ -949,6 +949,87 @@ def _get_vram_used_mb() -> int:
     return -1
 
 
+def _get_vram_free_mb() -> int:
+    """Get free VRAM in MB via nvidia-smi. Returns -1 on failure."""
+    try:
+        import subprocess as _sp
+        result = _sp.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            return int(result.stdout.strip().split('\n')[0])
+    except Exception:
+        pass
+    return -1
+
+
+# VRAM budget estimates (MB) for each service
+_VRAM_ESTIMATES = {
+    "composer": 4000,       # ACE Step ~4GB
+    "image_gen": 6000,      # SDXL/NovaAnime ~6GB
+    "video_gen": 12000,     # LTX Video ~12GB
+    "personaplex": 16000,   # Moshi 7B ~16GB
+    "vision": 5500,         # Qwen3-VL-4B ~5.5GB
+}
+
+
+def check_vram_available(needed_mb: int) -> dict:
+    """Check if enough VRAM is available for a service.
+
+    Returns dict with:
+        ok: True if enough VRAM is available
+        free_mb: Current free VRAM (or -1 if unknown)
+        needed_mb: How much the service needs
+        suggestions: List of strings with recommendations to free VRAM
+    """
+    free = _get_vram_free_mb()
+    result = {"ok": False, "free_mb": free, "needed_mb": needed_mb, "suggestions": []}
+
+    if free < 0:
+        # Can't determine VRAM — proceed anyway
+        result["ok"] = True
+        result["suggestions"].append("Could not read GPU VRAM — proceeding anyway")
+        return result
+
+    if free >= needed_mb:
+        result["ok"] = True
+        return result
+
+    # Not enough VRAM — build suggestions
+    deficit = needed_mb - free
+    result["suggestions"].append(
+        f"Need ~{needed_mb}MB VRAM, only {free}MB free (short {deficit}MB)")
+
+    # Check what's currently loaded that could be freed
+    if deps:
+        if deps.get('brain'):
+            result["suggestions"].append("Switch to a smaller brain model or unload brain")
+        cosyvoice = deps.get('cosyvoice_manager')
+        if cosyvoice and cosyvoice.running:
+            result["suggestions"].append("Disable TTS (CosyVoice) to free ~3GB")
+        if deps.get('composer'):
+            result["suggestions"].append("Stop the Composer service")
+        if deps.get('image_gen'):
+            result["suggestions"].append("Stop the Image Generation service")
+        if deps.get('video_gen'):
+            result["suggestions"].append("Stop the Video Generation service")
+        if deps.get('vision') and hasattr(deps['vision'], 'model') and deps['vision'].model:
+            result["suggestions"].append("Stop the Vision system to free ~5GB")
+
+    if not result["suggestions"][1:]:
+        result["suggestions"].append("Close other GPU applications to free VRAM")
+
+    return result
+
+
+def check_vram_for_service(service_name: str) -> dict:
+    """Check if enough VRAM is available for a named service.
+    Uses _VRAM_ESTIMATES for the budget. Falls back to 4000MB for unknown services."""
+    needed = _VRAM_ESTIMATES.get(service_name, 4000)
+    return check_vram_available(needed)
+
+
 async def _verify_vram_freed(pre_unload_mb: int, max_wait: float = 10.0) -> bool:
     """Poll nvidia-smi until VRAM drops by at least 2GB or max_wait seconds elapse.
     Returns True if VRAM was confirmed freed, False if timeout."""

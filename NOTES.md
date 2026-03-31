@@ -13,17 +13,15 @@ Ian will clear out addressed notes periodically.
 
 
 
-- **User media consolidation**: NOTES.md still requests all user data in per-user folders (images, videos, stories). Currently: `data/generated_images/{user}/`, `data/generated_videos/{user}/`, `data/generated_stories/{user}/` are separate from `data/users/{user}/`. This is a multi-file change affecting image/video/story save paths, gallery APIs, image serving endpoints, and HTML pages. Deferred to a focused session. (DONE — images, videos, and stories now save to data/users/{user}/generated_*/. Auto-migration on login. Legacy paths still served as fallback.)
+(DONE — images, videos, and stories now save to data/users/{user}/generated_*/. Auto-migration on login. Legacy paths still served as fallback.)
 
-Yes, let's make it data/{user}/generated_videos, data/{user}/generated_stories, data/{user}/profile, etc. That way we can encrypt the entire user folder.
+It'd also be nice to have a method to "share" or mark as default which basically moves the media to the legacy path so that any user can access it. The legacy or default user path should all just be the same one so that it's shared across every user. (DONE — POST /api/media/share endpoint copies user media to shared root dir. PROTECTED_USERS only. Supports images and videos.)
 
 - **VRAM deload for LTX video**: Ian wants brain deload requirement when using video gen (LTX needs ~24GB). Would need a UI prompt + service check before video generation starts.
 
-The requirement would be similar to like the workspace when we switch to an "agent brain", we'd just make sure our brain is less than 8 GB or that our total brain + (other tools) is not more than 8 GB. We should just make a commonized function before every new tool load that checks how much VRAM we have available and if we don't have enough recommends reducing the brain model, getting rid off TTS, etc. until we do.
+The requirement would be similar to like the workspace when we switch to an "agent brain", we'd just make sure our brain is less than 8 GB or that our total brain + (other tools) is not more than 8 GB. We should just make a commonized function before every new tool load that checks how much VRAM we have available and if we don't have enough recommends reducing the brain model, getting rid off TTS, etc. until we do. (DONE — centralized check_vram_available() and check_vram_for_service() in main_service.py with per-service VRAM budgets. GET /api/service/vram endpoint for frontend. Suggests what to unload when VRAM is low. Next step: wire into service startup paths to auto-prompt users.)
 
 - **Test pruning**: Ian wants fewer tests, better organized. Currently at 1049. Could consolidate HTML feature tests into parameterized tests, but need to be careful not to lose coverage.
-
-Yes, do that. (DONE — consolidated test_personaplex.py from ~900 to ~430 lines, parameterized. More files to do.)
 
 - **Public fork**: Ian wants to create a public version. Would need a separate repo with modular service structure. (DONE — recurring ticket pub00001 created with 8-step plan)
 

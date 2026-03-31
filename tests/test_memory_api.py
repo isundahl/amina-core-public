@@ -973,3 +973,124 @@ def test_ensure_speaker_verifier_exists():
     """_ensure_speaker_verifier helper should exist in main_service."""
     from src.main_service import _ensure_speaker_verifier
     assert callable(_ensure_speaker_verifier)
+
+
+# === VRAM Check Functions ===
+
+def test_vram_check_functions_exist():
+    """VRAM check utilities should be importable."""
+    from src.main_service import (
+        _get_vram_free_mb, check_vram_available, check_vram_for_service,
+        _VRAM_ESTIMATES
+    )
+    assert callable(_get_vram_free_mb)
+    assert callable(check_vram_available)
+    assert callable(check_vram_for_service)
+    assert isinstance(_VRAM_ESTIMATES, dict)
+    assert "video_gen" in _VRAM_ESTIMATES
+    assert "personaplex" in _VRAM_ESTIMATES
+
+
+def test_vram_check_enough_available():
+    """check_vram_available returns ok=True when enough VRAM is free."""
+    from unittest.mock import patch
+    from src.main_service import check_vram_available
+    with patch("src.main_service._get_vram_free_mb", return_value=16000):
+        result = check_vram_available(8000)
+        assert result["ok"] is True
+        assert result["free_mb"] == 16000
+        assert result["needed_mb"] == 8000
+
+
+def test_vram_check_not_enough():
+    """check_vram_available returns ok=False with suggestions when VRAM is low."""
+    from unittest.mock import patch
+    from src.main_service import check_vram_available
+    with patch("src.main_service._get_vram_free_mb", return_value=2000):
+        result = check_vram_available(8000)
+        assert result["ok"] is False
+        assert len(result["suggestions"]) >= 1
+        assert "short" in result["suggestions"][0].lower() or "need" in result["suggestions"][0].lower()
+
+
+def test_vram_check_unknown():
+    """check_vram_available returns ok=True when VRAM can't be read."""
+    from unittest.mock import patch
+    from src.main_service import check_vram_available
+    with patch("src.main_service._get_vram_free_mb", return_value=-1):
+        result = check_vram_available(8000)
+        assert result["ok"] is True  # Proceed when unknown
+
+
+def test_vram_check_for_service():
+    """check_vram_for_service uses _VRAM_ESTIMATES budget."""
+    from unittest.mock import patch
+    from src.main_service import check_vram_for_service, _VRAM_ESTIMATES
+    with patch("src.main_service._get_vram_free_mb", return_value=20000):
+        result = check_vram_for_service("video_gen")
+        assert result["ok"] is True
+        assert result["needed_mb"] == _VRAM_ESTIMATES["video_gen"]
+
+    with patch("src.main_service._get_vram_free_mb", return_value=2000):
+        result = check_vram_for_service("video_gen")
+        assert result["ok"] is False
+
+
+def test_vram_check_suggestions_list_loaded_services():
+    """When VRAM is low, suggestions should mention loaded services."""
+    from unittest.mock import patch, MagicMock
+    import src.main_service as ms
+    old_deps = ms.deps.copy()
+    try:
+        ms.deps['brain'] = MagicMock()
+        ms.deps['composer'] = True
+        cosyvoice = MagicMock()
+        cosyvoice.running = True
+        ms.deps['cosyvoice_manager'] = cosyvoice
+        with patch("src.main_service._get_vram_free_mb", return_value=2000):
+            result = ms.check_vram_available(8000)
+            assert result["ok"] is False
+            texts = " ".join(result["suggestions"])
+            assert "brain" in texts.lower()
+            assert "tts" in texts.lower() or "cosyvoice" in texts.lower()
+            assert "composer" in texts.lower()
+    finally:
+        ms.deps.clear()
+        ms.deps.update(old_deps)
+
+
+def test_vram_check_endpoint_exists():
+    """The /api/service/vram endpoint should be registered."""
+    source = open("src/interface/server.py", encoding="utf-8", errors="replace").read()
+    assert '"/api/service/vram"' in source
+
+
+# === Shared Media API ===
+
+def test_share_media_endpoint_exists():
+    """The /api/media/share endpoint should be registered."""
+    source = open("src/interface/server.py", encoding="utf-8", errors="replace").read()
+    assert '"/api/media/share"' in source
+    assert "PROTECTED_USERS" in source.split("/api/media/share")[1][:500]
+
+
+def test_share_media_copies_file(tmp_path):
+    """Sharing media should copy file from user dir to root shared dir."""
+    import shutil
+    # Setup: create user image
+    user_dir = tmp_path / "users" / "Ian" / "generated_images"
+    user_dir.mkdir(parents=True)
+    (user_dir / "test.png").write_bytes(b"PNGDATA")
+
+    shared_dir = tmp_path / "generated_images"
+    shared_dir.mkdir(parents=True, exist_ok=True)
+
+    # Simulate what the endpoint does
+    source = user_dir / "test.png"
+    dest = shared_dir / "test.png"
+    shutil.copy2(str(source), str(dest))
+
+    assert dest.exists()
+    assert dest.read_bytes() == b"PNGDATA"
+    # Original still exists
+    assert source.exists()

@@ -1,3 +1,71 @@
+# Review - 2026-03-30 (Seventy-Ninth Review)
+
+## Changes Made
+
+### Shared Media API (NOTES.md: "share or mark as default")
+
+**Modified: `src/interface/server.py`**
+- New `POST /api/media/share` endpoint allows PROTECTED_USERS (admin) to copy a user-owned media file to the root-level shared directory (`data/generated_images/` or `data/generated_videos/`).
+- Root-level files are already accessible to all authenticated users (existing serving logic).
+- Accepts `{"type": "image"|"video", "filename": "file.png"}` body.
+- Validates: auth, admin-only, valid type, no path traversal in filename, file exists, no overwrite of existing shared files.
+- Returns the shared URL for the file.
+- Added `import shutil` to server.py.
+
+### Centralized VRAM Availability Check (NOTES.md: "commonized function")
+
+**Modified: `src/main_service.py`**
+- New `_get_vram_free_mb()` — queries nvidia-smi for free VRAM in MB (mirrors existing `_get_vram_used_mb()` pattern).
+- New `_VRAM_ESTIMATES` dict — per-service VRAM budgets: composer (4GB), image_gen (6GB), video_gen (12GB), personaplex (16GB), vision (5.5GB).
+- New `check_vram_available(needed_mb)` — returns `{ok, free_mb, needed_mb, suggestions}`. When VRAM is insufficient, inspects loaded services (brain, TTS, composer, image_gen, video_gen, vision) and suggests what to unload.
+- New `check_vram_for_service(service_name)` — convenience wrapper using `_VRAM_ESTIMATES`.
+- When VRAM can't be read (nvidia-smi fails), returns ok=True to avoid blocking.
+
+**Modified: `src/interface/server.py`**
+- New `GET /api/service/vram?service=<name>` endpoint — frontend can query VRAM availability before launching services. Without a service param, just reports free VRAM.
+
+### Tests
+
+**Modified: `tests/test_memory_api.py`** — 9 new tests:
+- `test_vram_check_functions_exist` — importability of all VRAM check utilities
+- `test_vram_check_enough_available` — ok=True when enough VRAM
+- `test_vram_check_not_enough` — ok=False with deficit suggestion
+- `test_vram_check_unknown` — ok=True when nvidia-smi fails (graceful)
+- `test_vram_check_for_service` — uses _VRAM_ESTIMATES budget
+- `test_vram_check_suggestions_list_loaded_services` — verifies brain/TTS/composer mentioned
+- `test_vram_check_endpoint_exists` — /api/service/vram in server.py
+- `test_share_media_endpoint_exists` — /api/media/share with PROTECTED_USERS gate
+- `test_share_media_copies_file` — file copy behavior verification
+
+## Issues Found (Not Fixed)
+- **VRAM check integration with service startup**: The centralized check function exists but is not yet wired into the service startup paths in service_manager.py. Next step: call `check_vram_for_service()` in `manage_service()` before `_start_service()` and broadcast suggestions to the user's WebSocket if insufficient.
+- **Share media UI**: No UI button for sharing media yet. The API endpoint works but needs Image Studio/Gallery integration.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **ad1ccc87** (User data subfolder) — Phase 3.1: Shared media API. Status: in-progress.
+- **sys00001** (Tests) — 9 new tests. Total: 1156 passing.
+- **sys00003** (Code quality) — Centralized VRAM check, shared media endpoint.
+
+## Test Results
+**1156 passed, 3 deselected, 0 failed** (+9 from previous 1147)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- VRAM check integration — wire into service startup for auto-suggestions
+- Share media UI — add "Share" button to Image Studio and video gallery
+
+## Suggested Next Steps
+1. **Wire VRAM check into service startup** — auto-suggest unloading in service_manager.manage_service()
+2. **Share media UI** — add "Share" button to Image Studio past results
+3. **More test consolidation** — test_leaderboard.py (873 lines), test_playlist_v2.py (873 lines)
+4. **Public fork prep** — recurring ticket for modular architecture
+5. **Multi-user Phase 3.2** — per-user music queue isolation
+
+---
+
 # Review - 2026-03-30 (Seventy-Eighth Review)
 
 ## Changes Made

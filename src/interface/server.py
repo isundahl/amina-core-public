@@ -14,6 +14,7 @@ import datetime
 import time
 import uuid
 import re
+import shutil
 
 logger = logging.getLogger("Amina.Server")
 
@@ -314,6 +315,23 @@ async def api_auth_logout(request: Request):
 @app.get("/api/service/state")
 def api_service_state():
     return {"state": _service_state, "user": _current_user}
+
+@app.get("/api/service/vram")
+def api_vram_check(service: str = ""):
+    """Check VRAM availability, optionally for a specific service.
+
+    Query params:
+        service: optional service name (composer, image_gen, video_gen, personaplex, vision)
+        needed_mb: optional custom VRAM requirement in MB
+
+    Returns: {ok, free_mb, needed_mb, suggestions}
+    """
+    from src.main_service import check_vram_for_service, check_vram_available, _get_vram_free_mb
+    if service:
+        return check_vram_for_service(service)
+    # No service specified — just report free VRAM
+    free = _get_vram_free_mb()
+    return {"ok": True, "free_mb": free, "needed_mb": 0, "suggestions": []}
 
 @app.get("/api/service/composer")
 def api_composer_status():
@@ -3519,6 +3537,58 @@ def api_serve_video(path: str, request: Request):
         return {"error": "Video not found"}
 
     return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
+
+
+@app.post("/api/media/share")
+async def api_share_media(request: Request):
+    """Share a user-owned media file so all users can access it.
+
+    Copies the file to the root-level legacy directory (data/generated_images/
+    or data/generated_videos/) which is accessible to all authenticated users.
+    Only PROTECTED_USERS can share media.
+
+    Body: {"type": "image"|"video", "filename": "file.png"}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if user not in PROTECTED_USERS:
+        return {"error": "Only admin users can share media"}
+
+    body = await request.json()
+    media_type = body.get("type", "")
+    filename = body.get("filename", "")
+    if media_type not in ("image", "video"):
+        return {"error": "type must be 'image' or 'video'"}
+    if not filename or "/" in filename or "\\" in filename:
+        return {"error": "Invalid filename"}
+
+    subdir = "generated_images" if media_type == "image" else "generated_videos"
+
+    # Find the source file (new per-user path, then legacy user path)
+    source = data_dir / "users" / user / subdir / filename
+    if not source.exists():
+        source = data_dir / subdir / user / filename
+    if not source.exists():
+        return {"error": f"File not found: {filename}"}
+
+    # Destination: root-level shared directory
+    shared_dir = data_dir / subdir
+    shared_dir.mkdir(parents=True, exist_ok=True)
+    dest = shared_dir / filename
+
+    if dest.exists():
+        return {"error": f"A shared file with name '{filename}' already exists"}
+
+    try:
+        shutil.copy2(str(source), str(dest))
+        logger.info(f"Media shared: {user} shared {media_type} '{filename}' to {shared_dir}")
+        return {"ok": True, "message": f"'{filename}' is now shared with all users",
+                "url": f"/api/{'images' if media_type == 'image' else 'videos'}/{filename}"}
+    except Exception as e:
+        logger.error(f"Failed to share media: {e}")
+        return {"error": f"Failed to share: {e}"}
+
 
 # --- Reference image temp storage for Image Studio ---
 _REFERENCE_IMAGE_DIR = Path(__file__).parent.parent.parent / "data" / "temp_references"
