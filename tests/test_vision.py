@@ -123,21 +123,21 @@ def test_select_chat_handler_qwen3_not_35():
 
 def test_get_free_vram_gb_nvidia_smi():
     """_get_free_vram_gb parses nvidia-smi output correctly."""
-    from src.tools.vision import _get_free_vram_gb
+    from src.utils.vram_monitor import get_vram_free_gb
     mock_result = MagicMock()
     mock_result.returncode = 0
     mock_result.stdout = "16384\n"
-    with patch("src.tools.vision.subprocess.run", return_value=mock_result):
-        gb = _get_free_vram_gb()
+    with patch("src.utils.vram_monitor.subprocess.run", return_value=mock_result):
+        gb = get_vram_free_gb()
     assert gb == pytest.approx(16.0)
 
 
 def test_get_free_vram_gb_returns_none_on_failure():
     """_get_free_vram_gb returns None when nvidia-smi and torch both fail."""
-    from src.tools.vision import _get_free_vram_gb
-    with patch("src.tools.vision.subprocess.run", side_effect=FileNotFoundError):
+    from src.utils.vram_monitor import get_vram_free_gb
+    with patch("src.utils.vram_monitor.subprocess.run", side_effect=FileNotFoundError):
         with patch.dict("sys.modules", {"torch": None}):
-            gb = _get_free_vram_gb()
+            gb = get_vram_free_gb()
     # May or may not be None depending on torch availability, but should not crash
     assert gb is None or isinstance(gb, float)
 

@@ -1,3 +1,155 @@
+# Review - 2026-04-01 (Eighty-Third Review)
+
+## Changes Made
+
+### Public Fork Phase 2: Centralized VRAM Monitor (ticket pub00001)
+
+Top duplication target from Phase 1 audit: nvidia-smi VRAM checking was duplicated across 3 files with ~60 lines of near-identical subprocess code. Now centralized into one module.
+
+**New: `src/utils/vram_monitor.py`** (93 lines)
+- `_query_nvidia_smi(metric)` — single subprocess call pattern for any GPU metric
+- `get_vram_used_mb()` — returns MB used (was `_get_vram_used_mb()` in main_service.py)
+- `get_vram_free_mb()` — returns MB free (was `_get_vram_free_mb()` in main_service.py)
+- `get_vram_free_gb()` — returns GB free with torch fallback (was `_get_free_vram_gb()` in vision.py)
+- `verify_vram_freed()` — async polling helper (was `_verify_vram_freed()` in main_service.py)
+- `VRAM_ESTIMATES` — per-service VRAM budgets (was `_VRAM_ESTIMATES` in main_service.py)
+
+**New: `src/utils/__init__.py`** — empty package init
+
+**Modified: `src/main_service.py`**
+- Removed 5 local VRAM functions/constants (~60 lines)
+- Added import from `src.utils.vram_monitor` with aliased names for backward compatibility
+- `check_vram_available()` and `check_vram_for_service()` remain here (they reference `deps`)
+
+**Modified: `src/tools/vision.py`**
+- Removed local `_get_free_vram_gb()` function (22 lines)
+- Removed unused `import subprocess`
+- Now imports `get_vram_free_gb` from centralized module
+
+**Modified: `src/interface/server.py`**
+- `/api/service/vram` endpoint now imports `get_vram_free_mb` from `src.utils.vram_monitor`
+- Removed import of `_get_vram_free_mb` from main_service
+
+**Modified tests (5 files):**
+- `tests/test_memory_api.py` — updated import/assertion for centralized module
+- `tests/test_vision.py` — patches target `src.utils.vram_monitor.subprocess.run`
+- `tests/test_multiuser_phase2.py` — imports `get_vram_free_gb` from centralized module
+- `tests/test_workspace_v2.py` — imports from centralized module, updated assertions
+
+## Issues Found (Not Fixed)
+- **Public fork Phase 2 remaining targets**: (1) user data dir path construction in 5 files, (2) HTML page route factory for 12 routes. These are next candidates for centralization.
+- **Multi-user Phase 3.2**: Per-user music queue isolation still pending.
+- **VRAM check integration**: `check_vram_available()` still not wired into service startup paths.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **pub00001** (Public fork prep) — Phase 2 started: centralized VRAM monitor (3 files → 1, ~60 lines removed). Status: open (recurring).
+- **sys00003** (Code quality) — Eliminated nvidia-smi subprocess duplication.
+
+## Test Results
+**1161 passed, 3 deselected, 0 failed** (unchanged count — refactor only, no new tests needed)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- VRAM check integration — wire into service startup for auto-suggestions
+- Public fork Phase 2 — next targets: user paths module, page route factory
+
+## Suggested Next Steps
+1. **Public fork Phase 2** — centralize user data dir path construction (5 files → 1 module)
+2. **Public fork Phase 2** — create HTML page route factory (12 routes → factory)
+3. **Wire VRAM check into service startup** — auto-suggest unloading when VRAM is low
+4. **Multi-user Phase 3.2** — per-user music queue isolation
+5. **Test brain vision mode** — verify Qwen3.5-27B + Qwen35ChatHandler works in live vision
+
+---
+
+# Review - 2026-03-31 (Eighty-Second Review)
+
+## Changes Made
+
+### Qwen35ChatHandler for Live Vision (NOTES.md: Ian's update)
+
+Ian updated the JamePeng llama-cpp-python fork and found that `Qwen35ChatHandler` is the correct handler for Qwen3.5 vision models (not `Qwen3VLChatHandler`). He updated `puffin_handler.py` and `desktop_agent.py` with working code and asked us to update the live vision system.
+
+**Modified: `src/tools/vision.py` — `_select_chat_handler()`**
+- Added Qwen3.5 detection: filenames containing "qwen3.5" or "qwen_qwen3.5" now route to `Qwen35ChatHandler`
+- Handler configured with `image_min_tokens=1024, image_max_tokens=16384` (matching Ian's working puffin_handler.py)
+- Falls back to `Qwen3VLChatHandler` if `Qwen35ChatHandler` is not importable (for older llama-cpp versions)
+- Non-3.5 Qwen models (e.g. Qwen3-VL-4B) continue to use `Qwen3VLChatHandler` as before
+
+This affects the "brain" vision mode: when a user selects Qwen3.5-27B as their brain model and vision_mode="brain", the correct handler is now used.
+
+### Public Fork Audit (ticket pub00001)
+
+Phase 1 code audit completed — no code changes, documentation only. Findings:
+
+**Hardcoded Paths (7):**
+- `src/tools/vision.py`: VISION_MODEL_PATH, VISION_MMPROJ_PATH (absolute paths with `C:\Users\Ian`)
+- `src/tools/music_player.py`: `self.library_path = C:\Users\Ian\Music`
+- `src/tools/comfyui/comfy_manager.py`: MUSIC_LIB_ROOT (duplicate)
+- `src/tools/comfyui/comfy_manga.py`: output_dir (2 occurrences)
+- `src/main_service.py`: CUDA_PATH (version-specific)
+
+**Hardcoded IPs/Ports (9):**
+- `src/tools/atmosphere.py`: HUE_BRIDGE_IP = 192.168.0.31
+- ComfyUI server (127.0.0.1:8188) duplicated in 4 files
+- CosyVoice (localhost:8999) in 2 files
+- PersonaPlex (localhost:8998) in 1 file
+- FastAPI (0.0.0.0:8000) in 1 file
+
+**Top Code Duplication Areas (10):**
+1. **nvidia-smi VRAM check** — 3 locations (~50 lines) with slight variations
+2. **User data dir path construction** — 5 locations (~100 lines)
+3. **WebSocket broadcast loop** — 8 push functions with identical dead-client cleanup
+4. **HTML page serving boilerplate** — 12 routes with identical pattern
+5. **ComfyUI path configuration** — 3 files with duplicated COMFY_ROOT
+6. **JSON/token sanitization** — 2 main locations with overlapping regex
+7. **Service start/stop boilerplate** — 3 ComfyUI service files
+8. **Session token extraction** — repeated header/query param checking
+9. **File I/O patterns** — repeated JSON load/save with try/except
+10. **Mood broadcasting** — 2 similar dispatch sites
+
+### Tests
+
+**Modified: `tests/test_vision.py`** — 3 new tests (net +2, 1 replaced):
+- `test_select_chat_handler_qwen35` — Qwen3.5 model selects Qwen35ChatHandler with correct params
+- `test_select_chat_handler_qwen35_variant` — Qwen_Qwen3.5 variant name also selects correct handler
+- `test_select_chat_handler_qwen3_not_35` — Qwen3 (non-3.5) still uses Qwen3VLChatHandler
+- Replaced old `test_select_chat_handler_qwen` with more specific `test_select_chat_handler_qwen3_not_35`
+
+## Issues Found (Not Fixed)
+- **Public fork Phase 2**: Top priorities for refactoring: (1) centralize VRAM monitor, (2) create user paths module, (3) create HTML page route factory. These are safe, incremental refactors.
+- **Multi-user Phase 3.2**: Per-user music queue isolation still pending.
+- **VRAM check integration**: check_vram_available() exists but not yet wired into service startup paths.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **NOTES.md** — Updated live vision system to use Qwen35ChatHandler per Ian's working code.
+- **pub00001** (Public fork prep) — Phase 1 audit complete: 7 hardcoded paths, 9 IPs/ports, 10 duplication areas identified.
+- **sys00001** (Tests) — 3 new handler selection tests. Total: 1161 passing.
+- **sys00003** (Code quality) — Qwen35ChatHandler integration for correct Qwen3.5 vision.
+
+## Test Results
+**1161 passed, 3 deselected, 0 failed** (+2 from previous 1159)
+
+## Watch Items
+- **Qwen35ChatHandler live test** — Ian should test brain vision mode with Qwen3.5-27B to verify the handler works in the live system
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- VRAM check integration — wire into service startup for auto-suggestions
+
+## Suggested Next Steps
+1. **Test brain vision mode** — verify Qwen3.5-27B + Qwen35ChatHandler works in live vision
+2. **Public fork Phase 2** — centralize VRAM monitor (save 50 lines, 3 files → 1)
+3. **Public fork Phase 2** — create HTML page route factory (save 110 lines, 12 routes)
+4. **Wire VRAM check into service startup** — auto-suggest unloading when VRAM is low
+5. **Multi-user Phase 3.2** — per-user music queue isolation
+
+---
+
 # Review - 2026-03-31 (Eighty-First Review)
 
 ## Changes Made

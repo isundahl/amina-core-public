@@ -133,9 +133,10 @@ class TestVisionVRAMCheck:
 
     def test_vision_has_vram_check(self):
         """Vision system checks available VRAM before loading."""
-        from src.tools.vision import _get_free_vram_gb, VisionSystem
-        source = inspect.getsource(_get_free_vram_gb)
-        assert "nvidia-smi" in source  # primary VRAM check
+        from src.utils.vram_monitor import get_vram_free_gb
+        from src.tools.vision import VisionSystem
+        source = inspect.getsource(get_vram_free_gb)
+        assert "nvidia-smi" in source or "query_nvidia_smi" in source  # primary VRAM check
         assert "mem_get_info" in source  # fallback VRAM check
         model_source = inspect.getsource(VisionSystem._load_vision_model)
         assert "n_gpu_layers" in model_source

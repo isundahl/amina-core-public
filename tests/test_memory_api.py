@@ -978,17 +978,20 @@ def test_ensure_speaker_verifier_exists():
 # === VRAM Check Functions ===
 
 def test_vram_check_functions_exist():
-    """VRAM check utilities should be importable."""
-    from src.main_service import (
-        _get_vram_free_mb, check_vram_available, check_vram_for_service,
-        _VRAM_ESTIMATES
+    """VRAM check utilities should be importable from centralized module."""
+    from src.utils.vram_monitor import (
+        get_vram_free_mb, get_vram_used_mb, get_vram_free_gb,
+        verify_vram_freed, VRAM_ESTIMATES
     )
-    assert callable(_get_vram_free_mb)
+    from src.main_service import check_vram_available, check_vram_for_service
+    assert callable(get_vram_free_mb)
+    assert callable(get_vram_used_mb)
+    assert callable(get_vram_free_gb)
     assert callable(check_vram_available)
     assert callable(check_vram_for_service)
-    assert isinstance(_VRAM_ESTIMATES, dict)
-    assert "video_gen" in _VRAM_ESTIMATES
-    assert "personaplex" in _VRAM_ESTIMATES
+    assert isinstance(VRAM_ESTIMATES, dict)
+    assert "video_gen" in VRAM_ESTIMATES
+    assert "personaplex" in VRAM_ESTIMATES
 
 
 def test_vram_check_enough_available():

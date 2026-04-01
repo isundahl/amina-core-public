@@ -326,11 +326,12 @@ def api_vram_check(service: str = ""):
 
     Returns: {ok, free_mb, needed_mb, suggestions}
     """
-    from src.main_service import check_vram_for_service, check_vram_available, _get_vram_free_mb
+    from src.main_service import check_vram_for_service
+    from src.utils.vram_monitor import get_vram_free_mb
     if service:
         return check_vram_for_service(service)
     # No service specified — just report free VRAM
-    free = _get_vram_free_mb()
+    free = get_vram_free_mb()
     return {"ok": True, "free_mb": free, "needed_mb": 0, "suggestions": []}
 
 @app.get("/api/service/composer")

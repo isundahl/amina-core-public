@@ -6,8 +6,9 @@ import io
 import logging
 import asyncio
 import os
-import subprocess
 from PIL import Image
+
+from src.utils.vram_monitor import get_vram_free_gb as _get_free_vram_gb
 
 # ✅ Import Llama-CPP-Python components
 from llama_cpp import Llama
@@ -93,28 +94,8 @@ def _select_chat_handler(model_path: str, mmproj_path: str):
         return Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
 
-def _get_free_vram_gb() -> float | None:
-    """Return free VRAM in GB. Uses nvidia-smi (driver-level), torch fallback."""
-    # Method 1: nvidia-smi (most reliable on Windows when llama-cpp holds VRAM)
-    try:
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0:
-            free_mb = float(result.stdout.strip().split("\n")[0])
-            return free_mb / 1024
-    except Exception:
-        pass
-    # Method 2: PyTorch CUDA (fallback)
-    try:
-        import torch
-        if torch.cuda.is_available():
-            free_vram, _ = torch.cuda.mem_get_info(0)
-            return free_vram / (1024**3)
-    except Exception:
-        pass
-    return None
+
+# NOTE: _get_free_vram_gb is imported from src.utils.vram_monitor (centralized)
 
 
 class VisionSystem:

@@ -952,12 +952,13 @@ def test_brain_health_check_exists():
 
 
 def test_vram_helpers_exist():
-    """VRAM monitoring helpers should exist."""
-    from src.main_service import _get_vram_used_mb, _verify_vram_freed
+    """VRAM monitoring helpers should exist and be centralized."""
+    from src.utils.vram_monitor import get_vram_used_mb, verify_vram_freed
     import inspect
-    assert inspect.iscoroutinefunction(_verify_vram_freed)
-    source = inspect.getsource(_get_vram_used_mb)
-    assert "nvidia-smi" in source, "Should use nvidia-smi for reliable VRAM reading"
+    assert inspect.iscoroutinefunction(verify_vram_freed)
+    source = inspect.getsource(get_vram_used_mb)
+    assert "nvidia_smi" in source or "query_nvidia_smi" in source, \
+        "Should use centralized nvidia-smi query"
 
 
 def test_brain_cycle_race_guard():

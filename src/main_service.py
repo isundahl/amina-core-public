@@ -19,6 +19,12 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from src.brain.llm_client import AsyncLlamaCPP, strip_llm_thinking
 from src.brain.orchestrator import background_tool_processor
 from src.brain.service_manager import ServiceManager
+from src.utils.vram_monitor import (
+    get_vram_used_mb as _get_vram_used_mb,
+    get_vram_free_mb as _get_vram_free_mb,
+    verify_vram_freed as _verify_vram_freed,
+    VRAM_ESTIMATES as _VRAM_ESTIMATES,
+)
 from src.inputs.microphone import MicrophoneListener
 from src.inputs.speaker_id import SpeakerVerifier
 from src.interface.server import app, push_card
@@ -934,44 +940,9 @@ async def transition_to_active(user: str, source: str = "voice"):
     
     logger.info("☀️ ACTIVE state ready.")
 
-def _get_vram_used_mb() -> int:
-    """Get current VRAM usage in MB via nvidia-smi (reliable on Windows). Returns -1 on failure."""
-    try:
-        import subprocess as _sp
-        result = _sp.run(
-            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0:
-            return int(result.stdout.strip().split('\n')[0])
-    except Exception:
-        pass
-    return -1
 
-
-def _get_vram_free_mb() -> int:
-    """Get free VRAM in MB via nvidia-smi. Returns -1 on failure."""
-    try:
-        import subprocess as _sp
-        result = _sp.run(
-            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0:
-            return int(result.stdout.strip().split('\n')[0])
-    except Exception:
-        pass
-    return -1
-
-
-# VRAM budget estimates (MB) for each service
-_VRAM_ESTIMATES = {
-    "composer": 4000,       # ACE Step ~4GB
-    "image_gen": 6000,      # SDXL/NovaAnime ~6GB
-    "video_gen": 12000,     # LTX Video ~12GB
-    "personaplex": 16000,   # Moshi 7B ~16GB
-    "vision": 5500,         # Qwen3-VL-4B ~5.5GB
-}
+# NOTE: _get_vram_used_mb, _get_vram_free_mb, _verify_vram_freed, and _VRAM_ESTIMATES
+# are imported from src.utils.vram_monitor (centralized VRAM monitoring)
 
 
 def check_vram_available(needed_mb: int) -> dict:
@@ -1028,27 +999,6 @@ def check_vram_for_service(service_name: str) -> dict:
     Uses _VRAM_ESTIMATES for the budget. Falls back to 4000MB for unknown services."""
     needed = _VRAM_ESTIMATES.get(service_name, 4000)
     return check_vram_available(needed)
-
-
-async def _verify_vram_freed(pre_unload_mb: int, max_wait: float = 10.0) -> bool:
-    """Poll nvidia-smi until VRAM drops by at least 2GB or max_wait seconds elapse.
-    Returns True if VRAM was confirmed freed, False if timeout."""
-    if pre_unload_mb <= 0:
-        await asyncio.sleep(5)  # Fallback: flat wait if we can't read VRAM
-        return True
-
-    threshold = pre_unload_mb - 2000  # Expect at least 2GB freed after brain unload
-    waited = 0.0
-    while waited < max_wait:
-        await asyncio.sleep(1.0)
-        waited += 1.0
-        current = _get_vram_used_mb()
-        if current >= 0 and current <= threshold:
-            logger.info(f"VRAM confirmed freed: {pre_unload_mb}MB -> {current}MB (waited {waited:.0f}s)")
-            return True
-    current = _get_vram_used_mb()
-    logger.warning(f"VRAM free timeout: {pre_unload_mb}MB -> {current}MB after {max_wait}s")
-    return False
 
 
 async def _brain_health_check(brain) -> bool:
