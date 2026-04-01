@@ -19,25 +19,10 @@ COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
 COMFY_INPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "input")
 
-# Base data directory for user media (project_root/data)
-_DATA_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data"))
+from src.utils.user_paths import get_user_videos_dir, get_data_dir
 
 # Legacy path (kept for backward-compat with root-level default videos)
-VIDEO_OUTPUT_DIR = os.path.join(_DATA_DIR, "generated_videos")
-
-
-def _get_user_video_dir(user: str | None) -> str:
-    """Return the video output directory for a user. Creates it if needed.
-
-    New structure: data/users/{user}/generated_videos/
-    Falls back to legacy data/generated_videos/ if no user.
-    """
-    if user:
-        d = os.path.join(_DATA_DIR, "users", user, "generated_videos")
-    else:
-        d = VIDEO_OUTPUT_DIR
-    os.makedirs(d, exist_ok=True)
-    return d
+VIDEO_OUTPUT_DIR = str(get_data_dir() / "generated_videos")
 
 # Workflow files
 WORKFLOWS = {
@@ -363,7 +348,7 @@ def _run_video_job(pos_prompt, neg_prompt="", workflow_name="t2v",
         return None
 
     # Save to per-user directory
-    save_dir = _get_user_video_dir(user)
+    save_dir = str(get_user_videos_dir(user))
 
     safe_name = "".join(
         c for c in pos_prompt[:60]

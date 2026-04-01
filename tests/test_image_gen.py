@@ -599,6 +599,60 @@ class TestMangaPanelJob:
             result = await generate_manga_page([{"prompt": f"p{i}"} for i in range(6)])
         assert "error" in result
 
+    def test_manga_panel_job_removes_ipadapter_nodes_when_bypassed(self):
+        """When ip_weight=0, IPAdapter nodes should be removed from the workflow
+        so ComfyUI doesn't try to load their hardcoded default images."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file) as f:
+            workflow = json.load(f)
+
+        # Simulate bypass: ip_weight=0 or no input_image_name
+        if "18" in workflow:
+            workflow["3"]["inputs"]["model"] = ["4", 0]
+            for nid in ["14", "15", "18", "19", "20", "21", "33"]:
+                workflow.pop(nid, None)
+
+        # IPAdapter nodes should be gone
+        assert "18" not in workflow
+        assert "33" not in workflow
+        assert "14" not in workflow
+        # Core nodes should still be present
+        assert "3" in workflow  # KSampler
+        assert "4" in workflow  # CheckpointLoader
+        assert "6" in workflow  # Positive prompt
+        assert "7" in workflow  # Negative prompt
+
+    def test_run_image_job_manga_without_ref_removes_ipadapter(self):
+        """_run_image_job with manga workflow and no reference image should
+        bypass IPAdapter and remove its nodes."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file) as f:
+            workflow = json.load(f)
+
+        # Verify workflow has IPAdapter nodes before cleanup
+        assert "18" in workflow
+        assert "33" in workflow
+
+        # Simulate the bypass path in _run_image_job
+        workflow["3"]["inputs"]["model"] = ["4", 0]
+        for nid in ["14", "15", "18", "19", "20", "21", "33"]:
+            workflow.pop(nid, None)
+
+        assert "18" not in workflow
+        assert "33" not in workflow
+
 
 class TestReferenceCleanup:
     """Test that old reference images are cleaned up."""

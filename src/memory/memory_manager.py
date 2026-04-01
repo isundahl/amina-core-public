@@ -61,6 +61,7 @@ def _migrate_user_files(base_data_dir: str, user: str):
             try:
                 import shutil
                 shutil.copy2(old_path, new_path)
+                os.remove(old_path)
                 migrated.append(f"{old_name} -> users/{user}/{new_name}")
             except Exception as e:
                 logger.warning(f"Failed to migrate {old_name}: {e}")
@@ -77,6 +78,7 @@ def _migrate_user_files(base_data_dir: str, user: str):
                 try:
                     import shutil
                     shutil.copy2(old_path, new_path)
+                    os.remove(old_path)
                     migrated.append(f"{fname} -> users/{user}/{new_name}")
                 except Exception as e:
                     logger.warning(f"Failed to migrate {fname}: {e}")
@@ -114,6 +116,7 @@ def _migrate_user_media(base_data_dir: str, user: str):
         if os.path.isdir(old_dir) and not os.path.isdir(new_dir):
             try:
                 shutil.copytree(old_dir, new_dir)
+                shutil.rmtree(old_dir)
                 migrated.append(f"{media_name}/{user}/ -> users/{user}/{media_name}/")
             except Exception as e:
                 logger.warning(f"Failed to migrate media {media_name}/{user}: {e}")

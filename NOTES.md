@@ -9,56 +9,11 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-## Puffin Handler / Qwen3.5-27B Vision (DONE) — Live vision updated (DONE)
+An issue with the encryption is that it seems like the old files aren't deleted after the current ones are encrypted. (DONE — root cause: _migrate_user_files() used copy2 but never deleted legacy originals in data/. Fixed both file and media migration to os.remove/shutil.rmtree after successful copy. Note: if you still see old files lingering from before this fix, they won't be auto-cleaned — you'd need to manually delete data/profile_Ian.json, data/chats_Ian.json etc. The .migrated marker prevents re-migration, so the code won't touch those old files again.)
 
-You were right — Qwen3.5-27B IS natively multimodal (early-fusion ViT + LLM). I was wrong to call it text-only. The mmproj file is exactly what gives it vision. I've fixed:
+Another issue is I tried to generate a manga panel and it failed (it just generated a blank white image). Did we update our image studio with the new comfy_manga.py methods? (DONE — root cause: NovaAnimeXL.json workflow has IPAdapter nodes (14, 15, 18, 19, 20, 21, 33) with hardcoded default image filenames like "ComfyUI_00285_ (1).png" that don't exist in ComfyUI's input directory. When ip_weight=0 or no reference image is provided, we now remove those nodes from the workflow before sending to ComfyUI. Previously, ComfyUI would try to load the missing images, fail, and produce blank output. Fixed in both _run_manga_panel_job() and _run_image_job() manga paths.)
 
-1. **puffin_handler.py**: Now uses Qwen3.5-27B-HauhauCS-Aggressive + its mmproj (not the 8B VL model).
-2. **find_brain_mmproj() in server.py**: Was FAILING to find mmproj files for Qwen3.5 models because the quant suffix (Q5_K_M) didn't match the mmproj filename (which uses the base name without quant). Added quant-stripped matching. This likely also affected "brain" vision mode.
-3. **_find_mmproj() in vision.py**: Same quant-stripped pattern fix.
-
-The original hallucination (puffin → golden retriever) may have been caused by a known llama.cpp batch size bug with Qwen3.5 vision (GitHub issue #19929 — token padding issue). Please test: `python scripts/puffin_handler.py`.
-
-This did not fix anything. But I figured out that actual issue. We had to update our llama cpp fork to support qwen 3.5 vision. It's specifically supported in a handler called Qwen35ChatHandler. I re-installed the latest llama cpp version of the JamePeng fork to make use of that handler. And then I put the updated working code into puffin_handler.py and desktop_agent.py.
-
-I'll paste the highlights below for reference for our live studio which uses vision:
-
-from llama_cpp.llama_chat_format import Qwen35ChatHandler
-
-	chat_handler = Qwen35ChatHandler(
-        clip_model_path=MMPROJ_PATH, 
-        image_min_tokens=1024,
-        image_max_tokens=16384,
-        verbose=False
-    )
-
-    llm = Llama(
-        model_path=MODEL_PATH,
-        chat_handler=chat_handler,
-        n_gpu_layers=-1,
-        n_ctx=8192,
-        n_batch=2048,
-        flash_attn=True,
-        verbose=False,
-    )
-	
-	response = llm.create_chat_completion(
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                    {"type": "text", "text": "What animal is in this image? Describe what you see."},
-                ],
-            }
-        ],
-        max_tokens=2048,
-        temperature=0.6,
-        present_penalty=1.5,
-        stream=True, 
-    )
-
- And then can you just work on one or two of the other tickets.
+Please continue with the public fork ticket and VRAM.
 
 - **VRAM deload for LTX video**: Ian wants brain deload requirement when using video gen (LTX needs ~24GB). Would need a UI prompt + service check before video generation starts.
 

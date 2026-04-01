@@ -840,7 +840,7 @@ def test_user_data_dir_creates_directory(tmp_path):
 
 
 def test_user_data_migration_copies_files(tmp_path):
-    """_migrate_user_files should copy legacy flat files to per-user directory."""
+    """_migrate_user_files should move legacy flat files to per-user directory and delete originals."""
     from src.memory.memory_manager import _migrate_user_files, user_data_dir
     # Create legacy files
     (tmp_path / "profile_Alice.json").write_text('{"test": true}')
@@ -854,6 +854,10 @@ def test_user_data_migration_copies_files(tmp_path):
     assert (udir / "settings.json").exists()
     assert (udir / "recent_chat123.json").exists()
     assert (udir / ".migrated").exists()
+    # Legacy files should be deleted after successful migration
+    assert not (tmp_path / "profile_Alice.json").exists()
+    assert not (tmp_path / "settings_Alice.json").exists()
+    assert not (tmp_path / "recent_Alice_chat123.json").exists()
 
 
 def test_user_data_migration_skips_if_already_done(tmp_path):
@@ -884,7 +888,7 @@ def test_user_data_migration_no_overwrite(tmp_path):
 
 
 def test_user_media_migration_copies_dirs(tmp_path):
-    """_migrate_user_media should copy legacy media dirs into per-user directory."""
+    """_migrate_user_media should move legacy media dirs into per-user directory and delete originals."""
     from src.memory.memory_manager import _migrate_user_media, _raw_user_dir
 
     # Create legacy media directories
@@ -902,6 +906,10 @@ def test_user_media_migration_copies_dirs(tmp_path):
     assert (udir / "generated_videos" / "vid.mp4").exists()
     assert (udir / "generated_stories" / "My Story" / "meta.json").exists()
     assert (udir / ".media_migrated").exists()
+    # Legacy directories should be deleted after successful migration
+    assert not (tmp_path / "generated_images" / "Alice").exists()
+    assert not (tmp_path / "generated_videos" / "Alice").exists()
+    assert not (tmp_path / "generated_stories" / "Alice").exists()
 
 
 def test_user_media_migration_skips_if_marker_exists(tmp_path):
@@ -937,19 +945,19 @@ def test_user_media_migration_no_overwrite(tmp_path):
 
 
 def test_image_gen_user_dir_helper():
-    """_get_user_image_dir returns per-user path under data/users/."""
-    from src.tools.comfyui.comfy_image import _get_user_image_dir
-    d = _get_user_image_dir("TestUser")
-    assert "users" in d
-    assert d.endswith(os.path.join("users", "TestUser", "generated_images"))
+    """get_user_images_dir returns per-user path under data/users/."""
+    from src.utils.user_paths import get_user_images_dir
+    d = get_user_images_dir("TestUser")
+    assert "users" in str(d)
+    assert str(d).endswith(os.path.join("users", "TestUser", "generated_images"))
 
 
 def test_video_gen_user_dir_helper():
-    """_get_user_video_dir returns per-user path under data/users/."""
-    from src.tools.comfyui.comfy_ltx import _get_user_video_dir
-    d = _get_user_video_dir("TestUser")
-    assert "users" in d
-    assert d.endswith(os.path.join("users", "TestUser", "generated_videos"))
+    """get_user_videos_dir returns per-user path under data/users/."""
+    from src.utils.user_paths import get_user_videos_dir
+    d = get_user_videos_dir("TestUser")
+    assert "users" in str(d)
+    assert str(d).endswith(os.path.join("users", "TestUser", "generated_videos"))
 
 
 def test_story_user_dir_helper():

@@ -20,25 +20,10 @@ WORKFLOW_FILE = os.path.join(CURRENT_DIR, "zimage_api.json")
 COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
 
-# Base data directory for user media (project_root/data)
-_DATA_DIR = os.path.normpath(os.path.join(CURRENT_DIR, "..", "..", "..", "data"))
+from src.utils.user_paths import get_user_images_dir, get_data_dir
 
 # Legacy path (kept for backward-compat with root-level default images)
-IMAGE_OUTPUT_DIR = os.path.join(_DATA_DIR, "generated_images")
-
-
-def _get_user_image_dir(user: str | None) -> str:
-    """Return the image output directory for a user. Creates it if needed.
-
-    New structure: data/users/{user}/generated_images/
-    Falls back to legacy data/generated_images/ if no user.
-    """
-    if user:
-        d = os.path.join(_DATA_DIR, "users", user, "generated_images")
-    else:
-        d = IMAGE_OUTPUT_DIR
-    os.makedirs(d, exist_ok=True)
-    return d
+IMAGE_OUTPUT_DIR = str(get_data_dir() / "generated_images")
 
 # Workflow node IDs (from zimage_api.json)
 POS_PROMPT_NODE = "85"
@@ -239,6 +224,12 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
         for node_id, node_data in workflow.items():
             if isinstance(node_data, dict) and node_data.get("class_type") == "LoadImage":
                 node_data["inputs"]["image"] = uploaded_image_name
+    elif workflow_name == "manga" and "18" in workflow:
+        # No reference image — bypass IPAdapter and remove its nodes
+        # so ComfyUI doesn't try to load hardcoded default images
+        workflow[wf_config["seed_node"]]["inputs"]["model"] = ["4", 0]
+        for nid in ["14", "15", "18", "19", "20", "21", "33"]:
+            workflow.pop(nid, None)
 
     # Queue the generation
     try:
@@ -264,7 +255,7 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
                                 image['type']
                             )
                             # Save to per-user directory
-                            save_dir = _get_user_image_dir(user)
+                            save_dir = str(get_user_images_dir(user))
                             safe_name = "".join(
                                 c for c in output_name
                                 if c.isalnum() or c in (' ', '-', '_', '.')
@@ -399,6 +390,10 @@ def _run_manga_panel_job(positive_text, negative_text=None,
         else:
             # Bypass IPAdapter — wire sampler directly to checkpoint
             workflow["3"]["inputs"]["model"] = ["4", 0]
+            # Remove IPAdapter-related nodes so ComfyUI doesn't try to
+            # load their hardcoded default images (which may not exist)
+            for nid in ["14", "15", "18", "19", "20", "21", "33"]:
+                workflow.pop(nid, None)
 
     # Queue and poll
     try:
@@ -517,7 +512,7 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
         return {"error": "Page assembly failed"}
 
     # Save assembled page
-    save_dir = _get_user_image_dir(user)
+    save_dir = str(get_user_images_dir(user))
 
     filename = f"manga_page_{int(time.time())}.png"
     save_path = os.path.join(save_dir, filename)
