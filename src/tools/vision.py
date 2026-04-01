@@ -68,7 +68,21 @@ def _select_chat_handler(model_path: str, mmproj_path: str):
         logger.info(f"Using Gemma3 Handler with mmproj: {mmproj_path}")
         return Gemma3ChatHandler(clip_model_path=mmproj_path, verbose=False)
 
-    # Qwen family — try Qwen3VL first, fall back to Qwen25VL
+    # Qwen3.5 models need the native Qwen35ChatHandler (not Qwen3VL)
+    if "qwen3.5" in model_name or "qwen_qwen3.5" in model_name:
+        try:
+            from llama_cpp.llama_chat_format import Qwen35ChatHandler
+            logger.info(f"Using Qwen3.5 Handler with mmproj: {mmproj_path}")
+            return Qwen35ChatHandler(
+                clip_model_path=mmproj_path,
+                image_min_tokens=1024,
+                image_max_tokens=16384,
+                verbose=False,
+            )
+        except ImportError:
+            logger.warning("Qwen35ChatHandler not available -- falling through to Qwen3VL")
+
+    # Qwen3 / other Qwen — try Qwen3VL first, fall back to Qwen25VL
     try:
         from llama_cpp.llama_chat_format import Qwen3VLChatHandler
         logger.info(f"Using Qwen3-VL Handler with mmproj: {mmproj_path}")

@@ -80,8 +80,37 @@ def test_select_chat_handler_gemma():
     mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
 
 
-def test_select_chat_handler_qwen():
-    """_select_chat_handler picks Qwen3VLChatHandler for non-gemma models."""
+def test_select_chat_handler_qwen35():
+    """_select_chat_handler picks Qwen35ChatHandler for Qwen3.5 models."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Qwen35ChatHandler", mock_handler_cls, create=True):
+        _select_chat_handler(
+            r"models\Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
+            r"models\mmproj.gguf"
+        )
+    mock_handler_cls.assert_called_once_with(
+        clip_model_path=r"models\mmproj.gguf",
+        image_min_tokens=1024,
+        image_max_tokens=16384,
+        verbose=False,
+    )
+
+
+def test_select_chat_handler_qwen35_variant():
+    """_select_chat_handler picks Qwen35ChatHandler for Qwen_Qwen3.5 variant names."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Qwen35ChatHandler", mock_handler_cls, create=True):
+        _select_chat_handler(
+            r"models\Qwen_Qwen3.5-27B-Q5_K_M.gguf",
+            r"models\mmproj.gguf"
+        )
+    mock_handler_cls.assert_called_once()
+
+
+def test_select_chat_handler_qwen3_not_35():
+    """_select_chat_handler picks Qwen3VLChatHandler for Qwen3 (not 3.5) models."""
     from src.tools.vision import _select_chat_handler
     mock_handler_cls = MagicMock()
     with patch("llama_cpp.llama_chat_format.Qwen3VLChatHandler", mock_handler_cls):
