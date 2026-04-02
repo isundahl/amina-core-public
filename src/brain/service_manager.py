@@ -312,6 +312,30 @@ class ServiceManager:
                         )
 
     async def _start_service(self, name, source=None):
+        # --- VRAM availability check for heavy services ---
+        if name in self.VRAM_SERVICES or name in ("vision", "voice"):
+            try:
+                from src.main_service import check_vram_for_service
+                vram_check = check_vram_for_service(name)
+                if not vram_check["ok"]:
+                    user = self.deps.get('current_user_id')
+                    warning_lines = ["Low VRAM warning:"] + vram_check["suggestions"]
+                    warning_msg = " ".join(warning_lines)
+                    logger.warning(f"VRAM check for {name}: {warning_msg}")
+                    # Broadcast warning to user's WebSocket
+                    from src.interface.server import broadcast_event
+                    await broadcast_event({
+                        "type": "vram_warning",
+                        "service": name,
+                        "free_mb": vram_check["free_mb"],
+                        "needed_mb": vram_check["needed_mb"],
+                        "suggestions": vram_check["suggestions"],
+                        "message": warning_msg,
+                    }, user=user)
+                    await self.router.dispatch(warning_msg, mode=source)
+            except ImportError:
+                pass  # In tests, main_service may not be importable
+
         await self.router.dispatch(f"Reloading and initializing {name}...", mode=source)
         try:
             if name == "vision":

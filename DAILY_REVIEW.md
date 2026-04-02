@@ -1,3 +1,229 @@
+# Review - 2026-04-02 (Eighty-Sixth Review)
+
+## Changes Made
+
+### VRAM Auto-Prompt on Service Startup (NOTES.md: Ian's request)
+
+Ian asked to wire the existing `check_vram_for_service()` into service startup so users get warned about low VRAM before launching GPU-heavy services.
+
+**Modified: `src/brain/service_manager.py`**
+- Added VRAM availability check at the top of `_start_service()` for all VRAM-heavy services (composer, image_gen, video_gen, personaplex, vision, voice)
+- When VRAM is insufficient, broadcasts a `vram_warning` WebSocket event with: service name, free/needed MB, and actionable suggestions (e.g. "Stop the Composer service", "Disable TTS to free ~3GB")
+- Warning is also dispatched as text via the router so voice/chat users see it
+- Does NOT block the startup — warns and proceeds (user may know better or VRAM estimates may be conservative)
+- Gracefully handles missing imports (test environments where `main_service` isn't importable)
+
+### Journal Diary Perspective Rewrite (NOTES.md: Ian's feedback)
+
+Ian observed that journal entries were being written from the user's perspective about Amina, which makes no sense. They should be Amina's personal diary — written in first person about what she experienced, what comments she made that the user enjoyed, and meaningful moments.
+
+**Modified: `src/memory/memory_manager.py` — `_archive_chunk()` prompt**
+- Old prompt: "Write a short journal entry (1 sentence) from Amina's perspective. Record what {user} did/felt."
+- New prompt: Full diary instructions — write in first person as Amina ("I", "me", "my"), casual/personal/reflective style, focus on what Amina said that made the user happy or engaged, note interesting topics and meaningful moments
+- Includes an example in the target style: "Today Ian and I talked about music — I suggested a lo-fi playlist and they loved it."
+- Explicitly instructs: "Do NOT write from {user}'s perspective. This is YOUR diary."
+- Still generates 3-5 topic tags for journal search
+
+### Tests
+
+**Modified: `tests/test_service_ownership.py`** — 3 new tests:
+- `test_start_service_warns_on_low_vram` — verifies vram_warning broadcast when VRAM is insufficient
+- `test_start_service_no_warning_when_vram_ok` — verifies no warning when VRAM is sufficient
+- `test_start_service_vram_check_covers_vision` — verifies vision service also gets VRAM check
+
+**Modified: `tests/test_memory.py`** — 2 new tests:
+- `test_archive_chunk_prompt_uses_diary_perspective` — verifies diary-style instructions, first person, "YOUR diary"
+- `test_archive_chunk_prompt_focuses_on_amina_not_user` — verifies focus on what Amina said/did
+
+## Issues Found (Not Fixed)
+- **Chat UI vram_warning handler**: The WebSocket event `vram_warning` is now broadcast, but the chat UI (index.html) doesn't yet have a handler to display it as a popup. The warning still reaches the user via text dispatch, but a nice modal/toast would be better. Low priority since the text warning works.
+- **Journal entries retroactive**: Existing journal entries are still in the old perspective. Ian could ask Amina to regenerate journal entries in a future session, or they'll naturally age out as new diary-style entries accumulate.
+- **WebSocket broadcast deduplication**: Still pending from Phase 2 audit (8 push functions with identical dead-client cleanup pattern).
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **NOTES.md** — Wired VRAM auto-prompt per Ian's explicit request ("Yes, let's auto prompt users").
+- **NOTES.md** — Rewrote journal entries to diary perspective per Ian's feedback about useless entries.
+- **sys00001** (Tests) — 5 new tests. Total: 1182 passing.
+- **sys00003** (Code quality) — VRAM auto-prompt integration, journal prompt rewrite.
+
+## Test Results
+**1182 passed, 3 deselected, 0 failed** (+5 from previous 1177)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Public fork Phase 2 — next targets: WebSocket broadcast dedup, ComfyUI path config
+- Chat UI vram_warning popup — add handler for the new WebSocket event
+- Journal diary entries — verify quality with live brain model
+
+## Suggested Next Steps
+1. **Chat UI vram_warning handler** — add toast/modal for vram_warning WebSocket events
+2. **Public fork Phase 2** — deduplicate WebSocket broadcast push functions (8 functions → helper)
+3. **Public fork Phase 2** — centralize ComfyUI path configuration (3 files → 1 config)
+4. **Multi-user Phase 3.2** — per-user music queue isolation
+5. **Test manga panel generation** — verify the blank image fix works with ComfyUI running
+
+---
+
+# Review - 2026-04-01 (Eighty-Fifth Review)
+
+## Changes Made
+
+### Public Fork Phase 2: HTML Page Route Factory (ticket pub00001)
+
+Third deduplication target from Phase 1 audit: 14 HTML page-serving route definitions used identical 5-line boilerplate (get route, build path, check exists, return error or HTML). Now consolidated into a data-driven factory.
+
+**Modified: `src/interface/server.py`** (-60 net lines)
+- New `_PAGE_ROUTES` table: list of `(route_paths, html_filename)` tuples — single source of truth for all page routes
+- New `_make_page_handler(filename)` factory function: creates a route handler that serves the given HTML file with proper 404 handling
+- Registration loop: iterates `_PAGE_ROUTES`, creates handlers, binds them to routes via `app.get()`
+- Replaced 14 individual route definitions (lines 172-256) + 1 separate playlist-studio route (line 2752-2758)
+- Handles dual-binding (`/memory` and `/settings` both serve `settings.html`)
+- Adding a new page is now a single line in `_PAGE_ROUTES` instead of 5-6 lines of boilerplate
+
+### Public Fork Phase 2: server.py Inline Path Cleanup (ticket pub00001)
+
+Replaced 6 inline user data path constructions in server.py with centralized `user_paths` functions:
+
+**Modified: `src/interface/server.py`**
+- Added `from src.utils.user_paths import get_user_images_dir, get_user_videos_dir, resolve_media_path`
+- Gallery endpoint: `data_dir / "users" / caller / "generated_images"` → `get_user_images_dir(caller)`
+- Image serving: 2-path try logic → `resolve_media_path(owner, "generated_images", filename)`
+- Video serving: 2-path try logic → `resolve_media_path(owner, "generated_videos", filename)`
+- Share media: 2-path try logic → `resolve_media_path(user, subdir, filename)`
+- Gallery videos: `data_dir / "users" / user / "generated_videos"` → `get_user_videos_dir(user)`
+
+### Tests
+
+**Modified: `tests/test_sessions.py`** — 15 new tests:
+- `test_page_route_factory_registers_all_routes` — verifies all `_PAGE_ROUTES` entries produce registered routes
+- 14 parameterized `test_page_routes_serve_html` — verifies each page route (including `/memory` + `/settings` dual binding) returns 200 with HTML content
+
+## Issues Found (Not Fixed)
+- **WebSocket broadcast deduplication**: 8 push functions with identical dead-client cleanup pattern — next Phase 2 target
+- **ComfyUI path configuration**: 3 files with duplicated COMFY_ROOT — needs config centralization
+- **Session token extraction**: repeated header/query param checking in multiple endpoints
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **pub00001** (Public fork prep) — Phase 2 continued: HTML route factory (14 routes → table + factory, ~75 lines saved) + inline path cleanup (6 sites → centralized imports).
+- **sys00001** (Tests) — 15 new parameterized page route tests. Total: 1177 passing.
+- **sys00003** (Code quality) — Route deduplication, path centralization.
+
+## Test Results
+**1177 passed, 3 deselected, 0 failed** (+14 from previous 1163)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Public fork Phase 2 — next targets: WebSocket broadcast dedup, ComfyUI path config
+- Manga panel generation — Ian should test with ComfyUI running to verify blank image fix
+- Legacy file cleanup — Ian may need to manually delete old flat files in data/
+
+## Suggested Next Steps
+1. **Test manga panel generation** — verify the blank image fix works with ComfyUI running
+2. **Public fork Phase 2** — deduplicate WebSocket broadcast push functions (8 functions → helper)
+3. **Public fork Phase 2** — centralize ComfyUI path configuration (3 files → 1 config)
+4. **Wire VRAM check into service startup** — auto-suggest unloading when VRAM is low
+5. **Multi-user Phase 3.2** — per-user music queue isolation
+
+---
+
+# Review - 2026-04-01 (Eighty-Fourth Review)
+
+## Changes Made
+
+### 1. Encryption: Legacy Files Not Deleted After Migration (NOTES.md bug report)
+
+**Root Cause:** `_migrate_user_files()` and `_migrate_user_media()` in `memory_manager.py` used `shutil.copy2()` and `shutil.copytree()` to copy legacy flat files (e.g. `data/profile_Ian.json`) into per-user directories (`data/users/Ian/profile.json`), but **never deleted the originals**. So when encryption ran, it encrypted the per-user directory, but the legacy copies remained exposed in `data/`.
+
+**Modified: `src/memory/memory_manager.py`**
+- `_migrate_user_files()`: added `os.remove(old_path)` after each successful `copy2`
+- `_migrate_user_media()`: added `shutil.rmtree(old_dir)` after each successful `copytree`
+- Note: already-migrated users (`.migrated` marker exists) won't be re-processed — Ian may need to manually delete any lingering legacy files from before this fix
+
+### 2. Manga Panel Blank White Image (NOTES.md bug report)
+
+**Root Cause:** The `NovaAnimeXL.json` workflow contains IPAdapter-related nodes (14, 15, 18, 19, 20, 21, 33) with hardcoded default image filenames like `"ComfyUI_00285_ (1).png"` and `"IPAdapter_00011_.png"`. These files don't exist in ComfyUI's input directory. When generating without a reference image (ip_weight=0 or no ref uploaded), the code previously only bypassed IPAdapter by rewiring the KSampler model input, but **left the orphan nodes in the workflow**. ComfyUI validates ALL nodes including disconnected ones — the missing images caused a silent failure, producing blank output.
+
+**Modified: `src/tools/comfyui/comfy_image.py`**
+- `_run_manga_panel_job()`: when bypassing IPAdapter (ip_weight=0 or no input_image_name), now removes nodes 14, 15, 18, 19, 20, 21, 33 from the workflow dict via `workflow.pop(nid, None)`
+- `_run_image_job()`: same cleanup added for manga workflow when no reference image is uploaded
+
+### 3. Public Fork Phase 2: Centralized User Paths Module (ticket pub00001)
+
+Second duplication target from Phase 1 audit: user data directory path construction was duplicated across 5+ files with slight variations.
+
+**New: `src/utils/user_paths.py`** (103 lines)
+- `get_data_dir()` — returns project's base data directory
+- `get_user_dir(user)` — returns `data/users/{user}/`, creates if needed
+- `get_user_file(user, filename)` — returns `data/users/{user}/{filename}`
+- `get_user_images_dir(user)` — returns `data/users/{user}/generated_images/`
+- `get_user_videos_dir(user)` — returns `data/users/{user}/generated_videos/`
+- `get_user_stories_dir(user)` — returns `data/users/{user}/generated_stories/`
+- `resolve_media_path(user, media_type, filename)` — checks new then legacy location
+
+**Modified: `src/tools/comfyui/comfy_image.py`**
+- Removed local `_DATA_DIR` and `_get_user_image_dir()` function (~12 lines)
+- Now imports `get_user_images_dir` from centralized module
+
+**Modified: `src/tools/comfyui/comfy_ltx.py`**
+- Removed local `_DATA_DIR` and `_get_user_video_dir()` function (~12 lines)
+- Now imports `get_user_videos_dir` from centralized module
+
+**Modified: `src/tools/story_manager.py`**
+- Removed local `_DATA_DIR` construction
+- Now imports `get_data_dir()` from centralized module
+- Kept local `_get_user_stories_dir()` wrapper (tests mock `sm._DATA_DIR`)
+
+### Tests
+
+**Modified: `tests/test_image_gen.py`** — 2 new tests:
+- `test_manga_panel_job_removes_ipadapter_nodes_when_bypassed`
+- `test_run_image_job_manga_without_ref_removes_ipadapter`
+
+**Modified: `tests/test_memory_api.py`**:
+- Updated `test_user_data_migration_copies_files` — now verifies legacy files are deleted
+- Updated `test_user_media_migration_copies_dirs` — now verifies legacy dirs are deleted
+- Updated `test_image_gen_user_dir_helper` — imports from centralized user_paths
+- Updated `test_video_gen_user_dir_helper` — imports from centralized user_paths
+
+## Issues Found (Not Fixed)
+- **Already-migrated users**: Ian may have lingering legacy files from before the deletion fix. The `.migrated` marker prevents re-migration, so those old files won't be auto-cleaned. Manual deletion of `data/profile_Ian.json`, `data/chats_Ian.json` etc. may be needed.
+- **server.py inline path construction**: 10+ inline `data_dir / "users" / user / ...` constructions in server.py could be replaced with `resolve_media_path()` from user_paths. Deferred to next session.
+- **Multi-user Phase 3.2**: Per-user music queue isolation still pending.
+
+## Dependency Status
+No changes. All pinned dependencies remain at safe versions.
+
+## Tickets Addressed
+- **ad1ccc87** (User data subfolder) — Phase 4: migration cleanup fix (legacy files now deleted after copy).
+- **d45ceb53** (Image Studio manga) — V0.7: blank image fix (IPAdapter node removal).
+- **pub00001** (Public fork prep) — Phase 2 continued: centralized user paths module (3 files simplified).
+- **sys00001** (Tests) — 2 new tests, 4 updated. Total: 1163 passing.
+- **sys00003** (Code quality) — Migration cleanup, manga fix, user paths centralization.
+
+## Test Results
+**1163 passed, 3 deselected, 0 failed** (unchanged count — new tests offset by refactored tests)
+
+## Watch Items
+- TurboQuant KV cache quantization — check llama-cpp-python releases
+- Manga panel generation — Ian should test with ComfyUI running to verify the fix works end-to-end
+- Legacy file cleanup — Ian may need to manually delete old flat files in data/
+- Public fork Phase 2 — next targets: server.py inline path cleanup, HTML page route factory
+
+## Suggested Next Steps
+1. **Test manga panel generation** — verify the blank image fix works with ComfyUI running
+2. **Manual legacy file cleanup** — delete any lingering data/profile_Ian.json etc.
+3. **Public fork Phase 2** — replace inline path constructions in server.py with resolve_media_path()
+4. **Public fork Phase 2** — create HTML page route factory (12 routes with identical boilerplate)
+5. **Wire VRAM check into service startup** — auto-suggest unloading when VRAM is low
+
+---
+
 # Review - 2026-04-01 (Eighty-Third Review)
 
 ## Changes Made

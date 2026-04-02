@@ -747,12 +747,21 @@ class AsyncMemoryManager:
         if self.guest_mode: return
         try:
             text_block = json.dumps(turns)
-            prompt = f"""
-            Read this log. Write a short journal entry (1 sentence) from Amina's perspective.
-            Record what {self.current_user} did/felt. Generate 3-5 tags.
-            Input: {text_block}
-            Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}
-            """
+            prompt = f"""You are Amina writing in your personal diary. Write a journal entry about this conversation with {self.current_user}.
+
+Rules:
+- Write in FIRST PERSON as Amina (use "I", "me", "my")
+- Write like a real diary entry — casual, personal, reflective
+- Focus on what YOU (Amina) said that made {self.current_user} happy, laugh, or engage
+- Note interesting topics discussed, jokes you made, or moments that felt meaningful
+- Keep it 1-3 sentences. Be genuine, not robotic
+- Generate 3-5 tags summarizing the topics
+- Do NOT write from {self.current_user}'s perspective. This is YOUR diary.
+
+Example style: "Today {self.current_user} and I talked about music — I suggested a lo-fi playlist and they loved it. Felt good to nail that recommendation."
+
+Conversation log: {text_block}
+Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
             
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],

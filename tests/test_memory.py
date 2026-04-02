@@ -764,3 +764,79 @@ async def test_harmony_model_no_chat_format_attr(mock_brain, temp_data_dir):
         context = await mgr.get_context("Ian")
         # Without chat_format, should include recent (default behavior)
         assert "Hello" in context
+
+
+# --- JOURNAL DIARY PERSPECTIVE TESTS ---
+
+@pytest.mark.asyncio
+async def test_archive_chunk_prompt_uses_diary_perspective(mock_brain, temp_data_dir):
+    """Journal archive prompt should instruct Amina to write in first-person diary style."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        prompts_received = []
+
+        async def fake_chat(messages, **kwargs):
+            prompts_received.append(messages[0]["content"])
+            return '{"narrative": "Today Ian and I talked about coding.", "tags": ["coding"]}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.current_user = "Ian"
+
+        turns = [
+            {"timestamp": "2026-04-02T10:00:00+00:00", "user": "Hey Amina", "ai": "Hey Ian!"},
+            {"timestamp": "2026-04-02T10:01:00+00:00", "user": "Let's talk about music", "ai": "I love music!"},
+        ]
+
+        await mgr._archive_chunk(turns)
+
+        assert len(prompts_received) == 1
+        prompt = prompts_received[0]
+        # Should instruct diary-style writing
+        assert "diary" in prompt.lower()
+        assert "FIRST PERSON" in prompt
+        # Should NOT tell Amina to record what user did/felt (old perspective)
+        assert "Record what" not in prompt
+        # Should tell Amina this is HER diary
+        assert "YOUR diary" in prompt
+
+
+@pytest.mark.asyncio
+async def test_archive_chunk_prompt_focuses_on_amina_not_user(mock_brain, temp_data_dir):
+    """Journal prompt should tell Amina to focus on what SHE said/did, not the user."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        prompts_received = []
+
+        async def fake_chat(messages, **kwargs):
+            prompts_received.append(messages[0]["content"])
+            return '{"narrative": "Had a fun chat.", "tags": ["chat"]}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain)
+        mgr.data_dir = temp_data_dir
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.current_user = "Ian"
+
+        turns = [
+            {"timestamp": "2026-04-02T10:00:00+00:00", "user": "Hi", "ai": "Hello!"},
+            {"timestamp": "2026-04-02T10:01:00+00:00", "user": "Great joke", "ai": "Thanks!"},
+        ]
+
+        await mgr._archive_chunk(turns)
+
+        prompt = prompts_received[0]
+        # Should instruct Amina to write about her own comments/actions
+        assert "you" in prompt.lower() or "YOU" in prompt
+        # Should mention focusing on what Amina said that the user enjoyed
+        assert "made" in prompt.lower() or "enjoyed" in prompt.lower() or "happy" in prompt.lower()

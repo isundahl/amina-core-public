@@ -235,3 +235,53 @@ class TestServiceStatusOwner:
             data = resp.json()
         assert data["owners"]["composer"] == "Ian"
         assert data["owners"]["image_gen"] == "Maia"
+
+
+class TestVRAMAutoPrompt:
+    """Test that _start_service checks VRAM and broadcasts warnings."""
+
+    @pytest.mark.asyncio
+    async def test_start_service_warns_on_low_vram(self):
+        """When VRAM is insufficient, a vram_warning event is broadcast before starting."""
+        sm = _make_sm({"current_user_id": "Ian"})
+        low_vram = {"ok": False, "free_mb": 2000, "needed_mb": 6000,
+                     "suggestions": ["Need ~6000MB VRAM, only 2000MB free (short 4000MB)",
+                                     "Stop the Composer service"]}
+        with patch('src.main_service.check_vram_for_service', return_value=low_vram), \
+             patch('src.interface.server.broadcast_event', new_callable=AsyncMock) as mock_broadcast:
+            # _start_service will fail on the actual service init, but VRAM warning should fire first
+            await sm._start_service("composer", source="text")
+        # Find the vram_warning broadcast
+        vram_calls = [c for c in mock_broadcast.call_args_list
+                      if c[0][0].get("type") == "vram_warning"]
+        assert len(vram_calls) == 1
+        payload = vram_calls[0][0][0]
+        assert payload["service"] == "composer"
+        assert payload["free_mb"] == 2000
+        assert payload["needed_mb"] == 6000
+        assert "Stop the Composer service" in payload["suggestions"]
+
+    @pytest.mark.asyncio
+    async def test_start_service_no_warning_when_vram_ok(self):
+        """When VRAM is sufficient, no vram_warning event is broadcast."""
+        sm = _make_sm({"current_user_id": "Ian"})
+        ok_vram = {"ok": True, "free_mb": 10000, "needed_mb": 4000, "suggestions": []}
+        with patch('src.main_service.check_vram_for_service', return_value=ok_vram), \
+             patch('src.interface.server.broadcast_event', new_callable=AsyncMock) as mock_broadcast:
+            await sm._start_service("composer", source="text")
+        vram_calls = [c for c in mock_broadcast.call_args_list
+                      if c[0][0].get("type") == "vram_warning"]
+        assert len(vram_calls) == 0
+
+    @pytest.mark.asyncio
+    async def test_start_service_vram_check_covers_vision(self):
+        """Vision service also gets VRAM checked even though not in VRAM_SERVICES."""
+        sm = _make_sm({"current_user_id": "Ian"})
+        low_vram = {"ok": False, "free_mb": 1000, "needed_mb": 5500,
+                     "suggestions": ["Need ~5500MB VRAM"]}
+        with patch('src.main_service.check_vram_for_service', return_value=low_vram), \
+             patch('src.interface.server.broadcast_event', new_callable=AsyncMock) as mock_broadcast:
+            await sm._start_service("vision", source="text")
+        vram_calls = [c for c in mock_broadcast.call_args_list
+                      if c[0][0].get("type") == "vram_warning"]
+        assert len(vram_calls) == 1
