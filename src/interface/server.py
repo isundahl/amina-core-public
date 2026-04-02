@@ -16,6 +16,10 @@ import uuid
 import re
 import shutil
 
+from src.utils.user_paths import (
+    get_user_images_dir, get_user_videos_dir, resolve_media_path,
+)
+
 logger = logging.getLogger("Amina.Server")
 
 
@@ -169,91 +173,38 @@ def _save_tickets(tickets):
     with open(tickets_file, "w", encoding="utf-8") as f:
         json.dump(tickets, f, indent=2, ensure_ascii=False)
 
-@app.get("/")
-def menu_page():
-    menu_file = static_path / "menu.html"
-    if not menu_file.exists():
-        return HTMLResponse("<h1>Error: src/interface/static/menu.html not found.</h1>")
-    return HTMLResponse(menu_file.read_text(encoding="utf-8"))
+# --- HTML Page Routes (factory-registered) ---
+# Map of route path(s) → HTML filename. Add new pages here.
+_PAGE_ROUTES: list[tuple[list[str], str]] = [
+    (["/"], "menu.html"),
+    (["/chat"], "index.html"),
+    (["/tickets"], "tickets.html"),
+    (["/memory", "/settings"], "settings.html"),
+    (["/workspace"], "workspace.html"),
+    (["/live"], "live.html"),
+    (["/vision"], "vision.html"),
+    (["/personaplex"], "personaplex.html"),
+    (["/image-studio"], "image_studio.html"),
+    (["/leaderboard"], "leaderboard.html"),
+    (["/music-studio"], "music_browser.html"),
+    (["/story-studio"], "story_studio.html"),
+    (["/playlist-studio"], "playlist_workshop.html"),
+]
 
-@app.get("/chat")
-def chat_page():
-    index_file = static_path / "index.html"
-    if not index_file.exists():
-        return HTMLResponse("<h1>Error: src/interface/static/index.html not found.</h1>")
-    return HTMLResponse(index_file.read_text(encoding="utf-8"))
+def _make_page_handler(html_filename: str):
+    """Create a route handler that serves the given HTML file."""
+    def handler():
+        page_file = static_path / html_filename
+        if not page_file.exists():
+            return HTMLResponse(f"<h1>Error: {html_filename} not found.</h1>",
+                                status_code=404)
+        return HTMLResponse(page_file.read_text(encoding="utf-8"))
+    return handler
 
-@app.get("/tickets")
-def tickets_page():
-    page_file = static_path / "tickets.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: tickets.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/memory")
-@app.get("/settings")
-def settings_page():
-    page_file = static_path / "settings.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: settings.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/workspace")
-def workspace_page():
-    page_file = static_path / "workspace.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: workspace.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/live")
-def live_page():
-    page_file = static_path / "live.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: live.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/vision")
-def vision_page():
-    page_file = static_path / "vision.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: vision.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/personaplex")
-def personaplex_page():
-    page_file = static_path / "personaplex.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: personaplex.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/image-studio")
-def image_studio_page():
-    page_file = static_path / "image_studio.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: image_studio.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/leaderboard")
-def leaderboard_page():
-    page_file = static_path / "leaderboard.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: leaderboard.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/music-studio")
-def music_studio_page():
-    """Serve the Music Studio browser page (default Music Studio landing)."""
-    page_file = static_path / "music_browser.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: music_browser.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
-
-@app.get("/story-studio")
-def story_studio_page():
-    page_file = static_path / "story_studio.html"
-    if not page_file.exists():
-        return HTMLResponse("<h1>Error: story_studio.html not found.</h1>")
-    return HTMLResponse(page_file.read_text(encoding="utf-8"))
+for _routes, _filename in _PAGE_ROUTES:
+    _handler = _make_page_handler(_filename)
+    for _route in _routes:
+        app.get(_route)(_handler)
 
 @app.get("/api/auth/status")
 def api_auth_status(request: Request):
@@ -2749,14 +2700,6 @@ OUTPUT RULES:
 
 
 # --- PLAYLIST WORKSHOP (v3) ---
-@app.get("/playlist-studio")
-async def playlist_studio_page():
-    """Serve the Playlist Studio workshop page."""
-    html = static_path / "playlist_workshop.html"
-    if html.exists():
-        return HTMLResponse(html.read_text(encoding="utf-8"))
-    return HTMLResponse("<h1>Playlist Studio not found</h1>", status_code=404)
-
 @app.post("/api/playlist/workshop/plan")
 async def api_workshop_plan(request: Request):
     """Generate a tracklist plan for the workshop UI.
@@ -3004,8 +2947,7 @@ def api_gallery(request: Request):
         return imgs
 
     # User's own images (new: data/users/{user}/generated_images/)
-    user_images_dir = data_dir / "users" / caller / "generated_images"
-    result["images"].extend(_collect_images(user_images_dir, caller))
+    result["images"].extend(_collect_images(get_user_images_dir(caller), caller))
 
     # Legacy fallback: data/generated_images/{user}/
     legacy_user_dir = data_dir / "generated_images" / caller
@@ -3501,9 +3443,9 @@ def api_serve_image(path: str, request: Request):
             return {"error": "Access denied"}
         filename = parts[1]
         # Try new per-user path first, then legacy
-        image_path = data_dir / "users" / owner / "generated_images" / filename
-        if not image_path.exists():
-            image_path = data_dir / "generated_images" / owner / filename
+        image_path = resolve_media_path(owner, "generated_images", filename)
+        if image_path is None:
+            image_path = data_dir / "generated_images" / filename  # will 404 below
     else:
         # Root-level image — legacy/default, accessible to all authenticated users
         filename = parts[0] if parts else path
@@ -3533,9 +3475,9 @@ def api_serve_video(path: str, request: Request):
             return {"error": "Access denied"}
         filename = parts[1]
         # Try new per-user path first, then legacy
-        video_path = data_dir / "users" / owner / "generated_videos" / filename
-        if not video_path.exists():
-            video_path = data_dir / "generated_videos" / owner / filename
+        video_path = resolve_media_path(owner, "generated_videos", filename)
+        if video_path is None:
+            video_path = data_dir / "generated_videos" / filename  # will 404 below
     else:
         filename = parts[0] if parts else path
         video_path = data_dir / "generated_videos" / filename
@@ -3576,10 +3518,8 @@ async def api_share_media(request: Request):
     subdir = "generated_images" if media_type == "image" else "generated_videos"
 
     # Find the source file (new per-user path, then legacy user path)
-    source = data_dir / "users" / user / subdir / filename
-    if not source.exists():
-        source = data_dir / subdir / user / filename
-    if not source.exists():
+    source = resolve_media_path(user, subdir, filename)
+    if source is None:
         return {"error": f"File not found: {filename}"}
 
     # Destination: root-level shared directory
@@ -3704,7 +3644,7 @@ async def api_gallery_videos(request: Request):
     results = []
 
     # User-specific videos (new: data/users/{user}/generated_videos/)
-    user_vid_dir = data_dir / "users" / user / "generated_videos"
+    user_vid_dir = get_user_videos_dir(user)
     if user_vid_dir.is_dir():
         for f in sorted(user_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if f.suffix.lower() == ".mp4":

@@ -345,3 +345,37 @@ def test_voice_login_still_speaks_access_granted():
     # Access Granted should only appear in voice-specific block
     assert 'if source == "voice"' in content
     assert "Access Granted" in content
+
+
+def test_page_route_factory_registers_all_routes():
+    """All _PAGE_ROUTES entries produce working GET routes."""
+    from src.interface.server import app, _PAGE_ROUTES
+    registered = [r.path for r in app.routes]
+    for routes, _filename in _PAGE_ROUTES:
+        for route in routes:
+            assert route in registered, f"Route {route} not registered"
+
+
+@pytest.mark.parametrize("route,expected_text", [
+    ("/", "Amina"),
+    ("/chat", "html"),
+    ("/tickets", "html"),
+    ("/memory", "html"),
+    ("/settings", "html"),
+    ("/workspace", "Workspace"),
+    ("/vision", "html"),
+    ("/personaplex", "html"),
+    ("/image-studio", "html"),
+    ("/leaderboard", "html"),
+    ("/music-studio", "html"),
+    ("/story-studio", "html"),
+    ("/playlist-studio", "html"),
+])
+def test_page_routes_serve_html(route, expected_text):
+    """Factory-registered page routes return 200 with HTML content."""
+    from fastapi.testclient import TestClient
+    from src.interface.server import app
+    client = TestClient(app)
+    res = client.get(route)
+    assert res.status_code == 200
+    assert expected_text.lower() in res.text.lower()
