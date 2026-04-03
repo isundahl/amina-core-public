@@ -86,8 +86,22 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
     try:
         import py7zr
 
-        # Remove stale archive if it exists
+        # Safety check: refuse to overwrite a legitimate archive with an
+        # incomplete directory (e.g. from a failed decryption that left only
+        # migration markers). A real user dir should have at least a few
+        # content files (profile.json, settings.json, chats.json, etc.).
         if archive_path.exists():
+            content_files = [
+                f for f in user_dir.rglob("*")
+                if f.is_file() and not f.name.startswith(".")
+            ]
+            if len(content_files) < 2:
+                logger.error(
+                    f"Refusing to overwrite archive for {user}: directory has only "
+                    f"{len(content_files)} content file(s) — likely corrupted from a "
+                    f"failed decryption. Archive preserved at {archive_path}"
+                )
+                return False
             archive_path.unlink()
 
         # Create encrypted 7z archive of the user directory
@@ -137,9 +151,14 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
         return False
 
     if user_dir.is_dir():
-        # Directory already exists alongside archive — skip decryption
-        logger.warning(f"Both archive and directory exist for {user}, using directory.")
-        return False
+        if any(user_dir.iterdir()):
+            # Non-empty directory alongside archive — data already exists, skip
+            logger.warning(f"Both archive and directory exist for {user}, using directory.")
+            return False
+        else:
+            # Empty directory from a failed previous decryption — remove it and retry
+            logger.warning(f"Empty orphaned directory for {user}, removing to retry decryption")
+            shutil.rmtree(user_dir)
 
     key = _get_encryption_key(base_data_dir, user)
     if not key:
@@ -160,6 +179,11 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
         extracted = list(user_dir.rglob("*"))
         if not extracted:
             logger.error(f"Decryption produced no files for {user}")
+            # Clean up the empty directory so is_encrypted() still detects the archive
+            try:
+                shutil.rmtree(user_dir)
+            except Exception:
+                pass
             return False
 
         # Remove the archive after successful decryption
@@ -169,14 +193,44 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
 
     except ImportError:
         logger.error("Missing dependency. Please run: pip install py7zr")
+        _cleanup_partial_dir(user_dir, user)
         return False
     except Exception as e:
         logger.error(f"Failed to decrypt data for {user}: {e}")
+        _cleanup_partial_dir(user_dir, user)
         return False
 
 
+def _cleanup_partial_dir(user_dir: Path, user: str):
+    """Remove a partial/empty user directory after a failed decryption.
+
+    Always removes the directory so the archive remains detectable by
+    is_encrypted(). Even partially extracted files are removed because
+    the archive is the authoritative copy.
+    """
+    if user_dir.is_dir():
+        try:
+            shutil.rmtree(user_dir)
+            logger.info(f"Cleaned up partial directory for {user} after failed decryption")
+        except Exception as cleanup_err:
+            logger.error(f"Failed to clean up partial directory for {user}: {cleanup_err}")
+
+
 def is_encrypted(base_data_dir: str, user: str) -> bool:
-    """Check if a user's data is currently encrypted (archive exists, no dir)."""
+    """Check if a user's data is currently encrypted.
+
+    Returns True if an encrypted archive exists AND either:
+    - No user directory exists, OR
+    - User directory exists but is empty (orphaned from a failed decryption)
+    """
     archive_path = _get_archive_path(base_data_dir, user)
     user_dir = _get_user_dir(base_data_dir, user)
-    return archive_path.exists() and not user_dir.is_dir()
+    if not archive_path.exists():
+        return False
+    if not user_dir.is_dir():
+        return True
+    # Archive exists alongside directory — check if directory is empty (orphaned state)
+    if not any(user_dir.iterdir()):
+        logger.warning(f"Orphaned state for {user}: archive + empty directory. Will retry decryption.")
+        return True
+    return False

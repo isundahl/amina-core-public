@@ -191,3 +191,156 @@ def test_subpages_have_state_redirect():
     for page in pages_to_check:
         html = Path(f"src/interface/static/{page}").read_text(encoding="utf-8")
         assert "/api/service/state" in html, f"{page} missing state redirect check"
+
+
+def test_is_encrypted_detects_orphaned_empty_dir(enc_env, monkeypatch):
+    """is_encrypted should return True when archive exists alongside an empty directory."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    from src.memory.user_encryption import encrypt_user_data, is_encrypted
+    encrypt_user_data(data_dir, "TestUser")
+    # Simulate orphaned state: archive + empty dir
+    user_dir.mkdir(parents=True, exist_ok=True)
+    assert is_encrypted(data_dir, "TestUser") is True
+
+
+def test_decrypt_handles_orphaned_empty_dir(enc_env, monkeypatch):
+    """decrypt_user_data should remove empty orphaned dir and retry decryption."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    from src.memory.user_encryption import encrypt_user_data, decrypt_user_data
+    encrypt_user_data(data_dir, "TestUser")
+    # Simulate orphaned state: archive + empty dir
+    user_dir.mkdir(parents=True, exist_ok=True)
+
+    result = decrypt_user_data(data_dir, "TestUser")
+    assert result is True
+    assert (user_dir / "profile.json").exists()
+
+
+def test_decrypt_cleanup_on_failure(enc_env, monkeypatch):
+    """Failed decryption should clean up empty directory to preserve archive detectability."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    from src.memory.user_encryption import encrypt_user_data, decrypt_user_data, is_encrypted
+    encrypt_user_data(data_dir, "TestUser")
+
+    # Corrupt the archive to make extraction fail
+    archive = Path(data_dir) / "users" / "TestUser.7z"
+    archive.write_bytes(b"corrupted data")
+
+    result = decrypt_user_data(data_dir, "TestUser")
+    assert result is False
+    # Archive should still be detectable after failed decryption
+    assert archive.exists()
+    # Empty dir should have been cleaned up
+    assert not user_dir.exists() or not any(user_dir.iterdir())
+    # is_encrypted should still return True
+    assert is_encrypted(data_dir, "TestUser") is True
+
+
+def test_raw_user_dir_guards_encrypted_archive(tmp_path):
+    """_raw_user_dir should not create directory when encrypted archive exists."""
+    data_dir = str(tmp_path / "data")
+    os.makedirs(os.path.join(data_dir, "users"))
+    # Create a fake archive
+    archive_path = os.path.join(data_dir, "users", "EncUser.7z")
+    with open(archive_path, "w") as f:
+        f.write("fake archive")
+
+    from src.memory.memory_manager import _raw_user_dir
+    result = _raw_user_dir(data_dir, "EncUser")
+    # Should return the path but NOT create the directory
+    assert result == os.path.join(data_dir, "users", "EncUser")
+    assert not os.path.isdir(result)
+
+
+def test_encrypt_refuses_to_overwrite_with_sparse_dir(enc_env, monkeypatch):
+    """encrypt_user_data should refuse to overwrite an archive when the directory has too few files."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    from src.memory.user_encryption import encrypt_user_data
+    # First encrypt normally
+    encrypt_user_data(data_dir, "TestUser")
+    archive = Path(data_dir) / "users" / "TestUser.7z"
+    original_size = archive.stat().st_size
+    assert original_size > 0
+
+    # Simulate failed decryption aftermath: archive + dir with only marker files
+    user_dir.mkdir(parents=True, exist_ok=True)
+    (user_dir / ".migrated").write_text("migrated")
+
+    # Attempt to encrypt — should REFUSE because dir has < 2 content files
+    result = encrypt_user_data(data_dir, "TestUser")
+    assert result is False
+    # Original archive should be preserved
+    assert archive.exists()
+    assert archive.stat().st_size == original_size
+
+
+def test_raw_user_dir_guards_marker_only_dir(tmp_path):
+    """_raw_user_dir should skip creation when archive exists and dir has only marker files."""
+    data_dir = str(tmp_path / "data")
+    users_dir = os.path.join(data_dir, "users")
+    os.makedirs(users_dir)
+
+    # Create fake archive
+    archive_path = os.path.join(users_dir, "EncUser.7z")
+    with open(archive_path, "w") as f:
+        f.write("fake archive")
+
+    # Create dir with only marker files (failed decrypt aftermath)
+    user_dir = os.path.join(users_dir, "EncUser")
+    os.makedirs(user_dir)
+    with open(os.path.join(user_dir, ".migrated"), "w") as f:
+        f.write("migrated")
+
+    from src.memory.memory_manager import _raw_user_dir
+    result = _raw_user_dir(data_dir, "EncUser")
+    assert result == user_dir
+    # Dir should still only contain marker files (not recreated/populated)
+    contents = os.listdir(user_dir)
+    assert contents == [".migrated"]
+
+
+def test_decrypt_cleanup_removes_partial_dir(enc_env, monkeypatch):
+    """Failed decryption should remove the directory even if it has partially extracted files."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    from src.memory.user_encryption import encrypt_user_data, decrypt_user_data, is_encrypted
+    encrypt_user_data(data_dir, "TestUser")
+
+    # Corrupt archive
+    archive = Path(data_dir) / "users" / "TestUser.7z"
+    archive.write_bytes(b"corrupted")
+
+    result = decrypt_user_data(data_dir, "TestUser")
+    assert result is False
+    # Directory should be cleaned up completely
+    assert not user_dir.exists()
+    assert is_encrypted(data_dir, "TestUser") is True
+
+
+def test_voice_preference_uses_centralized_function():
+    """transition_to_active should use _apply_voice_preference from server.py, not inline code."""
+    import inspect
+    from src.main_service import transition_to_active
+    source = inspect.getsource(transition_to_active)
+    assert "_apply_voice_preference" in source
+    # Should NOT have inline voice switching code (old pattern)
+    assert "tts/set_voice" not in source
+
+
+def test_active_state_recheck_after_queue_get():
+    """Main loop should re-check state after INPUT_QUEUE.get() returns."""
+    import inspect
+    from src.main_service import run_amina
+    source = inspect.getsource(run_amina)
+    # After INPUT_QUEUE.get(), there should be a state re-check
+    assert "State changed to" in source
+    assert "while waiting on queue" in source

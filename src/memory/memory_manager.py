@@ -13,8 +13,29 @@ logger = logging.getLogger("Amina.Memory")
 
 
 def _raw_user_dir(base_data_dir: str, user: str) -> str:
-    """Return user dir path and ensure it exists. No migration calls (prevents recursion)."""
+    """Return user dir path and ensure it exists. No migration calls (prevents recursion).
+
+    If an encrypted .7z archive exists for this user, do NOT create the directory —
+    creating an empty dir would mask the archive and make is_encrypted() return False,
+    orphaning the encrypted data.
+    """
     user_dir = os.path.join(base_data_dir, "users", user)
+    archive_path = os.path.join(base_data_dir, "users", f"{user}.7z")
+    if os.path.isfile(archive_path):
+        if not os.path.isdir(user_dir):
+            # Encrypted archive exists, no dir — don't create empty dir
+            logger.warning(f"Encrypted archive exists for {user}, skipping directory creation")
+            return user_dir
+        # Archive AND dir both exist — check if dir is empty/orphaned from failed decrypt
+        try:
+            contents = os.listdir(user_dir)
+            # Only marker files (.migrated, .media_migrated) = failed decrypt aftermath
+            real_files = [f for f in contents if not f.startswith(".")]
+            if not real_files:
+                logger.warning(f"Encrypted archive exists with empty/marker-only dir for {user}, skipping")
+                return user_dir
+        except Exception:
+            pass
     os.makedirs(user_dir, exist_ok=True)
     return user_dir
 

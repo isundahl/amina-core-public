@@ -772,6 +772,7 @@ async def transition_to_background():
 
     logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
 
+
 async def transition_to_active(user: str, source: str = "voice"):
     """Load brain, start mic, fully activate."""
     global _service_state, LAST_INTERACTION
@@ -790,8 +791,22 @@ async def transition_to_active(user: str, source: str = "voice"):
         from src.memory.user_encryption import decrypt_user_data, is_encrypted
         data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
         if is_encrypted(data_dir, user):
-            decrypt_user_data(data_dir, user)
-            logger.info(f"🔓 Decrypted data for user: {user}")
+            ok = decrypt_user_data(data_dir, user)
+            if ok:
+                logger.info(f"Decrypted data for user: {user}")
+            else:
+                logger.error(f"CRITICAL: Decryption failed for {user} — encrypted archive preserved. "
+                             f"User data is inaccessible until decryption succeeds.")
+                # Notify web UI about the failure
+                try:
+                    from src.interface.server import broadcast_event
+                    await broadcast_event({
+                        "type": "error",
+                        "message": f"Failed to decrypt your data. Your encrypted archive is preserved safely. "
+                                   f"Please try logging in again or contact support."
+                    }, user=user)
+                except Exception:
+                    pass
     except Exception as e:
         logger.warning(f"User data decryption failed: {e}")
 
@@ -871,6 +886,13 @@ async def transition_to_active(user: str, source: str = "voice"):
             if cosyvoice_mgr and cosyvoice_mgr.installed and not cosyvoice_mgr.running:
                 logger.info("Starting CosyVoice TTS (user setting: tts_enabled=True)...")
                 await cosyvoice_mgr.start()
+                # Apply user's voice preference immediately after TTS starts
+                if cosyvoice_mgr.running:
+                    try:
+                        from src.interface.server import _apply_voice_preference
+                        await _apply_voice_preference(user, cosyvoice_mgr)
+                    except Exception as e:
+                        logger.warning(f"Failed to apply voice preference after TTS start: {e}")
 
         # Auto-start STT if user setting says enabled
         if user_settings.get("stt_enabled", False) and deps.get('mic') is None:
@@ -887,45 +909,15 @@ async def transition_to_active(user: str, source: str = "voice"):
     except Exception as e:
         logger.warning(f"Failed to auto-start TTS/STT from user settings: {e}")
 
-    # Apply user's voice preference (if CosyVoice is running)
-    try:
-        from src.interface.server import _load_user_settings
-        user_settings = _load_user_settings(user)
-        voice_id = user_settings.get("voice")
-        if voice_id:
-            from src.tools.cosyvoice_manager import CosyVoiceManager
-            cosyvoice_mgr = deps.get('cosyvoice_manager')
-            if cosyvoice_mgr and cosyvoice_mgr.running:
-                import requests as rq
-                url = CosyVoiceManager.get_url()
-                cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
-                if voice_id == "amina":
-                    wav_path = os.path.join(cosyvoice_dir, "amina_reference.wav")
-                else:
-                    wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "emo_neutral_sentences.wav")
-                    if not os.path.isfile(wav_path):
-                        wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
-                if os.path.isfile(wav_path):
-                    # Use only first sentence of transcript to prevent prompt text
-                    # leaking into short TTS outputs (CosyVoice LLM uses prompt_text as conditioning)
-                    transcript = "<|endofprompt|>That wall in the living room is white."
-                    transcripts_file = os.path.join(cosyvoice_dir, "ears_dataset", "transcripts.json")
-                    if os.path.isfile(transcripts_file):
-                        try:
-                            import json as _json
-                            with open(transcripts_file, "r") as f:
-                                transcripts = _json.load(f)
-                            ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in os.path.basename(wav_path) else "rainbow_01_regular"
-                            t = transcripts.get(ref_key)
-                            if t:
-                                first_sentence = t.split(". ")[0] + "."
-                                transcript = f"<|endofprompt|>{first_sentence}"
-                        except Exception:
-                            pass
-                    rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
-                    logger.info(f"   Voice set to: {voice_id}")
-    except Exception as e:
-        logger.warning(f"Failed to apply voice setting: {e}")
+    # Voice preference is now applied immediately after CosyVoice starts (above)
+    # If CosyVoice was already running (not started this session), apply preference now
+    cosyvoice_mgr = deps.get('cosyvoice_manager')
+    if cosyvoice_mgr and cosyvoice_mgr.running:
+        try:
+            from src.interface.server import _apply_voice_preference
+            await _apply_voice_preference(user, cosyvoice_mgr)
+        except Exception as e:
+            logger.warning(f"Failed to apply voice setting: {e}")
 
     # Mic is already running from background state (feeds INPUT_QUEUE for auth)
     mic = deps.get('mic')
@@ -1159,42 +1151,13 @@ async def swap_brain_model(user: str):
 
     # Apply user's voice preference (if CosyVoice is running)
     if was_background:
-        try:
-            from src.interface.server import _load_user_settings
-            user_settings = _load_user_settings(user)
-            voice_id = user_settings.get("voice")
-            if voice_id:
-                from src.tools.cosyvoice_manager import CosyVoiceManager
-                cosyvoice_mgr = deps.get('cosyvoice_manager')
-                if cosyvoice_mgr and cosyvoice_mgr.running:
-                    import requests as rq
-                    url = CosyVoiceManager.get_url()
-                    cosyvoice_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "CosyVoice")
-                    if voice_id == "amina":
-                        wav_path = os.path.join(cosyvoice_dir, "amina_reference.wav")
-                    else:
-                        wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "emo_neutral_sentences.wav")
-                        if not os.path.isfile(wav_path):
-                            wav_path = os.path.join(cosyvoice_dir, "ears_dataset", voice_id, "rainbow_01_regular.wav")
-                    if os.path.isfile(wav_path):
-                        transcript = "<|endofprompt|>That wall in the living room is white."
-                        transcripts_file = os.path.join(cosyvoice_dir, "ears_dataset", "transcripts.json")
-                        if os.path.isfile(transcripts_file):
-                            try:
-                                import json as _json
-                                with open(transcripts_file, "r") as f:
-                                    transcripts = _json.load(f)
-                                ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in os.path.basename(wav_path) else "rainbow_01_regular"
-                                t = transcripts.get(ref_key)
-                                if t:
-                                    first_sentence = t.split(". ")[0] + "."
-                                    transcript = f"<|endofprompt|>{first_sentence}"
-                            except Exception:
-                                pass
-                        rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=5)
-                        logger.info(f"   Voice set to: {voice_id}")
-        except Exception as e:
-            logger.warning(f"Failed to apply voice setting: {e}")
+        cosyvoice_mgr = deps.get('cosyvoice_manager')
+        if cosyvoice_mgr and cosyvoice_mgr.running:
+            try:
+                from src.interface.server import _apply_voice_preference
+                await _apply_voice_preference(user, cosyvoice_mgr)
+            except Exception as e:
+                logger.warning(f"Failed to apply voice setting: {e}")
 
     LAST_INTERACTION = time.time()
 
@@ -1452,6 +1415,13 @@ async def run_amina():
             continue
 
         text_input, source, queue_user = await INPUT_QUEUE.get()
+
+        # Re-check state after blocking get — idle timeout may have transitioned
+        # to BACKGROUND while we were waiting, unloading the brain
+        if _service_state != ServiceState.ACTIVE:
+            logger.warning(f"State changed to {_service_state.value} while waiting on queue, dropping input")
+            continue
+
         logger.info(f"📥 ACTIVE queue recv: source={source}, user={queue_user}, text={text_input[:80]!r}")
 
         # Skip sentinels that leak into ACTIVE section
