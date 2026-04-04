@@ -356,6 +356,33 @@ def test_encryption_has_timeout_in_transition_to_background():
     assert "TimeoutError" in source
 
 
+def test_user_paths_get_user_dir_guards_encrypted_archive(tmp_path, monkeypatch):
+    """user_paths.get_user_dir should NOT create directory when .7z archive exists."""
+    from src.utils import user_paths
+    # Temporarily override _DATA_DIR
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    # Create a fake 7z archive
+    (users_dir / "EncUser.7z").write_text("fake archive")
+    # get_user_dir should return the path but NOT create the directory
+    result = user_paths.get_user_dir("EncUser")
+    assert result == users_dir / "EncUser"
+    assert not result.is_dir()
+
+
+def test_user_paths_get_user_dir_creates_normally(tmp_path, monkeypatch):
+    """user_paths.get_user_dir should create directory when no .7z archive exists."""
+    from src.utils import user_paths
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    # No archive — should create directory
+    result = user_paths.get_user_dir("NormalUser")
+    assert result == users_dir / "NormalUser"
+    assert result.is_dir()
+
+
 def test_tts_api_passes_voice_id_on_start():
     """TTS API endpoint should pass user's preferred voice when starting CosyVoice."""
     import inspect

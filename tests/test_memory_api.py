@@ -808,6 +808,45 @@ def test_list_brain_models_includes_params():
         assert "repeat_penalty" in m, f"Model {m['filename']} missing repeat_penalty"
 
 
+def test_magidonia_model_has_chat_format():
+    """Magidonia should have chatml chat format in _MODEL_CHAT_FORMATS."""
+    from src.interface import server as server_mod
+    assert "Magidonia-24B-v4.3-Q5_K_M.gguf" in server_mod._MODEL_CHAT_FORMATS
+    assert server_mod._MODEL_CHAT_FORMATS["Magidonia-24B-v4.3-Q5_K_M.gguf"] == "chatml"
+
+
+def test_gemma4_model_has_chat_format():
+    """Gemma 4 should have chatml chat format in _MODEL_CHAT_FORMATS."""
+    from src.interface import server as server_mod
+    assert "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf" in server_mod._MODEL_CHAT_FORMATS
+
+
+def test_magidonia_in_agentic_models():
+    """Magidonia should be in the agentic models set."""
+    from src.interface import server as server_mod
+    assert "Magidonia-24B-v4.3-Q5_K_M.gguf" in server_mod._AGENTIC_MODELS
+
+
+def test_gemma4_in_agentic_models():
+    """Gemma 4 should be in the agentic models set."""
+    from src.interface import server as server_mod
+    assert "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf" in server_mod._AGENTIC_MODELS
+
+
+def test_magidonia_model_has_custom_params():
+    """Magidonia should have custom inference params."""
+    from src.interface.server import get_model_params
+    params = get_model_params("Magidonia-24B-v4.3-Q5_K_M.gguf")
+    assert params["temperature"] == 0.8
+
+
+def test_gemma4_model_has_custom_params():
+    """Gemma 4 should have custom inference params."""
+    from src.interface.server import get_model_params
+    params = get_model_params("gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf")
+    assert params["temperature"] == 0.8
+
+
 def test_llm_client_stores_repeat_penalty():
     """AsyncLlamaCPP should store repeat_penalty as an instance attribute."""
     from unittest.mock import patch, MagicMock

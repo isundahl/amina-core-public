@@ -1,4 +1,5 @@
 import cv2
+import re as _re
 import threading
 import time
 import base64
@@ -23,9 +24,66 @@ VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instru
 VISION_VRAM_THRESHOLD_GB = 6.5
 
 
+# --- PER-MODEL VISION INFERENCE PARAMETERS ---
+# Each model family has different optimal inference settings.
+# Keys are regex patterns matched against the model filename (case-insensitive).
+_DEFAULT_VISION_PARAMS = {
+    "temperature": 0.3,
+    "repeat_penalty": 1.15,
+    "top_p": 0.9,
+    "max_tokens": 512,
+}
+
+_VISION_MODEL_PARAMS = [
+    # GPT-OSS / Harmony — no mmproj, but if used with caption mode
+    (r"openai.*neo|gpt.?oss", {
+        "temperature": 0.4,
+        "repeat_penalty": 1.15,
+        "top_p": 0.9,
+        "max_tokens": 512,
+    }),
+    # Qwen3.5 — natively multimodal, can handle more tokens
+    (r"qwen3\.5|qwen_qwen3\.5", {
+        "temperature": 0.3,
+        "repeat_penalty": 1.1,
+        "top_p": 0.9,
+        "max_tokens": 1024,
+    }),
+    # Gemma 4 — needs lower repeat_penalty
+    (r"gemma.?4", {
+        "temperature": 0.3,
+        "repeat_penalty": 1.1,
+        "top_p": 0.9,
+        "max_tokens": 1024,
+    }),
+    # Magidonia / Mistral-Small-3.2 — similar to Qwen3.5
+    (r"magidonia|mistral.?small.?3\.2", {
+        "temperature": 0.3,
+        "repeat_penalty": 1.1,
+        "top_p": 0.9,
+        "max_tokens": 1024,
+    }),
+    # Qwen3-VL (dedicated vision model) — original tuned values
+    (r"qwen3-vl|qwen3_vl", {
+        "temperature": 0.3,
+        "repeat_penalty": 1.15,
+        "top_p": 0.9,
+        "max_tokens": 512,
+    }),
+]
+
+
+def get_vision_params(model_path: str) -> dict:
+    """Return vision inference parameters tuned for the given model."""
+    model_name = os.path.basename(model_path).lower()
+    for pattern, params in _VISION_MODEL_PARAMS:
+        if _re.search(pattern, model_name):
+            return dict(params)
+    return dict(_DEFAULT_VISION_PARAMS)
+
+
 def _find_mmproj(model_path: str) -> str | None:
     """Search for mmproj file alongside the model GGUF."""
-    import re as _re
     model_dir = os.path.dirname(model_path)
     model_stem = os.path.splitext(os.path.basename(model_path))[0]
 
@@ -61,19 +119,31 @@ def _find_mmproj(model_path: str) -> str | None:
 
 
 def _select_chat_handler(model_path: str, mmproj_path: str):
-    """Auto-detect the correct chat handler based on model filename."""
+    """Auto-detect the correct chat handler based on model filename.
+
+    Handler selection order (regex on filename, case-insensitive):
+      1. Gemma 4 / Gemma 3 → Gemma3ChatHandler (clip_model_path)
+      2. Qwen3.5           → Qwen35ChatHandler (early-fusion ViT, image_min/max_tokens)
+      3. Magidonia / Mistral-Small-3.2 → Llava15ChatHandler (pixtral-style CLIP)
+      4. Qwen3-VL          → Qwen3VLChatHandler
+      5. Fallback           → Qwen25VLChatHandler (broadest compat)
+    """
     model_name = os.path.basename(model_path).lower()
 
-    if "gemma" in model_name:
-        from llama_cpp.llama_chat_format import Gemma3ChatHandler
-        logger.info(f"Using Gemma3 Handler with mmproj: {mmproj_path}")
-        return Gemma3ChatHandler(clip_model_path=mmproj_path, verbose=False)
+    # --- Gemma 4 / Gemma 3 ---
+    if _re.search(r"gemma", model_name):
+        try:
+            from llama_cpp.llama_chat_format import Gemma3ChatHandler
+            logger.info(f"Using Gemma3 Handler for '{os.path.basename(model_path)}' with mmproj: {mmproj_path}")
+            return Gemma3ChatHandler(clip_model_path=mmproj_path, verbose=False)
+        except ImportError:
+            logger.warning("Gemma3ChatHandler not available — falling through")
 
-    # Qwen3.5 models need the native Qwen35ChatHandler (not Qwen3VL)
-    if "qwen3.5" in model_name or "qwen_qwen3.5" in model_name:
+    # --- Qwen3.5 (natively multimodal, early-fusion ViT+LLM) ---
+    if _re.search(r"qwen3\.5|qwen_qwen3\.5", model_name):
         try:
             from llama_cpp.llama_chat_format import Qwen35ChatHandler
-            logger.info(f"Using Qwen3.5 Handler with mmproj: {mmproj_path}")
+            logger.info(f"Using Qwen3.5 Handler for '{os.path.basename(model_path)}' with mmproj: {mmproj_path}")
             return Qwen35ChatHandler(
                 clip_model_path=mmproj_path,
                 image_min_tokens=1024,
@@ -81,16 +151,25 @@ def _select_chat_handler(model_path: str, mmproj_path: str):
                 verbose=False,
             )
         except ImportError:
-            logger.warning("Qwen35ChatHandler not available -- falling through to Qwen3VL")
+            logger.warning("Qwen35ChatHandler not available — falling through to Qwen3VL")
 
-    # Qwen3 / other Qwen — try Qwen3VL first, fall back to Qwen25VL
+    # --- Magidonia / Mistral-Small-3.2 (pixtral-style vision) ---
+    if _re.search(r"magidonia|mistral.?small.?3\.2", model_name):
+        try:
+            from llama_cpp.llama_chat_format import Llava15ChatHandler
+            logger.info(f"Using Llava15 Handler for '{os.path.basename(model_path)}' (Mistral/Magidonia) with mmproj: {mmproj_path}")
+            return Llava15ChatHandler(clip_model_path=mmproj_path, verbose=False)
+        except ImportError:
+            logger.warning("Llava15ChatHandler not available — falling through")
+
+    # --- Qwen3-VL / other Qwen — try Qwen3VL first, fall back to Qwen25VL ---
     try:
         from llama_cpp.llama_chat_format import Qwen3VLChatHandler
-        logger.info(f"Using Qwen3-VL Handler with mmproj: {mmproj_path}")
+        logger.info(f"Using Qwen3-VL Handler for '{os.path.basename(model_path)}' with mmproj: {mmproj_path}")
         return Qwen3VLChatHandler(clip_model_path=mmproj_path, verbose=False)
     except ImportError:
         from llama_cpp.llama_chat_format import Qwen25VLChatHandler
-        logger.warning("Qwen3VLChatHandler not available -- using Qwen25VL fallback.")
+        logger.warning("Qwen3VLChatHandler not available — using Qwen25VL fallback.")
         return Qwen25VLChatHandler(clip_model_path=mmproj_path, verbose=False)
 
 
@@ -107,6 +186,8 @@ class VisionSystem:
         # Allow callers to override the vision model paths
         self._model_path = model_path or VISION_MODEL_PATH
         self._mmproj_path = mmproj_path  # None = auto-detect via _find_mmproj
+        # Per-model inference parameters
+        self._vision_params = get_vision_params(self._model_path)
 
         # 1. HOG CAMERA (Secure Lock)
         self.cap = cv2.VideoCapture(self.camera_index)
@@ -229,6 +310,7 @@ class VisionSystem:
                 "Describe exactly what you see in this image in extreme detail. "
             )
 
+            vp = self._vision_params
             response = await asyncio.to_thread(
                 self.vision_model.create_chat_completion,
                 messages=[{
@@ -238,10 +320,10 @@ class VisionSystem:
                         {"type": "text", "text": prompt}
                     ]
                 }],
-                max_tokens=1024,
-                temperature=0.7,      # Optimized for Qwen3-VL
-                repeat_penalty=1.1,   # Punish loops
-                top_p=0.8,            # Tighter logic boundaries
+                max_tokens=vp["max_tokens"],
+                temperature=vp["temperature"],
+                repeat_penalty=vp["repeat_penalty"],
+                top_p=vp["top_p"],
             )
 
             logger.info(f"RAW VISION RESPONSE: {response}")

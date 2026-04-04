@@ -219,6 +219,88 @@ def test_vision_gpu_uses_flash_attn():
     assert "flash_attn=True" in code, "GPU vision load should enable flash_attn for Gemma 3"
 
 
+def test_get_vision_params_qwen35():
+    """get_vision_params returns Qwen3.5-specific params."""
+    from src.tools.vision import get_vision_params
+    params = get_vision_params("models/Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf")
+    assert params["max_tokens"] == 1024
+    assert params["repeat_penalty"] == 1.1
+
+
+def test_get_vision_params_gemma4():
+    """get_vision_params returns Gemma 4-specific params."""
+    from src.tools.vision import get_vision_params
+    params = get_vision_params("models/gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf")
+    assert params["max_tokens"] == 1024
+    assert params["repeat_penalty"] == 1.1
+
+
+def test_get_vision_params_magidonia():
+    """get_vision_params returns Magidonia/Mistral-specific params."""
+    from src.tools.vision import get_vision_params
+    params = get_vision_params("models/Magidonia-24B-v4.3-Q5_K_M.gguf")
+    assert params["max_tokens"] == 1024
+    assert params["repeat_penalty"] == 1.1
+
+
+def test_get_vision_params_qwen3vl_default():
+    """get_vision_params returns Qwen3-VL params for dedicated vision models."""
+    from src.tools.vision import get_vision_params
+    params = get_vision_params("models/Qwen3-VL-4B-Instruct-MAX.i1-Q6_K.gguf")
+    assert params["max_tokens"] == 512
+    assert params["repeat_penalty"] == 1.15
+
+
+def test_get_vision_params_unknown_model():
+    """get_vision_params returns defaults for unknown models."""
+    from src.tools.vision import get_vision_params
+    params = get_vision_params("models/UnknownModel-7B.gguf")
+    assert params["temperature"] == 0.3
+    assert params["max_tokens"] == 512
+
+
+def test_select_chat_handler_magidonia():
+    """_select_chat_handler picks Llava15ChatHandler for Magidonia models."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Llava15ChatHandler", mock_handler_cls):
+        _select_chat_handler(
+            r"models\Magidonia-24B-v4.3-Q5_K_M.gguf",
+            r"models\Magidonia-mmproj-BF16.gguf"
+        )
+    mock_handler_cls.assert_called_once_with(
+        clip_model_path=r"models\Magidonia-mmproj-BF16.gguf",
+        verbose=False,
+    )
+
+
+def test_select_chat_handler_gemma4():
+    """_select_chat_handler picks Gemma3ChatHandler for Gemma 4 models."""
+    from src.tools.vision import _select_chat_handler
+    mock_handler_cls = MagicMock()
+    with patch("llama_cpp.llama_chat_format.Gemma3ChatHandler", mock_handler_cls, create=True):
+        _select_chat_handler(
+            r"models\gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf",
+            r"models\mmproj.gguf"
+        )
+    mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
+
+
+def test_vision_system_stores_per_model_params():
+    """VisionSystem should store per-model inference params at init."""
+    from src.tools.vision import VisionSystem
+    with patch("cv2.VideoCapture") as mock_cap, \
+         patch("src.tools.vision.VISION_MODEL_PATH", __file__), \
+         patch("src.tools.vision._find_mmproj", return_value=__file__), \
+         patch("src.tools.vision._select_chat_handler", return_value=MagicMock()), \
+         patch("src.tools.vision._get_free_vram_gb", return_value=20.0), \
+         patch("src.tools.vision.Llama", return_value=MagicMock()):
+        mock_cap.return_value.isOpened.return_value = False
+        vs = VisionSystem()
+    assert hasattr(vs, '_vision_params')
+    assert "temperature" in vs._vision_params
+
+
 # === LIVE TESTS (manual only, need camera + GPU) ===
 
 @pytest.mark.live

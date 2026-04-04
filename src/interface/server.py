@@ -1627,6 +1627,8 @@ _DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Unce
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
 _MODEL_PARAMS = {
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": {"temperature": 0.7, "repeat_penalty": 1.15},
+    "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.05},
+    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf": {"temperature": 0.8, "repeat_penalty": 1.05},
     # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
 }
 # Per-user default brain overrides — used when a user has no brain_model setting yet
@@ -1646,6 +1648,8 @@ _MODEL_CHAT_FORMATS = {
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": "harmony",
+    "Magidonia-24B-v4.3-Q5_K_M.gguf": "chatml",
+    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf": "chatml",
 }
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
@@ -1653,6 +1657,8 @@ _AGENTIC_MODELS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf",
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
+    "Magidonia-24B-v4.3-Q5_K_M.gguf",
+    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf",
 }
 
 # Vision model patterns to exclude from brain model list

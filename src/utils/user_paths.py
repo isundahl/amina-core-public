@@ -23,11 +23,18 @@ def get_data_dir() -> Path:
 def get_user_dir(user: str) -> Path:
     """Return the base per-user directory: data/users/{user}/
 
-    Creates the directory if it doesn't exist.
+    Creates the directory if it doesn't exist, UNLESS an encrypted .7z archive
+    exists — creating an empty dir would mask the archive and orphan the
+    encrypted data.
+
     Does NOT trigger migration — call user_data_dir() from memory_manager
     for that (migration is only needed at login time).
     """
     d = _DATA_DIR / "users" / user
+    archive = _DATA_DIR / "users" / f"{user}.7z"
+    if archive.exists() and not d.is_dir():
+        # Encrypted archive exists with no dir — don't create empty dir
+        return d
     d.mkdir(parents=True, exist_ok=True)
     return d
 
