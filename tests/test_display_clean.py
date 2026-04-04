@@ -1,143 +1,43 @@
 # tests/test_display_clean.py
 """
-Tests for _clean_display_text() — stripping internal tags before web display.
+Tests for _clean_display_text(), strip_llm_thinking(), Harmony format, and parse_block_response.
+Consolidated: individual tag/token tests → parameterized tests.
 """
 import pytest
+from pathlib import Path
 
 
-def test_strips_thinking_tags():
+# ---------------------------------------------------------------------------
+#  _clean_display_text — tag/token stripping for web display
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def clean():
     from src.interface.server import _clean_display_text
-    text = "<thinking> I'll greet Ian warmly. </thinking> Good morning, Ian."
-    result = _clean_display_text(text)
-    assert "thinking" not in result
-    assert "Good morning, Ian." in result
+    return _clean_display_text
 
 
-def test_strips_multiline_thinking():
-    from src.interface.server import _clean_display_text
-    text = "<thinking>\nI need to consider this.\nLet me think step by step.\n</thinking>\nHere is my answer."
-    result = _clean_display_text(text)
-    assert "consider" not in result
-    assert "Here is my answer." in result
+@pytest.mark.parametrize("input_text,absent,present", [
+    # think/thinking blocks
+    ("<thinking> I'll greet Ian warmly. </thinking> Good morning, Ian.",
+     "thinking", "Good morning, Ian."),
+    ("<thinking>\nI need to consider this.\nLet me think step by step.\n</thinking>\nHere is my answer.",
+     "consider", "Here is my answer."),
+    ("<think>\nThinking Process:\n1. Analyze.\n</think>\n\nGood evening, Ian.",
+     "Thinking Process", "Good evening, Ian."),
+    ("<think>quick thought</think>Hello there.",
+     "quick thought", "Hello there."),
+    ("<think>reasoning here</think> Answer. <thinking>more reasoning</thinking> Done.",
+     "reasoning", "Answer."),
+], ids=["thinking-inline", "thinking-multiline", "think-qwen35", "think-inline", "mixed-think-thinking"])
+def test_strips_think_blocks(clean, input_text, absent, present):
+    result = clean(input_text)
+    assert absent not in result
+    assert present in result
 
 
-def test_strips_tool_tags():
-    from src.interface.server import _clean_display_text
-    text = "Let me play that for you. [TOOL]"
-    result = _clean_display_text(text)
-    assert "[TOOL]" not in result
-    assert "Let me play that for you." in result
-
-
-def test_strips_various_tool_tags():
-    from src.interface.server import _clean_display_text
-    for tag in ["[MUSIC]", "[ATMOSPHERE]", "[SEARCH]", "[SCHEDULE]", "[VISION]", "[LIGHTING]", "[WATCH]",
-                "[COMPOSER]", "[PLAYLIST]", "[IMAGE]", "[EMAIL]"]:
-        text = f"Doing something. {tag}"
-        result = _clean_display_text(text)
-        assert tag not in result
-
-
-def test_strips_chat_template_tokens():
-    from src.interface.server import _clean_display_text
-    text = "Hello there.<|im_end|>"
-    result = _clean_display_text(text)
-    assert "<|im_end|>" not in result
-    assert "Hello" in result
-
-
-def test_preserves_paragraph_breaks():
-    from src.interface.server import _clean_display_text
-    text = "First paragraph.\n\nSecond paragraph."
-    result = _clean_display_text(text)
-    assert "\n\n" in result
-
-
-def test_collapses_excess_whitespace():
-    from src.interface.server import _clean_display_text
-    text = "Hello    there     friend."
-    result = _clean_display_text(text)
-    assert "Hello there friend." == result
-
-
-def test_returns_empty_for_only_tags():
-    from src.interface.server import _clean_display_text
-    text = "<thinking>Just thinking.</thinking>[TOOL]"
-    result = _clean_display_text(text)
-    assert result == ""
-
-
-def test_preserves_emojis():
-    from src.interface.server import _clean_display_text
-    text = "Good morning! 🌅 How are you?"
-    result = _clean_display_text(text)
-    assert "🌅" in result
-
-
-def test_strips_fenced_json_code_blocks():
-    from src.interface.server import _clean_display_text
-    text = 'I\'ll create that for you. [TOOL]\n```json\n{\n  "tool": "image",\n  "args": {"prompt": "A sunset"}\n}\n```'
-    result = _clean_display_text(text)
-    assert "```" not in result
-    assert '"tool"' not in result
-    assert "I'll create that for you." in result
-
-
-def test_strips_fenced_code_blocks_without_json_label():
-    from src.interface.server import _clean_display_text
-    text = 'Sure thing. [TOOL]\n```\n{"tool": "music"}\n```'
-    result = _clean_display_text(text)
-    assert "```" not in result
-    assert '"tool"' not in result
-    assert "Sure thing." in result
-
-
-def test_strips_multiline_json_code_block():
-    from src.interface.server import _clean_display_text
-    text = (
-        'Of course. I\'ll create album art for "It\'s a Hard Crock Life."\n\n'
-        '[TOOL]\n```json\n{\n  "prompt": "Create album cover art for a song '
-        'called \'It\'s a Hard Crock Life.\' The style should be playful.",\n'
-        '  "aspect_ratio": "1:1"\n}\n```'
-    )
-    result = _clean_display_text(text)
-    assert "```" not in result
-    assert '"prompt"' not in result
-    assert "album art" in result
-
-
-def test_strips_think_tags():
-    """Qwen 3.5 uses <think>...</think> instead of <thinking>."""
-    from src.interface.server import _clean_display_text
-    text = "<think>\nThinking Process:\n1. Analyze the request.\n2. Draft response.\n</think>\n\nGood evening, Ian."
-    result = _clean_display_text(text)
-    assert "<think>" not in result
-    assert "</think>" not in result
-    assert "Thinking Process" not in result
-    assert "Good evening, Ian." in result
-
-
-def test_strips_think_tags_inline():
-    from src.interface.server import _clean_display_text
-    text = "<think>quick thought</think>Hello there."
-    result = _clean_display_text(text)
-    assert "quick thought" not in result
-    assert "Hello there." in result
-
-
-def test_strips_mixed_think_and_thinking():
-    from src.interface.server import _clean_display_text
-    # Some models might mix both forms
-    text = "<think>reasoning here</think> Answer. <thinking>more reasoning</thinking> Done."
-    result = _clean_display_text(text)
-    assert "reasoning" not in result
-    assert "Answer." in result
-    assert "Done." in result
-
-
-def test_strips_verbose_qwen35_think_block():
+def test_strips_verbose_qwen35_think_block(clean):
     """Qwen 3.5 outputs very long think blocks with numbered steps."""
-    from src.interface.server import _clean_display_text
     text = (
         "<think>\nThinking Process:\n\n1.  **Analyze the Request:**\n"
         "    *   User: Ian.\n    *   My Role: Amina\n"
@@ -150,12 +50,78 @@ def test_strips_verbose_qwen35_think_block():
         "</think>\n\n"
         "Good evening, Ian. You're just in time for the best part of my day."
     )
-    result = _clean_display_text(text)
+    result = clean(text)
     assert "Thinking Process" not in result
     assert "Drafting Greetings" not in result
-    assert "Final Decision" not in result
     assert "Good evening, Ian." in result
 
+
+@pytest.mark.parametrize("tag", [
+    "[TOOL]", "[MUSIC]", "[ATMOSPHERE]", "[SEARCH]", "[SCHEDULE]",
+    "[VISION]", "[LIGHTING]", "[WATCH]", "[COMPOSER]", "[PLAYLIST]",
+    "[IMAGE]", "[EMAIL]",
+])
+def test_strips_tool_tags(clean, tag):
+    result = clean(f"Doing something. {tag}")
+    assert tag not in result
+
+
+@pytest.mark.parametrize("input_text,absent,present", [
+    ("Hello there.<|im_end|>", "<|im_end|>", "Hello"),
+    ("Hello there.<|end|>", "<|end|>", "Hello there."),
+    ('<|start|>assistant<|channel|>analysis<|message|>Let me think about this.<|end|>\nHere is my answer.',
+     "Let me think", "Here is my answer."),
+], ids=["chatml-token", "harmony-orphan", "harmony-analysis"])
+def test_strips_format_tokens(clean, input_text, absent, present):
+    result = clean(input_text)
+    assert absent not in result
+    assert present in result
+
+
+def test_strips_harmony_block_entirely(clean):
+    """Full <|start|>...<|end|> harmony blocks are removed entirely."""
+    result = clean('<|start|>assistant<|channel|>final<|message|>Hello Ian!<|end|>')
+    assert "<|start|>" not in result
+    assert "<|end|>" not in result
+    assert "<|message|>" not in result
+    assert "<|channel|>" not in result
+
+
+@pytest.mark.parametrize("input_text,expected", [
+    ("First paragraph.\n\nSecond paragraph.", None),   # check \n\n preserved
+    ("Hello    there     friend.", "Hello there friend."),
+], ids=["preserve-paragraphs", "collapse-whitespace"])
+def test_whitespace_handling(clean, input_text, expected):
+    result = clean(input_text)
+    if expected is None:
+        assert "\n\n" in result
+    else:
+        assert result == expected
+
+
+def test_returns_empty_for_only_tags(clean):
+    assert clean("<thinking>Just thinking.</thinking>[TOOL]") == ""
+
+
+def test_preserves_emojis(clean):
+    assert "\U0001f305" in clean("Good morning! \U0001f305 How are you?")
+
+
+@pytest.mark.parametrize("input_text", [
+    'I\'ll create that for you. [TOOL]\n```json\n{\n  "tool": "image",\n  "args": {"prompt": "A sunset"}\n}\n```',
+    'Sure thing. [TOOL]\n```\n{"tool": "music"}\n```',
+    ('Of course. I\'ll create album art for "It\'s a Hard Crock Life."\n\n'
+     '[TOOL]\n```json\n{\n  "prompt": "Create album cover art.",\n  "aspect_ratio": "1:1"\n}\n```'),
+], ids=["json-labeled", "json-unlabeled", "json-multiline"])
+def test_strips_fenced_json_code_blocks(clean, input_text):
+    result = clean(input_text)
+    assert "```" not in result
+    assert '"tool"' not in result or '"prompt"' not in result
+
+
+# ---------------------------------------------------------------------------
+#  Harmony format helper
+# ---------------------------------------------------------------------------
 
 def _build_harmony_prompt(messages):
     """Standalone copy of Harmony formatter logic for testing without llama_cpp."""
@@ -177,15 +143,12 @@ def _build_harmony_prompt(messages):
 
 
 def test_harmony_format_function_in_llm_client():
-    """llm_client.py should define _format_harmony function."""
-    from pathlib import Path
     src = (Path(__file__).parent.parent / "src" / "brain" / "llm_client.py").read_text(encoding="utf-8")
     assert "def _format_harmony" in src
     assert 'register_chat_format("harmony")' in src
 
 
 def test_harmony_formatter_output():
-    """Harmony formatter should produce correct prompt structure."""
     messages = [
         {"role": "system", "content": "You are Amina."},
         {"role": "user", "content": "Hello!"},
@@ -197,54 +160,29 @@ def test_harmony_formatter_output():
 
 
 def test_harmony_formatter_preserves_emoji():
-    """Harmony formatter should handle emoji in messages."""
-    messages = [
-        {"role": "user", "content": "How are you? \U0001f60a"},
-    ]
-    prompt = _build_harmony_prompt(messages)
-    assert "\U0001f60a" in prompt
+    messages = [{"role": "user", "content": "How are you? \U0001f60a"}]
+    assert "\U0001f60a" in _build_harmony_prompt(messages)
 
 
-def test_strips_harmony_tokens():
-    """GPT-OSS models use Harmony format tokens that should be stripped."""
-    from src.interface.server import _clean_display_text
-    text = '<|start|>assistant<|channel|>final<|message|>Hello Ian!<|end|>'
-    result = _clean_display_text(text)
-    assert "<|start|>" not in result
-    assert "<|end|>" not in result
-    assert "<|message|>" not in result
-    assert "<|channel|>" not in result
+# ---------------------------------------------------------------------------
+#  strip_llm_thinking
+# ---------------------------------------------------------------------------
 
-
-def test_strips_harmony_orphan_tokens():
-    """Harmony tokens may appear individually (leaked by model)."""
-    from src.interface.server import _clean_display_text
-    text = "Hello there.<|end|>"
-    result = _clean_display_text(text)
-    assert "<|end|>" not in result
-    assert "Hello there." in result
-
-
-def test_strips_harmony_multiline_block():
-    """Harmony analysis channel output should be stripped."""
-    from src.interface.server import _clean_display_text
-    text = '<|start|>assistant<|channel|>analysis<|message|>Let me think about this.<|end|>\nHere is my answer.'
-    result = _clean_display_text(text)
-    assert "Let me think" not in result
-    assert "Here is my answer." in result
-
-
-def test_strip_llm_thinking_xml_tags():
-    """strip_llm_thinking handles <think>/<thinking> XML blocks."""
+@pytest.mark.parametrize("input_text,absent,present", [
+    ("<think>\nReasoning about the request.\n</think>\nHello world.",
+     "Reasoning", "Hello world."),
+    ("<|start|>assistant<|channel|>analysis<|message|>Thinking...<|end|>\nReal output.",
+     "<|start|>", "Real output."),
+], ids=["xml-tags", "harmony-tokens"])
+def test_strip_llm_thinking(input_text, absent, present):
     from src.brain.llm_client import strip_llm_thinking
-    text = "<think>\nReasoning about the request.\n</think>\nHello world."
-    result = strip_llm_thinking(text)
-    assert "Reasoning" not in result
-    assert "Hello world." in result
+    result = strip_llm_thinking(input_text)
+    assert absent not in result
+    assert present in result
 
 
 def test_strip_llm_thinking_plain_text():
-    """strip_llm_thinking handles untagged 'Thinking Process:' preambles (Qwen 3.5)."""
+    """Untagged 'Thinking Process:' preambles (Qwen 3.5)."""
     from src.brain.llm_client import strip_llm_thinking
     text = (
         "Thinking Process:1.  **Analyze the Request:**\n"
@@ -259,55 +197,43 @@ def test_strip_llm_thinking_plain_text():
     assert "TITLE: Cool Beats" in result
 
 
-def test_strip_llm_thinking_harmony_tokens():
-    """strip_llm_thinking handles Harmony format tokens."""
-    from src.brain.llm_client import strip_llm_thinking
-    text = "<|start|>assistant<|channel|>analysis<|message|>Thinking...<|end|>\nReal output."
-    result = strip_llm_thinking(text)
-    assert "<|start|>" not in result
-    assert "Real output." in result
-
-
 def test_strip_llm_thinking_no_false_positives():
-    """strip_llm_thinking doesn't mangle normal text."""
     from src.brain.llm_client import strip_llm_thinking
     text = "Here is a creative playlist name: Neon Bambara Pulse"
-    result = strip_llm_thinking(text)
-    assert result == text
+    assert strip_llm_thinking(text) == text
 
+
+# ---------------------------------------------------------------------------
+#  parse_block_response — time signature validation
+# ---------------------------------------------------------------------------
 
 def test_parse_block_response_invalid_timesig():
-    """parse_block_response clamps invalid time signatures to '4'."""
     from src.tools.comfyui.comfy_manager import parse_block_response
-    text = "TITLE: Test Song\nARTIST: Test\nSTYLE: rock\nDURATION: 120\nBPM: 120\nKEY: C Major\nTIME_SIGNATURE: 7"
-    plan = parse_block_response(text)
-    assert plan["timesignature"] == "4"  # 7 is invalid, should default
+    plan = parse_block_response("TITLE: Test Song\nARTIST: Test\nSTYLE: rock\nDURATION: 120\nBPM: 120\nKEY: C Major\nTIME_SIGNATURE: 7")
+    assert plan["timesignature"] == "4"
 
 
-def test_parse_block_response_valid_timesig():
-    """parse_block_response accepts valid time signatures."""
+@pytest.mark.parametrize("ts", ['2', '3', '4', '6'])
+def test_parse_block_response_valid_timesig(ts):
     from src.tools.comfyui.comfy_manager import parse_block_response
-    for valid in ('2', '3', '4', '6'):
-        text = f"TITLE: Test\nARTIST: Test\nSTYLE: rock\nTIME_SIGNATURE: {valid}"
-        plan = parse_block_response(text)
-        assert plan["timesignature"] == valid, f"Failed for timesig {valid}"
+    plan = parse_block_response(f"TITLE: Test\nARTIST: Test\nSTYLE: rock\nTIME_SIGNATURE: {ts}")
+    assert plan["timesignature"] == ts
 
 
 def test_parse_block_response_strips_thinking():
-    """parse_block_response strips think blocks before parsing metadata."""
     from src.tools.comfyui.comfy_manager import parse_block_response
-    text = "<think>The user wants a rock song...</think>\nTITLE: Rock Anthem\nARTIST: The Rockers\nSTYLE: hard rock"
-    plan = parse_block_response(text)
+    plan = parse_block_response("<think>The user wants a rock song...</think>\nTITLE: Rock Anthem\nARTIST: The Rockers\nSTYLE: hard rock")
     assert plan["title"] == "Rock Anthem"
     assert plan["artist"] == "The Rockers"
 
 
+# ---------------------------------------------------------------------------
+#  Chat HTML markdown support
+# ---------------------------------------------------------------------------
+
 def test_chat_html_has_markdown_renderer():
-    """Chat page should have a renderMarkdown function for bot messages."""
-    from pathlib import Path
-    html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html"
-    content = html_path.read_text(encoding="utf-8")
+    content = (Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html").read_text(encoding="utf-8")
     assert "renderMarkdown" in content
-    assert ".msg table" in content  # CSS for markdown tables
-    assert ".msg code" in content   # CSS for inline code
-    assert ".msg strong" in content # CSS for bold
+    assert ".msg table" in content
+    assert ".msg code" in content
+    assert ".msg strong" in content

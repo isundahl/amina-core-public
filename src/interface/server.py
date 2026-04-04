@@ -1077,41 +1077,32 @@ def _cleanup_dead(dead: list):
         if user_set:
             user_set.discard(c)
 
+async def _ws_send(user: str | None, sender):
+    """Core WebSocket send loop — calls sender(client) for each target, cleans dead."""
+    dead = []
+    for c in _get_target_clients(user):
+        try: await sender(c)
+        except Exception: dead.append(c)
+    _cleanup_dead(dead)
+
+async def broadcast_event(payload: dict, user: str | None = None):
+    await _ws_send(user, lambda c: c.send_json(payload))
+
 async def push_card(title: str, bullets: list[str], user: str | None = None):
     global _last_card
     bullets = [_clean_display_text(b) for b in bullets]
     payload = {"title": title, "bullets": bullets}
     _last_card = payload
-    dead = []
-    for c in _get_target_clients(user):
-        try: await c.send_json(payload)
-        except Exception: dead.append(c)
-    _cleanup_dead(dead)
+    await broadcast_event(payload, user)
 
 async def push_chat_event(text: str, user: str | None = None):
     clean = _clean_display_text(text)
     if not clean:
         return
-    payload = {"type": "chat", "text": clean}
-    dead = []
-    for c in _get_target_clients(user):
-        try: await c.send_json(payload)
-        except Exception: dead.append(c)
-    _cleanup_dead(dead)
+    await broadcast_event({"type": "chat", "text": clean}, user)
 
 async def push_audio_chunk(audio_bytes: bytes, user: str | None = None):
-    dead = []
-    for c in _get_target_clients(user):
-        try: await c.send_bytes(audio_bytes)
-        except Exception: dead.append(c)
-    _cleanup_dead(dead)
-
-async def broadcast_event(payload: dict, user: str | None = None):
-    dead = []
-    for c in _get_target_clients(user):
-        try: await c.send_json(payload)
-        except Exception: dead.append(c)
-    _cleanup_dead(dead)
+    await _ws_send(user, lambda c: c.send_bytes(audio_bytes))
 
 async def push_agent_state(state: str, message: str, user: str | None = None):
     """Updates the UI badge (idle, active, testing, complete)."""
