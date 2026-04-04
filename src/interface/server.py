@@ -446,6 +446,57 @@ async def api_deload_response(request: Request):
     return {"approved": approved, "executed": result}
 
 
+async def _apply_voice_preference(user: str, cosyvoice_mgr):
+    """Apply a user's saved voice preference to the running CosyVoice server.
+
+    Called after CosyVoice starts to ensure the user hears their selected voice,
+    not the default p014. Safe to call if no voice preference is saved.
+    """
+    try:
+        settings = _load_user_settings(user)
+        voice_id = settings.get("voice")
+        if not voice_id:
+            return
+        from src.tools.cosyvoice_manager import CosyVoiceManager
+        cosyvoice_dir = Path(__file__).parent.parent.parent / "models" / "CosyVoice"
+        url = CosyVoiceManager.get_url()
+
+        if voice_id == "amina":
+            wav_path = str(cosyvoice_dir / "amina_reference.wav")
+        else:
+            wav_path = str(cosyvoice_dir / "ears_dataset" / voice_id / "emo_neutral_sentences.wav")
+            if not os.path.isfile(wav_path):
+                wav_path = str(cosyvoice_dir / "ears_dataset" / voice_id / "rainbow_01_regular.wav")
+        if not os.path.isfile(wav_path):
+            logger.warning(f"Voice preference WAV not found for {voice_id}")
+            return
+
+        # Resolve transcript
+        ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
+        transcript = "<|endofprompt|>That wall in the living room is white."
+        transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
+        if transcripts_file.is_file():
+            try:
+                import json as _json
+                with open(transcripts_file, "r") as f:
+                    transcripts = _json.load(f)
+                t = transcripts.get(ref_key)
+                if t:
+                    first_sentence = t.split(". ")[0] + "."
+                    transcript = f"<|endofprompt|>{first_sentence}"
+            except Exception:
+                pass
+
+        import requests as rq
+        resp = rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        if resp.status_code == 200:
+            logger.info(f"Voice preference applied: {voice_id}")
+        else:
+            logger.warning(f"Failed to apply voice preference: {resp.status_code}")
+    except Exception as e:
+        logger.warning(f"Error applying voice preference: {e}")
+
+
 @app.get("/api/service/tts")
 def api_tts_status():
     """Check if TTS (CosyVoice) is running."""
@@ -475,7 +526,12 @@ async def api_tts_toggle(request: Request):
     if action in ("start", "launch", "enable"):
         mgr = _deps.get('cosyvoice_manager')
         if mgr and not mgr.running:
-            await mgr.start()
+            # Pass user's preferred voice so CosyVoice starts with it directly
+            preferred_voice = settings.get("voice")
+            await mgr.start(voice_id=preferred_voice)
+            # Also apply via HTTP in case start() used a fallback voice
+            if mgr.running:
+                await _apply_voice_preference(user, mgr)
         settings["tts_enabled"] = True
         _save_user_settings(user, settings)
         return {"active": bool(mgr and mgr.running)}

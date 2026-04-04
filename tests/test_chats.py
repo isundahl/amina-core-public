@@ -28,13 +28,8 @@ def mock_brain():
 @pytest.fixture
 def memory_manager(tmp_path, mock_brain):
     """Create a memory manager with a temporary data directory."""
-    with patch('src.memory.memory_manager.os.path.join') as mock_join:
-        # We need to instantiate properly, so let's just set data_dir after
-        pass
-
     from src.memory.memory_manager import AsyncMemoryManager
-    mgr = AsyncMemoryManager(mock_brain)
-    mgr.data_dir = str(tmp_path)
+    mgr = AsyncMemoryManager(mock_brain, data_dir=str(tmp_path))
     mgr.current_user = "TestUser"
     mgr.recent = []
     mgr.profile = {}

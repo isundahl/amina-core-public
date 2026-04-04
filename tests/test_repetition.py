@@ -94,8 +94,7 @@ async def test_memory_repetitive_detection(mock_brain, temp_data_dir):
     """Memory manager detects repetitive AI responses."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.recent = [
             {"user": "hi", "ai": "I can't help with that request.", "timestamp": "2026-01-01T00:00:00+00:00"},
         ]
@@ -108,8 +107,7 @@ async def test_memory_repetitive_skips_fact_extraction(mock_brain, temp_data_dir
     """Repetitive responses should skip fact extraction."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile_test.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent_test.json")
         mgr.current_user = "test"

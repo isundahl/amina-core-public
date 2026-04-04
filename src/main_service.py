@@ -723,6 +723,7 @@ async def transition_to_background():
             logger.warning(f"Session consolidation failed: {e}")
 
     # 2. Encrypt Data SECOND (lock the finalized files)
+    # Run in thread pool with timeout to avoid blocking the event loop indefinitely
     if user_id:
         try:
             from src.interface.server import _load_user_settings
@@ -730,10 +731,22 @@ async def transition_to_background():
             if user_settings.get("encrypt_data", False):
                 from src.memory.user_encryption import encrypt_user_data
                 data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
-                encrypt_user_data(data_dir, user_id)
-                logger.info(f"🔒 Encrypted data for user: {user_id}")
+                loop = asyncio.get_running_loop()
+                try:
+                    result = await asyncio.wait_for(
+                        loop.run_in_executor(None, encrypt_user_data, data_dir, user_id),
+                        timeout=60  # 60s should be plenty for AES-256 encryption
+                    )
+                except asyncio.TimeoutError:
+                    logger.error(f"Encryption timed out for user: {user_id} — skipping. "
+                                 f"User data remains unencrypted on disk.")
+                    result = False
+                if result:
+                    logger.info(f"Encrypted data for user: {user_id}")
+                else:
+                    logger.warning(f"Encryption skipped or failed for user: {user_id}")
         except Exception as e:
-            logger.error(f"❌ User data encryption failed: {e}")
+            logger.error(f"User data encryption failed: {e}")
 
     # Clear current user session and notify web UI
     from src.interface.server import set_current_user, set_service_state_hook
@@ -884,15 +897,11 @@ async def transition_to_active(user: str, source: str = "voice"):
         if user_settings.get("tts_enabled", False):
             cosyvoice_mgr = deps.get('cosyvoice_manager')
             if cosyvoice_mgr and cosyvoice_mgr.installed and not cosyvoice_mgr.running:
-                logger.info("Starting CosyVoice TTS (user setting: tts_enabled=True)...")
-                await cosyvoice_mgr.start()
-                # Apply user's voice preference immediately after TTS starts
-                if cosyvoice_mgr.running:
-                    try:
-                        from src.interface.server import _apply_voice_preference
-                        await _apply_voice_preference(user, cosyvoice_mgr)
-                    except Exception as e:
-                        logger.warning(f"Failed to apply voice preference after TTS start: {e}")
+                # Pass user's preferred voice so CosyVoice starts with it directly
+                # (avoids race condition where default p014 is used for first TTS call)
+                preferred_voice = user_settings.get("voice")
+                logger.info(f"Starting CosyVoice TTS (user setting: tts_enabled=True, voice={preferred_voice or 'default'})...")
+                await cosyvoice_mgr.start(voice_id=preferred_voice)
 
         # Auto-start STT if user setting says enabled
         if user_settings.get("stt_enabled", False) and deps.get('mic') is None:

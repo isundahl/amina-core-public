@@ -40,7 +40,13 @@ def mock_brain():
 
 @pytest.fixture
 def temp_data_dir(tmp_path):
-    """Creates a temporary folder for memory/scheduler files."""
+    """Creates a temporary folder for memory/scheduler files.
+
+    Also creates users/Ian/ subdirectory so AsyncMemoryManager constructor
+    doesn't fail when Ian's real data is encrypted (archive exists).
+    """
     d = tmp_path / "data"
     d.mkdir()
+    # Create default user subdirectory for memory manager initialization
+    (d / "users" / "Ian").mkdir(parents=True)
     return str(d)

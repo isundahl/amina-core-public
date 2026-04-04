@@ -86,30 +86,36 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
     try:
         import py7zr
 
-        # Safety check: refuse to overwrite a legitimate archive with an
-        # incomplete directory (e.g. from a failed decryption that left only
-        # migration markers). A real user dir should have at least a few
-        # content files (profile.json, settings.json, chats.json, etc.).
-        if archive_path.exists():
-            content_files = [
-                f for f in user_dir.rglob("*")
-                if f.is_file() and not f.name.startswith(".")
-            ]
-            if len(content_files) < 2:
+        # Count content files (excluding dot-files like .migrated markers)
+        content_files = [
+            f for f in user_dir.rglob("*")
+            if f.is_file() and not f.name.startswith(".")
+        ]
+
+        if len(content_files) < 2:
+            if archive_path.exists():
+                # Refuse to overwrite a legitimate archive with a near-empty directory
                 logger.error(
                     f"Refusing to overwrite archive for {user}: directory has only "
                     f"{len(content_files)} content file(s) — likely corrupted from a "
                     f"failed decryption. Archive preserved at {archive_path}"
                 )
-                return False
+            else:
+                logger.error(
+                    f"Skipping encryption for {user}: directory has only "
+                    f"{len(content_files)} content file(s) — nothing to encrypt"
+                )
+            return False
+
+        if archive_path.exists():
             archive_path.unlink()
 
         # Create encrypted 7z archive of the user directory
+        logger.info(f"Encrypting {len(content_files)} files for {user}...")
         with py7zr.SevenZipFile(str(archive_path), mode='w', password=key) as archive:
-            for file_path in sorted(user_dir.rglob("*")):
-                if file_path.is_file():
-                    arcname = str(file_path.relative_to(user_dir))
-                    archive.write(file_path, arcname)
+            for file_path in content_files:
+                arcname = str(file_path.relative_to(user_dir))
+                archive.write(file_path, arcname)
 
         # Verify archive was created and is non-empty
         if not archive_path.exists() or archive_path.stat().st_size == 0:
@@ -126,8 +132,9 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
         return False
     except Exception as e:
         logger.error(f"Failed to encrypt data for {user}: {e}")
-        # Clean up partial archive
-        if archive_path.exists():
+        # Clean up partial archive — but only if the original directory still exists
+        # (don't delete archive if dir was already removed)
+        if archive_path.exists() and user_dir.is_dir():
             try:
                 archive_path.unlink()
             except Exception:

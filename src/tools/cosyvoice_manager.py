@@ -49,8 +49,14 @@ class CosyVoiceManager:
         """Check if conda env and CosyVoice source are available."""
         return CONDA_PYTHON.exists() and COSYVOICE_DIR.exists()
 
-    async def start(self) -> bool:
+    async def start(self, voice_id: str | None = None) -> bool:
         """Launch CosyVoice server subprocess.
+
+        Args:
+            voice_id: Optional voice to start with (e.g. "p068", "amina").
+                      If provided, CosyVoice starts with this voice instead of the
+                      default p014. This avoids the race condition where the default
+                      voice is used for the first TTS call before preference is applied.
 
         Returns True if server started and is healthy, False otherwise.
         """
@@ -78,8 +84,16 @@ class CosyVoiceManager:
                     logger.error(f"Port {COSYVOICE_PORT} still in use.")
                     return False
 
-            # Default reference voice — prefer ears_dataset, fall back to amina_reference.wav
-            ref_wav, ref_transcript = self._find_default_voice()
+            # Resolve voice: user preference > default p014
+            if voice_id:
+                ref_wav, ref_transcript = self._resolve_voice(voice_id)
+                if not ref_wav:
+                    logger.warning(f"Preferred voice '{voice_id}' not found, falling back to default")
+                    ref_wav, ref_transcript = self._find_default_voice()
+                else:
+                    logger.info(f"Starting CosyVoice with user's preferred voice: {voice_id}")
+            else:
+                ref_wav, ref_transcript = self._find_default_voice()
 
             cmd = [
                 str(CONDA_PYTHON),
@@ -133,6 +147,47 @@ class CosyVoiceManager:
 
     # Preferred default voice — p014 is female American English (Ian's choice)
     PREFERRED_DEFAULT_SPEAKER = "p014"
+
+    @staticmethod
+    def _resolve_voice(voice_id: str):
+        """Resolve a voice_id (e.g. 'p068', 'amina') to a (wav_path, transcript) tuple.
+
+        Returns (None, None) if voice not found.
+        """
+        import json as _json
+
+        default_transcript = "<|endofprompt|>That wall in the living room is white."
+        ears_dir = COSYVOICE_DIR / "ears_dataset"
+
+        if voice_id == "amina":
+            wav_path = str(COSYVOICE_DIR / "amina_reference.wav")
+            if os.path.isfile(wav_path):
+                return wav_path, default_transcript
+            return None, None
+
+        # ears_dataset voice (p001-p107)
+        wav_path = str(ears_dir / voice_id / "emo_neutral_sentences.wav")
+        if not os.path.isfile(wav_path):
+            wav_path = str(ears_dir / voice_id / "rainbow_01_regular.wav")
+        if not os.path.isfile(wav_path):
+            return None, None
+
+        # Resolve transcript
+        ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
+        transcript = default_transcript
+        transcripts_file = ears_dir / "transcripts.json"
+        if transcripts_file.is_file():
+            try:
+                with open(transcripts_file, "r") as f:
+                    transcripts = _json.load(f)
+                t = transcripts.get(ref_key)
+                if t:
+                    first_sentence = t.split(". ")[0] + "."
+                    transcript = f"<|endofprompt|>{first_sentence}"
+            except Exception:
+                pass
+
+        return wav_path, transcript
 
     @staticmethod
     def _find_default_voice():

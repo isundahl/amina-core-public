@@ -35,6 +35,7 @@ class TestTransitionToBackground:
     @pytest.mark.asyncio
     async def test_noop_if_already_background(self):
         original = ms._service_state
+        ms._brain_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.BACKGROUND
             # Should return immediately without doing anything
@@ -47,6 +48,7 @@ class TestTransitionToBackground:
     async def test_unloads_brain(self):
         original_state = ms._service_state
         original_deps = ms.deps.copy()
+        ms._brain_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.ACTIVE
             ms.deps['brain'] = MagicMock()
@@ -56,7 +58,8 @@ class TestTransitionToBackground:
             with patch("src.main_service.MicrophoneListener") as MockMic, \
                  patch("src.main_service.threading.Thread") as MockThread, \
                  patch("src.interface.server.set_current_user"), \
-                 patch("src.interface.server.set_service_state_hook"):
+                 patch("src.interface.server.set_service_state_hook"), \
+                 patch("src.interface.server._load_user_settings", return_value={}):
                 MockMic.return_value = MagicMock(last_amina_speech="")
                 await ms.transition_to_background()
 
@@ -72,6 +75,7 @@ class TestTransitionToBackground:
     async def test_clears_current_user(self):
         original_state = ms._service_state
         original_deps = ms.deps.copy()
+        ms._brain_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.ACTIVE
             ms.deps['current_user_id'] = "Ian"
@@ -80,7 +84,8 @@ class TestTransitionToBackground:
             with patch("src.main_service.MicrophoneListener") as MockMic, \
                  patch("src.main_service.threading.Thread"), \
                  patch("src.interface.server.set_current_user") as mock_set_user, \
-                 patch("src.interface.server.set_service_state_hook"):
+                 patch("src.interface.server.set_service_state_hook"), \
+                 patch("src.interface.server._load_user_settings", return_value={}):
                 MockMic.return_value = MagicMock(last_amina_speech="")
                 await ms.transition_to_background()
 

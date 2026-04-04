@@ -212,9 +212,9 @@ class AsyncMemoryManager:
     # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
     _background_tasks = set()
 
-    def __init__(self, brain_client):
+    def __init__(self, brain_client, data_dir: str | None = None):
         self.brain = brain_client
-        self.data_dir = os.path.join(os.path.dirname(__file__), '../../data')
+        self.data_dir = data_dir or os.path.join(os.path.dirname(__file__), '../../data')
         os.makedirs(self.data_dir, exist_ok=True)
         self.hardware = HardwareMonitor()
         
@@ -1014,8 +1014,9 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         try:
             # Archive all remaining recent turns as a session summary
             if len(self.recent) >= 2:
+                turn_count = len(self.recent)
                 await self._archive_chunk(list(self.recent))
-                logger.info(f"Session consolidated: {len(self.recent)} turns archived to journal")
+                logger.info(f"Session consolidated: {turn_count} turns archived to journal")
             # Don't clear recent — keep it for context when user returns
         except Exception as e:
             logger.warning(f"Session consolidation failed: {e}")

@@ -300,7 +300,15 @@ class ServiceManager:
                     try:
                         cosyvoice_mgr = self.deps.get('cosyvoice_manager')
                         if cosyvoice_mgr:
-                            await cosyvoice_mgr.start()
+                            # Pass user's preferred voice so CosyVoice starts with it
+                            voice_id = None
+                            if user:
+                                try:
+                                    from src.interface.server import _load_user_settings
+                                    voice_id = _load_user_settings(user).get("voice")
+                                except Exception:
+                                    pass
+                            await cosyvoice_mgr.start(voice_id=voice_id)
                         from src.outputs.tts_engine import TTSEngine
                         self.router.tts = await asyncio.to_thread(TTSEngine)
                         await self.router.dispatch("Brain and TTS reloaded.", mode=source)

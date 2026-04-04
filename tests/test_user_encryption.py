@@ -344,3 +344,26 @@ def test_active_state_recheck_after_queue_get():
     # After INPUT_QUEUE.get(), there should be a state re-check
     assert "State changed to" in source
     assert "while waiting on queue" in source
+
+
+def test_encryption_has_timeout_in_transition_to_background():
+    """Encryption in transition_to_background should use asyncio.wait_for with a timeout."""
+    import inspect
+    from src.main_service import transition_to_background
+    source = inspect.getsource(transition_to_background)
+    assert "wait_for" in source
+    assert "timeout" in source
+    assert "TimeoutError" in source
+
+
+def test_tts_api_passes_voice_id_on_start():
+    """TTS API endpoint should pass user's preferred voice when starting CosyVoice."""
+    import inspect
+    # Read the server module source to find the TTS toggle endpoint
+    import src.interface.server as srv
+    source = inspect.getsource(srv)
+    # Find the TTS toggle section — it should pass voice_id to start()
+    tts_section_start = source.find("start\", \"launch\", \"enable\"")
+    assert tts_section_start > 0
+    tts_section = source[tts_section_start:tts_section_start + 500]
+    assert "voice_id" in tts_section or "preferred_voice" in tts_section

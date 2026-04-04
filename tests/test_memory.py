@@ -17,8 +17,7 @@ async def test_profile_update_overwrites_key(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
 
         mgr.profile = {
@@ -37,8 +36,7 @@ async def test_profile_adds_new_key(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
 
         mgr.profile = {"Name": {"value": "Ian", "pinned": False}}
@@ -54,8 +52,7 @@ async def test_turn_buffer_tracks_conversation(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
 
         await mgr.add_turn("Ian", "Hello", "Hi there")
         await mgr.add_turn("Ian", "How are you", "I'm great")
@@ -69,8 +66,7 @@ async def test_normalize_legacy_string_facts(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
 
         # Simulate legacy format
@@ -88,8 +84,7 @@ async def test_pinned_facts_not_overwritten(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
 
         mgr.profile = {"Color": {"value": "Blue", "pinned": True}}
@@ -114,8 +109,7 @@ async def test_pinned_facts_listed_first_in_context(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -142,8 +136,7 @@ async def test_load_normalizes_legacy_file(mock_brain, temp_data_dir):
         with open(profile_path, "w") as f:
             json.dump({"Color": "Blue", "Pet": "Cat"}, f)
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.current_user = "Ian"
         mgr._refresh_paths()
         mgr._load_all_sync()
@@ -164,8 +157,7 @@ async def test_extract_facts_rejects_template_keys(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -188,8 +180,7 @@ async def test_session_boundary_separates_old_turns(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -219,8 +210,7 @@ async def test_no_session_boundary_for_continuous_conversation(mock_brain, temp_
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -243,8 +233,7 @@ async def test_journal_search_filters_stop_words(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
 
         # Write a journal entry
@@ -268,8 +257,7 @@ async def test_journal_search_recency_decay(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
 
         now = datetime.datetime.now(datetime.timezone.utc)
@@ -303,7 +291,7 @@ async def test_archive_threshold_lowered(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         assert mgr.archive_threshold == 10, "Archive threshold should be 10"
         assert mgr.archive_threshold < 15, "Archive threshold should be lower than old value of 15"
 
@@ -314,8 +302,7 @@ async def test_session_turn_counter_resets_on_switch(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr._session_turn_count = 5
 
         await mgr.switch_user("Maia")
@@ -328,7 +315,7 @@ async def test_fact_review_interval_configured(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         assert mgr.fact_review_interval == 10
 
 
@@ -343,8 +330,7 @@ async def test_consolidate_session_archives_turns(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
@@ -369,8 +355,7 @@ async def test_consolidate_session_skips_empty(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.recent = []
 
@@ -384,8 +369,7 @@ async def test_consolidate_session_skips_single_turn(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.recent = [
             {"timestamp": "2026-03-19T10:00:00+00:00", "user": "Hello", "ai": "Hi!"},
@@ -409,8 +393,7 @@ async def test_extract_facts_includes_ai_text(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -435,8 +418,7 @@ async def test_extract_facts_uses_inject_persona_false(mock_brain, temp_data_dir
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -460,8 +442,7 @@ async def test_extract_facts_rejects_username_as_key(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -485,8 +466,7 @@ async def test_extract_facts_rejects_request_like_values(mock_brain, temp_data_d
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -510,8 +490,7 @@ async def test_extract_facts_handles_empty_output(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -546,8 +525,7 @@ async def test_extract_facts_prompt_emphasizes_empty_output(mock_brain, temp_dat
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.profile = {}
@@ -590,8 +568,7 @@ async def test_profile_slots_seeded_on_load(mock_brain, temp_data_dir):
         with open(profile_path, "w") as f:
             json.dump({"Color": {"value": "Blue", "pinned": False}}, f)
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.current_user = "Ian"
         mgr._refresh_paths()
         mgr._load_all_sync()
@@ -615,8 +592,7 @@ async def test_profile_slots_dont_overwrite_existing(mock_brain, temp_data_dir):
         with open(profile_path, "w") as f:
             json.dump({"Favorite Animal": {"value": "Dog", "pinned": False}}, f)
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.current_user = "Ian"
         mgr._refresh_paths()
         mgr._load_all_sync()
@@ -630,8 +606,7 @@ async def test_context_skips_empty_slots(mock_brain, temp_data_dir):
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -661,8 +636,7 @@ async def test_extract_facts_prompt_shows_slots(mock_brain, temp_data_dir):
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         # Seed slots
@@ -691,8 +665,7 @@ async def test_harmony_model_skips_recent_context(mock_brain, temp_data_dir):
         # Set chat_format to harmony
         mock_brain.chat_format = "harmony"
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -722,8 +695,7 @@ async def test_non_harmony_model_includes_recent_context(mock_brain, temp_data_d
         # Default chat_format is chatml
         mock_brain.chat_format = "chatml"
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -749,8 +721,7 @@ async def test_harmony_model_no_chat_format_attr(mock_brain, temp_data_dir):
         if hasattr(mock_brain, 'chat_format'):
             delattr(mock_brain, 'chat_format')
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
@@ -782,8 +753,7 @@ async def test_archive_chunk_prompt_uses_diary_perspective(mock_brain, temp_data
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
@@ -821,8 +791,7 @@ async def test_archive_chunk_prompt_focuses_on_amina_not_user(mock_brain, temp_d
 
         mock_brain.chat_text = fake_chat
 
-        mgr = AsyncMemoryManager(mock_brain)
-        mgr.data_dir = temp_data_dir
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
         mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
