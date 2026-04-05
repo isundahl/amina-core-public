@@ -1011,6 +1011,12 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         Called from transition_to_background() so no conversation data is lost."""
         if self.guest_mode or not self.recent:
             return
+        # Only archive if the user actually had new turns this session.
+        # _session_turn_count tracks turns added via add_turn() since login.
+        # Without this check, stale turns loaded from disk get re-archived.
+        if self._session_turn_count == 0:
+            logger.info("Session consolidation skipped: no new turns this session")
+            return
         try:
             # Archive all remaining recent turns as a session summary
             if len(self.recent) >= 2:

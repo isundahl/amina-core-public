@@ -111,7 +111,9 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
             archive_path.unlink()
 
         # Create encrypted 7z archive of the user directory
-        logger.info(f"Encrypting {len(content_files)} files for {user}...")
+        total_bytes = sum(f.stat().st_size for f in content_files)
+        total_mb = total_bytes / (1024 * 1024)
+        logger.info(f"Encrypting {len(content_files)} files ({total_mb:.1f} MB) for {user}...")
         with py7zr.SevenZipFile(str(archive_path), mode='w', password=key) as archive:
             for file_path in content_files:
                 arcname = str(file_path.relative_to(user_dir))

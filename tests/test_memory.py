@@ -338,6 +338,7 @@ async def test_consolidate_session_archives_turns(mock_brain, temp_data_dir):
             {"timestamp": "2026-03-19T10:00:00+00:00", "user": "Hello", "ai": "Hi there!"},
             {"timestamp": "2026-03-19T10:01:00+00:00", "user": "How are you?", "ai": "Doing well!"},
         ]
+        mgr._session_turn_count = 2  # Simulate turns added this session
 
         await mgr.consolidate_session()
 
@@ -377,6 +378,26 @@ async def test_consolidate_session_skips_single_turn(mock_brain, temp_data_dir):
 
         await mgr.consolidate_session()
         assert not os.path.exists(mgr.journal_file)
+
+
+@pytest.mark.asyncio
+async def test_consolidate_session_skips_stale_turns(mock_brain, temp_data_dir):
+    """consolidate_session should NOT archive turns loaded from disk (no new turns this session)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        # Simulate turns loaded from disk (previous session) — _session_turn_count stays 0
+        mgr.recent = [
+            {"timestamp": "2026-04-04T10:00:00+00:00", "user": "Hello", "ai": "Hi there!"},
+            {"timestamp": "2026-04-04T10:01:00+00:00", "user": "How are you?", "ai": "Doing well!"},
+            {"timestamp": "2026-04-04T10:02:00+00:00", "user": "What time is it?", "ai": "10 AM!"},
+        ]
+        mgr._session_turn_count = 0  # Fresh login, no new turns
+
+        await mgr.consolidate_session()
+        assert not os.path.exists(mgr.journal_file), "Should NOT archive stale turns from disk"
 
 
 @pytest.mark.asyncio

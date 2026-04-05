@@ -107,6 +107,16 @@
       justify-content: center;
       position: relative;
       overflow: hidden;
+      min-height: 0;
+    }
+
+    /* Bottom controls area — always visible */
+    .bottom-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex-shrink: 0;
+      width: 100%;
     }
 
     /* --- ORB --- */
@@ -209,15 +219,13 @@
 
     /* --- TRANSCRIPT --- */
     .transcript {
-      position: absolute;
-      bottom: 100px;
-      left: 50%;
-      transform: translateX(-50%);
       width: min(90%, 600px);
       max-height: 140px;
       overflow-y: auto;
       text-align: center;
       scrollbar-width: none;
+      margin: auto 0 0 0;
+      padding: 8px 0;
     }
     .transcript::-webkit-scrollbar { display: none; }
     .transcript-line {
@@ -271,15 +279,14 @@
       letter-spacing: 0.5px;
     }
 
-    /* --- MIC BUTTON --- */
+    /* --- MIC CONTROLS --- */
     .mic-bar {
-      position: absolute;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 12px;
+      padding: 16px 0;
+      flex-shrink: 0;
     }
     .mic-btn {
       width: 56px; height: 56px;
@@ -293,6 +300,10 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
     }
     .mic-btn:hover { border-color: var(--accent); color: var(--accent); }
     .mic-btn.recording {
@@ -300,6 +311,12 @@
       background: rgba(255, 107, 107, 0.15);
       color: var(--danger);
       animation: pulse-mic 1s infinite alternate;
+    }
+    .mic-btn.always-on-active {
+      border-color: var(--success);
+      background: rgba(0, 206, 201, 0.15);
+      color: var(--success);
+      animation: pulse-mic 2s infinite alternate;
     }
     @keyframes pulse-mic {
       0% { box-shadow: 0 0 0 0 rgba(255, 107, 107, 0.4); }
@@ -309,17 +326,87 @@
       font-size: 11px;
       color: var(--text-dim);
     }
-
-    /* --- STATUS --- */
-    .status-bar {
-      position: absolute;
-      bottom: 24px;
-      right: 16px;
+    /* Always-on toggle */
+    .always-on-toggle {
       display: flex;
       align-items: center;
       gap: 6px;
       font-size: 11px;
       color: var(--text-dim);
+      cursor: pointer;
+    }
+    .always-on-toggle input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 32px; height: 18px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      position: relative;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .always-on-toggle input[type="checkbox"]::after {
+      content: "";
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      transition: all 0.2s;
+    }
+    .always-on-toggle input[type="checkbox"]:checked {
+      background: var(--success);
+      border-color: var(--success);
+    }
+    .always-on-toggle input[type="checkbox"]:checked::after {
+      left: 16px;
+      background: #fff;
+    }
+
+    /* --- SERVICE BANNER --- */
+    .service-banner {
+      background: rgba(255, 107, 107, 0.1);
+      border: 1px solid rgba(255, 107, 107, 0.3);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .service-banner.hidden { display: none; }
+    .service-banner .banner-text {
+      font-size: 13px;
+      color: var(--warning);
+      flex: 1;
+      min-width: 150px;
+    }
+    .service-banner button {
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .service-banner button:hover { background: var(--accent-hover); }
+    .service-banner button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* --- STATUS --- */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+      padding-bottom: 8px;
+      flex-shrink: 0;
     }
     .status-dot {
       width: 6px; height: 6px;
@@ -330,14 +417,16 @@
     .status-dot.disconnected { background: var(--danger); }
 
     @media (max-width: 600px) {
-      .nav { padding: 10px 12px; gap: 8px; }
+      .nav { padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
       .nav .title { font-size: 12px; letter-spacing: 0.5px; }
       .mode-toggle button { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
       .vision-context { display: none; }
       .camera-preview { max-width: 150px; }
       .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
-      .transcript { width: 95%; bottom: 90px; }
+      .transcript { width: 95%; max-height: 100px; }
       .mic-btn { width: 48px; height: 48px; font-size: 18px; }
+      .service-banner { margin: 0 8px; padding: 8px 12px; }
+      .service-banner .banner-text { font-size: 12px; }
     }
   </style>
 </head>
@@ -382,14 +471,24 @@
 
     <!-- TRANSCRIPT -->
     <div class="transcript" id="transcript"></div>
+  </div>
 
-    <!-- MIC -->
+  <!-- SERVICE BANNER (shown when STT/TTS not running) -->
+  <div class="service-banner hidden" id="serviceBanner">
+    <span class="banner-text" id="bannerText">Microphone and TTS services are required for vision mode.</span>
+    <button id="btnEnableServices" onclick="enableRequiredServices()">Enable Services</button>
+  </div>
+
+  <!-- BOTTOM CONTROLS -->
+  <div class="bottom-controls">
     <div class="mic-bar" id="aminaMicBar">
       <button class="mic-btn" id="micBtn" title="Hold to talk">&#127908;</button>
-      <span class="mic-hint">Hold to talk</span>
+      <span class="mic-hint" id="micHint">Hold to talk</span>
+      <label class="always-on-toggle">
+        <input type="checkbox" id="alwaysOnToggle" onchange="toggleAlwaysOn(this.checked)">
+        <span>Always on</span>
+      </label>
     </div>
-
-    <!-- STATUS -->
     <div class="status-bar">
       <span class="status-dot" id="statusDot"></span>
       <span id="statusText">Connecting...</span>
@@ -550,7 +649,75 @@
     return div;
   }
 
+  // --- SERVICE PRE-CHECK ---
+  let sttActive = false;
+  let ttsActive = false;
+
+  async function checkRequiredServices() {
+    const banner = document.getElementById("serviceBanner");
+    const bannerText = document.getElementById("bannerText");
+    const btn = document.getElementById("btnEnableServices");
+    try {
+      const [sttRes, ttsRes] = await Promise.all([
+        fetch("/api/service/stt", {headers: {"x-session-token": stored.token}}),
+        fetch("/api/service/tts", {headers: {"x-session-token": stored.token}})
+      ]);
+      const sttData = await sttRes.json();
+      const ttsData = await ttsRes.json();
+      sttActive = !!sttData.active;
+      ttsActive = !!ttsData.active;
+
+      const missing = [];
+      if (!sttActive) missing.push("Microphone (STT)");
+      if (!ttsActive) missing.push("Voice (TTS)");
+
+      if (missing.length > 0) {
+        bannerText.textContent = missing.join(" and ") + " must be enabled for vision mode.";
+        banner.classList.remove("hidden");
+        btn.disabled = false;
+      } else {
+        banner.classList.add("hidden");
+      }
+    } catch (e) {
+      // Can't reach server — leave banner hidden
+    }
+  }
+
+  async function enableRequiredServices() {
+    const btn = document.getElementById("btnEnableServices");
+    const bannerText = document.getElementById("bannerText");
+    btn.disabled = true;
+    bannerText.textContent = "Starting services...";
+    try {
+      const tasks = [];
+      if (!sttActive) {
+        tasks.push(fetch("/api/service/stt", {
+          method: "POST",
+          headers: {"x-session-token": stored.token, "Content-Type": "application/json"},
+          body: JSON.stringify({action: "start"})
+        }));
+      }
+      if (!ttsActive) {
+        tasks.push(fetch("/api/service/tts", {
+          method: "POST",
+          headers: {"x-session-token": stored.token, "Content-Type": "application/json"},
+          body: JSON.stringify({action: "start"})
+        }));
+      }
+      await Promise.all(tasks);
+      // Wait a moment for services to initialize
+      await new Promise(r => setTimeout(r, 2000));
+      await checkRequiredServices();
+    } catch (e) {
+      bannerText.textContent = "Failed to start services. Try again.";
+      btn.disabled = false;
+    }
+  }
+
   // --- MIC ---
+  let alwaysOnMode = false;
+  let alwaysOnInterval = null;
+
   function initMic() {
     navigator.mediaDevices.getUserMedia({ audio: true })
       .then(stream => {
@@ -565,8 +732,11 @@
             ws.send(blob);
             addTranscriptLine("(listening...)", "user");
           }
-          setMood(currentMood);
+          if (!alwaysOnMode) {
+            setMood(currentMood);
+          }
         };
+        document.getElementById("micBtn").style.opacity = "1";
       })
       .catch(() => {
         document.getElementById("micBtn").style.opacity = "0.3";
@@ -577,7 +747,7 @@
   function startRecording() {
     if (!mediaRecorder || mediaRecorder.state === "recording") return;
     audioChunks = [];
-    mediaRecorder.start();
+    try { mediaRecorder.start(); } catch (e) { return; }
     document.getElementById("micBtn").classList.add("recording");
     document.getElementById("orb").className = "orb listening";
     document.getElementById("moodLabel").textContent = "listening";
@@ -589,12 +759,66 @@
     document.getElementById("micBtn").classList.remove("recording");
   }
 
+  // Always-on: record in 5-second chunks continuously
+  function toggleAlwaysOn(enabled) {
+    alwaysOnMode = enabled;
+    const btn = document.getElementById("micBtn");
+    const hint = document.getElementById("micHint");
+
+    if (enabled) {
+      hint.textContent = "Always on";
+      btn.classList.add("always-on-active");
+      startAlwaysOn();
+    } else {
+      hint.textContent = "Hold to talk";
+      btn.classList.remove("always-on-active");
+      stopAlwaysOn();
+      stopRecording();
+    }
+  }
+
+  function startAlwaysOn() {
+    stopAlwaysOn();
+    startRecording();
+    alwaysOnInterval = setInterval(() => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        // onstop handler sends the audio, then we restart
+        setTimeout(() => {
+          if (alwaysOnMode) startRecording();
+        }, 100);
+      } else if (alwaysOnMode) {
+        startRecording();
+      }
+    }, 5000);
+  }
+
+  function stopAlwaysOn() {
+    if (alwaysOnInterval) {
+      clearInterval(alwaysOnInterval);
+      alwaysOnInterval = null;
+    }
+  }
+
+  // PTT: mousedown/mouseup for hold-to-talk (desktop), touchstart/touchend (mobile)
   const micBtn = document.getElementById("micBtn");
-  micBtn.addEventListener("mousedown", startRecording);
-  micBtn.addEventListener("mouseup", stopRecording);
-  micBtn.addEventListener("mouseleave", stopRecording);
-  micBtn.addEventListener("touchstart", (e) => { e.preventDefault(); startRecording(); });
-  micBtn.addEventListener("touchend", (e) => { e.preventDefault(); stopRecording(); });
+
+  micBtn.addEventListener("pointerdown", (e) => {
+    if (alwaysOnMode) return;
+    e.preventDefault();
+    startRecording();
+  });
+  micBtn.addEventListener("pointerup", (e) => {
+    if (alwaysOnMode) return;
+    e.preventDefault();
+    stopRecording();
+  });
+  micBtn.addEventListener("pointerleave", (e) => {
+    if (alwaysOnMode) return;
+    stopRecording();
+  });
+  // Prevent context menu on long-press (mobile)
+  micBtn.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // --- AUDIO PLAYBACK (sequential queue) ---
   let audioContext = null;
@@ -774,6 +998,7 @@
   connectWs();
   initMic();
   detectCameras();
+  checkRequiredServices();
 </script>
 
 </body>

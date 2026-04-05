@@ -741,7 +741,7 @@ async def transition_to_background():
                 try:
                     result = await asyncio.wait_for(
                         loop.run_in_executor(None, encrypt_user_data, data_dir, user_id),
-                        timeout=60  # 60s should be plenty for AES-256 encryption
+                        timeout=300  # 5 min — py7zr is pure Python, large dirs take time
                     )
                 except asyncio.TimeoutError:
                     logger.error(f"Encryption timed out for user: {user_id} — skipping. "
