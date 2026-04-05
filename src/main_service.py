@@ -1,8 +1,17 @@
-import asyncio
 import sys
 import os
+
+# Path setup (must be before src.* imports)
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+# CUDA 12.8 compatibility — disable ctranslate2's broken bundled cublas64_12.dll
+# and use the CUDA 12.8 toolkit version instead. Must run before any AI imports.
+from src.utils.cuda_compat import ensure_cuda_dlls
+ensure_cuda_dlls()
+
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
+import asyncio
 import logging
 import json
 import argparse
@@ -12,9 +21,6 @@ import signal
 import threading
 import re
 from enum import Enum
-
-# Path setup
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.brain.llm_client import AsyncLlamaCPP, strip_llm_thinking
 from src.brain.orchestrator import background_tool_processor

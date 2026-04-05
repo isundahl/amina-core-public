@@ -1,12 +1,18 @@
 # tests/conftest.py
-import pytest
 import sys
 import os
-import asyncio
-import json
 
 # Add project root to path so tests can find src.*
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+# CUDA 12.8 compatibility — disable ctranslate2's broken bundled cublas64_12.dll
+# and use the CUDA 12.8 toolkit version instead. Must run before any AI imports.
+from src.utils.cuda_compat import ensure_cuda_dlls
+ensure_cuda_dlls()
+
+import pytest
+import asyncio
+import json
 
 
 class MockBrain:
