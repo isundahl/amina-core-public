@@ -36,6 +36,7 @@ class TestTransitionToBackground:
     async def test_noop_if_already_background(self):
         original = ms._service_state
         ms._brain_lock = asyncio.Lock()
+        ms._transition_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.BACKGROUND
             # Should return immediately without doing anything
@@ -49,6 +50,7 @@ class TestTransitionToBackground:
         original_state = ms._service_state
         original_deps = ms.deps.copy()
         ms._brain_lock = asyncio.Lock()
+        ms._transition_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.ACTIVE
             ms.deps['brain'] = MagicMock()
@@ -76,6 +78,7 @@ class TestTransitionToBackground:
         original_state = ms._service_state
         original_deps = ms.deps.copy()
         ms._brain_lock = asyncio.Lock()
+        ms._transition_lock = asyncio.Lock()
         try:
             ms._service_state = ms.ServiceState.ACTIVE
             ms.deps['current_user_id'] = "Ian"
@@ -91,6 +94,48 @@ class TestTransitionToBackground:
 
             mock_set_user.assert_called_with(None)
             assert ms.deps['current_user_id'] is None
+        finally:
+            ms._service_state = original_state
+            ms.deps.clear()
+            ms.deps.update(original_deps)
+
+
+    @pytest.mark.asyncio
+    async def test_transition_lock_prevents_concurrent_calls(self):
+        """Concurrent transition_to_background calls should be serialized by _transition_lock."""
+        original_state = ms._service_state
+        original_deps = ms.deps.copy()
+        ms._brain_lock = asyncio.Lock()
+        ms._transition_lock = asyncio.Lock()
+        call_count = 0
+
+        async def slow_transition():
+            nonlocal call_count
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.deps['mic'] = MagicMock()
+            with patch("src.main_service.MicrophoneListener") as MockMic, \
+                 patch("src.main_service.threading.Thread"), \
+                 patch("src.interface.server.set_current_user"), \
+                 patch("src.interface.server.set_service_state_hook"), \
+                 patch("src.interface.server._load_user_settings", return_value={}):
+                MockMic.return_value = MagicMock(last_amina_speech="")
+                await ms.transition_to_background()
+                call_count += 1
+
+        try:
+            ms._service_state = ms.ServiceState.ACTIVE
+            ms.deps['mic'] = MagicMock()
+            # Simulate concurrent calls — second should be skipped
+            with patch("src.main_service.MicrophoneListener") as MockMic, \
+                 patch("src.main_service.threading.Thread"), \
+                 patch("src.interface.server.set_current_user"), \
+                 patch("src.interface.server.set_service_state_hook"), \
+                 patch("src.interface.server._load_user_settings", return_value={}):
+                MockMic.return_value = MagicMock(last_amina_speech="")
+                # Lock it manually, then call — should skip
+                async with ms._transition_lock:
+                    await ms.transition_to_background()  # Should return immediately (locked)
+                assert ms._service_state == ms.ServiceState.ACTIVE  # No transition happened
         finally:
             ms._service_state = original_state
             ms.deps.clear()

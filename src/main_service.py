@@ -98,6 +98,7 @@ INPUT_INTERCEPTOR = None
 # Acquired by swap_brain_model, transition_to_active, transition_to_background.
 # execute_brain_cycle checks this non-blocking to avoid streaming during swap.
 _brain_lock = asyncio.Lock()
+_transition_lock = asyncio.Lock()  # Guards transition_to_background from concurrent calls
 
 def get_service_state() -> str:
     return _service_state.value
@@ -681,7 +682,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         await deps['router'].dispatch(clean_reply, mode=source)
 
     # 6. Archive to Memory (user-scoped)
-    mem_task = asyncio.create_task(deps['memory'].add_turn(user, input_text, clean_reply))
+    # For system messages (login greetings), store a neutral marker instead of the raw
+    # system instruction — prevents the LLM from seeing "System: ..." in the user role
+    # on the next turn, which causes greeting loops and confused message attribution.
+    mem_user_text = "[greeting]" if is_system_message else input_text
+    mem_task = asyncio.create_task(deps['memory'].add_turn(user, mem_user_text, clean_reply))
     _background_tasks.add(mem_task)
     mem_task.add_done_callback(_background_tasks.discard)
 
@@ -707,89 +712,97 @@ async def transition_to_background():
     """Unload brain and heavy resources, keep server alive."""
     global _service_state
 
-    user_id = deps.get('current_user_id')
-
-    if _service_state == ServiceState.BACKGROUND:
-        # Failsafe: clear user if we are somehow stuck here
-        if user_id:
-            from src.interface.server import set_current_user
-            set_current_user(None)
-            deps['current_user_id'] = None
+    # Prevent concurrent transitions (e.g. double-click logout, idle timeout + manual logout).
+    # Without this lock, a second call during encryption sees state=BACKGROUND and exits early,
+    # making the user think they need to click logout twice.
+    if _transition_lock.locked():
+        logger.info("Background transition already in progress — skipping duplicate call")
         return
 
-    logger.info("Transitioning to BACKGROUND state...")
-    _service_state = ServiceState.BACKGROUND
+    async with _transition_lock:
+        user_id = deps.get('current_user_id')
 
-    # 1. Consolidate Memory FIRST (finalize all disk writes)
-    mem = deps.get('memory')
-    if mem and 'brain' in deps:
-        try:
-            await mem.consolidate_session()
-        except Exception as e:
-            logger.warning(f"Session consolidation failed: {e}")
+        if _service_state == ServiceState.BACKGROUND:
+            # Failsafe: clear user if we are somehow stuck here
+            if user_id:
+                from src.interface.server import set_current_user
+                set_current_user(None)
+                deps['current_user_id'] = None
+            return
 
-    # 2. Encrypt Data SECOND (lock the finalized files)
-    # Run in thread pool with timeout to avoid blocking the event loop indefinitely
-    if user_id:
-        try:
-            from src.interface.server import _load_user_settings
-            user_settings = _load_user_settings(user_id)
-            if user_settings.get("encrypt_data", False):
-                from src.memory.user_encryption import encrypt_user_data
-                data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
-                loop = asyncio.get_running_loop()
-                try:
-                    result = await asyncio.wait_for(
-                        loop.run_in_executor(None, encrypt_user_data, data_dir, user_id),
-                        timeout=300  # 5 min — py7zr is pure Python, large dirs take time
-                    )
-                except asyncio.TimeoutError:
-                    logger.error(f"Encryption timed out for user: {user_id} — skipping. "
-                                 f"User data remains unencrypted on disk.")
-                    result = False
-                if result:
-                    logger.info(f"Encrypted data for user: {user_id}")
-                else:
-                    logger.warning(f"Encryption skipped or failed for user: {user_id}")
-        except Exception as e:
-            logger.error(f"User data encryption failed: {e}")
+        logger.info("Transitioning to BACKGROUND state...")
+        _service_state = ServiceState.BACKGROUND
 
-    # Clear current user session and notify web UI
-    from src.interface.server import set_current_user, set_service_state_hook
-    if user_id:
-        set_current_user(None)
-        deps['current_user_id'] = None
-    set_service_state_hook(_service_state.value)
+        # 1. Consolidate Memory FIRST (finalize all disk writes)
+        mem = deps.get('memory')
+        if mem and 'brain' in deps:
+            try:
+                await mem.consolidate_session()
+            except Exception as e:
+                logger.warning(f"Session consolidation failed: {e}")
 
-    # 3. Unload Brain (frees ~4GB VRAM)
-    async with _brain_lock:
-        _unload_brain()
+        # 2. Encrypt Data SECOND (lock the finalized files)
+        # Run in thread pool with timeout to avoid blocking the event loop indefinitely
+        if user_id:
+            try:
+                from src.interface.server import _load_user_settings
+                user_settings = _load_user_settings(user_id)
+                if user_settings.get("encrypt_data", False):
+                    from src.memory.user_encryption import encrypt_user_data
+                    data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+                    loop = asyncio.get_running_loop()
+                    try:
+                        result = await asyncio.wait_for(
+                            loop.run_in_executor(None, encrypt_user_data, data_dir, user_id),
+                            timeout=300  # 5 min — py7zr is pure Python, large dirs take time
+                        )
+                    except asyncio.TimeoutError:
+                        logger.error(f"Encryption timed out for user: {user_id} — skipping. "
+                                     f"User data remains unencrypted on disk.")
+                        result = False
+                    if result:
+                        logger.info(f"Encrypted data for user: {user_id}")
+                    else:
+                        logger.warning(f"Encryption skipped or failed for user: {user_id}")
+            except Exception as e:
+                logger.error(f"User data encryption failed: {e}")
 
-    # 4. Stop Background Listeners
-    mic = deps.get('mic')
-    if mic is not None:
-        try:
-            mic.stop()
-        except Exception:
-            pass
-        logger.info("Microphone stopped.")
+        # Clear current user session and notify web UI
+        from src.interface.server import set_current_user, set_service_state_hook
+        if user_id:
+            set_current_user(None)
+            deps['current_user_id'] = None
+        set_service_state_hook(_service_state.value)
 
-    watcher = deps.get('vision_watcher')
-    if watcher and watcher.running:
-        await watcher.stop()
-        logger.info("👁️ Vision watcher stopped.")
+        # 3. Unload Brain (frees ~4GB VRAM)
+        async with _brain_lock:
+            _unload_brain()
 
-    # 5. Recreate Mic for Background Auth (if enabled)
-    if mic is not None:
-        deps['mic'] = MicrophoneListener()
-        deps['mic'].last_amina_speech = ""
-        loop = asyncio.get_running_loop()
-        threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
-    else:
-        deps['mic'] = None
-        logger.info("STT disabled — mic not recreated. Login via web UI only.")
+        # 4. Stop Background Listeners
+        mic = deps.get('mic')
+        if mic is not None:
+            try:
+                mic.stop()
+            except Exception:
+                pass
+            logger.info("Microphone stopped.")
 
-    logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
+        watcher = deps.get('vision_watcher')
+        if watcher and watcher.running:
+            await watcher.stop()
+            logger.info("👁️ Vision watcher stopped.")
+
+        # 5. Recreate Mic for Background Auth (if enabled)
+        if mic is not None:
+            deps['mic'] = MicrophoneListener()
+            deps['mic'].last_amina_speech = ""
+            loop = asyncio.get_running_loop()
+            threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
+        else:
+            deps['mic'] = None
+            logger.info("STT disabled — mic not recreated. Login via web UI only.")
+
+        logger.info("🌙 BACKGROUND state active. Server and web UI remain accessible.")
 
 
 async def transition_to_active(user: str, source: str = "voice"):

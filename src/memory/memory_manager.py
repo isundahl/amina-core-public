@@ -622,7 +622,10 @@ class AsyncMemoryManager:
                         time_tag = ts.astimezone().strftime("%H:%M")
                     except (ValueError, TypeError):
                         time_tag = "?"
-                    recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
+                    if turn['user'] == "[greeting]":
+                        recent_text += f"[{time_tag}] Amina: {turn['ai']}\n"
+                    else:
+                        recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
                 recent_text += "[CURRENT SESSION]\n"
 
             for turn in current_session:
@@ -631,7 +634,11 @@ class AsyncMemoryManager:
                     time_tag = ts.astimezone().strftime("%H:%M")
                 except (ValueError, TypeError):
                     time_tag = "?"
-                recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
+                # Greeting turns (login) have no real user input — show only Amina's reply
+                if turn['user'] == "[greeting]":
+                    recent_text += f"[{time_tag}] Amina: {turn['ai']}\n"
+                else:
+                    recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
 
         # --- 4. JOURNAL SEARCH ---
         recalled_memories = ""
@@ -699,8 +706,9 @@ class AsyncMemoryManager:
             if chat["id"] == self.current_chat_id:
                 chat["updated"] = now
                 break
-        # Auto-title: if this is the first turn and chat has generic title
-        if len(self.recent) == 1:
+        # Auto-title: if this is the first real user turn and chat has generic title
+        # Skip greeting turns — title should come from the first real user message
+        if len(self.recent) <= 2 and user_text != "[greeting]":
             for chat in self.chats_index:
                 if chat["id"] == self.current_chat_id and chat["title"] == "New Chat":
                     chat["title"] = user_text[:40].strip()
@@ -821,7 +829,7 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
             hits = []
             try:
                 with open(target_file, "r") as f:
-                    entries = [json.loads(line) for line in f]
+                    entries = [json.loads(line) for line in f if line.strip()]
 
                 q_words = set(query.lower().split())
                 # Filter out very common words that cause false matches

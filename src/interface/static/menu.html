@@ -315,7 +315,10 @@
     }
   }
 
+  let _loggingOut = false;
   async function doLogout() {
+    if (_loggingOut) return;  // Prevent double-click
+    _loggingOut = true;
     const stored = getStoredSession();
     if (stored && stored.token) {
       try {
@@ -325,6 +328,7 @@
         });
       } catch (e) { /* ignore */ }
     }
+    _loggingOut = false;
     localStorage.removeItem(SESSION_KEY);
     document.getElementById("menuContainer").classList.remove("visible");
     document.getElementById("loginOverlay").classList.remove("hidden");

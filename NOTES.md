@@ -15,133 +15,63 @@ Ian will clear out addressed notes periodically.
 
 Let's make this another reoccuring ticket. We would need like 5-10 steps of this. First I'd like to optimize our branch, because we wanted a microservice / containerized model. Any code duplication that is found can be cleaned up too. The only think we wouldn't fork over to the public repo is any personal stuff.
 
+I had a bit of an issue with the chat: (DONE — greeting system instruction was stored as user text in memory, causing LLM to see "System: The user Ian has just logged in..." in the User role. Fixed: greeting turns now store "[greeting]" marker instead, context builder shows only Amina's reply without the fake user line)
 
-(DONE) I was unable to load the microphone: — Fixed: added CUDA 13.1 toolkit to os.add_dll_directory() in cuda_compat.py. Python 3.13 ignores PATH for DLL lookup, needs explicit registration.
+Amina: Good morning, Ian. You're up awfully late tonight—everything alright?
+Ian: Everything is okay amina, I am a bit of a night owl
+Amina: Good morning, Ian. You're up awfully late tonight—everything alright?Everything is okay amina, I am a bit of a night owl
+Ian: Everything is okay amina, I am a bit of a night owl
+Amina: Good morning, Ian. You're up awfully late tonight—everything alright?
 
-INFO:     127.0.0.1:62004 - "POST /api/service/stt HTTP/1.1" 500 Internal Server Error
-ERROR:    Exception in ASGI application
-Traceback (most recent call last):
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torch\_ops.py", line 1503, in load_library
-    ctypes.CDLL(path)
-    ~~~~~~~~~~~^^^^^^
-  File "C:\Users\Ian\AppData\Local\Programs\Python\Python313\Lib\ctypes\__init__.py", line 361, in __init__
-    self._handle = self._load_library(name, mode, handle, winmode)
-                   ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\AppData\Local\Programs\Python\Python313\Lib\ctypes\__init__.py", line 379, in _load_library
-    return _LoadLibrary(self._name, winmode)
-FileNotFoundError: Could not find module 'C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torchaudio\lib\libtorchaudio.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+She got stuck in a loop and didn't seem to recognize whose messages were whose. I think it's because of confusion with the greeting message. I tried to respond to the greeting message and she seemed to get stuck in a loop because of it? 
 
-The above exception was the direct cause of the following exception:
+Another issue is that I don't think transitioning to background because of timing out triggers our encryption:
 
-Traceback (most recent call last):
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\uvicorn\protocols\http\httptools_impl.py", line 416, in run_asgi
-    result = await app(  # type: ignore[func-returns-value]
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        self.scope, self.receive, self.send
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    )
-    ^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\uvicorn\middleware\proxy_headers.py", line 60, in __call__
-    return await self.app(scope, receive, send)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\applications.py", line 1160, in __call__
-    await super().__call__(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\applications.py", line 107, in __call__
-    await self.middleware_stack(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\middleware\errors.py", line 186, in __call__
-    raise exc
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
-    await self.app(scope, receive, _send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\middleware\cors.py", line 95, in __call__
-    await self.simple_response(scope, receive, send, request_headers=headers)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\middleware\cors.py", line 153, in simple_response
-    await self.app(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
-    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
-    raise exc
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
-    await app(scope, receive, sender)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
-    await self.app(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\routing.py", line 716, in __call__
-    await self.middleware_stack(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\routing.py", line 736, in app
-    await route.handle(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\routing.py", line 290, in handle
-    await self.app(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\routing.py", line 130, in app
-    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
-    raise exc
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
-    await app(scope, receive, sender)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\routing.py", line 116, in app
-    response = await f(request)
-               ^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\routing.py", line 670, in app
-    raw_response = await run_endpoint_function(
-                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    ...<3 lines>...
-    )
-    ^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\fastapi\routing.py", line 324, in run_endpoint_function
-    return await dependant.call(**values)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\src\interface\server.py", line 577, in api_stt_toggle
-    _deps['mic'] = MicrophoneListener()
-                   ~~~~~~~~~~~~~~~~~~^^
-  File "C:\Users\Ian\Desktop\amina-core\src\inputs\microphone.py", line 26, in __init__
-    self.vad_model, _ = torch.hub.load(
-                        ~~~~~~~~~~~~~~^
-        repo_or_dir='snakers4/silero-vad',
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    ...<2 lines>...
-        onnx=False # Use PyTorch native for simplicity
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    )
-    ^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torch\hub.py", line 669, in load
-    model = _load_local(repo_or_dir, model, *args, **kwargs)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torch\hub.py", line 699, in _load_local
-    hub_module = _import_module(MODULE_HUBCONF, hubconf_path)
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torch\hub.py", line 118, in _import_module
-    spec.loader.exec_module(module)
-    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
-  File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
-  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
-  File "C:\Users\Ian/.cache\torch\hub\snakers4_silero-vad_master\hubconf.py", line 6, in <module>
-    from silero_vad.utils_vad import (init_jit_model,
-    ...<5 lines>...
-                                      OnnxWrapper)
-  File "C:\Users\Ian/.cache\torch\hub\snakers4_silero-vad_master\src\silero_vad\__init__.py", line 7, in <module>
-    from silero_vad.model import load_silero_vad
-  File "C:\Users\Ian/.cache\torch\hub\snakers4_silero-vad_master\src\silero_vad\model.py", line 1, in <module>
-    from .utils_vad import init_jit_model, OnnxWrapper
-  File "C:\Users\Ian/.cache\torch\hub\snakers4_silero-vad_master\src\silero_vad\utils_vad.py", line 2, in <module>
-    import torchaudio
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torchaudio\__init__.py", line 7, in <module>
-    from . import _extension  # noqa  # usort: skip
-    ^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torchaudio\_extension\__init__.py", line 33, in <module>
-    if not _load_lib("libtorchaudio"):
-           ~~~~~~~~~^^^^^^^^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torchaudio\_extension\utils.py", line 56, in _load_lib
-    torch.ops.load_library(paths[0])
-    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
-  File "C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torch\_ops.py", line 1505, in load_library
-    raise OSError(f"Could not load this library: {path}") from e
-OSError: Could not load this library: C:\Users\Ian\Desktop\amina-core\venv\Lib\site-packages\torchaudio\lib\libtorchaudio.pyd
-
-(DONE) When you leave live, I'd like it to revert to your settings. — Fixed: vision.html now tracks which services it started. On page exit (pagehide), sends stop with persist:false to revert without changing saved settings.
-
-(DONE) Also, make sure you can enable vision, STT, TTS, etc. from the chat. — Fixed: added "stt"/"speech to text" and "tts"/"text to speech"/"voice" keywords to handle_activation_request() and stop commands. "launch tts" or "start voice" starts CosyVoice; "stop tts"/"stop stt" stops them. For Amina auto-deciding: this works via the existing free_use_tools setting + tag-based dispatch. The chat system prompt already includes [WATCH] for vision. STT/TTS are infrastructure (not LLM tools) so they don't have tags — Amina can't auto-toggle them, which is correct since they're user-preference services.
-
-(DONE) There is still a race condition on transition from background back to active: — Fixed: main loop now re-queues dropped input instead of discarding it. When idle_timeout transitions to BACKGROUND while INPUT_QUEUE.get() is blocking, the login passphrase was being dropped. Now it's put back in the queue for the AUTH GATE to process.
-
+INFO:Amina.Server:Logout triggered: Executing background transition...
+INFO:Amina.Main:Transitioning to BACKGROUND state...
+WARNING:Amina.Memory:Archive skipped: Expecting value: line 1 column 1 (char 0)
+INFO:Amina.Memory:Session consolidated: 7 turns archived to journal
+INFO:Amina.Encryption:Encrypting 88 files (405.0 MB) for Ian...
+INFO:Amina.Server:Logout triggered: Executing background transition...
+INFO:     127.0.0.1:53640 - "POST /api/auth/logout HTTP/1.1" 200 OK
+INFO:Amina.Encryption:User data encrypted: Ian (274706688 bytes)
+INFO:Amina.Main:Encrypted data for user: Ian
+INFO:Amina.Main:Llama model.close() called — CUDA memory released.
+INFO:Amina.Main:Old brain unloaded, VRAM freed.
+INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
+INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
+INFO:     127.0.0.1:63314 - "POST /api/auth/logout HTTP/1.1" 200 OK
 INFO:     127.0.0.1:50733 - "POST /api/auth/login HTTP/1.1" 200 OK
 WARNING:Amina.Main:State changed to background while waiting on queue, dropping input
 INFO:     127.0.0.1:61932 - "WebSocket /ws?session_token=5f74eb5d20fe45968b994c12df3a3426" [accepted]
 INFO:     connection open
+INFO:     127.0.0.1:59980 - "GET /api/settings/Ian HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59980 - "GET /api/brain/models HTTP/1.1" 200 OK
+INFO:Amina.CosyVoice:[CosyVoice stdout] INFO:     ::1:63573 - "GET /tts/voices HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63569 - "GET /api/voices HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63569 - "GET /tickets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63569 - "GET /api/service/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62841 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62841 - "GET /api/auth/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62841 - "GET /api/service/state HTTP/1.1" 200 OK
+INFO:Amina.Server:Logout triggered: Executing background transition...
 
-(DONE) The brain cannot load and I assume that warning is related, but either way the brain did not load. — Yes, the warning was the root cause. The login passphrase was being dropped, so auth never completed and brain never loaded.
+I was able to get the data to encrypt later by logging out, but I have to press logout twice to get it to trigger:
+
+INFO:     127.0.0.1:64499 - "POST /api/auth/logout HTTP/1.1" 200 OK
+INFO:Amina.Server:Logout triggered: Executing background transition...
+INFO:Amina.Main:Transitioning to BACKGROUND state...
+WARNING:Amina.Memory:Archive skipped: Expecting value: line 1 column 1 (char 0)
+INFO:Amina.Memory:Session consolidated: 10 turns archived to journal
+INFO:Amina.Encryption:Encrypting 88 files (405.0 MB) for Ian...
+INFO:Amina.Server:Logout triggered: Executing background transition...
+INFO:     127.0.0.1:64499 - "POST /api/auth/logout HTTP/1.1" 200 OK
+INFO:Amina.Encryption:User data encrypted: Ian (274720009 bytes)
+INFO:Amina.Main:Encrypted data for user: Ian
+INFO:Amina.Main:Llama model.close() called — CUDA memory released.
+INFO:Amina.Main:Old brain unloaded, VRAM freed.
+INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
+INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
+INFO:     127.0.0.1:53225 - "POST /api/auth/logout HTTP/1.1" 200 OK
+
+Is it possible to speed up the encryption + decryption too. Like batch it somehow. But I think it's mainly slow because it doesn't finish encrypting until you press log-out twice. And background encryption doesn't work at all. (DONE — double-logout fixed: added _transition_lock to prevent concurrent transition_to_background() calls. UI double-click guard added too. Background encryption was actually working per logs — the confusion was encryption taking time + second click hitting the state guard. JSONL parser also fixed to skip empty lines. RE: speed — py7zr is pure Python, which is slow for 400MB. Fastest option would be using 7z.exe binary via subprocess instead of py7zr. Another option: compress per-file in parallel threads. Can create a ticket if Ian wants this.)

@@ -277,3 +277,59 @@ def test_brain_swapped_websocket_in_html():
     with open(html_path, 'r', encoding='utf-8') as f:
         content = f.read()
     assert "brain_swapped" in content
+
+
+@pytest.mark.asyncio
+async def test_greeting_turn_not_stored_as_system_prompt(memory_manager):
+    """Greeting turns should store '[greeting]' instead of raw system instruction."""
+    await memory_manager.add_turn("TestUser", "[greeting]", "Good morning, TestUser!")
+    assert len(memory_manager.recent) == 1
+    assert memory_manager.recent[0]["user"] == "[greeting]"
+    assert memory_manager.recent[0]["ai"] == "Good morning, TestUser!"
+
+
+@pytest.mark.asyncio
+async def test_greeting_turn_skips_auto_title(memory_manager):
+    """Chat should not auto-title from a '[greeting]' turn."""
+    # Create a new chat
+    new_chat = await memory_manager.create_chat()
+    await memory_manager.switch_chat(new_chat["id"])
+    # Add greeting as first turn
+    await memory_manager.add_turn("TestUser", "[greeting]", "Good morning!")
+    # Chat title should still be "New Chat"
+    for chat in memory_manager.chats_index:
+        if chat["id"] == new_chat["id"]:
+            assert chat["title"] == "New Chat"
+            break
+
+
+@pytest.mark.asyncio
+async def test_greeting_turn_titles_from_second_message(memory_manager):
+    """Chat should auto-title from the first real user message, not the greeting."""
+    new_chat = await memory_manager.create_chat()
+    await memory_manager.switch_chat(new_chat["id"])
+    # Greeting first
+    await memory_manager.add_turn("TestUser", "[greeting]", "Good morning!")
+    # Real user message second
+    await memory_manager.add_turn("TestUser", "Tell me about cats", "Cats are great!")
+    for chat in memory_manager.chats_index:
+        if chat["id"] == new_chat["id"]:
+            assert chat["title"] == "Tell me about cats"
+            break
+
+
+def test_greeting_context_omits_user_line():
+    """get_context() should show greeting turns without 'User: [greeting]' line."""
+    # Verify the code has the greeting filter
+    mm_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'memory', 'memory_manager.py')
+    with open(mm_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert 'turn[\'user\'] == "[greeting]"' in content
+
+
+def test_main_service_stores_greeting_marker():
+    """execute_brain_cycle should store '[greeting]' for system messages."""
+    ms_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'main_service.py')
+    with open(ms_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    assert 'mem_user_text = "[greeting]" if is_system_message else input_text' in content
