@@ -3,15 +3,34 @@
 Encrypts data/users/{user}/ into data/users/{user}.7z on logout/background.
 Decrypts back on login/active transition.
 Encryption key derived from user_registry.json passcodes (already hashed).
+
+Uses native 7z.exe binary for performance (~10x faster than py7zr).
+Falls back to py7zr if 7z.exe is not found.
 """
 import os
 import shutil
 import logging
+import subprocess
 from pathlib import Path
 
 logger = logging.getLogger("Amina.Encryption")
 
 _ARCHIVE_EXT = ".7z"
+
+# Native 7z.exe path — Ian confirmed location
+_SEVEN_ZIP_EXE = r"C:\Program Files\7-Zip\7z.exe"
+
+
+def _find_7z_exe() -> str | None:
+    """Find the native 7z.exe binary. Returns path or None."""
+    if os.path.isfile(_SEVEN_ZIP_EXE):
+        return _SEVEN_ZIP_EXE
+    # Check PATH as fallback
+    for p in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = os.path.join(p, "7z.exe")
+        if os.path.isfile(candidate):
+            return candidate
+    return None
 
 
 def _get_user_dir(base_data_dir: str, user: str) -> Path:
@@ -30,26 +49,26 @@ def _get_encryption_key(base_data_dir: str, user: str) -> str | None:
     """
     import json
     import hashlib
-    
+
     # main_service.py creates user_registry.json in the working directory (often root)
     root_dir = Path(base_data_dir).parent
-    
+
     candidates = [
         root_dir / "user_registry.json",
         Path("user_registry.json"),
         Path(base_data_dir) / "user_registry.json"
     ]
-    
+
     registry_path = None
     for c in candidates:
         if c.exists():
             registry_path = c
             break
-            
+
     if not registry_path:
         logger.error(f"Cannot find user_registry.json to derive encryption key for {user}")
         return None
-        
+
     try:
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
         keywords = registry.get(user)
@@ -61,6 +80,119 @@ def _get_encryption_key(base_data_dir: str, user: str) -> str | None:
     except Exception as e:
         logger.error(f"Failed to read encryption key for {user}: {e}")
         return None
+
+
+def _encrypt_native(user_dir: Path, archive_path: Path, key: str) -> bool:
+    """Encrypt using native 7z.exe binary. Returns True on success."""
+    exe = _find_7z_exe()
+    if not exe:
+        return False
+
+    # 7z a -t7z -mhe=on -p<password> archive.7z ./dir/*
+    # -t7z: 7z format
+    # -mhe=on: encrypt filenames (header encryption)
+    # -p: password
+    # -bso0 -bsp0: suppress stdout/progress output
+    cmd = [
+        exe, "a", "-t7z", "-mhe=on",
+        f"-p{key}",
+        "-bso0", "-bsp0",
+        str(archive_path),
+        str(user_dir / "*"),
+    ]
+
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300,  # 5 min timeout
+        )
+        if result.returncode != 0:
+            logger.error(f"7z.exe encrypt failed (rc={result.returncode}): {result.stderr}")
+            return False
+        return True
+    except subprocess.TimeoutExpired:
+        logger.error("7z.exe encrypt timed out after 300s")
+        return False
+    except Exception as e:
+        logger.error(f"7z.exe encrypt error: {e}")
+        return False
+
+
+def _decrypt_native(archive_path: Path, user_dir: Path, key: str) -> bool:
+    """Decrypt using native 7z.exe binary. Returns True on success."""
+    exe = _find_7z_exe()
+    if not exe:
+        return False
+
+    # 7z x -p<password> -o<output_dir> archive.7z
+    # -x: extract with full paths
+    # -aoa: overwrite all existing files
+    # -bso0 -bsp0: suppress stdout/progress
+    cmd = [
+        exe, "x",
+        f"-p{key}",
+        f"-o{user_dir}",
+        "-aoa",
+        "-bso0", "-bsp0",
+        str(archive_path),
+    ]
+
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if result.returncode != 0:
+            logger.error(f"7z.exe decrypt failed (rc={result.returncode}): {result.stderr}")
+            return False
+        return True
+    except subprocess.TimeoutExpired:
+        logger.error("7z.exe decrypt timed out after 300s")
+        return False
+    except Exception as e:
+        logger.error(f"7z.exe decrypt error: {e}")
+        return False
+
+
+def _encrypt_py7zr(user_dir: Path, archive_path: Path, key: str,
+                   content_files: list[Path]) -> bool:
+    """Fallback encryption using py7zr (pure Python, slower)."""
+    try:
+        import py7zr
+    except ImportError:
+        logger.error("Neither 7z.exe nor py7zr available for encryption")
+        return False
+
+    try:
+        with py7zr.SevenZipFile(str(archive_path), mode='w', password=key) as archive:
+            for file_path in content_files:
+                arcname = str(file_path.relative_to(user_dir))
+                archive.write(file_path, arcname)
+        return True
+    except Exception as e:
+        logger.error(f"py7zr encrypt error: {e}")
+        return False
+
+
+def _decrypt_py7zr(archive_path: Path, user_dir: Path, key: str) -> bool:
+    """Fallback decryption using py7zr (pure Python, slower)."""
+    try:
+        import py7zr
+    except ImportError:
+        logger.error("Neither 7z.exe nor py7zr available for decryption")
+        return False
+
+    try:
+        with py7zr.SevenZipFile(str(archive_path), mode='r', password=key) as archive:
+            archive.extractall(path=str(user_dir))
+        return True
+    except Exception as e:
+        logger.error(f"py7zr decrypt error: {e}")
+        return False
 
 
 def encrypt_user_data(base_data_dir: str, user: str) -> bool:
@@ -83,65 +215,59 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
         logger.error(f"No encryption key derived for {user}, skipping encryption.")
         return False
 
-    try:
-        import py7zr
+    # Count content files (excluding dot-files like .migrated markers)
+    content_files = [
+        f for f in user_dir.rglob("*")
+        if f.is_file() and not f.name.startswith(".")
+    ]
 
-        # Count content files (excluding dot-files like .migrated markers)
-        content_files = [
-            f for f in user_dir.rglob("*")
-            if f.is_file() and not f.name.startswith(".")
-        ]
-
-        if len(content_files) < 2:
-            if archive_path.exists():
-                # Refuse to overwrite a legitimate archive with a near-empty directory
-                logger.error(
-                    f"Refusing to overwrite archive for {user}: directory has only "
-                    f"{len(content_files)} content file(s) — likely corrupted from a "
-                    f"failed decryption. Archive preserved at {archive_path}"
-                )
-            else:
-                logger.error(
-                    f"Skipping encryption for {user}: directory has only "
-                    f"{len(content_files)} content file(s) — nothing to encrypt"
-                )
-            return False
-
+    if len(content_files) < 2:
         if archive_path.exists():
-            archive_path.unlink()
-
-        # Create encrypted 7z archive of the user directory
-        total_bytes = sum(f.stat().st_size for f in content_files)
-        total_mb = total_bytes / (1024 * 1024)
-        logger.info(f"Encrypting {len(content_files)} files ({total_mb:.1f} MB) for {user}...")
-        with py7zr.SevenZipFile(str(archive_path), mode='w', password=key) as archive:
-            for file_path in content_files:
-                arcname = str(file_path.relative_to(user_dir))
-                archive.write(file_path, arcname)
-
-        # Verify archive was created and is non-empty
-        if not archive_path.exists() or archive_path.stat().st_size == 0:
-            logger.error(f"Encryption failed: archive is empty for {user}")
-            return False
-
-        # Remove the original directory only after successful encryption
-        shutil.rmtree(user_dir)
-        logger.info(f"User data encrypted: {user} ({archive_path.stat().st_size} bytes)")
-        return True
-
-    except ImportError:
-        logger.error("Missing dependency. Please run: pip install py7zr")
+            logger.error(
+                f"Refusing to overwrite archive for {user}: directory has only "
+                f"{len(content_files)} content file(s) — likely corrupted from a "
+                f"failed decryption. Archive preserved at {archive_path}"
+            )
+        else:
+            logger.error(
+                f"Skipping encryption for {user}: directory has only "
+                f"{len(content_files)} content file(s) — nothing to encrypt"
+            )
         return False
-    except Exception as e:
-        logger.error(f"Failed to encrypt data for {user}: {e}")
-        # Clean up partial archive — but only if the original directory still exists
-        # (don't delete archive if dir was already removed)
+
+    if archive_path.exists():
+        archive_path.unlink()
+
+    total_bytes = sum(f.stat().st_size for f in content_files)
+    total_mb = total_bytes / (1024 * 1024)
+
+    # Try native 7z.exe first (much faster)
+    use_native = _find_7z_exe() is not None
+    if use_native:
+        logger.info(f"Encrypting {len(content_files)} files ({total_mb:.1f} MB) for {user} [native 7z]...")
+        ok = _encrypt_native(user_dir, archive_path, key)
+    else:
+        logger.info(f"Encrypting {len(content_files)} files ({total_mb:.1f} MB) for {user} [py7zr fallback]...")
+        ok = _encrypt_py7zr(user_dir, archive_path, key, content_files)
+
+    if not ok:
+        # Clean up partial archive if original dir still exists
         if archive_path.exists() and user_dir.is_dir():
             try:
                 archive_path.unlink()
             except Exception:
                 pass
         return False
+
+    # Verify archive was created and is non-empty
+    if not archive_path.exists() or archive_path.stat().st_size == 0:
+        logger.error(f"Encryption failed: archive is empty for {user}")
+        return False
+
+    # Remove the original directory only after successful encryption
+    shutil.rmtree(user_dir)
+    logger.info(f"User data encrypted: {user} ({archive_path.stat().st_size} bytes)")
+    return True
 
 
 def decrypt_user_data(base_data_dir: str, user: str) -> bool:
@@ -174,40 +300,33 @@ def decrypt_user_data(base_data_dir: str, user: str) -> bool:
         logger.error(f"Cannot decrypt: no key found for {user}")
         return False
 
-    try:
-        import py7zr
+    # Create the user directory
+    user_dir.mkdir(parents=True, exist_ok=True)
 
-        # Create the user directory
-        user_dir.mkdir(parents=True, exist_ok=True)
+    # Try native 7z.exe first (much faster)
+    use_native = _find_7z_exe() is not None
+    if use_native:
+        logger.info(f"Decrypting data for {user} [native 7z]...")
+        ok = _decrypt_native(archive_path, user_dir, key)
+    else:
+        logger.info(f"Decrypting data for {user} [py7zr fallback]...")
+        ok = _decrypt_py7zr(archive_path, user_dir, key)
 
-        # Extract archive
-        with py7zr.SevenZipFile(str(archive_path), mode='r', password=key) as archive:
-            archive.extractall(path=str(user_dir))
-
-        # Verify extraction produced files
-        extracted = list(user_dir.rglob("*"))
-        if not extracted:
-            logger.error(f"Decryption produced no files for {user}")
-            # Clean up the empty directory so is_encrypted() still detects the archive
-            try:
-                shutil.rmtree(user_dir)
-            except Exception:
-                pass
-            return False
-
-        # Remove the archive after successful decryption
-        archive_path.unlink()
-        logger.info(f"User data decrypted: {user} ({len(extracted)} files)")
-        return True
-
-    except ImportError:
-        logger.error("Missing dependency. Please run: pip install py7zr")
+    if not ok:
         _cleanup_partial_dir(user_dir, user)
         return False
-    except Exception as e:
-        logger.error(f"Failed to decrypt data for {user}: {e}")
+
+    # Verify extraction produced files
+    extracted = list(user_dir.rglob("*"))
+    if not extracted:
+        logger.error(f"Decryption produced no files for {user}")
         _cleanup_partial_dir(user_dir, user)
         return False
+
+    # Remove the archive after successful decryption
+    archive_path.unlink()
+    logger.info(f"User data decrypted: {user} ({len(extracted)} files)")
+    return True
 
 
 def _cleanup_partial_dir(user_dir: Path, user: str):

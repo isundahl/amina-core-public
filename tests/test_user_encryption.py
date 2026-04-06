@@ -404,3 +404,78 @@ def test_tts_api_passes_voice_id_on_start():
     assert tts_section_start > 0
     tts_section = source[tts_section_start:tts_section_start + 500]
     assert "voice_id" in tts_section or "preferred_voice" in tts_section
+
+
+def test_find_7z_exe():
+    """_find_7z_exe should detect the native 7z binary if installed."""
+    from src.memory.user_encryption import _find_7z_exe
+    result = _find_7z_exe()
+    # On Ian's machine, 7z.exe is at C:\Program Files\7-Zip\7z.exe
+    # On CI/other machines, it may not be installed — that's OK, we test the function works
+    if os.path.isfile(r"C:\Program Files\7-Zip\7z.exe"):
+        assert result is not None
+        assert result.endswith("7z.exe")
+    # If not installed, result is None — still valid
+
+
+def test_native_encrypt_decrypt_round_trip(enc_env, monkeypatch):
+    """Native 7z.exe encrypt+decrypt should preserve all files when available."""
+    from src.memory.user_encryption import _find_7z_exe
+    if not _find_7z_exe():
+        pytest.skip("7z.exe not installed — skipping native test")
+
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    # Add a subdirectory with nested files
+    subdir = user_dir / "chats"
+    subdir.mkdir()
+    (subdir / "chat_001.json").write_text('{"msgs": ["hello"]}', encoding="utf-8")
+
+    from src.memory.user_encryption import encrypt_user_data, decrypt_user_data
+    assert encrypt_user_data(data_dir, "TestUser") is True
+    assert not user_dir.exists()
+
+    archive = Path(data_dir) / "users" / "TestUser.7z"
+    assert archive.exists()
+    assert archive.stat().st_size > 0
+
+    assert decrypt_user_data(data_dir, "TestUser") is True
+    assert user_dir.is_dir()
+    assert (user_dir / "profile.json").exists()
+    assert (user_dir / "chats" / "chat_001.json").exists()
+    content = json.loads((user_dir / "chats" / "chat_001.json").read_text(encoding="utf-8"))
+    assert content == {"msgs": ["hello"]}
+
+
+def test_fallback_to_py7zr_when_no_7z_exe(enc_env, monkeypatch):
+    """When 7z.exe is not found, encryption should fall back to py7zr."""
+    data_dir, user_dir = enc_env
+    monkeypatch.chdir(Path(data_dir).parent)
+
+    # Force _find_7z_exe to return None
+    import src.memory.user_encryption as enc_mod
+    monkeypatch.setattr(enc_mod, "_find_7z_exe", lambda: None)
+
+    result = enc_mod.encrypt_user_data(data_dir, "TestUser")
+    assert result is True
+    archive = Path(data_dir) / "users" / "TestUser.7z"
+    assert archive.exists()
+    assert not user_dir.exists()
+
+    # Decrypt with py7zr fallback too
+    result = enc_mod.decrypt_user_data(data_dir, "TestUser")
+    assert result is True
+    assert (user_dir / "profile.json").exists()
+
+
+def test_encryption_uses_subprocess_for_native():
+    """user_encryption module should use subprocess for native 7z.exe."""
+    import inspect
+    from src.memory.user_encryption import _encrypt_native, _decrypt_native
+    enc_source = inspect.getsource(_encrypt_native)
+    dec_source = inspect.getsource(_decrypt_native)
+    assert "subprocess.run" in enc_source
+    assert "subprocess.run" in dec_source
+    assert "-mhe=on" in enc_source  # header encryption
+    assert "-p{key}" in enc_source or "-p" in enc_source  # password flag
