@@ -1432,9 +1432,12 @@ async def run_amina():
         text_input, source, queue_user = await INPUT_QUEUE.get()
 
         # Re-check state after blocking get — idle timeout may have transitioned
-        # to BACKGROUND while we were waiting, unloading the brain
+        # to BACKGROUND while we were waiting, unloading the brain.
+        # Re-queue the input so the AUTH GATE can process it (e.g. login passphrase).
         if _service_state != ServiceState.ACTIVE:
-            logger.warning(f"State changed to {_service_state.value} while waiting on queue, dropping input")
+            logger.warning(f"State changed to {_service_state.value} while waiting on queue, re-queuing input")
+            await INPUT_QUEUE.put((text_input, source, queue_user))
+            await asyncio.sleep(0.1)  # Yield to let AUTH GATE pick it up
             continue
 
         logger.info(f"📥 ACTIVE queue recv: source={source}, user={queue_user}, text={text_input[:80]!r}")
@@ -1476,8 +1479,10 @@ async def run_amina():
                      await deps['router'].dispatch("Vision watcher stopped.", mode=source)
                      continue
              target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone",
-                                        "voice", "composer", "image", "video", "personaplex"] if s in clean_lower), None)
-             if target == "microphone": target = "mic"
+                                        "stt", "tts", "voice", "composer", "image", "video",
+                                        "personaplex"] if s in clean_lower), None)
+             if target == "microphone" or target == "stt": target = "mic"
+             if target == "tts": target = "voice"
              if target:
                  await service_mgr.manage_service(target, "disable", user=queue_user)
                  await deps['router'].dispatch(f"Stopping {target}.", mode=source)

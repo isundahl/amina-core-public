@@ -652,6 +652,9 @@
   // --- SERVICE PRE-CHECK ---
   let sttActive = false;
   let ttsActive = false;
+  // Track which services this page started (to revert on exit)
+  let sttStartedByVision = false;
+  let ttsStartedByVision = false;
 
   async function checkRequiredServices() {
     const banner = document.getElementById("serviceBanner");
@@ -691,17 +694,19 @@
     try {
       const tasks = [];
       if (!sttActive) {
+        sttStartedByVision = true;
         tasks.push(fetch("/api/service/stt", {
           method: "POST",
           headers: {"x-session-token": stored.token, "Content-Type": "application/json"},
-          body: JSON.stringify({action: "start"})
+          body: JSON.stringify({action: "start", persist: false})
         }));
       }
       if (!ttsActive) {
+        ttsStartedByVision = true;
         tasks.push(fetch("/api/service/tts", {
           method: "POST",
           headers: {"x-session-token": stored.token, "Content-Type": "application/json"},
-          body: JSON.stringify({action: "start"})
+          body: JSON.stringify({action: "start", persist: false})
         }));
       }
       await Promise.all(tasks);
@@ -999,6 +1004,21 @@
   initMic();
   detectCameras();
   checkRequiredServices();
+
+  // Revert services to user's saved settings when leaving vision mode.
+  // persist:false stops the service without changing the saved setting.
+  window.addEventListener("pagehide", () => {
+    if (!stored || !stored.token) return;
+    // Use sendBeacon for reliable delivery during page unload
+    if (sttStartedByVision) {
+      navigator.sendBeacon("/api/service/stt?session_token=" + stored.token,
+        new Blob([JSON.stringify({action: "stop", persist: false})], {type: "application/json"}));
+    }
+    if (ttsStartedByVision) {
+      navigator.sendBeacon("/api/service/tts?session_token=" + stored.token,
+        new Blob([JSON.stringify({action: "stop", persist: false})], {type: "application/json"}));
+    }
+  });
 </script>
 
 </body>

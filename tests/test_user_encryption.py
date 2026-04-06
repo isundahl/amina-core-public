@@ -346,6 +346,16 @@ def test_active_state_recheck_after_queue_get():
     assert "while waiting on queue" in source
 
 
+def test_requeue_input_on_state_change():
+    """Main loop should re-queue dropped input instead of discarding it."""
+    import inspect
+    from src.main_service import run_amina
+    source = inspect.getsource(run_amina)
+    # Should re-queue, not drop
+    assert "re-queuing input" in source
+    assert "INPUT_QUEUE.put" in source
+
+
 def test_encryption_has_timeout_in_transition_to_background():
     """Encryption in transition_to_background should use asyncio.wait_for with a timeout."""
     import inspect

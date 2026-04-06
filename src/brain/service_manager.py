@@ -593,11 +593,19 @@ class ServiceManager:
                 await self.manage_service("video", "enable", source, user=user)
                 activated.append("Video Generator")
 
-        if "mic" in resp_lower or "microphone" in resp_lower:
+        if "mic" in resp_lower or "microphone" in resp_lower or "stt" in resp_lower or "speech to text" in resp_lower:
             mic = self.deps.get('mic')
             if mic is None:
                 await self.manage_service("mic", "enable", source, user=user)
-                activated.append("Microphone")
+                activated.append("Microphone (STT)")
+
+        if "tts" in resp_lower or "text to speech" in resp_lower or (
+                "voice" in resp_lower and "voice to voice" not in resp_lower
+                and "voice mode" not in resp_lower and "personaplex" not in resp_lower):
+            cosyvoice_mgr = self.deps.get('cosyvoice_manager')
+            if cosyvoice_mgr and not cosyvoice_mgr.running:
+                await self.manage_service("voice", "enable", source, user=user)
+                activated.append("Voice (TTS)")
 
         if "personaplex" in resp_lower or "voice to voice" in resp_lower or "voice mode" in resp_lower:
             pp = self.deps.get('personaplex')

@@ -1,11 +1,12 @@
-"""CUDA 12.x compatibility shim for ctranslate2 on Windows + CUDA 13.x driver.
+"""CUDA compatibility shim for Windows + multiple CUDA toolkit versions.
 
-ctranslate2 4.7.1 bundles cublas64_12.dll (built against CUDA 12.x). On systems
-with CUDA 13.x driver, Python 3.8+ DLL isolation prevents the bundled DLL from
-finding its transitive dependencies. The CUDA 12.8 Toolkit cublas64_12.dll works
-fine because its deps are co-located in the toolkit bin directory.
+Handles two problems with Python 3.8+ DLL isolation on Windows:
+1. ctranslate2 4.7.1 bundles cublas64_12.dll whose transitive deps are broken
+   under CUDA 13.x driver. We preload the CUDA 12.8 Toolkit version instead.
+2. torchaudio/torch nightly (cu130) links against CUDA 13.x libs. Python 3.8+
+   ignores PATH for DLL lookup — must use os.add_dll_directory().
 
-Call ensure_cuda_dlls() before any import that reaches ctranslate2.
+Call ensure_cuda_dlls() before any import that reaches ctranslate2 or torchaudio.
 """
 import os
 import sys
@@ -14,29 +15,34 @@ import importlib.util
 
 _applied = False
 
-CUDA_TOOLKIT_BIN = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin"
+CUDA_12_TOOLKIT_BIN = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin"
+CUDA_13_TOOLKIT_BIN = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin"
 
 
 def ensure_cuda_dlls() -> None:
-    """Register CUDA 12.8 toolkit DLLs and disable ctranslate2's broken bundled cublas."""
+    """Register CUDA toolkit DLLs and disable ctranslate2's broken bundled cublas."""
     global _applied
     if _applied or sys.platform != "win32":
         return
 
     _applied = True
 
-    if not os.path.isdir(CUDA_TOOLKIT_BIN):
-        return
-
     if not hasattr(os, "add_dll_directory"):
         return
 
-    # Add CUDA 12.8 toolkit to DLL search path
-    os.add_dll_directory(CUDA_TOOLKIT_BIN)
+    # Add CUDA 13.1 toolkit to DLL search path (for torchaudio/torch cu130 nightly)
+    if os.path.isdir(CUDA_13_TOOLKIT_BIN):
+        os.add_dll_directory(CUDA_13_TOOLKIT_BIN)
+
+    # Add CUDA 12.8 toolkit to DLL search path (for ctranslate2/faster-whisper)
+    if not os.path.isdir(CUDA_12_TOOLKIT_BIN):
+        return
+
+    os.add_dll_directory(CUDA_12_TOOLKIT_BIN)
 
     # Preload toolkit cublas so ctranslate2's native extension finds cublas symbols
     for dll_name in ("cublas64_12.dll", "cublasLt64_12.dll"):
-        dll_path = os.path.join(CUDA_TOOLKIT_BIN, dll_name)
+        dll_path = os.path.join(CUDA_12_TOOLKIT_BIN, dll_name)
         if os.path.exists(dll_path):
             try:
                 ctypes.CDLL(dll_path)

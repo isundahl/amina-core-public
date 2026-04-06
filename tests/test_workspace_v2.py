@@ -1296,3 +1296,70 @@ def test_metadata_centralized_writer():
     # _get_metadata_dir should reference data/song_metadata
     dir_source = inspect.getsource(_get_metadata_dir)
     assert "song_metadata" in dir_source
+
+
+def test_cuda_compat_adds_cuda13_toolkit():
+    """ensure_cuda_dlls should register both CUDA 12.8 and 13.1 toolkit directories."""
+    import inspect
+    from src.utils.cuda_compat import ensure_cuda_dlls
+    source = inspect.getsource(ensure_cuda_dlls)
+    assert "CUDA_13_TOOLKIT_BIN" in source
+    assert "CUDA_12_TOOLKIT_BIN" in source
+
+
+def test_cuda_compat_module_has_both_paths():
+    """cuda_compat module should define paths for both CUDA 12.8 and 13.1."""
+    from src.utils import cuda_compat
+    assert hasattr(cuda_compat, "CUDA_12_TOOLKIT_BIN")
+    assert hasattr(cuda_compat, "CUDA_13_TOOLKIT_BIN")
+    assert "v12.8" in cuda_compat.CUDA_12_TOOLKIT_BIN
+    assert "v13.1" in cuda_compat.CUDA_13_TOOLKIT_BIN
+
+
+def test_handle_activation_request_includes_tts():
+    """handle_activation_request should respond to 'tts' keyword."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager.handle_activation_request)
+    assert '"tts"' in source or "'tts'" in source
+    assert '"text to speech"' in source or "'text to speech'" in source
+
+
+def test_handle_activation_request_includes_stt():
+    """handle_activation_request should respond to 'stt' keyword."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager.handle_activation_request)
+    assert '"stt"' in source or "'stt'" in source
+    assert '"speech to text"' in source or "'speech to text'" in source
+
+
+def test_stop_command_handles_tts_and_stt():
+    """Main loop stop command should handle 'tts' and 'stt' keywords."""
+    import inspect
+    from src.main_service import run_amina
+    source = inspect.getsource(run_amina)
+    assert '"stt"' in source or "'stt'" in source
+    assert '"tts"' in source or "'tts'" in source
+
+
+def test_vision_html_has_service_revert():
+    """Vision page should stop temporarily-started services on page exit."""
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "vision.html")
+    with open(html_path) as f:
+        content = f.read()
+    assert "sttStartedByVision" in content
+    assert "ttsStartedByVision" in content
+    assert "pagehide" in content
+    assert "persist" in content
+
+
+def test_stt_tts_api_persist_param():
+    """STT/TTS toggle endpoints should support persist parameter."""
+    import inspect
+    from src.interface.server import api_stt_toggle, api_tts_toggle
+    stt_source = inspect.getsource(api_stt_toggle)
+    tts_source = inspect.getsource(api_tts_toggle)
+    assert "persist" in stt_source
+    assert "persist" in tts_source

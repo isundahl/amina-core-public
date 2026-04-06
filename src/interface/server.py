@@ -520,27 +520,31 @@ async def api_tts_toggle(request: Request):
 
     data = await request.json()
     action = data.get("action", "start").lower()
-
-    settings = _load_user_settings(user)
+    persist = data.get("persist", True)  # Save setting to disk (False = temporary toggle)
 
     if action in ("start", "launch", "enable"):
         mgr = _deps.get('cosyvoice_manager')
         if mgr and not mgr.running:
+            settings = _load_user_settings(user)
             # Pass user's preferred voice so CosyVoice starts with it directly
             preferred_voice = settings.get("voice")
             await mgr.start(voice_id=preferred_voice)
             # Also apply via HTTP in case start() used a fallback voice
             if mgr.running:
                 await _apply_voice_preference(user, mgr)
-        settings["tts_enabled"] = True
-        _save_user_settings(user, settings)
+        if persist:
+            settings = _load_user_settings(user)
+            settings["tts_enabled"] = True
+            _save_user_settings(user, settings)
         return {"active": bool(mgr and mgr.running)}
     elif action in ("stop", "disable"):
         mgr = _deps.get('cosyvoice_manager')
         if mgr and mgr.running:
             await mgr.stop()
-        settings["tts_enabled"] = False
-        _save_user_settings(user, settings)
+        if persist:
+            settings = _load_user_settings(user)
+            settings["tts_enabled"] = False
+            _save_user_settings(user, settings)
         return {"active": False}
     return {"error": "Invalid action. Use 'start' or 'stop'."}
 
@@ -567,8 +571,7 @@ async def api_stt_toggle(request: Request):
 
     data = await request.json()
     action = data.get("action", "start").lower()
-
-    settings = _load_user_settings(user)
+    persist = data.get("persist", True)  # Save setting to disk (False = temporary toggle)
 
     if action in ("start", "launch", "enable"):
         if not _deps.get('mic'):
@@ -585,16 +588,20 @@ async def api_stt_toggle(request: Request):
             import threading
             loop = asyncio.get_running_loop()
             threading.Thread(target=mic_producer_thread, args=(loop,), daemon=True).start()
-        settings["stt_enabled"] = True
-        _save_user_settings(user, settings)
+        if persist:
+            settings = _load_user_settings(user)
+            settings["stt_enabled"] = True
+            _save_user_settings(user, settings)
         return {"active": True}
     elif action in ("stop", "disable"):
         mic = _deps.get('mic')
         if mic:
             mic.stop()
             _deps['mic'] = None
-        settings["stt_enabled"] = False
-        _save_user_settings(user, settings)
+        if persist:
+            settings = _load_user_settings(user)
+            settings["stt_enabled"] = False
+            _save_user_settings(user, settings)
         return {"active": False}
     return {"error": "Invalid action. Use 'start' or 'stop'."}
 
