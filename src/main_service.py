@@ -400,7 +400,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     try:
         tickets_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'tickets.json')
         if os.path.exists(tickets_path):
-            with open(tickets_path, 'r') as f:
+            with open(tickets_path, 'r', encoding='utf-8') as f:
                 tickets = json.load(f)
             open_tickets = [t for t in tickets if t.get('status') in ('open', 'in-progress')]
             if open_tickets:
@@ -1320,7 +1320,7 @@ async def run_amina():
 
     if os.path.exists(REGISTRY_FILE):
         try:
-            with open(REGISTRY_FILE, "r") as f:
+            with open(REGISTRY_FILE, "r", encoding="utf-8") as f:
                 deps['user_registry'] = json.load(f)
             logger.info(f"🔑 Loaded User Registry from {REGISTRY_FILE}")
         except Exception as e:
@@ -1337,7 +1337,7 @@ async def run_amina():
             "Admin": ["override", "alpha", "admin", "midnight"],
             "Default": ["default", "1"]
         }
-        with open(REGISTRY_FILE, "w") as f:
+        with open(REGISTRY_FILE, "w", encoding="utf-8") as f:
             json.dump(deps['user_registry'], f, indent=4)
 
     # 3. Initialize Service Manager

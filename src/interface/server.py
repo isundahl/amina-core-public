@@ -521,7 +521,7 @@ async def _apply_voice_preference(user: str, cosyvoice_mgr):
         if transcripts_file.is_file():
             try:
                 import json as _json
-                with open(transcripts_file, "r") as f:
+                with open(transcripts_file, "r", encoding="utf-8") as f:
                     transcripts = _json.load(f)
                 t = transcripts.get(ref_key)
                 if t:
@@ -1945,7 +1945,7 @@ async def api_switch_voice(request: Request):
         if transcripts_file.is_file():
             try:
                 import json as _json
-                with open(transcripts_file, "r") as f:
+                with open(transcripts_file, "r", encoding="utf-8") as f:
                     transcripts = _json.load(f)
                 t = transcripts.get(ref_key)
                 if t:

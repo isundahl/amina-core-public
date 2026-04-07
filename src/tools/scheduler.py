@@ -27,7 +27,7 @@ class AsyncScheduler:
             self.cache = []
             return
         try:
-            with open(self.schedule_file, "r") as f:
+            with open(self.schedule_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 self.cache = data.get("calendar", [])
         except Exception as e:
@@ -40,7 +40,7 @@ class AsyncScheduler:
         data = {"calendar": self.cache}
         
         def write_file():
-            with open(self.schedule_file, "w") as f:
+            with open(self.schedule_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
                 
         await loop.run_in_executor(None, write_file)

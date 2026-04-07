@@ -178,7 +178,7 @@ class CosyVoiceManager:
         transcripts_file = ears_dir / "transcripts.json"
         if transcripts_file.is_file():
             try:
-                with open(transcripts_file, "r") as f:
+                with open(transcripts_file, "r", encoding="utf-8") as f:
                     transcripts = _json.load(f)
                 t = transcripts.get(ref_key)
                 if t:
@@ -208,7 +208,7 @@ class CosyVoiceManager:
             if transcripts_file.is_file():
                 try:
                     import json
-                    with open(transcripts_file, "r") as f:
+                    with open(transcripts_file, "r", encoding="utf-8") as f:
                         transcripts = json.load(f)
                     transcript_text = transcripts.get("emo_neutral_sentences")
                 except Exception:

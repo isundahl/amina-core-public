@@ -1213,7 +1213,7 @@ Output ONLY the lines, nothing else."""}]
                 try:
                     settings_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", f"settings_{user}.json")
                     if os.path.isfile(settings_path):
-                        with open(settings_path, "r") as f:
+                        with open(settings_path, "r", encoding="utf-8") as f:
                             user_settings = json.load(f)
                         lyrics_density = user_settings.get("lyrics_density", "full")
                 except Exception:

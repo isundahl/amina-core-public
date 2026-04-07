@@ -1,3 +1,72 @@
+# Review - 2026-04-07 (One Hundredth Review)
+
+## Changes Made
+
+### UTF-8 Encoding Fix Across Codebase (sys00003)
+
+**Root cause:** Python 3.13 on this system has UTF-8 mode OFF (`sys.flags.utf8_mode == 0`) and the default file encoding is cp1252. All `open()` calls without explicit `encoding='utf-8'` default to cp1252, which cannot encode non-ASCII characters commonly found in JSON data (emoji in chat messages, accented characters in song titles/artist names, CJK characters in user content).
+
+**Impact:** Any user data containing non-ASCII characters could cause:
+- `UnicodeDecodeError` on read (corrupted data)
+- `UnicodeEncodeError` on write (data loss)
+- Silent character mangling (e.g., emoji replaced with `?`)
+
+**Fix:** Added `encoding='utf-8'` to 24 `open()` calls across 8 source files:
+
+| File | Count | Operations |
+|------|-------|------------|
+| `src/memory/memory_manager.py` | 16 | All JSON read/write: chats index, recent turns, profile, journal append, migration markers, profile peek, journal search |
+| `src/main_service.py` | 3 | Ticket loading, user registry read/write |
+| `src/interface/server.py` | 2 | CosyVoice transcript loading (voice preference + voice switch) |
+| `src/tools/music_player.py` | 4 | Library index read/write, library scan |
+| `src/tools/playlist_manager.py` | 1 | User settings read for lyrics density |
+| `src/tools/cosyvoice_manager.py` | 2 | CosyVoice transcript loading |
+| `src/tools/scheduler.py` | 2 | Schedule file read/write |
+| `src/brain/service_manager.py` | 1 | Security registry save |
+
+Also added `ensure_ascii=False` to journal `json.dumps()` so non-ASCII characters are stored natively rather than as `\uXXXX` escape sequences.
+
+## Issues Found (Not Fixed)
+
+- **Sync file I/O in async hot paths** — `_load_user_settings()` and `_load_personality()` in server.py are sync `def` helpers called from `execute_brain_cycle()` (async). They do small file reads (<1KB) so impact is negligible, but a purist refactor would wrap them in `run_in_executor()`. Not fixing to avoid over-engineering.
+- **Ticket loading on every brain cycle** — `execute_brain_cycle()` reads `data/tickets.json` synchronously each cycle. Could be cached with a TTL, but the file is small and reads are fast. Low priority.
+- **No bare excepts found** — Previous sweeps cleaned these up. All `except:` clauses are properly typed.
+- **No unused imports** — Spot-checked main_service.py, server.py, orchestrator.py. Clean.
+
+## Dependency Status
+
+- ~120 outdated packages detected
+- **Safe to upgrade (not done):** aiofiles 24.1→25.1, aiohttp 3.13.3→3.13.5, click 8.3.1→8.3.2, fastapi 0.135.1→0.135.3, uvicorn 0.41.0→0.44.0, yt-dlp 2026.3.13→2026.3.17
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+- **TurboQuant watch:** Still NOT merged into mainline llama.cpp. Multiple independent forks (TheTom Metal, spiritbuun CUDA, Madreag RTX 5090, turbo-tan/llama.cpp-tq3) but no upstream PR. Key blockers: inconsistent perf across hardware, column-major storage bugs, community disagreement on approaches.
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — Fixed 24 `open()` calls missing `encoding='utf-8'` across 8 files. Prevents cp1252 encoding errors with non-ASCII user data. Recurring, left open.
+- **baec8464** (TurboQuant) — Updated watch item. No mainline merge yet. Multiple forks exist but quality varies. ikawrakow/ik_llama.cpp has most complete implementation.
+
+## Test Results
+
+**1265 passed, 0 failed, 2 deselected** (no change from last session)
+
+## Watch Items
+
+- **TurboQuant** — Multiple forks exist, no upstream merge. ikawrakow/ik_llama.cpp Issue #1509 is most promising.
+- **Public fork Phase 2** — ComfyUI path config, session token extraction still pending
+- **Ian's desktop agent work** — Per NOTES.md, Ian is working on accuracy fixes + 31B Gemma context issues (16k required)
+- **Multi-persona mode (1705ee92)** — Next medium-priority user feature
+- **Python UTF-8 mode** — Consider adding `PYTHONUTF8=1` env var to run.bat as a defense-in-depth measure
+
+## Suggested Next Steps
+
+1. **Multi-persona mode V1** — Text-only 2-character implementation (next review session)
+2. **PYTHONUTF8=1 in run.bat** — One-line fix, eliminates encoding issues globally
+3. **Desktop agent V2** — After Ian's accuracy fixes: Settings page toggle, workspace integration
+4. **Safe dependency upgrades** — aiohttp, fastapi, uvicorn, yt-dlp (batch update)
+5. **TurboQuant** — Monitor llama.cpp upstream for official merge
+
+---
+
 # Review - 2026-04-07 (Ninety-Ninth Review)
 
 ## Changes Made

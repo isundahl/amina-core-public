@@ -106,7 +106,7 @@ def _migrate_user_files(base_data_dir: str, user: str):
 
     # Write migration marker
     try:
-        with open(marker, "w") as f:
+        with open(marker, "w", encoding="utf-8") as f:
             f.write(f"Migrated {len(migrated)} files\n")
             for m in migrated:
                 f.write(f"  {m}\n")
@@ -143,7 +143,7 @@ def _migrate_user_media(base_data_dir: str, user: str):
                 logger.warning(f"Failed to migrate media {media_name}/{user}: {e}")
 
     try:
-        with open(marker, "w") as f:
+        with open(marker, "w", encoding="utf-8") as f:
             f.write(f"Migrated {len(migrated)} media directories\n")
             for m in migrated:
                 f.write(f"  {m}\n")
@@ -309,7 +309,7 @@ class AsyncMemoryManager:
         path = self.chats_index_file
         if os.path.exists(path):
             try:
-                with open(path, "r") as f:
+                with open(path, "r", encoding="utf-8") as f:
                     self.chats_index = json.load(f)
             except Exception:
                 self.chats_index = []
@@ -328,7 +328,7 @@ class AsyncMemoryManager:
     def _save_chats_index_sync(self):
         """Save the chat index synchronously."""
         path = self.chats_index_file
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(self.chats_index, f, indent=2)
 
     async def _save_chats_index_async(self):
@@ -337,7 +337,7 @@ class AsyncMemoryManager:
         data = list(self.chats_index)
         path = self.chats_index_file
         def write():
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
         await loop.run_in_executor(None, write)
 
@@ -372,7 +372,7 @@ class AsyncMemoryManager:
         if not self.guest_mode:
             current_path = self._chat_recent_file(self.current_chat_id)
             r_data = self.recent.copy()
-            with open(current_path, "w") as f:
+            with open(current_path, "w", encoding="utf-8") as f:
                 json.dump(r_data, f, indent=2)
 
         # Load target chat's recent
@@ -380,7 +380,7 @@ class AsyncMemoryManager:
         target_path = self._chat_recent_file(chat_id)
         if os.path.exists(target_path):
             try:
-                with open(target_path, "r") as f:
+                with open(target_path, "r", encoding="utf-8") as f:
                     self.recent = json.load(f)
             except Exception:
                 self.recent = []
@@ -402,7 +402,7 @@ class AsyncMemoryManager:
         path = self._chat_recent_file(chat_id)
         if os.path.exists(path):
             try:
-                with open(path, "r") as f:
+                with open(path, "r", encoding="utf-8") as f:
                     return json.load(f)
             except Exception:
                 return []
@@ -428,7 +428,7 @@ class AsyncMemoryManager:
             target_path = self._chat_recent_file(self.current_chat_id)
             if os.path.exists(target_path):
                 try:
-                    with open(target_path, "r") as f:
+                    with open(target_path, "r", encoding="utf-8") as f:
                         self.recent = json.load(f)
                 except Exception:
                     self.recent = []
@@ -479,17 +479,17 @@ class AsyncMemoryManager:
     def _load_all_sync(self):
         try:
             if os.path.exists(self.recent_file):
-                with open(self.recent_file, "r") as f: self.recent = json.load(f)
+                with open(self.recent_file, "r", encoding="utf-8") as f: self.recent = json.load(f)
             else: self.recent = []
 
             if os.path.exists(self.profile_file):
-                with open(self.profile_file, "r") as f: self.profile = json.load(f)
+                with open(self.profile_file, "r", encoding="utf-8") as f: self.profile = json.load(f)
             else: self.profile = {}
             self._normalize_profile()
             # Seed predefined profile slots (won't overwrite existing facts)
             if self._seed_profile_slots():
                 try:
-                    with open(self.profile_file, "w") as f:
+                    with open(self.profile_file, "w", encoding="utf-8") as f:
                         json.dump(self.profile, f, indent=2)
                 except Exception:
                     pass
@@ -515,8 +515,8 @@ class AsyncMemoryManager:
         p_path = self.profile_file
         
         def write_task():
-            with open(r_path, "w") as f: json.dump(r_data, f, indent=2)
-            with open(p_path, "w") as f: json.dump(p_data, f, indent=2)
+            with open(r_path, "w", encoding="utf-8") as f: json.dump(r_data, f, indent=2)
+            with open(p_path, "w", encoding="utf-8") as f: json.dump(p_data, f, indent=2)
 
         await loop.run_in_executor(None, write_task)
 
@@ -527,8 +527,8 @@ class AsyncMemoryManager:
         j_path = self.journal_file
         
         def append_task():
-            with open(j_path, "a") as f:
-                f.write(json.dumps(entry) + "\n")
+            with open(j_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         await loop.run_in_executor(None, append_task)
 
     # --- PUBLIC API ---
@@ -676,7 +676,7 @@ class AsyncMemoryManager:
         try:
             loop = asyncio.get_running_loop()
             def _read_profile():
-                with open(path, 'r') as f:
+                with open(path, 'r', encoding='utf-8') as f:
                     return json.load(f)
             data = await loop.run_in_executor(None, _read_profile)
             lines = []
@@ -828,7 +828,7 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
         def search_task():
             hits = []
             try:
-                with open(target_file, "r") as f:
+                with open(target_file, "r", encoding="utf-8") as f:
                     entries = [json.loads(line) for line in f if line.strip()]
 
                 q_words = set(query.lower().split())

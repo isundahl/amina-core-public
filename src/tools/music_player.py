@@ -71,12 +71,12 @@ class MusicPlayer:
     # --- LIBRARIAN ---
     def _load_index(self):
         try:
-            with open(self.index_path, 'r') as f: return json.load(f)
+            with open(self.index_path, 'r', encoding='utf-8') as f: return json.load(f)
         except Exception: return []
 
     def _save_index(self):
         try:
-            with open(self.index_path, 'w') as f: json.dump(self.library_index, f, indent=2)
+            with open(self.index_path, 'w', encoding='utf-8') as f: json.dump(self.library_index, f, indent=2)
         except Exception: logger.warning("Failed to save library index")
         
     def _get_duration(self, fpath):
@@ -189,7 +189,7 @@ class MusicPlayer:
             current_map = {}
             if os.path.exists(index_path):
                 try:
-                    with open(index_path, 'r') as f:
+                    with open(index_path, 'r', encoding='utf-8') as f:
                         data = json.load(f)
                         if isinstance(data, list):
                             for e in data:
@@ -232,7 +232,7 @@ class MusicPlayer:
                 }
                 new_library_list.append(entry)
 
-            with open(index_path, 'w') as f:
+            with open(index_path, 'w', encoding='utf-8') as f:
                 json.dump(new_library_list, f, indent=2)
 
             self.library_index = new_library_list

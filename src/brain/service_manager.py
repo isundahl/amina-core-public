@@ -683,7 +683,7 @@ class ServiceManager:
             data_path = os.path.join(os.path.dirname(__file__), '../../data/security.json')
             os.makedirs(os.path.dirname(data_path), exist_ok=True)
             
-            with open(data_path, 'w') as f:
+            with open(data_path, 'w', encoding='utf-8') as f:
                 json.dump(self.deps['user_registry'], f, indent=4)
             logger.info("💾 Security registry saved to disk.")
         except Exception as e:
