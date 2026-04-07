@@ -531,7 +531,10 @@ async def _apply_voice_preference(user: str, cosyvoice_mgr):
                 pass
 
         import requests as rq
-        resp = rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        loop = asyncio.get_running_loop()
+        resp = await loop.run_in_executor(
+            None, lambda: rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        )
         if resp.status_code == 200:
             logger.info(f"Voice preference applied: {voice_id}")
         else:
@@ -1954,7 +1957,10 @@ async def api_switch_voice(request: Request):
 
     try:
         import requests as rq
-        resp = rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        loop = asyncio.get_running_loop()
+        resp = await loop.run_in_executor(
+            None, lambda: rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+        )
         if resp.status_code == 200:
             # Save as user setting
             settings = _load_user_settings(caller)

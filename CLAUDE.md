@@ -6,8 +6,8 @@
 - **Language:** Python 3.13 (Asyncio-heavy)
 - **Server:** FastAPI + Uvicorn (Port 8000)
 - **Inference (Brain):** llama-cpp-python with local GGUF models (models/), also Ollama (Port 11434)
-- **Brain Model:** Configurable per-user via /memory settings (default: Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf, chatml format)
-- **Vision Model:** Qwen3-VL-4B-Instruct-MAX (via llama-cpp-python, Qwen3VLChatHandler)
+- **Brain Model:** Configurable per-user via /settings (global default: OpenAI-20B-NEO-Uncensored2-Q5_1.gguf, harmony format; Default user: Qwen3.5-27B, chatml)
+- **Vision Model:** Configurable, default Qwen3-VL-4B-Instruct-MAX. Auto-detects handler: Gemma 3/4, Qwen3.5, Magidonia/Mistral, Qwen3-VL, fallback Qwen2.5-VL
 - **Speech-to-Text:** faster-whisper with Silero VAD
 - **Text-to-Speech:** CosyVoice 3.0 subprocess microservice (Port 8999, ~150ms latency, zero-shot voice cloning)
 - **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
@@ -89,7 +89,7 @@ python -m pytest tests/ -m "not live" -v --tb=short
 - Do not upgrade transformers, torch, or numpy without checking compatibility notes above
 
 ## User Data Privacy (IMPORTANT)
-- **Do NOT read** user memory files: `data/journal_*.json`, `data/profile_*.json`, `data/recent_*.json`, `data/personality_*.txt`
+- **Do NOT read** user memory files: `data/users/{user}/journal.json`, `data/users/{user}/profile.json`, `data/users/{user}/recent*.json`, `data/users/{user}/personality.txt`
 - These files contain private user memories, profile facts, conversation history, and personality prompts
 - You may reference these files by path in code (e.g., fixing bugs in memory_manager.py) but NEVER open/read their contents
 - `data/tickets.json` is the ONLY data file you should read/write directly

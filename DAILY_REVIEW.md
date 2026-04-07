@@ -1,3 +1,268 @@
+# Review - 2026-04-07 (Ninety-Ninth Review)
+
+## Changes Made
+
+### Blocking I/O Fix in server.py
+
+Two `requests.post()` calls in async functions were blocking the event loop:
+
+1. **`_apply_voice_preference()`** (line 534) — Called during login to set user's saved voice on CosyVoice. Sync `rq.post()` with 10s timeout was blocking the async event loop.
+2. **`api_switch_voice()`** (line 1957) — POST endpoint for voice switching. Also blocking with sync `rq.post()`.
+
+**Fix:** Wrapped both with `await loop.run_in_executor(None, lambda: rq.post(...))` to run them in a threadpool without blocking the event loop. The third `rq.get()` in `api_list_voices()` is a sync FastAPI endpoint (not async), so FastAPI already runs it in a threadpool — no change needed.
+
+### CLAUDE.md Documentation Sync
+
+1. **Brain model default** — Was "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf" but the actual global default is "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf" (harmony format). Qwen3.5 is only the Default user's brain. Updated to reflect per-user defaults.
+2. **Vision model description** — Was "Qwen3-VL-4B-Instruct-MAX (via llama-cpp-python, Qwen3VLChatHandler)" but vision now supports 5 model families with auto-detection (Gemma 3/4, Qwen3.5, Magidonia/Mistral, Qwen3-VL, fallback Qwen2.5-VL). Updated.
+3. **User data privacy paths** — Was referencing legacy flat file paths (`data/journal_*.json`, etc.) but these were migrated to `data/users/{user}/` in the per-user directories feature. Updated to current paths.
+
+## Issues Found (Not Fixed)
+
+- **Inline imports in server.py** — 32 instances of imports inside functions rather than at module top level. These are a style issue rather than a bug — the imports are cached by Python so performance impact is negligible. Not fixing to avoid touching unrelated code.
+- **Web UI routes incomplete in MEMORY.md** — Missing `/live`, `/personaplex`, `/leaderboard`, `/music-studio`, `/story-studio` from the route list. MEMORY.md is auto-managed and already at the 200-line truncation limit, so not adding more there.
+- **CLAUDE.md Key Files section** — Incomplete (missing desktop_agent.py, story_manager.py, cosyvoice_manager.py, etc.). Could use a refresh but keeping changes minimal this session.
+
+## Dependency Status
+
+- 98 outdated packages detected
+- **Safe to upgrade (not done):** aiofiles 24.1→25.1, aiohttp 3.13.3→3.13.5, click 8.3.1→8.3.2, fastapi 0.135.1→0.135.3
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+- **TurboQuant watch:** CPU-only PR exists for llama.cpp (TQ3_0 type, 3.5-bit KV cache). No CUDA kernels merged into main repo yet. A fork (turbo-tan/llama.cpp-tq3) has CUDA kernels. Not ready for production use.
+
+## Tickets Addressed
+
+- **sys00002** (Keep documentation in sync) — Updated CLAUDE.md: brain model default, vision model description, user data privacy paths. Recurring, left open.
+- **sys00003** (Code quality maintenance) — Found and fixed 2 blocking I/O calls in async functions. Full scan clean otherwise. Recurring, left open.
+
+## Test Results
+
+**1265 passed, 0 failed, 2 deselected** (no change from last session)
+
+## Watch Items
+
+- **TurboQuant** — CPU-only llama.cpp PR ready (TQ3_0), CUDA fork exists. Waiting for main repo merge + JamePeng fork pickup.
+- **Public fork Phase 2** — ComfyUI path config, session token extraction still pending
+- **Ian's desktop agent work** — Per NOTES.md, Ian is working on desktop_agent.py accuracy fixes himself
+- **Multi-persona mode (1705ee92)** — Next medium-priority user feature. Suggest text-only 2-character V1.
+
+## Suggested Next Steps
+
+1. **Multi-persona mode V1** — Text-only 2-character implementation (next review session)
+2. **Desktop agent V2** — After Ian's accuracy fixes: Settings page toggle, workspace integration
+3. **TurboQuant** — Monitor llama.cpp main repo for CUDA kernel merge
+4. **Safe dependency upgrades** — aiohttp, fastapi, click (batch update)
+
+---
+
+# Review - 2026-04-06 (Ninety-Eighth Review)
+
+## Changes Made
+
+### Desktop Agent V1 (Ticket e8056f46)
+
+New `src/tools/desktop_agent.py` — screen-based autonomous UI agent extracted from Ian's `scripts/desktop_agent.py` and integrated into Amina's tool system.
+
+**Core module features:**
+- `DesktopAgent` class with async run loop (capture → reason → execute → repeat)
+- `ActionMemory` ring buffer (8 entries) for anti-loop detection
+- `capture_screen()` — mss-based screenshot of primary monitor
+- `annotate_screenshot()` — pixel grid (50px/100px), visual diff (dashed yellow bbox), crosshair at last click
+- `execute_actions()` — pyautogui: click, double_click, type, press_key, hotkey, done
+- Reuses existing VisionSystem's loaded model (no extra VRAM allocation)
+- WebSocket broadcast for step updates, errors, completion events
+- Module-level singleton with `start_desktop_agent()` / `stop_desktop_agent()` / `is_agent_active()`
+
+**Integration (4 files):**
+1. `src/brain/orchestrator.py` — Added `"desktop_agent"` to TOOL_REGISTRY with `"check": "desktop_agent"`. Fire-and-forget execution handler.
+2. `src/main_service.py` — Added `[DESKTOP]` to TOOL_DEFS, TOOL_TAG_MAP, INTENT_FORCE_MAP (keywords: "take over", "control my computer", "desktop agent"). Tag stripping in clean_reply regex. `deps['desktop_agent'] = True` set during login for protected users with setting enabled.
+3. `src/interface/server.py` — GET/POST `/api/service/desktop_agent` endpoints. Protected users + `desktop_agent_enabled` setting check. `[desktop]` added to `_clean_display_text` regex. `desktop_agent_enabled: False` in `_DEFAULT_SETTINGS`.
+4. Tag stripping in both server.py and main_service.py display regexes.
+
+**Safety gates:**
+- PROTECTED_USERS only (Ian, Maia) — Default user cannot use
+- `desktop_agent_enabled` setting must be explicitly True (default False)
+- API checks both user protection status AND setting before allowing start
+- pyautogui.FAILSAFE = True (mouse to corner = emergency stop)
+
+**25 new tests** covering ActionMemory, screenshot annotation, action execution, DesktopAgent lifecycle, JSON parsing, TOOL_REGISTRY integration, TOOL_DEFS, tag stripping, default settings.
+
+### Encryption Speed Fix (NOTES.md)
+
+**Root cause of slow encryption:** The `-m0=Copy` flag was not correctly disabling compression in 7z format. Evidence: 405MB input → 243MB archive (40% size reduction = LZMA still active).
+
+**Fix:** Changed to `-mx=0` (compression level 0 = store mode), which is the canonical 7z flag for no-compression. With this fix, the archive should be ~405MB (pure AES encryption, no CPU-bound LZMA compression), significantly faster.
+
+**Also fixed:** `decrypt_user_data()` was called synchronously during login, blocking the event loop. Now uses `asyncio.get_running_loop().run_in_executor()` matching the encrypt path.
+
+## Issues Found (Not Fixed)
+
+- **Workspace desktop mode (V2)** — Ian's ticket also asks for workspace integration (checkbox to use desktop agent instead of sandbox agent). This is V2 work — needs workspace.html changes and a different step loop.
+- **Settings page toggle** — No UI toggle for `desktop_agent_enabled` yet. Users must set it via API or edit settings.json. Should add to Settings page in V2.
+- **Vision page integration** — Ian wants a "Desktop Agent" mode toggle on the vision page. V2 work.
+
+## Dependency Status
+
+No dependency changes.
+
+## Tickets Addressed
+
+- **e8056f46** — "Add desktop_agent.py as a usable tool" — **V1 DONE** (in-progress for V2 workspace/UI work)
+- **NOTES.md** — Encryption speed question addressed: fixed `-m0=Copy` → `-mx=0`, async decrypt
+
+## Test Results
+
+**1265 passed, 0 failed, 2 deselected** (+25 new tests)
+
+## Watch Items
+
+- **TurboQuant** — Still waiting for native llama.cpp support
+- **Public fork Phase 2** — ComfyUI path config, session token extraction still pending
+- **Encryption speed** — Ian should test the `-mx=0` fix on next login/logout to confirm speedup
+- **Multi-persona mode (1705ee92)** — Large feature, start with text-only 2-character V1
+
+## Suggested Next Steps
+
+1. **Test encryption fix** — Login/logout to verify `-mx=0` produces fast store-only encryption
+2. **Desktop agent V2** — Settings page toggle, workspace integration (checkbox), Vision page mode
+3. **Multi-persona mode (1705ee92)** — Large feature, suggest text-only 2-character V1 first
+4. **Public fork Phase 2** — ComfyUI path config, session token extraction helper
+
+---
+
+# Review - 2026-04-06 (Ninety-Seventh Review)
+
+## Changes Made
+
+### Native 7z.exe Encryption (Ticket 17a6f3ae)
+
+Replaced pure-Python `py7zr` library with native `C:\Program Files\7-Zip\7z.exe` subprocess calls for user data encryption/decryption. Expected ~10x speedup for the 400MB encrypt that was taking 30-60s.
+
+**Changes to `src/memory/user_encryption.py`:**
+- Added `_find_7z_exe()` — checks hardcoded path (`C:\Program Files\7-Zip\7z.exe`) then PATH
+- Added `_encrypt_native()` — subprocess call: `7z a -t7z -mhe=on -p<key>` with 5min timeout
+- Added `_decrypt_native()` — subprocess call: `7z x -p<key> -o<dir> -aoa` with 5min timeout
+- Added `_encrypt_py7zr()` / `_decrypt_py7zr()` — extracted py7zr logic as fallback functions
+- `encrypt_user_data()` and `decrypt_user_data()` now try native first, fall back to py7zr
+- `-mhe=on` flag enables header encryption (filenames encrypted too)
+- `-bso0 -bsp0` flags suppress stdout/progress output
+- All existing safety guards preserved (sparse dir check, orphan cleanup, verification)
+
+**4 new tests in `tests/test_user_encryption.py`:**
+- `test_find_7z_exe` — verifies binary detection
+- `test_native_encrypt_decrypt_round_trip` — full encrypt+decrypt with file verification (7z.exe required, skips if not installed)
+- `test_fallback_to_py7zr_when_no_7z_exe` — monkeypatches _find_7z_exe to None, verifies py7zr fallback works
+- `test_encryption_uses_subprocess_for_native` — source code verification
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No dependency changes.
+
+## Tickets Addressed
+
+- **17a6f3ae** — "Encryption and decryption speed" — **DONE**. Native 7z.exe with py7zr fallback.
+
+## Test Results
+
+**1240 passed, 0 failed, 2 deselected** (+4 new tests)
+
+## Watch Items
+
+- **TurboQuant** — Still waiting for native llama.cpp support
+- **Public fork Phase 2** — ComfyUI path config, session token extraction still pending
+- **Desktop Agent (e8056f46)** — Ready for implementation when Ian prioritizes it
+- **Multi-persona mode (1705ee92)** — Large feature, start with text-only 2-character V1
+
+## Suggested Next Steps
+
+1. **Test encryption speed** — Login and logout to verify native 7z.exe is used and how fast it is now vs before
+2. **Desktop agent (e8056f46)** — Ready for V1 implementation
+3. **Multi-persona mode (1705ee92)** — Large feature, suggest text-only 2-character V1 first
+4. **Public fork Phase 2** — ComfyUI path config, session token extraction helper
+
+---
+
+# Review - 2026-04-06 (Ninety-Sixth Review)
+
+## Changes Made
+
+### FIXED: Chat Greeting Loop (NOTES.md)
+
+**Root cause:** When the login greeting was generated, `execute_brain_cycle` stored the system instruction prompt (e.g., "System: The user Ian has just logged in...") as the `user` field in recent memory via `add_turn()`. On the next user turn, the LLM context showed this as `[HH:MM] User: System: The user Ian has just logged in...` — making the LLM think Ian said something that sounded like a system instruction. This caused:
+- Confused message attribution (concatenating greeting + user input)
+- Repetition loop (LLM kept echoing the greeting)
+- Auto-titling the chat as "System: The user Ian has just log..."
+
+**Fix (3 files):**
+1. `src/main_service.py` — When `is_system_message` is True, stores `"[greeting]"` instead of raw system prompt in `add_turn()` call
+2. `src/memory/memory_manager.py` — Context builder now detects `[greeting]` turns and shows only Amina's reply (no fake "User:" line). Auto-title skips greeting turns and titles from the first real user message (turn <=2 instead of ==1).
+3. Prior/current session context builders both updated
+
+### FIXED: Encryption Double-Logout Requirement (NOTES.md)
+
+**Root cause:** `transition_to_background()` sets `_service_state = ServiceState.BACKGROUND` immediately, then awaits encryption (which takes 30-60s for 400MB). If the user clicks logout again while encryption is running, the second call sees state=BACKGROUND and hits the early-return guard — but from the user's perspective, it felt like the first click didn't work and they had to click again.
+
+**Fix:**
+1. `src/main_service.py` — Added `_transition_lock` (asyncio.Lock) that guards the entire `transition_to_background()` function. If the lock is already held (concurrent call in progress), the second call returns immediately with a log message instead of silently racing.
+2. `src/interface/static/menu.html` — Added `_loggingOut` flag to prevent double-click on the logout button.
+
+### FIXED: JSONL Parser Crash on Empty Lines
+
+`_search_journal()` in `memory_manager.py` used `[json.loads(line) for line in f]` which crashed on empty/blank lines in the journal JSONL file, causing "Archive skipped: Expecting value: line 1 column 1" warnings during session consolidation. Fixed with `if line.strip()` filter.
+
+### Reviewed: Two New Tickets
+
+- **e8056f46** (Desktop Agent): Ian's `scripts/desktop_agent.py` — screen-based autonomous agent with pixel grid overlay, visual diffing, Gemma 4 vision, pyautogui actions, ESC kill switch. Added integration plan to ticket (7-step plan covering extraction, VisionSystem reuse, safety gates).
+- **1705ee92** (Multiple Character Mode): Multi-persona chat with per-character prompts, voice selection, turn scheduling. Added planning notes (6-step architecture, suggest text-only 2-character V1 first).
+
+## Issues Found (Not Fixed)
+
+- **Encryption speed**: py7zr is pure Python — 400MB takes 30-60s. Using native 7z.exe binary via subprocess would be significantly faster. Can create a ticket if Ian wants this.
+- **"Archive skipped" during consolidation**: The JSON parse failure in `_archive_chunk` is caused by the brain LLM returning empty/unparseable JSON during the archival prompt. This is non-fatal (archived turns aren't lost, just not summarized). Could add retry logic, but the underlying issue is LLM response quality with large conversation dumps.
+
+## Dependency Status
+
+No dependency changes. All pinned versions stable.
+
+## Tickets Addressed
+
+- **NOTES.md** — All issues addressed: greeting loop (fixed), encryption double-logout (fixed), background encryption (was working, improved UX), JSONL parser (fixed)
+- **e8056f46** — Desktop agent integration plan added (status: open, planning notes added)
+- **1705ee92** — Multi-persona mode planning notes added (status: open, architecture documented)
+
+## Test Results
+
+**1236 passed, 0 failed, 2 deselected** (+6 new tests)
+
+New tests:
+- `test_greeting_turn_not_stored_as_system_prompt` — verifies [greeting] marker
+- `test_greeting_turn_skips_auto_title` — verifies no auto-title from greeting
+- `test_greeting_turn_titles_from_second_message` — verifies title from real user input
+- `test_greeting_context_omits_user_line` — verifies context builder code
+- `test_main_service_stores_greeting_marker` — verifies main_service code
+- `test_transition_lock_prevents_concurrent_calls` — verifies lock blocks second transition
+
+## Watch Items
+
+- **TurboQuant** — Still waiting for native llama.cpp support
+- **Public fork Phase 2** — ComfyUI path config, session token extraction still pending
+- **Desktop Agent ticket** — Ready for implementation when Ian prioritizes it
+- **Encryption speed** — py7zr pure Python is slow; native 7z.exe would be faster
+
+## Suggested Next Steps
+
+1. **Test greeting fix** — login, respond to Amina's greeting, verify no loop
+2. **Test encryption** — logout once, verify encryption completes without double-click
+3. **Desktop agent (e8056f46)** — Ready for V1 implementation when Ian wants it
+4. **Multi-persona mode (1705ee92)** — Large feature, start with text-only 2-character V1
+5. **Public fork Phase 2** — ComfyUI path config, session token extraction helper
+
+---
+
 # Review - 2026-04-05 (Ninety-Fifth Review)
 
 ## Changes Made
