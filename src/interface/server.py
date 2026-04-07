@@ -34,7 +34,7 @@ def _clean_display_text(text: str) -> str:
     # Remove any unpaired/orphan think tags
     text = re.sub(r'</?think(?:ing)?>', '', text)
     # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
-    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|video|email)\s*\]', '', text)
+    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|video|email|desktop)\s*\]', '', text)
     # Remove fenced code blocks containing JSON objects/arrays — LLM tool output
     text = re.sub(r'```(?:json)?\s*[\{\[].*?[\}\]]\s*```', '', text, flags=re.DOTALL)
     # Remove chat template tokens leaked by LLM (chatml and harmony formats)
@@ -340,6 +340,49 @@ async def api_image_gen_toggle(request: Request):
         await _input_queue.put(("System Override: Stop Image", "text", user))
         return {"status": "stopping"}
     return {"error": "Invalid action. Use 'launch' or 'stop'."}
+
+# --- DESKTOP AGENT API ---
+@app.get("/api/service/desktop_agent")
+def api_desktop_agent_status():
+    """Check if the desktop agent is running."""
+    from src.tools.desktop_agent import is_agent_active
+    return {"active": is_agent_active()}
+
+@app.post("/api/service/desktop_agent")
+async def api_desktop_agent_toggle(request: Request):
+    """Start or stop the desktop agent.
+
+    Body: {"action": "start", "goal": "..."} or {"action": "stop"}
+    Protected users only, requires desktop_agent_enabled setting.
+    """
+    user = _get_request_user(request)
+    if not user or user not in PROTECTED_USERS:
+        return {"error": "Desktop agent is restricted to protected users."}
+
+    settings = _load_user_settings(user)
+    if not settings.get("desktop_agent_enabled", False):
+        return {"error": "Desktop agent is not enabled. Enable it in Settings."}
+
+    data = await request.json()
+    action = data.get("action", "start").lower()
+
+    if action in ("start", "launch"):
+        goal = data.get("goal", "")
+        if not goal:
+            return {"error": "A goal is required to start the desktop agent."}
+        max_steps = int(data.get("max_steps", 25))
+        from src.tools.desktop_agent import start_desktop_agent, is_agent_active
+        if is_agent_active():
+            return {"error": "Desktop agent is already running."}
+        if not _deps or not _deps.get("vision"):
+            return {"error": "Vision model must be loaded first."}
+        asyncio.create_task(start_desktop_agent(goal, _deps, user, max_steps))
+        return {"status": "starting", "goal": goal}
+    elif action in ("stop", "abort"):
+        from src.tools.desktop_agent import stop_desktop_agent
+        asyncio.create_task(stop_desktop_agent())
+        return {"status": "stopping"}
+    return {"error": "Invalid action. Use 'start' or 'stop'."}
 
 # --- PERSONAPLEX (Voice-to-Voice) API ---
 @app.get("/api/service/personaplex")
@@ -1628,7 +1671,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False, "encrypt_data": False}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False, "encrypt_data": False, "desktop_agent_enabled": False}
 
 # Per-model default inference parameters — models not listed use _DEFAULT_MODEL_PARAMS
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}

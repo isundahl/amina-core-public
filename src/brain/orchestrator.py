@@ -114,6 +114,13 @@ TOOL_REGISTRY = {
         "check": "service_manager",
         "prompt": """- "security": Update user login/access codes.
    args: "target_user", "new_codes" (List)."""
+    },
+    "desktop_agent": {
+        "check": "desktop_agent",
+        "prompt": """- "desktop_agent": Autonomous screen-based agent that takes control of the desktop.
+   Captures screenshots, reasons about the UI, and executes mouse/keyboard actions.
+   args: "goal" (what to accomplish), "max_steps" (optional, default 25).
+   Example: {"tool": "desktop_agent", "args": {"goal": "Open Chrome and search for weather"}}"""
     }
 }
 
@@ -366,6 +373,22 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             return
         else:
             tool_result = "No video prompt provided."
+
+    elif tool_name == "desktop_agent":
+        from src.tools.desktop_agent import start_desktop_agent, is_agent_active
+        if is_agent_active():
+            tool_result = "Desktop agent is already running."
+        else:
+            goal = tool_args.get("goal", "")
+            max_steps = int(tool_args.get("max_steps", 25))
+            if goal:
+                asyncio.create_task(start_desktop_agent(goal, deps, user, max_steps))
+                asyncio.create_task(deps['memory'].add_turn(
+                    user, f"Action: desktop_agent", f"Started: {goal}"
+                ))
+                return  # Fire-and-forget
+            else:
+                tool_result = "No goal provided for desktop agent."
 
     elif tool_name == "vision":
         # Double check existence just in case prompt was stale (race condition)

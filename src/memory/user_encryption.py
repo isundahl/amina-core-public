@@ -4,8 +4,8 @@ Encrypts data/users/{user}/ into data/users/{user}.7z on logout/background.
 Decrypts back on login/active transition.
 Encryption key derived from user_registry.json passcodes (already hashed).
 
-Uses native 7z.exe binary for performance (~10x faster than py7zr).
-Falls back to py7zr if 7z.exe is not found.
+Uses native 7z.exe binary in store mode (-mx=0) for performance —
+no compression, just AES-256 encryption. Falls back to py7zr if 7z.exe is not found.
 """
 import os
 import shutil
@@ -88,13 +88,16 @@ def _encrypt_native(user_dir: Path, archive_path: Path, key: str) -> bool:
     if not exe:
         return False
 
-    # 7z a -t7z -mhe=on -p<password> archive.7z ./dir/*
+    # 7z a -t7z -mhe=on -mx=0 -mmt=on -p<password> archive.7z ./dir/*
     # -t7z: 7z format
     # -mhe=on: encrypt filenames (header encryption)
+    # -mx=0: compression level 0 (store mode — no compression, just encrypt)
+    # -mmt=on: multi-threaded
     # -p: password
     # -bso0 -bsp0: suppress stdout/progress output
     cmd = [
         exe, "a", "-t7z", "-mhe=on",
+        "-mx=0", "-mmt=on",
         f"-p{key}",
         "-bso0", "-bsp0",
         str(archive_path),

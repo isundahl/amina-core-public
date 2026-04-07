@@ -117,6 +117,7 @@ TOOL_DEFS = [
     ("[SEARCH]",     "look up real-time info (weather, news, facts)",         [],              None, None),
     ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
     ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
+    ("[DESKTOP]",    "take over the desktop to accomplish a task autonomously", ["desktop_agent"], "Open Chrome and search for the weather.", "I'll take control and do that. [DESKTOP]"),
     ("[SCHEDULE]",   "set reminders or calendar events",                      [],              None, None),
     ("[EMAIL]",      "read or send email",                                    [],              None, None),
 ]
@@ -601,6 +602,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         "[watch]": "watch",
         "[schedule]": "schedule",
         "[email]": "email",
+        "[desktop]": "desktop_agent",
         "[tool]": None,  # Legacy generic tag — orchestrator decides
         "[lighting]": "atmosphere",  # Alias
     }
@@ -622,6 +624,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             (["look up", "search for", "what's the weather"], "[SEARCH]"),
             (["look at", "what do you see", "what am i"], "[VISION]"),
             (["watch me", "watch my", "start watching"], "[WATCH]"),
+            (["take over", "control my computer", "use my desktop", "desktop agent"], "[DESKTOP]"),
         ]
         for keywords, tag in INTENT_FORCE_MAP:
             if any(k in input_lower for k in keywords):
@@ -664,7 +667,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     
     # 4. Clean Reply & Archive
     clean_reply = strip_llm_thinking(full_buffer)
-    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]"
+    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email|desktop)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
@@ -823,7 +826,8 @@ async def transition_to_active(user: str, source: str = "voice"):
         from src.memory.user_encryption import decrypt_user_data, is_encrypted
         data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
         if is_encrypted(data_dir, user):
-            ok = decrypt_user_data(data_dir, user)
+            loop = asyncio.get_running_loop()
+            ok = await loop.run_in_executor(None, decrypt_user_data, data_dir, user)
             if ok:
                 logger.info(f"Decrypted data for user: {user}")
             else:
@@ -952,9 +956,18 @@ async def transition_to_active(user: str, source: str = "voice"):
     if mic is not None:
         mic.last_amina_speech = ""
 
+    # Enable desktop agent if user is protected and has setting enabled
+    try:
+        from src.interface.server import PROTECTED_USERS as _PROT_USERS
+        if user in _PROT_USERS and user_settings.get("desktop_agent_enabled", False):
+            deps['desktop_agent'] = True
+            logger.info(f"Desktop agent enabled for {user}")
+    except Exception:
+        pass
+
     _service_state = ServiceState.ACTIVE
     LAST_INTERACTION = time.time()
-    
+
     # 🚨 ADD THIS LINE: Tell server.py the system is officially awake
     set_service_state_hook(_service_state.value)
     
