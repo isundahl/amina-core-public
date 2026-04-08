@@ -35,14 +35,11 @@ from src.inputs.microphone import MicrophoneListener
 from src.inputs.speaker_id import SpeakerVerifier
 from src.interface.server import app, push_card
 from src.outputs.router import OutputRouter
-from src.tools.email_interface import EmailInterface
-from src.tools.scheduler import AsyncScheduler
 from src.tools.music_player import MusicPlayer
 
 # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
 _background_tasks = set()
 from src.tools.playlist_manager import PlaylistManager
-from src.tools.vision import VisionSystem
 from src.tools.vision_watcher import VisionWatcher
 from src.tools.web_search import WebSearch
 from src.tools.cloudflare import ensure_tunnel_running

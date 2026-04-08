@@ -22,6 +22,17 @@ from src.utils.user_paths import (
 
 logger = logging.getLogger("Amina.Server")
 
+# GC protection for fire-and-forget asyncio tasks
+_background_tasks: set = set()
+
+
+def _fire_and_forget(coro) -> asyncio.Task:
+    """Create a GC-protected fire-and-forget task."""
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
 
 def _clean_display_text(text: str) -> str:
     """Strip internal tags from text before sending to web clients.
@@ -376,11 +387,11 @@ async def api_desktop_agent_toggle(request: Request):
             return {"error": "Desktop agent is already running."}
         if not _deps or not _deps.get("vision"):
             return {"error": "Vision model must be loaded first."}
-        asyncio.create_task(start_desktop_agent(goal, _deps, user, max_steps))
+        _fire_and_forget(start_desktop_agent(goal, _deps, user, max_steps))
         return {"status": "starting", "goal": goal}
     elif action in ("stop", "abort"):
         from src.tools.desktop_agent import stop_desktop_agent
-        asyncio.create_task(stop_desktop_agent())
+        _fire_and_forget(stop_desktop_agent())
         return {"status": "stopping"}
     return {"error": "Invalid action. Use 'start' or 'stop'."}
 

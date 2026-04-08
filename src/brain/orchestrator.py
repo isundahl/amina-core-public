@@ -9,6 +9,18 @@ import src.tools.comfyui.comfy_manager as comfy_manager
 
 logger = logging.getLogger("Amina.ToolProcessor")
 
+# GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
+_background_tasks: set = set()
+
+
+def _fire_and_forget(coro) -> asyncio.Task:
+    """Create a GC-protected fire-and-forget task."""
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
+
 # === 1. BASE INSTRUCTIONS ===
 BASE_SYSTEM_PROMPT = """
 Analyze the user input and the AI's reply. Use the context to determine what tool to use, if any.
@@ -266,11 +278,11 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     # --- MOOD LIGHTING ---
     if current_mood:
         logger.info(f"PC Mood Update: {current_mood}")
-        asyncio.create_task(asyncio.to_thread(atmosphere.update_pc_emotion, current_mood))
+        _fire_and_forget(asyncio.to_thread(atmosphere.update_pc_emotion, current_mood))
         # Broadcast mood to web clients (for vision orb, etc.)
         try:
             from src.interface.server import broadcast_event
-            asyncio.create_task(broadcast_event({"type": "mood_update", "mood": current_mood}))
+            _fire_and_forget(broadcast_event({"type": "mood_update", "mood": current_mood}))
         except Exception:
             pass
 
@@ -355,8 +367,8 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         prompt_text = tool_args.get('prompt', '')
         if prompt_text:
             # Fire-and-forget (same pattern as composer — announces + broadcasts)
-            asyncio.create_task(comfy_image.generate_image(prompt_text, deps, source, user=user))
-            asyncio.create_task(deps['memory'].add_turn(user, f"Action: image", f"Generating: {prompt_text}"))
+            _fire_and_forget(comfy_image.generate_image(prompt_text, deps, source, user=user))
+            _fire_and_forget(deps['memory'].add_turn(user, f"Action: image", f"Generating: {prompt_text}"))
             return
         else:
             tool_result = "No image prompt provided."
@@ -366,10 +378,10 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         prompt_text = tool_args.get('prompt', '')
         if prompt_text:
             use_distilled = tool_args.get('style', 'distilled') != 'dev'
-            asyncio.create_task(comfy_ltx.generate_video(
+            _fire_and_forget(comfy_ltx.generate_video(
                 prompt_text, deps, source, user=user, use_distilled=use_distilled
             ))
-            asyncio.create_task(deps['memory'].add_turn(user, f"Action: video", f"Generating: {prompt_text}"))
+            _fire_and_forget(deps['memory'].add_turn(user, f"Action: video", f"Generating: {prompt_text}"))
             return
         else:
             tool_result = "No video prompt provided."
@@ -382,8 +394,8 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             goal = tool_args.get("goal", "")
             max_steps = int(tool_args.get("max_steps", 25))
             if goal:
-                asyncio.create_task(start_desktop_agent(goal, deps, user, max_steps))
-                asyncio.create_task(deps['memory'].add_turn(
+                _fire_and_forget(start_desktop_agent(goal, deps, user, max_steps))
+                _fire_and_forget(deps['memory'].add_turn(
                     user, f"Action: desktop_agent", f"Started: {goal}"
                 ))
                 return  # Fire-and-forget
@@ -401,7 +413,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     if tool_result:
         # LOGGING ONLY FOR COMPOSER (Avoid double-talk)
         if tool_name == "composer":
-            asyncio.create_task(deps['memory'].add_turn(user, f"Action: {tool_name}", tool_result))
+            _fire_and_forget(deps['memory'].add_turn(user, f"Action: {tool_name}", tool_result))
             return
 
         # For everything else, generate a verbal summary
@@ -410,6 +422,6 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             {"role": "user", "content": f"Data: {tool_result}"}
         ]
         final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False)
-        
+
         await deps['router'].dispatch(final_summary, mode=source)
-        asyncio.create_task(deps['memory'].add_turn(user, f"Action: {tool_name}", final_summary))
+        _fire_and_forget(deps['memory'].add_turn(user, f"Action: {tool_name}", final_summary))
