@@ -1,3 +1,162 @@
+# Review - 2026-04-08 (One Hundred and Third Review)
+
+## Changes Made
+
+### Desktop Agent V1.1 — Integrated Ian's Script Fixes (e8056f46)
+
+Ported all improvements from Ian's `scripts/desktop_agent.py` into the integrated `src/tools/desktop_agent.py`:
+
+1. **Normalized 0-1000 coordinate system** — The most critical fix. Previously the grid used absolute pixel coordinates which became meaningless after image resize. Now the grid labels show normalized 0-1000 values, the model outputs normalized coords, and execution translates them to screen pixels at runtime. Resolution-independent.
+
+2. **Resize before drawing** — Image is resized to 1280px wide BEFORE overlays are drawn, so grid lines, labels, and crosshair are crisp. Was resizing after, which blurred the annotations.
+
+3. **Magenta grid + yellow labels** — Matching Ian's color scheme. Previous red grid with yellow labels on black background replaced with magenta lines and double-drawn yellow labels for pseudo-boldness.
+
+4. **Larger crosshair** — 4px wide, 20px arms, red center dot. The model literally cannot miss it. Previous was 1px wide, 15px arms.
+
+5. **Updated prompt** — Added: precision aiming instruction ("Use exact, precise integers, don't lazily default to round numbers"), hotkey mandate (never click taskbar icons, use Windows Search), window management (maximize small apps). Removed: ANTI-LOOP rule (handled by action memory).
+
+6. **Inference params** — Switched from `repeat_penalty=1.05, top_p=0.9` to `presence_penalty=0.4, frequency_penalty=0.6` per Ian's testing. Prevents getting stuck on the same subject while penalizing exact phrase repetition.
+
+7. **New actions** — Added `maximize_window` (Win+Up), `zoom_in` (Ctrl+Plus), `zoom_out` (Ctrl+Minus) to action schema. Model can now manage window sizes.
+
+Tests: 26 passed (1 new: `test_execute_maximize_window`).
+
+### Fine-Tuning Dataset Generator (NOTES.md request)
+
+Created two scripts per Ian's request for a Gemma 4 31B Amina fine-tune:
+
+**`scripts/generate_finetune_data.py`** — Generates training dataset in ShareGPT format:
+- 73 hand-crafted gold-standard conversations covering all personality facets:
+  - Greetings & casual (7 examples)
+  - Personality & identity (7 examples)
+  - Family interactions with Ian (6 examples) and Maia (3 examples)
+  - Tool tag dispatch for all 13 tools (14 examples)
+  - No-tag conversations (8 examples, critical for preventing tag hallucination)
+  - Amina Core technical knowledge (7 examples)
+  - Uncensored responses (4 examples)
+  - Multi-turn conversations (4 examples)
+  - Humor/wit/loyalty (10+ examples)
+- 22% tool-tagged / 78% pure conversation ratio (healthy for tag discipline)
+- Optional `--use-model` flag generates 50+ more conversations using local Gemma model
+- System prompt baked into every conversation: uncensored Cortana-ish loyal family member with full Amina Core knowledge, knows Ian as creator and Maia as family
+
+**`scripts/train_amina_gemma4.py`** — Full Unsloth QLoRA training pipeline:
+- Loads `gemma-4-31B-it` in 4-bit quantization
+- LoRA r=16, alpha=32 on all attention + MLP layers
+- Non-thinking standard gemma-4 template (no `<|think|>` — lower latency)
+- Gradient checkpointing for VRAM savings
+- Exports to GGUF (default q5_k_m) for direct use in llama-cpp-python
+- Loss monitoring: normal range 1-3 for 31B
+
+### TurboQuant Ticket Closed (baec8464)
+
+Closed per Ian's NOTES.md request. Status at close: PR #21089 still open and uncertain. Can reopen later if merged.
+
+## Issues Found (Not Fixed)
+
+- **Unsloth not installed** — Ian needs to `pip install unsloth peft bitsandbytes trl` (or Unsloth Studio) before running the training scripts. These conflict with some existing deps so should be installed in a separate venv or tested carefully.
+- **31B Gemma + vision = 16k context** — Ian confirmed. No code change needed, just awareness when configuring desktop agent.
+- **Dataset could use more multi-turn examples** — 73 conversations is a minimum. Ian should review the hand-crafted pairs and run `--use-model` to expand to 120+.
+
+## Dependency Status
+
+- ~100 outdated packages (same as previous review)
+- Notable safe upgrades available: aiohttp, fastapi, click, aiofiles
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+- **New consideration:** Unsloth + deps (peft, bitsandbytes, trl) may need a separate venv to avoid conflicts
+
+## Tickets Addressed
+
+- **baec8464** (TurboQuant) — Closed per Ian's request. Status: done.
+- **e8056f46** (Desktop Agent) — V1.1: Integrated all fixes from Ian's script. Normalized coords, better prompt, new actions. Status: in-progress (V2 TODO remains).
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (+1 from last session: new maximize_window test)
+
+## Watch Items
+
+- **Gemma 4 31B fine-tune** — Scripts ready, Ian needs to install Unsloth and run training
+- **Ian's desktop agent accuracy work** — V1.1 integrated his fixes, V2 features still TODO
+- **Multi-persona mode (1705ee92)** — Architecture ready, V1 implementation next
+- **Gemma 31B context** — Confirmed 16k required to fit with vision
+
+## Suggested Next Steps
+
+1. **Run fine-tune training** — Install Unsloth, review dataset, train the model
+2. **Multi-persona mode V1** — Text-only 2-character implementation (architecture research complete)
+3. **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+4. **Safe dependency batch upgrade** — aiohttp, fastapi, click, aiofiles (low risk)
+
+---
+
+# Review - 2026-04-08 (One Hundred and Second Review)
+
+## Changes Made
+
+No source code changes this session. Codebase is stable at 1265 tests passing.
+
+### TurboQuant Ticket Updated (baec8464)
+
+Updated watch item with latest GitHub research:
+- **PR #21089** (CPU-only TBQ3_0/TBQ4_0 by elusznik) is the ONLY surviving open PR — submitted Mar 27, now 12 days without approval. Shows 5.19x compression with +1.67% PPL delta.
+- **PR #21010** (Vulkan) and **PR #21062** (CUDA) both CLOSED for AI policy violations (contributions flagged as AI-generated).
+- Maintainer Green-Sky suggested examining existing quant alternatives (PR #21551) — signals skepticism about adding a new data type.
+- Community consensus diverging from paper: MSE-only > QJL, Walsh-Hadamard > random rotation, asymmetric K/V bit allocation promising.
+- Even if merged, still needs Python bindings via JamePeng fork.
+
+### Multi-Persona Architecture Research (1705ee92)
+
+Conducted comprehensive architecture study for the multi-persona chat feature. Key findings:
+- System prompt injection point: `execute_brain_cycle()` builds prompt via `_build_chat_system_prompt(deps, user)` + `_load_personality(user)` — persona swap is a clean system prompt replacement
+- Voice switching: CosyVoice `POST /tts/set-voice` is ~100ms — fast enough for per-turn persona switches
+- Recent context: 6-turn ring buffer in `memory_manager.get_context()` — need to add persona name labels per turn
+- Message format: standard `{role: "system"/"user"/"assistant"}` — persona identity goes IN the system prompt, no structural changes needed
+- Implementation plan documented in ticket notes for V1 (text-only, 2 characters)
+
+### Code Quality Audit (sys00003)
+
+Full scan of `src/` directory: zero bare excepts, zero missing `encoding='utf-8'`, zero blocking sleeps in async functions, zero unused imports in key files. Codebase is clean.
+
+## Issues Found (Not Fixed)
+
+- **~100 outdated packages** — Most are safe to upgrade (aiohttp, fastapi, click, etc.) but batch upgrades carry risk. Ian should decide when to run a major dependency update.
+- **Ian working on desktop agent accuracy** — Per NOTES.md, hands off desktop_agent.py changes.
+- **31B Gemma + vision VRAM** — Ian confirmed needing 16k context to fit both. TurboQuant would solve this when available.
+
+## Dependency Status
+
+- ~100 outdated packages detected (same as previous review)
+- Notable safe upgrades available: aiohttp 3.13.3→3.13.5, fastapi 0.135.1→0.135.3, click 8.3.1→8.3.2, aiofiles 24.1.0→25.1.0
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **baec8464** (TurboQuant) — Updated watch notes with latest GitHub PR status. Recurring watch item, left open.
+- **1705ee92** (Multi-persona mode) — Architecture research completed, ready for V1 implementation. Left open.
+- **sys00003** (Code quality) — Full audit, no issues found. Recurring, left open.
+
+## Test Results
+
+**1265 passed, 0 failed, 2 deselected** (no change from last session)
+
+## Watch Items
+
+- **TurboQuant PR #21089** — Only surviving PR, uncertain reception from maintainers
+- **Ian's desktop agent accuracy work** — Per NOTES.md, in progress
+- **Multi-persona mode (1705ee92)** — Architecture ready, V1 implementation next
+- **Gemma 31B context** — Ian noted 16k context required to fit with vision
+
+## Suggested Next Steps
+
+1. **Multi-persona mode V1** — Text-only 2-character implementation (architecture research complete)
+2. **Desktop agent V2** — After Ian's accuracy fixes: Settings page toggle, workspace checkbox
+3. **Safe dependency batch upgrade** — aiohttp, fastapi, click, aiofiles (low risk)
+4. **TurboQuant** — Monitor PR #21089 for merge/closure
+
+---
+
 # Review - 2026-04-07 (One Hundred and First Review)
 
 ## Changes Made

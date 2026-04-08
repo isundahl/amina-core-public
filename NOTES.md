@@ -9,69 +9,48 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-- **Test pruning**: Ian wants fewer tests, better organized. Currently at 1049. Could consolidate HTML feature tests into parameterized tests, but need to be careful not to lose coverage.
+Let's just close the turboquant ticket for now. I'll maybe re-open it later. (DONE)
 
-- **Public fork**: Ian wants to create a public version. Would need a separate repo with modular service structure. (DONE — recurring ticket pub00001 created with 8-step plan)
+I made some fixes to the desktop agent inside of my desktop_agent.py script you might want to take. Including that we can't even load the 31B gemma model + the vision without reducing the context. I ran into that issue. I had to reduce context down to 16k to get it to load. (DONE — integrated: normalized 0-1000 coords, resize-before-draw, magenta grid, larger crosshair, presence/frequency penalty, maximize_window/zoom actions)
 
-Let's make this another reoccuring ticket. We would need like 5-10 steps of this. First I'd like to optimize our branch, because we wanted a microservice / containerized model. Any code duplication that is found can be cleaned up too. The only think we wouldn't fork over to the public repo is any personal stuff.
+I am kind of interested in making a gemma 4 31B fine tune specifically for amina, can you help me create one if you think it is a good idea. I basically want it to be Cortana with the added knowledge of running our amina core. Unsloth released documentation saying how to do it and gemini gave me a rundown.
 
-I had a bit of an issue with the chat: (DONE — greeting system instruction was stored as user text in memory, causing LLM to see "System: The user Ian has just logged in..." in the User role. Fixed: greeting turns now store "[greeting]" marker instead, context builder shows only Amina's reply without the fake user line)
+I think we can omit the thinking and just do non-thinking and conversational to decrease the latency. I specifically need help with that step 2. I need you to help me generate those training pairs we need in the correct format. You can make a script that uses our local gemma model to generate the training data if you want. But we need the highest quality data. We want an uncensored loyal Cortana-ish family member personality with the full knowledge of amina core. If she could know me and Maia specifically as family members, that'd be great.
 
-Amina: Good morning, Ian. You're up awfully late tonight—everything alright?
-Ian: Everything is okay amina, I am a bit of a night owl
-Amina: Good morning, Ian. You're up awfully late tonight—everything alright?Everything is okay amina, I am a bit of a night owl
-Ian: Everything is okay amina, I am a bit of a night owl
-Amina: Good morning, Ian. You're up awfully late tonight—everything alright?
+(DONE — Created two scripts:
+1. scripts/generate_finetune_data.py — 73 hand-crafted training conversations (ShareGPT format) covering: greetings, personality/identity, family interactions with Ian & Maia, tool tag dispatch for all 13 tools, no-tag conversations, Amina Core technical knowledge, humor/wit, uncensored responses, multi-turn conversations. Optional --use-model flag to generate 50+ more with the local Gemma model. Dataset validated: 22% tool-tagged (good ratio to prevent hallucination), 78% pure conversation.
+2. scripts/train_amina_gemma4.py — Full Unsloth QLoRA training pipeline: loads gemma-4-31B-it in 4-bit, LoRA r=16/alpha=32 on all attention+MLP, gradient checkpointing, non-thinking standard template, exports to GGUF. Run generate_finetune_data.py first, then train_amina_gemma4.py.
 
-She got stuck in a loop and didn't seem to recognize whose messages were whose. I think it's because of confusion with the greeting message. I tried to respond to the greeting message and she seemed to get stuck in a loop because of it? 
+Next steps for Ian: pip install unsloth peft bitsandbytes trl, then run both scripts. May want to review/edit the 73 hand-crafted conversations in generate_finetune_data.py to refine Amina's voice before training.)
 
-Another issue is that I don't think transitioning to background because of timing out triggers our encryption:
+1. The Environment Setup
+You will need to install the core unsloth library along with its dependencies: peft for parameter-efficient fine-tuning, bitsandbytes for quantization, and trl.
 
-INFO:Amina.Server:Logout triggered: Executing background transition...
-INFO:Amina.Main:Transitioning to BACKGROUND state...
-WARNING:Amina.Memory:Archive skipped: Expecting value: line 1 column 1 (char 0)
-INFO:Amina.Memory:Session consolidated: 7 turns archived to journal
-INFO:Amina.Encryption:Encrypting 88 files (405.0 MB) for Ian...
-INFO:Amina.Server:Logout triggered: Executing background transition...
-INFO:     127.0.0.1:53640 - "POST /api/auth/logout HTTP/1.1" 200 OK
-INFO:Amina.Encryption:User data encrypted: Ian (274706688 bytes)
-INFO:Amina.Main:Encrypted data for user: Ian
-INFO:Amina.Main:Llama model.close() called — CUDA memory released.
-INFO:Amina.Main:Old brain unloaded, VRAM freed.
-INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
-INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
-INFO:     127.0.0.1:63314 - "POST /api/auth/logout HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50733 - "POST /api/auth/login HTTP/1.1" 200 OK
-WARNING:Amina.Main:State changed to background while waiting on queue, dropping input
-INFO:     127.0.0.1:61932 - "WebSocket /ws?session_token=5f74eb5d20fe45968b994c12df3a3426" [accepted]
-INFO:     connection open
-INFO:     127.0.0.1:59980 - "GET /api/settings/Ian HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59980 - "GET /api/brain/models HTTP/1.1" 200 OK
-INFO:Amina.CosyVoice:[CosyVoice stdout] INFO:     ::1:63573 - "GET /tts/voices HTTP/1.1" 200 OK
-INFO:     127.0.0.1:63569 - "GET /api/voices HTTP/1.1" 200 OK
-INFO:     127.0.0.1:63569 - "GET /tickets HTTP/1.1" 200 OK
-INFO:     127.0.0.1:63569 - "GET /api/service/state HTTP/1.1" 200 OK
-INFO:     127.0.0.1:62841 - "GET / HTTP/1.1" 200 OK
-INFO:     127.0.0.1:62841 - "GET /api/auth/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:62841 - "GET /api/service/state HTTP/1.1" 200 OK
-INFO:Amina.Server:Logout triggered: Executing background transition...
+You can execute the training loop locally on your machine using Unsloth Studio, which natively supports RTX 50 series cards.
 
-I was able to get the data to encrypt later by logging out, but I have to press logout twice to get it to trigger:
+2. Generating & Formatting the Dataset
 
-INFO:     127.0.0.1:64499 - "POST /api/auth/logout HTTP/1.1" 200 OK
-INFO:Amina.Server:Logout triggered: Executing background transition...
-INFO:Amina.Main:Transitioning to BACKGROUND state...
-WARNING:Amina.Memory:Archive skipped: Expecting value: line 1 column 1 (char 0)
-INFO:Amina.Memory:Session consolidated: 10 turns archived to journal
-INFO:Amina.Encryption:Encrypting 88 files (405.0 MB) for Ian...
-INFO:Amina.Server:Logout triggered: Executing background transition...
-INFO:     127.0.0.1:64499 - "POST /api/auth/logout HTTP/1.1" 200 OK
-INFO:Amina.Encryption:User data encrypted: Ian (274720009 bytes)
-INFO:Amina.Main:Encrypted data for user: Ian
-INFO:Amina.Main:Llama model.close() called — CUDA memory released.
-INFO:Amina.Main:Old brain unloaded, VRAM freed.
-INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
-INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
-INFO:     127.0.0.1:53225 - "POST /api/auth/logout HTTP/1.1" 200 OK
+You must strictly maintain the 75% reasoning threshold in your dataset; if you fall below this ratio, you must omit reasoning examples entirely.
 
-Is it possible to speed up the encryption + decryption too. Like batch it somehow. But I think it's mainly slow because it doesn't finish encrypting until you press log-out twice. And background encryption doesn't work at all. (DONE — double-logout fixed: added _transition_lock to prevent concurrent transition_to_background() calls. UI double-click guard added too. Background encryption was actually working per logs — the confusion was encryption taking time + second click hitting the state guard. JSONL parser also fixed to skip empty lines. RE: speed — py7zr is pure Python, which is slow for 400MB. Fastest option would be using 7z.exe binary via subprocess instead of py7zr. Another option: compress per-file in parallel threads. Can create a ticket if Ian wants this.)
+You must apply the correct chat templates to your tokenizer before initializing the training run.
+
+Use the gemma-4-thinking template for her internal logic, and the standard gemma-4 template for her non-thinking, conversational variants.
+
+3. The Fine-Tuning Process
+You will use Quantized Low-Rank Adaptation (QLoRA) to fine-tune the 31B model.
+
+This method quantizes the pre-trained model weights to 4-bit, drastically reducing the VRAM requirement so it fits comfortably on your hardware.
+
+Watch the loss curve carefully during training. For the 31B model, a loss between 1 and 3 is the normal baseline.
+
+If the loss inflates to 100 or 300, Unsloth's gradient accumulation is not being accounted for properly, meaning you need to update the library.
+
+4. Exporting the Core
+You do not need to deal with complex external conversion scripts to get the model running in your main Python service.
+
+You can export the fine-tuned weights directly to a GGUF file using Unsloth's native save methods.
+
+Execute model.save_pretrained_gguf("amina_core", tokenizer, quantization_method = "q4_k_m") at the end of your training script.
+
+This single command creates the exact artifact your local server needs to run her inference.
+

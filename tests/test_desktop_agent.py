@@ -59,7 +59,8 @@ def test_annotate_screenshot_returns_data_uri():
 
 def test_annotate_screenshot_with_last_point():
     img = Image.new("RGB", (200, 200), color=(128, 128, 128))
-    result = annotate_screenshot(img, last_point=[100, 100])
+    # last_point uses normalized 0-1000 coords
+    result = annotate_screenshot(img, last_point=[500, 500])
     assert result.startswith("data:image/jpeg;base64,")
 
 
@@ -81,18 +82,21 @@ def test_annotate_screenshot_resizes_large():
 
 @patch("src.tools.desktop_agent.pyautogui")
 def test_execute_click(mock_pyautogui):
-    actions = {"actions": [{"action_type": "click", "point": [100, 200], "description": "test"}]}
-    monitor = {"left": 0, "top": 0}
+    # Normalized 0-1000 coords: 500, 500 = center of 1920x1080 monitor
+    actions = {"actions": [{"action_type": "click", "point": [500, 500], "description": "test"}]}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     outcome, done = execute_actions(actions, monitor)
     assert "click" in outcome
     assert not done
     mock_pyautogui.click.assert_called_once()
+    # Verify coordinate translation: 500/1000 * 1920 = 960, 500/1000 * 1080 = 540
+    mock_pyautogui.moveTo.assert_called_once_with(960, 540, duration=0.0)
 
 
 @patch("src.tools.desktop_agent.pyautogui")
 def test_execute_type(mock_pyautogui):
     actions = {"actions": [{"action_type": "type", "text": "hello", "point": [0, 0], "description": "test"}]}
-    monitor = {"left": 0, "top": 0}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     outcome, done = execute_actions(actions, monitor)
     assert "Typed" in outcome
     mock_pyautogui.write.assert_called_once_with("hello", interval=0.01)
@@ -101,7 +105,7 @@ def test_execute_type(mock_pyautogui):
 @patch("src.tools.desktop_agent.pyautogui")
 def test_execute_hotkey(mock_pyautogui):
     actions = {"actions": [{"action_type": "hotkey", "text": "ctrl+l", "point": [0, 0], "description": "test"}]}
-    monitor = {"left": 0, "top": 0}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     outcome, done = execute_actions(actions, monitor)
     assert "Hotkey" in outcome
     mock_pyautogui.hotkey.assert_called_once_with("ctrl", "l")
@@ -110,14 +114,14 @@ def test_execute_hotkey(mock_pyautogui):
 @patch("src.tools.desktop_agent.pyautogui")
 def test_execute_done(mock_pyautogui):
     actions = {"actions": [{"action_type": "done", "description": "Goal achieved"}]}
-    monitor = {"left": 0, "top": 0}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     outcome, done = execute_actions(actions, monitor)
     assert done
     assert "Goal complete" in outcome
 
 
 def test_execute_empty_actions():
-    outcome, done = execute_actions({}, {"left": 0, "top": 0})
+    outcome, done = execute_actions({}, {"left": 0, "top": 0, "width": 1920, "height": 1080})
     assert not done
     assert "No valid" in outcome
 
@@ -125,10 +129,19 @@ def test_execute_empty_actions():
 @patch("src.tools.desktop_agent.pyautogui")
 def test_execute_press_key(mock_pyautogui):
     actions = {"actions": [{"action_type": "press_key", "text": "enter", "point": [0, 0], "description": "test"}]}
-    monitor = {"left": 0, "top": 0}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     outcome, done = execute_actions(actions, monitor)
     assert "Pressed" in outcome
     mock_pyautogui.press.assert_called_once_with("enter")
+
+
+@patch("src.tools.desktop_agent.pyautogui")
+def test_execute_maximize_window(mock_pyautogui):
+    actions = {"actions": [{"action_type": "maximize_window", "point": [0, 0], "description": "test"}]}
+    monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
+    outcome, done = execute_actions(actions, monitor)
+    assert "Maximized" in outcome
+    mock_pyautogui.hotkey.assert_called_once_with("win", "up")
 
 
 # --- DesktopAgent class ---
@@ -177,7 +190,8 @@ def test_agent_prompt_has_schema():
     assert "action_type" in _AGENT_PROMPT
     assert "click" in _AGENT_PROMPT
     assert "hotkey" in _AGENT_PROMPT
-    assert "ANTI-LOOP" in _AGENT_PROMPT
+    assert "PRECISION AIMING" in _AGENT_PROMPT
+    assert "0 to 1000" in _AGENT_PROMPT
 
 
 # --- Integration: TOOL_REGISTRY ---
