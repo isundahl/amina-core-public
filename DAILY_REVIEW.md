@@ -1,3 +1,65 @@
+# Review - 2026-04-07 (One Hundred and First Review)
+
+## Changes Made
+
+### PYTHONUTF8=1 in run.bat (sys00003)
+
+Added `set PYTHONUTF8=1` environment variable to `run.bat` before venv activation. This forces Python to use UTF-8 for all file I/O system-wide at runtime, providing defense-in-depth against cp1252 encoding errors. Complements the per-call `encoding='utf-8'` fixes from the 100th review.
+
+### UTF-8 Encoding Fix in Test Files (sys00003)
+
+Extended the encoding audit from `src/` to `tests/`. Found and fixed 37 `open()`, `write_text()`, and `read_text()` calls missing `encoding='utf-8'` across 10 test files:
+
+| File | Count | Operations |
+|------|-------|------------|
+| `tests/test_memory.py` | 6 | Profile writes, journal read/write |
+| `tests/test_memory_api.py` | 14 | Profile reads/writes, migration markers, legacy files |
+| `tests/test_image_gen.py` | 6 | Workflow JSON reads |
+| `tests/test_workspace_v2.py` | 3 | HTML file reads |
+| `tests/test_tts.py` | 4 | CosyVoice server source reads |
+| `tests/test_video_gen.py` | 1 | Workflow JSON read |
+| `tests/test_playlist_workshop.py` | 1 | CosyVoice server source read |
+| `tests/test_user_encryption.py` | 4 | Fake archive writes, marker writes |
+| `tests/test_chats.py` | 1 | Chat history write_text |
+| `tests/test_story_manager.py` | 2 | Story meta/plan write_text |
+| `tests/test_leaderboard.py` | 1 | Settings HTML read_text |
+| `tests/test_sandbox.py` | 1 | File content read_text |
+
+## Issues Found (Not Fixed)
+
+- **No bare excepts found** — All `except:` clauses in `src/` are properly typed.
+- **No unused imports** — Codebase clean on spot-check.
+- **No missing encoding in src/\*** — Previous session's 24-fix sweep was comprehensive.
+
+## Dependency Status
+
+- Same as previous review. No new safe upgrades identified.
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — Added PYTHONUTF8=1 to run.bat + fixed 37 missing encoding specs across 10 test files. Recurring, left open.
+
+## Test Results
+
+**1265 passed, 0 failed, 2 deselected** (no change from last session)
+
+## Watch Items
+
+- **TurboQuant** — Still no upstream merge in llama.cpp
+- **Ian's desktop agent work** — Per NOTES.md, Ian is working on accuracy fixes
+- **Multi-persona mode (1705ee92)** — Next medium-priority user feature
+- **Gemma 31B context** — Ian noted 16k context required to fit 31B + vision in VRAM
+
+## Suggested Next Steps
+
+1. **Multi-persona mode V1** — Text-only 2-character implementation
+2. **Desktop agent V2** — After Ian's accuracy fixes: Settings page toggle, workspace integration
+3. **Safe dependency upgrades** — aiohttp, fastapi, uvicorn, yt-dlp (batch update)
+4. **TurboQuant** — Monitor llama.cpp upstream for official merge
+
+---
+
 # Review - 2026-04-07 (One Hundredth Review)
 
 ## Changes Made

@@ -827,7 +827,7 @@ def test_settings_html_has_vision_mode():
     """Settings page should have vision mode dropdown."""
     import os
     html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "settings.html")
-    with open(html_path, "r") as f:
+    with open(html_path, "r", encoding="utf-8") as f:
         content = f.read()
     assert "visionModeSelect" in content
     assert "Brain Vision" in content
@@ -838,7 +838,7 @@ def test_vision_html_has_vision_mode_selector():
     """Vision page should have a vision model mode selector."""
     import os
     html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "vision.html")
-    with open(html_path, "r") as f:
+    with open(html_path, "r", encoding="utf-8") as f:
         content = f.read()
     assert "visionModelSelect" in content
     assert "switchVisionMode" in content
@@ -1347,7 +1347,7 @@ def test_vision_html_has_service_revert():
     """Vision page should stop temporarily-started services on page exit."""
     import os
     html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "vision.html")
-    with open(html_path) as f:
+    with open(html_path, encoding="utf-8") as f:
         content = f.read()
     assert "sttStartedByVision" in content
     assert "ttsStartedByVision" in content

@@ -118,7 +118,7 @@ class TestListStories:
             story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "My Story"
             story_dir.mkdir(parents=True)
             meta = {"title": "My Story", "genre": "fantasy", "total_chapters": 3, "chapters": [], "created": 1000}
-            (story_dir / "story_meta.json").write_text(json.dumps(meta))
+            (story_dir / "story_meta.json").write_text(json.dumps(meta), encoding="utf-8")
             result = sm.list_stories("testuser")
             assert len(result) == 1
             assert result[0]["title"] == "My Story"
@@ -134,7 +134,7 @@ class TestListStories:
             story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "WIP Story"
             story_dir.mkdir(parents=True)
             plan = {"title": "WIP Story", "genre": "sci-fi", "chapters": [{"chapter_number": 1}]}
-            (story_dir / "story_plan.json").write_text(json.dumps(plan))
+            (story_dir / "story_plan.json").write_text(json.dumps(plan), encoding="utf-8")
             result = sm.list_stories("testuser")
             assert len(result) == 1
             assert result[0].get("in_progress") is True

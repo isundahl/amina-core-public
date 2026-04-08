@@ -2,6 +2,9 @@
 :: Navigate to your project folder
 cd /d "C:\Users\Ian\Desktop\amina-core"
 
+:: Force Python to use UTF-8 for all file I/O (prevents cp1252 encoding errors)
+set PYTHONUTF8=1
+
 :: Activate the virtual environment (adjust 'venv' if your folder is named differently)
 call venv\Scripts\activate
 

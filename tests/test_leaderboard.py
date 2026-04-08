@@ -867,7 +867,7 @@ def test_stt_toggle_requires_auth(lb_client):
 def test_settings_page_has_tts_stt_toggles():
     """Settings page should have TTS and STT toggle switches."""
     from pathlib import Path
-    html = (Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html").read_text()
+    html = (Path(__file__).parent.parent / "src" / "interface" / "static" / "settings.html").read_text(encoding="utf-8")
     assert 'id="ttsToggle"' in html
     assert 'id="sttToggle"' in html
     assert "toggleService" in html

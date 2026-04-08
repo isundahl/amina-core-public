@@ -29,7 +29,7 @@ class TestImageGenConfig:
 
     def test_workflow_has_expected_nodes(self):
         from src.tools.comfyui.comfy_image import WORKFLOW_FILE
-        with open(WORKFLOW_FILE, "r") as f:
+        with open(WORKFLOW_FILE, "r", encoding="utf-8") as f:
             workflow = json.load(f)
         assert "85" in workflow, "Missing positive prompt node (85)"
         assert "81" in workflow, "Missing sampler node (81)"
@@ -183,7 +183,7 @@ class TestWorkflowConfigs:
 
     def test_manga_workflow_has_expected_nodes(self):
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        with open(WORKFLOWS["manga"]["file"], "r") as f:
+        with open(WORKFLOWS["manga"]["file"], "r", encoding="utf-8") as f:
             workflow = json.load(f)
         assert "NovaAnimeXL" in workflow["4"]["inputs"]["ckpt_name"]
         prompt_node = WORKFLOWS["manga"]["prompt_node"]
@@ -193,14 +193,14 @@ class TestWorkflowConfigs:
 
     def test_manga_workflow_has_ipadapter(self):
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        with open(WORKFLOWS["manga"]["file"], "r") as f:
+        with open(WORKFLOWS["manga"]["file"], "r", encoding="utf-8") as f:
             workflow = json.load(f)
         assert any("IPAdapter" in n.get("class_type", "") for n in workflow.values()
                     if isinstance(n, dict))
 
     def test_manga_workflow_has_load_image_nodes(self):
         from src.tools.comfyui.comfy_image import WORKFLOWS
-        with open(WORKFLOWS["manga"]["file"], "r") as f:
+        with open(WORKFLOWS["manga"]["file"], "r", encoding="utf-8") as f:
             workflow = json.load(f)
         load_image_count = sum(1 for n in workflow.values()
                                if isinstance(n, dict) and n.get("class_type") == "LoadImage")
@@ -609,7 +609,7 @@ class TestMangaPanelJob:
         if not os.path.exists(wf_file):
             pytest.skip("NovaAnimeXL.json not found")
 
-        with open(wf_file) as f:
+        with open(wf_file, encoding="utf-8") as f:
             workflow = json.load(f)
 
         # Simulate bypass: ip_weight=0 or no input_image_name
@@ -638,7 +638,7 @@ class TestMangaPanelJob:
         if not os.path.exists(wf_file):
             pytest.skip("NovaAnimeXL.json not found")
 
-        with open(wf_file) as f:
+        with open(wf_file, encoding="utf-8") as f:
             workflow = json.load(f)
 
         # Verify workflow has IPAdapter nodes before cleanup

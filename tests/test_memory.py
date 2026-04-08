@@ -133,7 +133,7 @@ async def test_load_normalizes_legacy_file(mock_brain, temp_data_dir):
 
         # Write a legacy-format profile file
         profile_path = os.path.join(temp_data_dir, "profile_Ian.json")
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump({"Color": "Blue", "Pet": "Cat"}, f)
 
         mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
@@ -237,7 +237,7 @@ async def test_journal_search_filters_stop_words(mock_brain, temp_data_dir):
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
 
         # Write a journal entry
-        with open(mgr.journal_file, "w") as f:
+        with open(mgr.journal_file, "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 "summary": "Generated an anime playlist for Ian",
@@ -264,7 +264,7 @@ async def test_journal_search_recency_decay(mock_brain, temp_data_dir):
         old_date = (now - datetime.timedelta(days=10)).isoformat()
         new_date = now.isoformat()
 
-        with open(mgr.journal_file, "w") as f:
+        with open(mgr.journal_file, "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "date": old_date,
                 "summary": "Created a rock playlist with guitar solos",
@@ -344,7 +344,7 @@ async def test_consolidate_session_archives_turns(mock_brain, temp_data_dir):
 
         # Journal file should have been created with the session summary
         assert os.path.exists(mgr.journal_file)
-        with open(mgr.journal_file, "r") as f:
+        with open(mgr.journal_file, "r", encoding="utf-8") as f:
             entries = [json.loads(line) for line in f]
         assert len(entries) == 1
         assert "Test session summary" in entries[0]["summary"]
@@ -586,7 +586,7 @@ async def test_profile_slots_seeded_on_load(mock_brain, temp_data_dir):
 
         # Write a profile with one existing fact
         profile_path = os.path.join(temp_data_dir, "profile_Ian.json")
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump({"Color": {"value": "Blue", "pinned": False}}, f)
 
         mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
@@ -610,7 +610,7 @@ async def test_profile_slots_dont_overwrite_existing(mock_brain, temp_data_dir):
         from src.memory.memory_manager import AsyncMemoryManager
 
         profile_path = os.path.join(temp_data_dir, "profile_Ian.json")
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump({"Favorite Animal": {"value": "Dog", "pinned": False}}, f)
 
         mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)

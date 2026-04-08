@@ -247,7 +247,7 @@ def test_get_chat_history_other_chat(memory_manager, tmp_path):
     other_chat_path = user_dir / "recent_abc123.json"
     other_chat_path.write_text(json.dumps([
         {"user": "from file", "ai": "response from file", "timestamp": "2026-01-01"},
-    ]))
+    ]), encoding="utf-8")
     # Create the chat in the index
     memory_manager.chats_index.append({"id": "abc123", "title": "Other"})
     history = memory_manager.get_chat_history("abc123")

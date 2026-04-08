@@ -15,7 +15,7 @@ class TestVideoGenConfig:
 
     def test_t2v_workflow_is_api_json(self):
         from src.tools.comfyui.comfy_ltx import WORKFLOWS
-        with open(WORKFLOWS["t2v"]["file"], "r") as f:
+        with open(WORKFLOWS["t2v"]["file"], "r", encoding="utf-8") as f:
             data = json.load(f)
         # API JSON should NOT have "nodes" and "links" (that's visual UI JSON)
         assert not ("nodes" in data and "links" in data), "t2v workflow is visual UI JSON, not API JSON"

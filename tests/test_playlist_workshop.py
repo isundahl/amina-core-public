@@ -679,7 +679,7 @@ def test_cosyvoice_server_no_rainbow_default():
     """CosyVoice server startup should use short neutral sentences."""
     import inspect
     # Read the server script source
-    with open("scripts/cosyvoice_server.py", "r") as f:
+    with open("scripts/cosyvoice_server.py", "r", encoding="utf-8") as f:
         source = f.read()
     # The default voice path should use emo_neutral_sentences
     assert "emo_neutral_sentences.wav" in source

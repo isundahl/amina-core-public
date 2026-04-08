@@ -28,10 +28,10 @@ def memory_client(tmp_path):
         "Color": {"value": "Blue", "pinned": False},
         "Name": {"value": "Ian", "pinned": True},
     }
-    with open(user_dir / "profile.json", "w") as f:
+    with open(user_dir / "profile.json", "w", encoding="utf-8") as f:
         json.dump(profile, f)
     # Write migration marker so _migrate_user_files is a no-op
-    with open(user_dir / ".migrated", "w") as f:
+    with open(user_dir / ".migrated", "w", encoding="utf-8") as f:
         f.write("test")
 
     from src.interface.server import app, data_dir as server_data_dir
@@ -93,7 +93,7 @@ def test_add_fact(memory_client):
     assert res.json()["ok"] is True
 
     # Verify in file
-    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
     assert profile["Pet"] == {"value": "Dog", "pinned": False}
 
@@ -116,7 +116,7 @@ def test_update_fact_value(memory_client):
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
-    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
     assert profile["Color"]["value"] == "Red"
 
@@ -128,7 +128,7 @@ def test_update_fact_pin(memory_client):
     }, headers=_h(token))
     assert res.status_code == 200
 
-    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
     assert profile["Color"]["pinned"] is True
 
@@ -140,7 +140,7 @@ def test_rename_fact(memory_client):
     }, headers=_h(token))
     assert res.status_code == 200
 
-    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
     assert "Color" not in profile
     assert "Favorite Color" in profile
@@ -153,7 +153,7 @@ def test_delete_fact(memory_client):
     assert res.status_code == 200
     assert res.json()["ok"] is True
 
-    with open(data_dir / "users" / "TestUser" / "profile.json") as f:
+    with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
     assert "Color" not in profile
     assert "Name" in profile  # Untouched
@@ -393,9 +393,9 @@ def test_default_user_only_sees_own_in_user_list(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     # Create profiles for both
-    with open(data_dir / "profile_Ian.json", "w") as f:
+    with open(data_dir / "profile_Ian.json", "w", encoding="utf-8") as f:
         json.dump({}, f)
-    with open(data_dir / "profile_Default.json", "w") as f:
+    with open(data_dir / "profile_Default.json", "w", encoding="utf-8") as f:
         json.dump({}, f)
 
     server_mod.data_dir = data_dir
@@ -882,9 +882,9 @@ def test_user_data_migration_copies_files(tmp_path):
     """_migrate_user_files should move legacy flat files to per-user directory and delete originals."""
     from src.memory.memory_manager import _migrate_user_files, user_data_dir
     # Create legacy files
-    (tmp_path / "profile_Alice.json").write_text('{"test": true}')
-    (tmp_path / "settings_Alice.json").write_text('{"stt_enabled": false}')
-    (tmp_path / "recent_Alice_chat123.json").write_text('[{"user":"hi"}]')
+    (tmp_path / "profile_Alice.json").write_text('{"test": true}', encoding="utf-8")
+    (tmp_path / "settings_Alice.json").write_text('{"stt_enabled": false}', encoding="utf-8")
+    (tmp_path / "recent_Alice_chat123.json").write_text('[{"user":"hi"}]', encoding="utf-8")
 
     _migrate_user_files(str(tmp_path), "Alice")
 
@@ -903,8 +903,8 @@ def test_user_data_migration_skips_if_already_done(tmp_path):
     """_migrate_user_files should not re-copy if .migrated marker exists."""
     from src.memory.memory_manager import _migrate_user_files, user_data_dir
     udir = Path(user_data_dir(str(tmp_path), "Bob"))
-    (udir / ".migrated").write_text("done")
-    (tmp_path / "profile_Bob.json").write_text('{"old": true}')
+    (udir / ".migrated").write_text("done", encoding="utf-8")
+    (tmp_path / "profile_Bob.json").write_text('{"old": true}', encoding="utf-8")
 
     _migrate_user_files(str(tmp_path), "Bob")
 
@@ -916,14 +916,14 @@ def test_user_data_migration_no_overwrite(tmp_path):
     """_migrate_user_files should not overwrite existing new files."""
     from src.memory.memory_manager import _migrate_user_files, user_data_dir
     udir = Path(user_data_dir(str(tmp_path), "Carol"))
-    (udir / "profile.json").write_text('{"new": true}')
-    (tmp_path / "profile_Carol.json").write_text('{"old": true}')
+    (udir / "profile.json").write_text('{"new": true}', encoding="utf-8")
+    (tmp_path / "profile_Carol.json").write_text('{"old": true}', encoding="utf-8")
 
     _migrate_user_files(str(tmp_path), "Carol")
 
     # New file should be preserved
     import json
-    assert json.loads((udir / "profile.json").read_text())["new"] is True
+    assert json.loads((udir / "profile.json").read_text(encoding="utf-8"))["new"] is True
 
 
 def test_user_media_migration_copies_dirs(tmp_path):
@@ -936,7 +936,7 @@ def test_user_media_migration_copies_dirs(tmp_path):
     (tmp_path / "generated_videos" / "Alice").mkdir(parents=True)
     (tmp_path / "generated_videos" / "Alice" / "vid.mp4").write_bytes(b"MP4")
     (tmp_path / "generated_stories" / "Alice" / "My Story").mkdir(parents=True)
-    (tmp_path / "generated_stories" / "Alice" / "My Story" / "meta.json").write_text("{}")
+    (tmp_path / "generated_stories" / "Alice" / "My Story" / "meta.json").write_text("{}", encoding="utf-8")
 
     _migrate_user_media(str(tmp_path), "Alice")
 
@@ -956,7 +956,7 @@ def test_user_media_migration_skips_if_marker_exists(tmp_path):
     from src.memory.memory_manager import _migrate_user_media, _raw_user_dir
 
     udir = Path(_raw_user_dir(str(tmp_path), "Bob"))
-    (udir / ".media_migrated").write_text("done")
+    (udir / ".media_migrated").write_text("done", encoding="utf-8")
     (tmp_path / "generated_images" / "Bob").mkdir(parents=True)
     (tmp_path / "generated_images" / "Bob" / "pic.png").write_bytes(b"PNG")
 

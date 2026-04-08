@@ -248,7 +248,7 @@ def test_raw_user_dir_guards_encrypted_archive(tmp_path):
     os.makedirs(os.path.join(data_dir, "users"))
     # Create a fake archive
     archive_path = os.path.join(data_dir, "users", "EncUser.7z")
-    with open(archive_path, "w") as f:
+    with open(archive_path, "w", encoding="utf-8") as f:
         f.write("fake archive")
 
     from src.memory.memory_manager import _raw_user_dir
@@ -272,7 +272,7 @@ def test_encrypt_refuses_to_overwrite_with_sparse_dir(enc_env, monkeypatch):
 
     # Simulate failed decryption aftermath: archive + dir with only marker files
     user_dir.mkdir(parents=True, exist_ok=True)
-    (user_dir / ".migrated").write_text("migrated")
+    (user_dir / ".migrated").write_text("migrated", encoding="utf-8")
 
     # Attempt to encrypt — should REFUSE because dir has < 2 content files
     result = encrypt_user_data(data_dir, "TestUser")
@@ -290,13 +290,13 @@ def test_raw_user_dir_guards_marker_only_dir(tmp_path):
 
     # Create fake archive
     archive_path = os.path.join(users_dir, "EncUser.7z")
-    with open(archive_path, "w") as f:
+    with open(archive_path, "w", encoding="utf-8") as f:
         f.write("fake archive")
 
     # Create dir with only marker files (failed decrypt aftermath)
     user_dir = os.path.join(users_dir, "EncUser")
     os.makedirs(user_dir)
-    with open(os.path.join(user_dir, ".migrated"), "w") as f:
+    with open(os.path.join(user_dir, ".migrated"), "w", encoding="utf-8") as f:
         f.write("migrated")
 
     from src.memory.memory_manager import _raw_user_dir
@@ -374,7 +374,7 @@ def test_user_paths_get_user_dir_guards_encrypted_archive(tmp_path, monkeypatch)
     users_dir = tmp_path / "users"
     users_dir.mkdir(parents=True)
     # Create a fake 7z archive
-    (users_dir / "EncUser.7z").write_text("fake archive")
+    (users_dir / "EncUser.7z").write_text("fake archive", encoding="utf-8")
     # get_user_dir should return the path but NOT create the directory
     result = user_paths.get_user_dir("EncUser")
     assert result == users_dir / "EncUser"

@@ -169,7 +169,7 @@ class TestCosyVoiceServerEndofprompt:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "scripts", "cosyvoice_server.py"
         )
-        with open(server_path, "r") as f:
+        with open(server_path, "r", encoding="utf-8") as f:
             source = f.read()
         # All load_reference_voice calls must include <|endofprompt|> in transcript
         calls = re.findall(r'load_reference_voice\([^)]+\)', source)
@@ -183,7 +183,7 @@ class TestCosyVoiceServerEndofprompt:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "scripts", "cosyvoice_server.py"
         )
-        with open(server_path, "r") as f:
+        with open(server_path, "r", encoding="utf-8") as f:
             source = f.read()
         assert 'if "<|endofprompt|>" not in transcript' in source
 
@@ -193,7 +193,7 @@ class TestCosyVoiceServerEndofprompt:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "scripts", "cosyvoice_server.py"
         )
-        with open(server_path, "r") as f:
+        with open(server_path, "r", encoding="utf-8") as f:
             source = f.read()
         # The set_voice handler should have endofprompt logic
         assert source.count('<|endofprompt|>') >= 4, "Server must add <|endofprompt|> in set_voice, CLI, and fallback paths"
@@ -204,7 +204,7 @@ class TestCosyVoiceServerEndofprompt:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "scripts", "cosyvoice_server.py"
         )
-        with open(server_path, "r") as f:
+        with open(server_path, "r", encoding="utf-8") as f:
             source = f.read()
         assert "/tts/voices" in source
         assert "ears_dataset" in source

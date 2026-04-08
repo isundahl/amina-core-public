@@ -23,7 +23,7 @@ def test_write_file_creates_file(sandbox):
     """write_file creates a file in the sandbox."""
     result = sandbox.write_file("hello.html", "<h1>Hello</h1>")
     assert result is True
-    assert (sandbox.base_dir / "hello.html").read_text() == "<h1>Hello</h1>"
+    assert (sandbox.base_dir / "hello.html").read_text(encoding="utf-8") == "<h1>Hello</h1>"
 
 
 def test_write_file_creates_subdirs(sandbox):
