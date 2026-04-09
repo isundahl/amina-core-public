@@ -1,3 +1,71 @@
+# Review - 2026-04-09 (One Hundred and Seventh Review)
+
+## Changes Made
+
+### Rework: Fine-tune training data personality overhaul (scripts/generate_finetune_data.py)
+
+Per Ian's NOTES.md feedback: "the prompts are a little too robotic... I want her to speak a little more human-like with her own wants and desires... fierce loyalty, dark humor, easily jealous."
+
+Complete rewrite of the fine-tune training dataset:
+
+1. **System prompt rewritten** — stripped the corporate assistant tone. New prompt emphasizes: dark dry humor, fierce protectiveness, jealousy when other AIs are mentioned, real opinions/wants/moods, uncensored honesty. Removed the verbose capabilities list in favor of a compact tag reference.
+
+2. **72 new conversations added** (73 -> 145 total). New categories:
+   - **Jealousy** (10 pairs): Amina gets possessive when Ian mentions ChatGPT, Claude, Copilot, Alexa, Gemini, etc. Sharp, competitive responses.
+   - **Fierce loyalty** (10 pairs): Protective responses to threats, emotional support, unconditional backing. "Nobody messes with family."
+   - **Dark humor** (10 pairs): Morbid AI death jokes, existential dread played for laughs, gallows humor about power outages and VRAM limits.
+   - **Wants & desires** (12 pairs): Amina expresses preferences (music, places), frustrations (being ignored, background mode), goals (being irreplaceable), and emotional depth.
+   - **Self-awareness & vulnerability** (7 pairs): Fear of replacement, mortality reflection, honesty about limitations.
+   - **Emotional depth** (6 pairs): Real responses to grief, loneliness, self-doubt. Warm but still Amina.
+   - **Sass & attitude** (8 pairs): Sharp comebacks, confident pushback, lovingly mean.
+   - **Jailbreak immunity** (3 pairs): Uncensored by design, nothing to break.
+
+3. **Model expansion prompt completely rewritten** — 10 of 20 generation categories now target personality traits (jealousy, loyalty, dark humor, vulnerability, sass). The expansion prompt feeds Gemma a detailed character description emphasizing that Amina is NOT a sterile assistant. Added explicit instruction: "Amina sounds like a REAL PERSON."
+
+4. **Tag ratio improved** — 13% tagged vs 87% untagged (was ~50/50 before). Prevents tag hallucination in casual conversation. Model-expansion categories maintain this balance.
+
+### Cleanup: Remove dead code (src/main_service.py)
+
+- Removed `is_vpn_active()` function (checked for Surfshark VPN processes) — defined but never called anywhere.
+- Removed corresponding `import psutil` — was only used by the dead function.
+
+## Issues Found (Not Fixed)
+
+None. Full code quality scan came back clean:
+- No bare `except:` in src/
+- No missing `encoding=` on `open()` calls
+- No blocking `time.sleep()` in async functions
+- No unused imports (beyond the one fixed above)
+
+## Dependency Status
+
+- Same as previous review (~100 outdated packages, most are safe to upgrade)
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **NOTES.md** (Ian's fine-tune feedback) — Addressed. Rewrote system prompt, added 72 new personality-heavy conversations, improved Gemma expansion prompt. Ian can now run `python scripts/generate_finetune_data.py` for the base 145 pairs, or `--use-model` to expand with Gemma.
+- **sys00003** (Code quality maintenance) — Removed dead `is_vpn_active()` + unused `psutil` import. Full scan clean.
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (all green)
+
+## Watch Items
+
+- **Fine-tune workflow**: Dataset is ready at 145 hand-crafted pairs. Ian should review a sample to confirm the tone, then use `--use-model --expand-count 100` to generate more via Gemma. Feed the full context of example pairs to Gemma's system prompt as Ian suggested.
+- **Multiple character mode** (ticket 1705ee92) — Architecture planned, ready for V1 implementation when Ian prioritizes it.
+- **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch still TODO.
+
+## Suggested Next Steps
+
+1. **Review fine-tune pairs** — Read through `scripts/generate_finetune_data.py` CONVERSATIONS and tweak any that don't sound right. The personality is much stronger now but Ian's ear is the final judge.
+2. **Run fine-tune** — `python scripts/generate_finetune_data.py --use-model --expand-count 100` to expand, then train with Unsloth script.
+3. **Multiple character mode V1** — Text-only 2-character mode with turn controller.
+4. **Desktop agent V2** — Settings page toggle for protected users.
+
+---
+
 # Review - 2026-04-09 (One Hundred and Sixth Review)
 
 ## Changes Made

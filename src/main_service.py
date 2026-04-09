@@ -16,7 +16,6 @@ import logging
 import json
 import argparse
 import time
-import psutil
 import signal
 import threading
 import re
@@ -319,13 +318,6 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("")
 
     return "\n".join(lines)
-
-def is_vpn_active():
-    """Checks if Surfshark is running."""
-    for proc in psutil.process_iter(['name']):
-        if 'surfshark' in proc.info['name'].lower():
-            return True
-    return False
 
 async def execute_brain_cycle(input_text: str, source: str = "voice", user: str = None):
     global LAST_INTERACTION
