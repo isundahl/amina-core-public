@@ -150,12 +150,12 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
         json_example = """[
   {
     "chapter_number": 1,
-    "summary": "Detailed 2-3 sentence outline of the first response.",
+    "summary": "Detailed 2-3 sentence sample of your first response to the user.",
     "visual_description": "A vivid 1 sentence scene description for image generation."
   },
   {
     "chapter_number": 2,
-    "summary": "Detailed outline of the next turn in the conversation.",
+    "summary": "Detailed sample of the specific thoughts and topics YOU will express to the user.",
     "visual_description": "A vivid scene description."
   }
 ]"""
@@ -637,9 +637,10 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                 "role": "system",
                 "content": (
                     "You are the listener in a conversation. "
-                    "Write a VERY short reply (under 10 words) urging the speaker to continue. "
-                    f"Prompt them to talk about this exact topic: {summary_target}\n"
-                    "Examples: 'Tell me more about...' or 'Keep going, what about...?'"
+                    "Write a VERY short, natural reply (under 20 words) urging the speaker to continue. "
+                    f"The speaker's next intended topic is: {summary_target}\n"
+                    "Formulate your reply as a natural reaction to their last message that leads into this next topic. "
+                    "Do NOT use third-person descriptions."
                 )
             }, {
                 "role": "user",
@@ -657,11 +658,14 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
         # 2. Build the actual chat history for Amina to respond to
         prompt = []
         sys_msg = (
-            "CRITICAL REQUIREMENT: You MUST write an exceptionally LONG, deep, and detailed response. "
-            "Your absolute minimum length is 800 words. Do not summarize; expand extensively.\n\n"
-            "You are engaging in a continuous, direct monologue with the listener.\n"
+            "CRITICAL REQUIREMENT: Your response MUST be exceptionally long and detailed (absolute minimum 600 words). "
+            "To achieve this length, be thorough in your descriptions.\n\n"
+            "You are Amina, engaging in a continuous, direct conversation with Ian.\n"
+            f"YOUR STRICT TOPIC FOR THIS RESPONSE: {summary_target}\n\n"
+            "RULE: Output ONLY your direct spoken words and internal thoughts. Speak entirely in the first-person ('I'). "
+            "You are FORBIDDEN from using third-person narration. Do NOT describe the scene or physical actions as an outside observer.\n"
             f"{persona_block}\n"
-            f"{nsfw_rule}\n"
+            f"{nsfw_rule}\n"      
         )
         prompt.append({"role": "system", "content": sys_msg})
         
