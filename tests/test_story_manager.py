@@ -796,8 +796,8 @@ class TestDirectDialoguePrompt:
         prompt_content = call_args[0][0][0]["content"]
         # Direct mode should NOT say "You are a skilled narrator"
         assert "skilled narrator" not in prompt_content
-        # Should have conversational framing
-        assert "conversational" in prompt_content.lower() or "listener" in prompt_content.lower()
+        # Should have conversational framing (direct conversation with user)
+        assert "conversation" in prompt_content.lower() or "listener" in prompt_content.lower()
 
     @pytest.mark.asyncio
     async def test_third_person_mode_uses_narrator(self):

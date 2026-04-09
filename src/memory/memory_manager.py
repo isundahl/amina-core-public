@@ -219,7 +219,7 @@ class AsyncMemoryManager:
         self.hardware = HardwareMonitor()
         
         # --- CONFIGURATION ---
-        self.max_recent_turns = 6
+        self.max_recent_turns = 8
         self.archive_batch_size = 5
         self.archive_threshold = 10  # Archive when recent exceeds this many turns
         self.fact_review_interval = 10  # Full fact synthesis every N turns

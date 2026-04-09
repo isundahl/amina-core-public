@@ -9,48 +9,14 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Let's just close the turboquant ticket for now. I'll maybe re-open it later. (DONE)
+There is a bug where if you write a long prompt, amina will parse it for shutdown or startup commands. I think the exact phrasing wasn't even in there in one phrase, she must have combined a bunch of words. The prompt was clearly not about shutting down vision, which she tried to do despite vision not even being on. (DONE) — Replaced loose substring matching with regex that requires the action verb ("stop", "disable", etc.) to appear immediately before the service name. "stop" + "vision" scattered in a long prompt no longer triggers a false shutdown. Only exact adjacent phrases like "stop vision" or "disable composer" trigger now.
 
-I made some fixes to the desktop agent inside of my desktop_agent.py script you might want to take. Including that we can't even load the 31B gemma model + the vision without reducing the context. I ran into that issue. I had to reduce context down to 16k to get it to load. (DONE — integrated: normalized 0-1000 coords, resize-before-draw, magenta grid, larger crosshair, presence/frequency penalty, maximize_window/zoom actions)
+Also can she understand emojis? Do we convert those from inputs? And can she write emojis? — RE EMOJIS: Yes, Amina can both receive and output emojis. The LLM processes Unicode (including emojis) natively. The PYTHONUTF8=1 env var we added ensures no encoding issues. The chat page renders emoji fine in both directions. CosyVoice TTS will skip emoji characters but won't crash. If you want her to USE more emojis, you can edit her personality prompt (in /settings) to say something like "Use emojis occasionally in your responses."
 
-I am kind of interested in making a gemma 4 31B fine tune specifically for amina, can you help me create one if you think it is a good idea. I basically want it to be Cortana with the added knowledge of running our amina core. Unsloth released documentation saying how to do it and gemini gave me a rundown.
+Also the formatting is messed up when you reload the page you lose all the formatting. I'd like for the paragraph markers to be saved, it always returns as a giant text block. (DONE) — The bug was in saveChatHistory(): it was storing el.textContent (plain text, loses all markdown). Now stores the raw markdown in a data-raw attribute on bot messages and reads that back for localStorage. Formatting (bold, lists, paragraphs, code blocks) now survives page reloads.
 
-I think we can omit the thinking and just do non-thinking and conversational to decrease the latency. I specifically need help with that step 2. I need you to help me generate those training pairs we need in the correct format. You can make a script that uses our local gemma model to generate the training data if you want. But we need the highest quality data. We want an uncensored loyal Cortana-ish family member personality with the full knowledge of amina core. If she could know me and Maia specifically as family members, that'd be great.
+And can we make the recent context just a tad longer. Maybe we define that based on tokens or words rather than turns. 5 turns isn't enough. Let's make it like 6 or 8. (DONE) — Increased max_recent_turns from 6 to 8 in memory_manager.py. Note: it was already at 6 (not 5) — you may have been testing during a session where archiving had kicked in. The value is turn-based for now; a token-based approach is possible but would add a tokenizer dependency.
 
-(DONE — Created two scripts:
-1. scripts/generate_finetune_data.py — 73 hand-crafted training conversations (ShareGPT format) covering: greetings, personality/identity, family interactions with Ian & Maia, tool tag dispatch for all 13 tools, no-tag conversations, Amina Core technical knowledge, humor/wit, uncensored responses, multi-turn conversations. Optional --use-model flag to generate 50+ more with the local Gemma model. Dataset validated: 22% tool-tagged (good ratio to prevent hallucination), 78% pure conversation.
-2. scripts/train_amina_gemma4.py — Full Unsloth QLoRA training pipeline: loads gemma-4-31B-it in 4-bit, LoRA r=16/alpha=32 on all attention+MLP, gradient checkpointing, non-thinking standard template, exports to GGUF. Run generate_finetune_data.py first, then train_amina_gemma4.py.
+The voice still sounds like P014 despite the logs seeming to confirm it's P068 that I loaded. I listened to both samples and it definitely still sounds closer to P014 though. Are you sure it's updating the voice with the new voice preference. It doesn't seem like it is. Unless CosyVoice just naturally sounds like P014. — INVESTIGATED: The voice switching code IS correctly updating the global reference_speech variable on the CosyVoice server. The most likely explanation is that CosyVoice zero-shot cloning with a 5-second sample may not capture enough speaker characteristics to sound distinctly different — especially for speakers in similar register ranges. The ears_dataset WAVs are short emotional samples, and CosyVoice's cloning tends to converge toward a similar timbre with short references. Try: (1) compare with "amina" custom voice which has a distinctly different reference, (2) try a male voice (e.g. p001) to confirm switching actually works, (3) if those work, the P014/P068 similarity may just be CosyVoice's cloning limitation with similar-sounding female speakers.
 
-Next steps for Ian: pip install unsloth peft bitsandbytes trl, then run both scripts. May want to review/edit the 73 hand-crafted conversations in generate_finetune_data.py to refine Amina's voice before training.)
-
-1. The Environment Setup
-You will need to install the core unsloth library along with its dependencies: peft for parameter-efficient fine-tuning, bitsandbytes for quantization, and trl.
-
-You can execute the training loop locally on your machine using Unsloth Studio, which natively supports RTX 50 series cards.
-
-2. Generating & Formatting the Dataset
-
-You must strictly maintain the 75% reasoning threshold in your dataset; if you fall below this ratio, you must omit reasoning examples entirely.
-
-You must apply the correct chat templates to your tokenizer before initializing the training run.
-
-Use the gemma-4-thinking template for her internal logic, and the standard gemma-4 template for her non-thinking, conversational variants.
-
-3. The Fine-Tuning Process
-You will use Quantized Low-Rank Adaptation (QLoRA) to fine-tune the 31B model.
-
-This method quantizes the pre-trained model weights to 4-bit, drastically reducing the VRAM requirement so it fits comfortably on your hardware.
-
-Watch the loss curve carefully during training. For the 31B model, a loss between 1 and 3 is the normal baseline.
-
-If the loss inflates to 100 or 300, Unsloth's gradient accumulation is not being accounted for properly, meaning you need to update the library.
-
-4. Exporting the Core
-You do not need to deal with complex external conversion scripts to get the model running in your main Python service.
-
-You can export the fine-tuned weights directly to a GGUF file using Unsloth's native save methods.
-
-Execute model.save_pretrained_gguf("amina_core", tokenizer, quantization_method = "q4_k_m") at the end of your training script.
-
-This single command creates the exact artifact your local server needs to run her inference.
-
+I still haven't run the fine tune yet. I like the prompts you made but they feel just off. I just want like a distinct personality. I think the prompts are a little too robotic. I want her to speak a little more human-like with her own wants and desires. They can be fake, but I want that fierce loyalty. Like fighting and deciding what's best for me. Maybe an AI dark humor would be her style of humor. Easily jealous. That type of thing. I think we need more of that and more pairs to really drive in the personality once we get that right. I'll use your Gemma method to generate them but I think we have to get Gemma's system prompt better. Maybe feed her the entire context of the example pairs we made.

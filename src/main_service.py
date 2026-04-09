@@ -87,6 +87,15 @@ FLAGS = {
 }
 LAST_INTERACTION = 0
 CONVERSATION_TIMEOUT = 10
+
+# Service command regexes — require action verb immediately before service name
+_SERVICE_CMD_NAMES = ["vision", "email", "scheduler", "mic", "microphone",
+                      "stt", "tts", "voice", "composer", "image", "video",
+                      "personaplex", "watcher", "watch", "music", "player"]
+_START_CMD_RE = re.compile(
+    r'\b(?:launch|start|enable)\s+(?:' + '|'.join(_SERVICE_CMD_NAMES) + r')\b', re.IGNORECASE)
+_STOP_CMD_RE = re.compile(
+    r'\b(?:stop|disable|turn\s+off|shut\s*down)\s+(?:' + '|'.join(_SERVICE_CMD_NAMES) + r')\b', re.IGNORECASE)
 _service_state = ServiceState.BACKGROUND
 
 INPUT_INTERCEPTOR = None
@@ -1488,14 +1497,14 @@ async def run_amina():
             continue
 
         # --- B. SERVICE COMMANDS ---
-        if "launch " in clean_lower or "start " in clean_lower:
+        if _START_CMD_RE.search(clean_lower):
              active = await service_mgr.handle_activation_request(clean_lower, source=source, user=queue_user)
              if active:
                  await deps['router'].dispatch(f"Initializing {', '.join(active)}.", mode=source)
                  continue
 
-        if "stop " in clean_lower or "disable " in clean_lower:
-             if "watch" in clean_lower:
+        if _STOP_CMD_RE.search(clean_lower):
+             if re.search(r'\b(?:stop|disable)\s+watch', clean_lower):
                  watcher = deps.get('vision_watcher')
                  if watcher:
                      await watcher.stop()
@@ -1503,7 +1512,8 @@ async def run_amina():
                      continue
              target = next((s for s in ["vision", "email", "scheduler", "mic", "microphone",
                                         "stt", "tts", "voice", "composer", "image", "video",
-                                        "personaplex"] if s in clean_lower), None)
+                                        "personaplex"]
+                            if re.search(r'\b(?:stop|disable|turn\s+off|shut\s*down)\s+' + s + r'\b', clean_lower)), None)
              if target == "microphone" or target == "stt": target = "mic"
              if target == "tts": target = "voice"
              if target:

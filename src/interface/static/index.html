@@ -679,8 +679,9 @@
       box.querySelectorAll(".msg").forEach(el => {
         const type = el.classList.contains("user") ? "user"
                    : el.classList.contains("bot") ? "bot" : "sys";
-        // Store raw text content (not HTML) to avoid XSS on restore
-        msgs.push({ text: el.textContent, type: type });
+        // For bot messages, prefer stored raw markdown to preserve formatting on reload
+        const text = (type === "bot" && el.dataset.raw) ? el.dataset.raw : el.textContent;
+        msgs.push({ text: text, type: type });
       });
       // Keep only last N messages
       const trimmed = msgs.slice(-CHAT_MAX_MESSAGES);
@@ -737,6 +738,7 @@
           if (turn.ai) {
             const botDiv = document.createElement("div");
             botDiv.className = "msg bot";
+            botDiv.dataset.raw = turn.ai;  // Preserve raw markdown
             botDiv.innerHTML = renderMarkdown(turn.ai);
             box.appendChild(botDiv);
           }
@@ -754,6 +756,7 @@
         const div = document.createElement("div");
         div.className = "msg " + m.type;
         if (m.type === "bot") {
+          div.dataset.raw = m.text;  // Preserve raw markdown for re-save
           div.innerHTML = renderMarkdown(m.text);
         } else {
           const escaped = m.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -923,6 +926,7 @@
     const box = document.getElementById("chatHistory");
     // If a streaming div exists and this is the final bot message, replace it
     if (type === "bot" && streamingDiv) {
+      streamingDiv.dataset.raw = text;  // Preserve raw markdown
       streamingDiv.innerHTML = renderMarkdown(text);
       streamingDiv = null;
       box.scrollTop = box.scrollHeight;
@@ -932,6 +936,7 @@
     const div = document.createElement("div");
     div.className = `msg ${type}`;
     if (type === "bot") {
+      div.dataset.raw = text;  // Preserve raw markdown
       div.innerHTML = renderMarkdown(text);
     } else {
       // User and system messages: simple escape + newlines
@@ -1119,6 +1124,7 @@
         // Finalize streaming — render markdown in the streamed text
         if (streamingDiv) {
           const raw = streamingDiv.textContent;
+          streamingDiv.dataset.raw = raw;  // Preserve raw markdown for localStorage
           streamingDiv.innerHTML = renderMarkdown(raw);
         }
       } else if (data.type === "brain_swapped") {

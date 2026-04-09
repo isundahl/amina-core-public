@@ -1,3 +1,175 @@
+# Review - 2026-04-09 (One Hundred and Sixth Review)
+
+## Changes Made
+
+### Fix: Service command false-trigger on long prompts (main_service.py)
+
+The old service command parsing used bare substring matching: `"stop " in clean_lower` then separately checking if any service name like `"vision"` appeared anywhere. A long prompt containing "stop" in one context and "vision" in another would falsely trigger a service shutdown.
+
+Replaced with regex requiring the action verb immediately before the service name: `\b(?:stop|disable|turn\s+off|shut\s*down)\s+(?:vision|email|...)\b`. Same fix applied to start/launch commands. Regex compiled at module level (not per-iteration). Supports multi-word actions like "turn off" and "shut down".
+
+### Fix: Chat formatting lost on page reload (index.html)
+
+`saveChatHistory()` was calling `el.textContent` on bot message divs, which strips all markdown formatting (bold, lists, paragraphs, code blocks) — just returning plain text. On reload, `renderMarkdown()` receives this plain text and can't recover the structure.
+
+Fix: Store raw markdown text in a `data-raw` attribute on every bot message div when created (streaming, server history, localStorage restore, appendLog). `saveChatHistory()` now reads `el.dataset.raw` for bot messages instead of `el.textContent`. Formatting now survives page reloads.
+
+### Fix: Recent context increased from 6 to 8 turns (memory_manager.py)
+
+Per Ian's request. Changed `max_recent_turns` from 6 to 8. Still turn-based (not token-based). This gives Amina more conversational context without significantly increasing prompt size.
+
+### Fix: Story manager test (test_story_manager.py)
+
+Pre-existing failure from commit `1a55892` ("Direct Story teller fix"): test expected "conversational" in the direct dialogue prompt but the prompt was changed to "conversation". Updated assertion to match.
+
+## Issues Found (Not Fixed)
+
+### Voice switching (P014 vs P068)
+
+Investigated thoroughly. The code path is correct — `POST /api/voice/switch` resolves the WAV path, sends it to CosyVoice's `/tts/set_voice` endpoint, which calls `load_reference_voice()` and overwrites the global `reference_speech`. However, CosyVoice zero-shot cloning with 5-second samples may not produce noticeably different voices for speakers in similar register ranges. Documented in NOTES.md with diagnostic suggestions for Ian (try male voice to confirm switching works, try "amina" custom voice).
+
+### Emoji support
+
+Amina already handles emojis bidirectionally — LLMs process Unicode natively, PYTHONUTF8=1 ensures no encoding issues, CosyVoice TTS gracefully skips emoji characters. Documented in NOTES.md.
+
+### Fine-tune personality
+
+Creative direction issue for Ian. The training pairs need more human-like personality traits (fierce loyalty, dark humor, jealousy). Left for Ian to iterate on with Gemma's system prompt.
+
+## Dependency Status
+
+- Same as previous review (~100 outdated packages)
+- Safe upgrades available: aiohttp, fastapi, click, aiofiles
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — Fixed 3 bugs from NOTES.md, fixed pre-existing test failure. Status: open (recurring).
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (all green)
+
+## Watch Items
+
+- **Multiple character mode (1705ee92)** — Planning notes written, ready for V1 implementation (text-only 2-character mode). Medium priority user ticket.
+- **Gemma 4 31B fine-tune** — Scripts ready, Ian needs to install Unsloth and run training. Personality prompts need iteration.
+- **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+- **Voice switching** — May need testing with more distinct voices to confirm CosyVoice cloning works as expected
+
+## Suggested Next Steps
+
+1. **Multiple character mode V1** — Text-only 2-character implementation (architecture planned in ticket notes)
+2. **Fine-tune personality prompts** — Rework training pairs to be more natural/human with fierce loyalty, dark humor, jealousy traits
+3. **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+4. **Voice switching test** — Try switching to a male voice (p001) to confirm the mechanism actually works, then determine if P014/P068 similarity is a CosyVoice limitation
+
+---
+
+
+
+## Changes Made
+
+No code changes this session. Full quality scan came back clean.
+
+## Issues Found (Not Fixed)
+
+None. Comprehensive quality scan verified:
+- No bare `except:` clauses in src/
+- No missing encoding params on `open()` calls
+- No blocking `time.sleep()` in async functions (all in sync contexts or wrapped in `asyncio.to_thread()`)
+- No unused imports
+- No unprotected `json.loads()` calls
+- No path traversal vulnerabilities — all user-facing file endpoints use `.name` extraction + `.resolve()` + `startswith()` checks
+- All `_current_user` references are properly scoped to internal state management (not used for API auth)
+- Synchronous `requests` calls in async code are all wrapped in `asyncio.to_thread()`
+
+## Dependency Status
+
+- Same as previous review (~100 outdated packages)
+- Safe upgrades available: aiohttp, fastapi, click, aiofiles
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — Full scan, no issues found. Status: open (recurring).
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (unchanged from baseline)
+
+## Watch Items
+
+- **Multiple character mode (1705ee92)** — Planning notes written, ready for V1 implementation (text-only 2-character mode). Medium priority user ticket.
+- **Gemma 4 31B fine-tune** — Scripts ready, Ian needs to install Unsloth and run training
+- **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+
+## Suggested Next Steps
+
+1. **Multiple character mode V1** — Text-only 2-character implementation (architecture planned in ticket notes)
+2. **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+3. **Safe dependency batch upgrade** — aiohttp, fastapi, click, aiofiles (low risk)
+
+---
+
+# Review - 2026-04-08 (One Hundred and Fourth Review)
+
+## Changes Made
+
+### GC-Protected Fire-and-Forget Tasks (e5252ad)
+
+Found and fixed 12 unprotected `asyncio.create_task()` calls that could be silently garbage-collected before completion:
+
+**orchestrator.py** (10 calls):
+- Mood lighting updates (atmosphere + WebSocket broadcast)
+- Image generation fire-and-forget
+- Video generation fire-and-forget
+- Desktop agent launch
+- All memory `add_turn()` calls in tool execution
+
+**server.py** (2 calls):
+- Desktop agent start/stop API endpoints
+
+Added `_fire_and_forget()` helper + `_background_tasks` set to both files, matching the existing GC protection pattern in `main_service.py`. This prevents a rare but real bug where Python's garbage collector could cancel in-flight tasks (especially short-lived ones like mood broadcasts or memory writes).
+
+### Removed 3 Unused Imports from main_service.py
+
+- `EmailInterface` — imported but never instantiated (service_manager handles it)
+- `AsyncScheduler` — imported but never instantiated
+- `VisionSystem` — imported but service_manager uses `import src.tools.vision` directly
+
+## Issues Found (Not Fixed)
+
+- None. Codebase is clean — no bare excepts, no missing encoding params, no blocking calls in async paths, no unused imports remaining in key files.
+
+## Dependency Status
+
+- Same as previous review (~100 outdated packages)
+- Safe upgrades available: aiohttp, fastapi, click, aiofiles
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — GC task protection, unused import cleanup, full quality scan. Status: open (recurring).
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (unchanged from baseline)
+
+## Watch Items
+
+- **Gemma 4 31B fine-tune** — Scripts ready, Ian needs to install Unsloth and run training
+- **Multi-persona mode (1705ee92)** — Architecture planned, V1 implementation next
+- **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+
+## Suggested Next Steps
+
+1. **Multi-persona mode V1** — Text-only 2-character implementation (architecture research complete)
+2. **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch
+3. **Safe dependency batch upgrade** — aiohttp, fastapi, click, aiofiles (low risk)
+
+---
+
 # Review - 2026-04-08 (One Hundred and Third Review)
 
 ## Changes Made
