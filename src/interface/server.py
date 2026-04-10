@@ -721,6 +721,53 @@ async def api_personaplex_generate_prompts(request: Request):
         return {"error": str(e)}
 
 
+# --- SCHEDULE API ---
+@app.get("/api/schedule")
+async def api_schedule_list(request: Request):
+    """Get upcoming scheduled events."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    scheduler = _deps.get('scheduler')
+    if not scheduler:
+        return {"events": [], "summary": "Scheduler not available."}
+    sorted_events = sorted(scheduler.cache, key=lambda x: x.get("time", ""))
+    return {"events": sorted_events, "summary": scheduler.get_upcoming_summary(limit=10)}
+
+
+@app.post("/api/schedule")
+async def api_schedule_add(request: Request):
+    """Add a scheduled event. Body: {subject, time, task_type?, repeat?, payload?}"""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    scheduler = _deps.get('scheduler')
+    if not scheduler:
+        return {"error": "Scheduler not available"}
+    body = await request.json()
+    result = await scheduler.add_task(
+        subject=body.get("subject", ""),
+        time_str=body.get("time", ""),
+        task_type=body.get("task_type", "reminder"),
+        payload=body.get("payload", {}),
+        repeat=body.get("repeat", "once"),
+    )
+    return {"result": result, "events": sorted(scheduler.cache, key=lambda x: x.get("time", ""))}
+
+
+@app.delete("/api/schedule/{event_id}")
+async def api_schedule_delete(event_id: str, request: Request):
+    """Cancel a specific scheduled event by ID."""
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    scheduler = _deps.get('scheduler')
+    if not scheduler:
+        return {"error": "Scheduler not available"}
+    result = await scheduler.cancel_task(subject_or_id=event_id)
+    return {"result": result, "events": sorted(scheduler.cache, key=lambda x: x.get("time", ""))}
+
+
 # --- VISION FRAME UPLOAD (for browser camera) ---
 @app.post("/api/vision/frame")
 async def api_vision_frame(request: Request):

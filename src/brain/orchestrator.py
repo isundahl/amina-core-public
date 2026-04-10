@@ -43,9 +43,16 @@ Structure: {
 TOOL_REGISTRY = {
     "schedule": {
         "check": "scheduler",
-        "prompt": """- "schedule": Use for reminders, calendar, or time-specific tasks.
-   args: "time" (relative or specific), "subject" (what to do).
-   Example: {"tool": "schedule", "args": {"time": "tomorrow 9am", "subject": "Dentist"}}"""
+        "prompt": """- "schedule": Use for reminders, calendar, wake-ups, text messages, or time-specific tasks.
+   args: "action" ("add" or "cancel"), "time" (relative or specific), "subject" (what to do),
+         "task_type" ("reminder", "wake", "text"), "repeat" ("once", "daily", "hourly").
+   - "reminder" = speak it aloud (default). "wake" = wake Amina from sleep at that time.
+     "text" = send a Telegram message. "cancel" action removes matching tasks.
+   Examples:
+     {"tool": "schedule", "args": {"time": "tomorrow 9am", "subject": "Dentist"}}
+     {"tool": "schedule", "args": {"time": "6am", "subject": "Good morning check-in", "task_type": "wake", "repeat": "daily"}}
+     {"tool": "schedule", "args": {"time": "noon", "subject": "Take your meds!", "task_type": "text"}}
+     {"tool": "schedule", "args": {"action": "cancel", "subject": "Dentist"}}"""
     },
     "email": {
         "check": "email",
@@ -326,7 +333,21 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         tool_result = result
         
     elif tool_name == "schedule":
-        tool_result = await deps['scheduler'].add_task(tool_args.get('subject'), tool_args.get('time'))
+        action = tool_args.get('action', 'add')
+        if action == 'cancel':
+            cancel_all = tool_args.get('subject', '').lower() in ('all', 'everything', '')
+            tool_result = await deps['scheduler'].cancel_task(
+                subject_or_id=tool_args.get('subject'),
+                cancel_all=cancel_all
+            )
+        else:
+            tool_result = await deps['scheduler'].add_task(
+                subject=tool_args.get('subject'),
+                time_str=tool_args.get('time'),
+                task_type=tool_args.get('task_type', 'reminder'),
+                payload=tool_args.get('payload', {}),
+                repeat=tool_args.get('repeat', 'once'),
+            )
 
     elif tool_name == "atmosphere":
         description = tool_args.get("description", "neutral")

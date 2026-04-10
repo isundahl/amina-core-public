@@ -130,13 +130,43 @@ class AsyncScheduler:
 
         return due_tasks
 
+    async def cancel_task(self, subject_or_id: str = None, cancel_all: bool = False) -> str:
+        """Cancel scheduled tasks by subject keyword or ID.
+
+        Args:
+            subject_or_id: Partial match on subject or exact ID. If None and cancel_all=True, clears everything.
+            cancel_all: If True, cancel all tasks.
+
+        Returns:
+            Human-readable result string.
+        """
+        if cancel_all:
+            count = len(self.cache)
+            self.cache = []
+            await self._save_schedule_async()
+            return f"Cancelled all {count} scheduled tasks." if count else "No tasks to cancel."
+
+        if not subject_or_id:
+            return "Please specify what to cancel."
+
+        needle = subject_or_id.lower()
+        original_count = len(self.cache)
+        self.cache = [e for e in self.cache
+                      if e.get("id") != subject_or_id and needle not in e.get("subject", "").lower()]
+        removed = original_count - len(self.cache)
+
+        if removed:
+            await self._save_schedule_async()
+            return f"Cancelled {removed} task(s) matching '{subject_or_id}'."
+        return f"No tasks found matching '{subject_or_id}'."
+
     def get_upcoming_summary(self, limit=3) -> str:
         """Sync method for the LLM to 'see' the calendar context."""
         if not self.cache:
             return "No upcoming events."
-        
+
         # Sort by time
         sorted_events = sorted(self.cache, key=lambda x: x["time"])
         upcoming = sorted_events[:limit]
-        
+
         return "\n".join([f"- [{e['type'].upper()}] {e['time']}: {e['subject']}" for e in upcoming])

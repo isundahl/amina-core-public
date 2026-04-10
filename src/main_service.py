@@ -123,7 +123,7 @@ TOOL_DEFS = [
     ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
     ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
     ("[DESKTOP]",    "take over the desktop to accomplish a task autonomously", ["desktop_agent"], "Open Chrome and search for the weather.", "I'll take control and do that. [DESKTOP]"),
-    ("[SCHEDULE]",   "set reminders or calendar events",                      [],              None, None),
+    ("[SCHEDULE]",   "set reminders, wake-ups, text messages, or cancel events", [],             "Remind me to call the dentist at 3pm.", "I'll set that reminder. [SCHEDULE]"),
     ("[EMAIL]",      "read or send email",                                    [],              None, None),
 ]
 
@@ -623,6 +623,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             (["look at", "what do you see", "what am i"], "[VISION]"),
             (["watch me", "watch my", "start watching"], "[WATCH]"),
             (["take over", "control my computer", "use my desktop", "desktop agent"], "[DESKTOP]"),
+            (["set a reminder", "remind me", "schedule ", "wake up at", "wake yourself",
+              "cancel my reminder", "cancel all reminder", "what's on my schedule", "text me at"], "[SCHEDULE]"),
         ]
         for keywords, tag in INTENT_FORCE_MAP:
             if any(k in input_lower for k in keywords):
@@ -1372,6 +1374,23 @@ async def run_amina():
     idle_task = asyncio.create_task(idle_timeout_watcher())
     _background_tasks.add(idle_task)
     idle_task.add_done_callback(_background_tasks.discard)
+
+    # 6. Auto-start scheduler (runs in BACKGROUND + ACTIVE — needed for wake-up tasks)
+    from src.tools.scheduler import AsyncScheduler
+    deps['scheduler'] = AsyncScheduler()
+    sched_task = asyncio.create_task(service_mgr.scheduler_heartbeat())
+    service_mgr.tasks['scheduler'] = sched_task
+    _background_tasks.add(sched_task)
+    sched_task.add_done_callback(_background_tasks.discard)
+    logger.info("Scheduler auto-started (background poll active).")
+
+    # 7. Initialize Telegram bot (for scheduled text messages)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        deps['telegram_bot'] = AminaTelegramBot()
+    except Exception as e:
+        logger.warning(f"Telegram bot init failed (non-critical): {e}")
+        deps['telegram_bot'] = None
 
     # === MAIN STATE LOOP ===
     # Amina starts in BACKGROUND. Auth transitions to ACTIVE. Idle timeout returns to BACKGROUND.

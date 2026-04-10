@@ -102,9 +102,10 @@ mss>=9.0
 # keyboard                    # Only needed for standalone scripts/desktop_agent.py
 
 # ============================================================
-# SCHEDULER
+# SCHEDULER + MESSAGING
 # ============================================================
 python-dateutil>=2.8
+python-telegram-bot>=22.0      # Optional: Telegram messaging for scheduled texts
 
 # ============================================================
 # ENCRYPTION — User data encryption (7z preferred, py7zr fallback)

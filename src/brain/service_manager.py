@@ -373,8 +373,9 @@ class ServiceManager:
             elif name == "scheduler":
                 importlib.reload(src.tools.scheduler)
                 self.deps['scheduler'] = src.tools.scheduler.AsyncScheduler()
-                # Start Heartbeat
-                self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
+                # Start heartbeat only if not already running (auto-started in run_amina)
+                if 'scheduler' not in self.tasks or self.tasks['scheduler'].done():
+                    self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
                 await self.router.dispatch("Scheduler active and updated.", mode=source)
 
             elif name == "email":
@@ -574,7 +575,7 @@ class ServiceManager:
                 activated.append("Music Player")
 
         if "scheduler" in resp_lower or "calendar" in resp_lower:
-            if 'scheduler' not in self.tasks:
+            if 'scheduler' not in self.tasks or self.tasks['scheduler'].done():
                 self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
                 activated.append("Scheduler")
 
@@ -617,20 +618,88 @@ class ServiceManager:
 
     # --- BACKGROUND HEARTBEATS (Moved from main) ---
     async def scheduler_heartbeat(self):
-        logger.info("💓 Scheduler Heartbeat started.")
+        """Poll scheduler for due tasks and execute them.
+
+        Runs in both ACTIVE and BACKGROUND states. Task types:
+        - reminder: Speak the subject via TTS (only when ACTIVE)
+        - wake: Transition from BACKGROUND → ACTIVE, then optionally run a payload action
+        - text: Send a Telegram message (works in any state)
+        - command: Reserved for future tool execution
+        """
+        logger.info("Scheduler Heartbeat started.")
         while True:
             try:
-                # We refer to self.deps because the main loop shares this dictionary
                 if 'scheduler' in self.deps:
                     due_tasks = await self.deps['scheduler'].poll()
                     for task in due_tasks:
-                        # We need a way to callback to the brain. 
-                        # Ideally, use an event bus, but for now we can rely on main pulling it
-                        # OR simply inject a message into the router directly
-                        await self.router.dispatch(f"Reminder: {task['subject']}", mode="voice")
+                        task_type = task.get("type", "reminder")
+                        subject = task.get("subject", "")
+                        payload = task.get("payload", {})
+
+                        if task_type == "wake":
+                            await self._handle_wake_task(subject, payload)
+                        elif task_type == "text":
+                            await self._handle_text_task(subject, payload)
+                        elif task_type == "reminder":
+                            await self._handle_reminder_task(subject)
+                        elif task_type == "command":
+                            logger.info(f"Command task fired: {subject} (payload: {payload})")
+                            await self.router.dispatch(f"Scheduled command: {subject}", mode="voice")
+                        else:
+                            logger.warning(f"Unknown task type '{task_type}' for: {subject}")
             except Exception as e:
                 logger.error(f"Scheduler heartbeat error: {e}")
             await asyncio.sleep(5)
+
+    async def _handle_wake_task(self, subject: str, payload: dict):
+        """Wake Amina from BACKGROUND state and optionally inject a message."""
+        try:
+            from src.main_service import transition_to_active, ServiceState, _service_state, INPUT_QUEUE
+            if _service_state == ServiceState.BACKGROUND:
+                logger.warning(f"WAKE task triggered: {subject}")
+                # Wake as the default user (Ian) — future: per-task user field
+                wake_user = payload.get("user", "Ian")
+                await transition_to_active(wake_user, "text")
+                # Inject the wake subject as a message so the brain can act on it
+                if subject:
+                    await INPUT_QUEUE.put((f"[Scheduled wake-up] {subject}", "text", wake_user))
+            else:
+                # Already active — just deliver the message
+                logger.info(f"Wake task fired but already ACTIVE: {subject}")
+                if subject:
+                    await self.router.dispatch(f"Scheduled: {subject}", mode="voice")
+        except Exception as e:
+            logger.error(f"Wake task failed: {e}")
+
+    async def _handle_text_task(self, subject: str, payload: dict):
+        """Send a text message via Telegram."""
+        try:
+            telegram_bot = self.deps.get('telegram_bot')
+            if telegram_bot and telegram_bot.available:
+                recipient = payload.get("recipient", "")
+                result = await telegram_bot.send_message(subject)
+                logger.info(f"Text task: {result}")
+            else:
+                logger.warning(f"Text task fired but Telegram not available: {subject}")
+                # Fall back to voice if active
+                from src.main_service import _service_state, ServiceState
+                if _service_state == ServiceState.ACTIVE:
+                    await self.router.dispatch(
+                        f"I tried to send a text but Telegram is not configured: {subject}", mode="voice"
+                    )
+        except Exception as e:
+            logger.error(f"Text task failed: {e}")
+
+    async def _handle_reminder_task(self, subject: str):
+        """Speak a reminder — only works when ACTIVE."""
+        try:
+            from src.main_service import _service_state, ServiceState
+            if _service_state == ServiceState.ACTIVE:
+                await self.router.dispatch(f"Reminder: {subject}", mode="voice")
+            else:
+                logger.info(f"Reminder skipped (BACKGROUND state): {subject}")
+        except Exception as e:
+            logger.error(f"Reminder task failed: {e}")
 
     async def email_heartbeat(self):
         logger.info("📧 Email Heartbeat started.")
