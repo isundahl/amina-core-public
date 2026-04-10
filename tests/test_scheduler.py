@@ -3,6 +3,7 @@
 Tests for AsyncScheduler — parsing, persistence, polling, cancel, task types, Telegram, and API.
 These are pure unit tests: no GPU, no network, no hardware.
 """
+import asyncio
 import pytest
 import os
 import datetime
@@ -310,3 +311,218 @@ def test_schedule_ui_in_settings():
     assert 'loadSchedule' in html
     assert '/api/schedule' in html
     assert 'schedSubject' in html
+
+
+# --- V3: Telegram receive, per-user chat IDs, security ---
+
+def test_telegram_bot_user_chat_ids():
+    """AminaTelegramBot should store and look up per-user chat IDs."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.set_user_chat_ids({"Ian": "111", "Maia": "222"})
+        assert bot.get_user_for_chat_id("111") == "Ian"
+        assert bot.get_user_for_chat_id("222") == "Maia"
+        assert bot.get_user_for_chat_id("999") is None
+        assert bot.get_chat_id_for_user("Ian") == "111"
+        assert bot.get_chat_id_for_user("Maia") == "222"
+        assert bot.get_chat_id_for_user("Unknown") is None
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+def test_telegram_bot_allowed_ids():
+    """AminaTelegramBot should gate messages by allowed chat IDs."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    old_chat = os.environ.pop("TELEGRAM_CHAT_ID", None)
+    old_allowed = os.environ.pop("TELEGRAM_ALLOWED_IDS", None)
+    try:
+        os.environ["TELEGRAM_CHAT_ID"] = "111"
+        os.environ["TELEGRAM_ALLOWED_IDS"] = "111,222"
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        assert bot.is_allowed("111")
+        assert bot.is_allowed("222")
+        assert not bot.is_allowed("999")
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+        if old_chat:
+            os.environ["TELEGRAM_CHAT_ID"] = old_chat
+        else:
+            os.environ.pop("TELEGRAM_CHAT_ID", None)
+        if old_allowed:
+            os.environ["TELEGRAM_ALLOWED_IDS"] = old_allowed
+        else:
+            os.environ.pop("TELEGRAM_ALLOWED_IDS", None)
+
+
+def test_telegram_bot_set_user_ids_adds_to_allowed():
+    """set_user_chat_ids should add the IDs to the allowed set."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    old_allowed = os.environ.pop("TELEGRAM_ALLOWED_IDS", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.set_user_chat_ids({"Ian": "555"})
+        assert bot.is_allowed("555")
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+        if old_allowed:
+            os.environ["TELEGRAM_ALLOWED_IDS"] = old_allowed
+        else:
+            os.environ.pop("TELEGRAM_ALLOWED_IDS", None)
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_empty():
+    """poll_updates should return empty list when bot is not available."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        result = await bot.poll_updates()
+        assert result == []
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_send_to_user_with_map():
+    """send_to_user should use the user's chat ID from the map."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = True
+        bot.set_user_chat_ids({"Ian": "111"})
+        # Mock the underlying _bot.send_message
+        bot._bot = MagicMock()
+        bot._bot.send_message = AsyncMock()
+        result = await bot.send_to_user("Ian", "Hello Ian!")
+        bot._bot.send_message.assert_awaited_once_with(chat_id="111", text="Hello Ian!")
+        assert "sent" in result.lower()
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_send_to_user_fallback():
+    """send_to_user should fall back to default chat ID for unknown users."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    old_chat = os.environ.pop("TELEGRAM_CHAT_ID", None)
+    try:
+        os.environ["TELEGRAM_CHAT_ID"] = "default_id"
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = True
+        bot._bot = MagicMock()
+        bot._bot.send_message = AsyncMock()
+        result = await bot.send_to_user("UnknownUser", "Hello!")
+        bot._bot.send_message.assert_awaited_once_with(chat_id="default_id", text="Hello!")
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+        if old_chat:
+            os.environ["TELEGRAM_CHAT_ID"] = old_chat
+        else:
+            os.environ.pop("TELEGRAM_CHAT_ID", None)
+
+
+def test_telegram_chat_id_in_default_settings():
+    """telegram_chat_id should be in the default settings."""
+    from src.interface.server import _DEFAULT_SETTINGS
+    assert "telegram_chat_id" in _DEFAULT_SETTINGS
+    assert _DEFAULT_SETTINGS["telegram_chat_id"] == ""
+
+
+def test_telegram_chat_id_in_settings_ui():
+    """Settings page should have the Telegram Chat ID input field."""
+    settings_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'settings.html')
+    with open(settings_path, 'r', encoding='utf-8') as f:
+        html = f.read()
+    assert 'telegramChatIdInput' in html
+    assert 'saveTelegramChatId' in html
+    assert 'telegram_chat_id' in html
+
+
+@pytest.mark.asyncio
+async def test_telegram_receive_loop_basic():
+    """telegram_receive_loop should poll the bot and handle messages."""
+    from src.brain.service_manager import ServiceManager
+
+    router = AsyncMock()
+    deps = {'telegram_bot': None}
+    flags = {"services": True}
+
+    sm = ServiceManager(deps, router, flags)
+
+    # Create a mock bot that returns one message then stops
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.default_chat_id = "111"
+    mock_bot.poll_updates = AsyncMock(side_effect=[[{"chat_id": "111", "user": "Ian", "text": "Hello from Telegram", "from_name": "Ian"}]])
+    deps['telegram_bot'] = mock_bot
+
+    # Patch main_service imports to avoid real imports
+    with patch('src.brain.service_manager.asyncio.sleep', side_effect=asyncio.CancelledError):
+        with patch('src.main_service._service_state') as mock_state:
+            mock_state.value = "active"
+            mock_state.__eq__ = lambda self, other: False  # Not BACKGROUND
+            with patch('src.main_service.ServiceState') as mock_ss:
+                mock_ss.BACKGROUND = "background"
+                with patch('src.main_service.INPUT_QUEUE') as mock_queue:
+                    mock_queue.put = AsyncMock()
+                    try:
+                        await sm.telegram_receive_loop()
+                    except asyncio.CancelledError:
+                        pass
+                    # Verify the message was queued
+                    mock_queue.put.assert_awaited_once()
+                    args = mock_queue.put.call_args[0][0]
+                    assert args[0] == "Hello from Telegram"
+                    assert args[1] == "telegram"
+                    assert args[2] == "Ian"
+
+
+def test_text_task_uses_recipient():
+    """_handle_text_task should route to recipient if provided."""
+    # This is a unit test for the updated _handle_text_task
+    # We verify the logic by checking that send_to_user is called with the recipient
+    from src.brain.service_manager import ServiceManager
+
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.send_to_user = AsyncMock(return_value="Sent")
+    mock_bot.send_message = AsyncMock(return_value="Sent")
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+
+    sm = ServiceManager(deps, router, flags)
+
+    import asyncio
+    loop = asyncio.new_event_loop()
+    try:
+        # With recipient
+        loop.run_until_complete(sm._handle_text_task("Take meds!", {"recipient": "Maia"}))
+        mock_bot.send_to_user.assert_awaited_once_with("Maia", "Take meds!")
+
+        # Without recipient
+        mock_bot.send_to_user.reset_mock()
+        mock_bot.send_message.reset_mock()
+        loop.run_until_complete(sm._handle_text_task("General message", {}))
+        mock_bot.send_message.assert_awaited_once_with("General message")
+    finally:
+        loop.close()

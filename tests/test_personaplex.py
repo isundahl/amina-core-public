@@ -382,7 +382,7 @@ class TestPersonaPlexSourceCodeFeatures:
 
     def test_web_voice_processed_without_wake_word(self):
         source = Path("src/main_service.py").read_text(encoding="utf-8")
-        assert 'source in ("text", "web_voice")' in source
+        assert 'source in ("text", "web_voice", "telegram")' in source
 
 
 class TestPersonaPlexTTSReload:

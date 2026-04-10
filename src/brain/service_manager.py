@@ -672,12 +672,15 @@ class ServiceManager:
             logger.error(f"Wake task failed: {e}")
 
     async def _handle_text_task(self, subject: str, payload: dict):
-        """Send a text message via Telegram."""
+        """Send a text message via Telegram, routing to the correct user's chat ID."""
         try:
             telegram_bot = self.deps.get('telegram_bot')
             if telegram_bot and telegram_bot.available:
                 recipient = payload.get("recipient", "")
-                result = await telegram_bot.send_message(subject)
+                if recipient:
+                    result = await telegram_bot.send_to_user(recipient, subject)
+                else:
+                    result = await telegram_bot.send_message(subject)
                 logger.info(f"Text task: {result}")
             else:
                 logger.warning(f"Text task fired but Telegram not available: {subject}")
@@ -701,8 +704,58 @@ class ServiceManager:
         except Exception as e:
             logger.error(f"Reminder task failed: {e}")
 
+    async def telegram_receive_loop(self):
+        """Poll Telegram for incoming messages and route them to Amina's brain.
+
+        Runs in both ACTIVE and BACKGROUND states.
+        - ACTIVE: message goes through the brain cycle like web chat
+        - BACKGROUND: wakes Amina first, then processes the message
+
+        Messages from unknown/unauthorized chat IDs are silently ignored.
+        """
+        logger.info("Telegram receive loop started.")
+        while True:
+            try:
+                telegram_bot = self.deps.get('telegram_bot')
+                if telegram_bot and telegram_bot.available:
+                    messages = await telegram_bot.poll_updates()
+                    for msg in messages:
+                        chat_id = msg["chat_id"]
+                        amina_user = msg["user"]
+                        text = msg["text"]
+                        from_name = msg["from_name"]
+
+                        # Determine which Amina user this maps to
+                        if not amina_user:
+                            # Unknown user — use default mapping or skip
+                            if chat_id == telegram_bot.default_chat_id:
+                                amina_user = "Ian"  # Default owner
+                            else:
+                                logger.warning(f"Telegram message from unmapped chat_id {chat_id}, skipping")
+                                continue
+
+                        try:
+                            from src.main_service import (
+                                _service_state, ServiceState, INPUT_QUEUE,
+                                transition_to_active
+                            )
+
+                            if _service_state == ServiceState.BACKGROUND:
+                                # Wake Amina for this user
+                                logger.warning(f"Telegram wake from {from_name} ({amina_user}): {text[:50]}...")
+                                await transition_to_active(amina_user, "text")
+
+                            # Route message to INPUT_QUEUE with "telegram" source
+                            await INPUT_QUEUE.put((text, "telegram", amina_user))
+                            logger.info(f"Telegram message queued for {amina_user}: {text[:50]}...")
+                        except Exception as e:
+                            logger.error(f"Failed to route Telegram message: {e}")
+            except Exception as e:
+                logger.error(f"Telegram receive loop error: {e}")
+            await asyncio.sleep(3)
+
     async def email_heartbeat(self):
-        logger.info("📧 Email Heartbeat started.")
+        logger.info("Email Heartbeat started.")
         loop = asyncio.get_running_loop()
         while True:
             try:

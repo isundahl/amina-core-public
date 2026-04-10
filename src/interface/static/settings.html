@@ -513,6 +513,16 @@
       </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Telegram Chat ID</div>
+          <div class="setting-hint">Your Telegram chat ID for 2-way messaging with Amina. Message @Amina_core_bot on Telegram, then check /getUpdates to find your ID.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="telegramChatIdInput" placeholder="e.g. 8119798554" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;min-width:150px;">
+          <button class="btn btn-sm btn-primary" onclick="saveTelegramChatId()">Save</button>
+        </div>
+      </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
           <div class="setting-label">Vision Mode</div>
           <div class="setting-hint" id="visionHint">Brain Vision uses the brain model's mmproj for image understanding. Caption Model uses a dedicated VL model.</div>
         </div>
@@ -682,10 +692,20 @@
       document.getElementById('ttsToggle').checked = s.tts_enabled === true;
       document.getElementById('sttToggle').checked = s.stt_enabled === true;
       document.getElementById('encryptDataToggle').checked = s.encrypt_data === true;
+      document.getElementById('telegramChatIdInput').value = s.telegram_chat_id || '';
       document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail
     }
+  }
+
+  async function saveTelegramChatId() {
+    const val = document.getElementById('telegramChatIdInput').value.trim();
+    if (val && !/^\d+$/.test(val)) {
+      showToast('Chat ID must be numeric');
+      return;
+    }
+    await saveSetting('telegram_chat_id', val);
   }
 
   async function loadBrainModels(currentModel) {

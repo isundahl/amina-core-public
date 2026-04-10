@@ -465,7 +465,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     if 'brain' not in deps or deps['brain'] is None:
         logger.error(f"Brain not loaded — cannot process request (state={_service_state.value}, brain_in_deps={'brain' in deps}, brain_val={type(deps.get('brain')).__name__})")
         await deps['router'].dispatch("I'm still loading, give me a moment and try again.", mode=source)
-        if source in ("text", "web_voice"):
+        if source in ("text", "web_voice", "telegram"):
             await broadcast_event({"type": "stream_end"}, user=user)
         return
 
@@ -473,7 +473,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     if _brain_lock.locked():
         logger.warning("Brain swap in progress — deferring request.")
         await deps['router'].dispatch("I'm switching models, give me a moment.", mode=source)
-        if source in ("text", "web_voice"):
+        if source in ("text", "web_voice", "telegram"):
             await broadcast_event({"type": "stream_end"}, user=user)
         return
 
@@ -506,8 +506,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 # Don't stream the closing tag either
                 continue
 
-            # Stream tokens to web UI in real-time (for text and web_voice sources)
-            if source in ("text", "web_voice") and not in_think_block:
+            # Stream tokens to web UI in real-time (for text, web_voice, and telegram sources)
+            if source in ("text", "web_voice", "telegram") and not in_think_block:
                 # Don't stream tool tags to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]', token.strip()):
                     await broadcast_event({"type": "stream_token", "token": token}, user=user)
@@ -576,7 +576,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             await push_audio_chunk(wav_data, user=user)
 
     # Signal end of token stream to web UI (scoped to requesting user)
-    if source in ("text", "web_voice"):
+    if source in ("text", "web_voice", "telegram"):
         await broadcast_event({"type": "stream_end"}, user=user)
 
     # === TOOL TAG DETECTION ===
@@ -679,6 +679,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         # Manually update the visual card (Connects to 'Amina Cards')
         await push_card("Amina", [f"🗣️ {clean_reply}"], user=user)
         # Manually update the chat log (Connects to 'Chat Window')
+        await deps['router'].dispatch(clean_reply, mode="text")
+    elif source == "telegram":
+        # Send reply back via Telegram to the user who messaged
+        telegram_bot = deps.get('telegram_bot')
+        if telegram_bot and telegram_bot.available:
+            await telegram_bot.send_to_user(user, clean_reply)
+        # Also push to web chat for visibility
         await deps['router'].dispatch(clean_reply, mode="text")
     else:
         # For non-voice inputs (text/silent), we DO want dispatch to handle it
@@ -1384,10 +1391,32 @@ async def run_amina():
     sched_task.add_done_callback(_background_tasks.discard)
     logger.info("Scheduler auto-started (background poll active).")
 
-    # 7. Initialize Telegram bot (for scheduled text messages)
+    # 7. Initialize Telegram bot (send + receive messages)
     try:
         from src.tools.telegram_bot import AminaTelegramBot
-        deps['telegram_bot'] = AminaTelegramBot()
+        tg_bot = AminaTelegramBot()
+
+        # Build per-user chat ID map from user settings
+        if tg_bot.available:
+            from src.interface.server import _load_user_settings, PROTECTED_USERS
+            user_chat_map = {}
+            for u in list(PROTECTED_USERS) + ["Default"]:
+                settings = _load_user_settings(u)
+                chat_id = settings.get("telegram_chat_id", "")
+                if chat_id:
+                    user_chat_map[u] = chat_id
+            if user_chat_map:
+                tg_bot.set_user_chat_ids(user_chat_map)
+                logger.info(f"Telegram user map: {user_chat_map}")
+
+            # Start Telegram receive loop (polls for incoming messages)
+            tg_recv_task = asyncio.create_task(service_mgr.telegram_receive_loop())
+            service_mgr.tasks['telegram_receive'] = tg_recv_task
+            _background_tasks.add(tg_recv_task)
+            tg_recv_task.add_done_callback(_background_tasks.discard)
+            logger.info("Telegram receive loop started (2-way messaging active).")
+
+        deps['telegram_bot'] = tg_bot
     except Exception as e:
         logger.warning(f"Telegram bot init failed (non-critical): {e}")
         deps['telegram_bot'] = None
@@ -1533,7 +1562,7 @@ async def run_amina():
                  continue
 
         # --- C. WAKE WORD & EXECUTION ---
-        should_process = (source in ("text", "web_voice"))  # Always process text and web voice
+        should_process = (source in ("text", "web_voice", "telegram"))  # Always process text, web voice, and telegram
 
         if source == "voice":
             is_active_context = (time.time() - LAST_INTERACTION) < CONVERSATION_TIMEOUT
