@@ -1,6 +1,5 @@
 import json
 import urllib.request
-import urllib.error
 import random
 import uuid
 import os

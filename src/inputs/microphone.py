@@ -2,7 +2,6 @@ import queue
 import numpy as np
 import sounddevice as sd
 import torch # Replaces webrtcvad
-import time
 import threading
 import asyncio
 import logging

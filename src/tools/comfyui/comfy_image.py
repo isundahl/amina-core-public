@@ -447,7 +447,6 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
     from src.tools.comfyui.manga_assembler import (
         apply_manga_filter,
         assemble_manga_page,
-        image_to_bytes,
     )
     import io
 
