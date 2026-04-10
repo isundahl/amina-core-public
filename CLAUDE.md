@@ -46,10 +46,10 @@
 - Previous system (Qwen3-TTS): replaced, qwen-tts package can be uninstalled
 
 ## Dependency Warnings
-- transformers PINNED at 4.57.3 - do NOT upgrade (legacy dependency chain)
+- transformers PINNED (currently 4.57.6) - do NOT upgrade freely (qwen-tts/nemo dep chain)
 - torch, torchvision, torchaudio must all be nightly cu130 for RTX 5090
 - numpy must be less than 2.4 (numba compatibility)
-- requirements.txt is OUTDATED and needs updating
+- requirements.txt: src/requirements.txt organized by module/microservice (updated 2026-04-10)
 
 ## Testing (MANDATORY)
 Every session that modifies code MUST end by running the test suite:

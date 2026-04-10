@@ -1,3 +1,151 @@
+# Review - 2026-04-10 (One Hundred and Ninth Review)
+
+## Changes Made
+
+### Rewrite: requirements.txt organized by module/microservice (src/requirements.txt)
+
+Per Ian's NOTES.md: "figure out all the current requirements so we have an accurate requirements.txt. Ideally it's separated by what you need for each microservice/module."
+
+Audited all 384 installed packages against actual imports in every .py file in src/ and scripts/. Rewrote src/requirements.txt with 13 module sections:
+
+1. **Core** (FastAPI, uvicorn, pydantic, numpy, psutil, requests, etc.)
+2. **Brain** (llama-cpp-python — manual install notes for JamePeng fork)
+3. **STT** (faster-whisper, silero-vad, sounddevice, PyAudio)
+4. **TTS** (soundfile — CosyVoice runs in separate conda env)
+5. **Speaker ID** (nemo-toolkit — manual install)
+6. **Vision** (opencv-python, Pillow)
+7. **Music** (pygame, yt-dlp)
+8. **ComfyUI Integration** (websocket-client)
+9. **Web Search** (duckduckgo-search)
+10. **Atmosphere** (openrgb-python)
+11. **Workspace** (playwright)
+12. **Desktop Agent** (PyAutoGUI, mss)
+13. **Scheduler** (python-dateutil)
+14. **Encryption** (py7zr)
+15. **Testing** (pytest, pytest-asyncio)
+
+Added LEGACY section flagging ~10 packages safe to remove during venv reset: qwen-tts, kokoro-onnx, nano-qwen3tts-vllm, streamlit, wandb, ultralytics, paddlepaddle/paddleocr, anthropic, tiktoken. Includes separate env references (CosyVoice conda, PersonaPlex venv, trainer venv) and manual install notes for torch nightly + llama-cpp-python fork.
+
+### New ticket: Autonomous scheduling + text messaging (sched001)
+
+Per Ian's NOTES.md request for Amina to autonomously communicate and schedule events. Created ticket sched001 with architecture plan:
+- Expand AsyncScheduler with 'wake' type (self-activation from BACKGROUND state)
+- Add text messaging (needs Ian's input: Twilio, email-to-SMS, Telegram, or Signal)
+- poll() must run in BACKGROUND state to trigger wake-ups
+- Scheduling a daily check-in at minimum
+
+Left question for Ian on preferred messaging platform in ticket claude_note.
+
+### Fine-tune: 8 new [SCHEDULE] training pairs (scripts/generate_finetune_data.py)
+
+Added 8 schedule-related conversation pairs (160 total, up from ~152):
+- Wake-up scheduling ("wake yourself up tomorrow morning and check cameras")
+- Text messaging ("text me at noon to take my meds")
+- Daily recurring check-ins ("schedule yourself to check in every day at 9am")
+- Sending messages to family ("send Maia a message that dinner is ready")
+- Recurring text events ("every Friday at 5pm, text me...")
+- Schedule inquiry (no tag — "what's on my schedule?")
+- Cancel all (no tag — "cancel all my reminders")
+- Desktop agent wake-up ("wake up at 3am and run the desktop agent")
+
+### Doc sync: CLAUDE.md + NOTES.md
+
+- CLAUDE.md: Updated transformers pin note (was 4.57.3, actually 4.57.6), updated requirements.txt reference
+- NOTES.md: Added (DONE) markers on all three items with details
+
+## Issues Found (Not Fixed)
+
+- **transformers 4.57.6 installed** (CLAUDE.md said 4.57.3) — updated docs. Ian may have upgraded it; no code impact.
+- **nano-qwen3tts-vllm still installed** — noted as safe to remove in requirements.txt LEGACY section. NeuTTS was supposed to be uninstalled but the package is still present.
+- **384 packages in venv** — vast majority are transitive deps from heavy packages (nemo-toolkit, paddlepaddle, ultralytics, streamlit, etc.) that aren't used by amina-core. The new requirements.txt LEGACY section identifies removable packages for Ian's planned venv reset.
+
+## Dependency Status
+
+- ~100 outdated packages (same as previous reviews)
+- **Do NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy
+- **Safe to remove:** qwen-tts, kokoro-onnx, nano-qwen3tts-vllm, streamlit, wandb, ultralytics, paddlepaddle, paddleocr, anthropic, tiktoken, openai (unused by src/)
+
+## Tickets Addressed
+
+- **pub00001** (Public fork preparation) — Rewrote requirements.txt by module. Updated ticket claude_note.
+- **sched001** (NEW — Autonomous scheduling + text messaging) — Created ticket with architecture plan, left question about messaging platform preference.
+- Fine-tune data: 8 new [SCHEDULE] examples added (not a ticket, but part of sched001 scope per Ian's request)
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (all green, 31.93s)
+
+## Watch Items
+
+- **Scheduling implementation** — Awaiting Ian's messaging platform choice (Twilio/email-to-SMS/Telegram/Signal) before implementing text messaging in scheduler
+- **Multiple character mode** (ticket 1705ee92) — Ian asked to continue this; planned for next session
+- **Venv reset** — Ian wants to reset venv. New requirements.txt is ready. Recommend: `pip install -r src/requirements.txt` after reset, then manual installs for torch nightly + llama-cpp-python fork + nemo-toolkit
+- **Fine-tune workflow** — 160 pairs now (15 new since review 107). Ready for expansion via Gemma.
+
+## Suggested Next Steps
+
+1. **Choose messaging platform** for schedule tool (reply on ticket sched001)
+2. **Reset venv** using new requirements.txt — will cut installed packages from 384 to ~50-60 direct deps
+3. **Multiple character mode V1** — Text-only 2-character mode (ticket 1705ee92, architecture already planned)
+4. **Implement schedule V1** — Background wake-up + messaging once Ian chooses platform
+
+---
+
+# Review - 2026-04-09 (One Hundred and Eighth Review)
+
+## Changes Made
+
+### Cleanup: Remove 6 unused imports across src/
+
+Code quality scan found 6 unused imports — all removed with zero behavioral impact:
+
+1. `time` from `src/inputs/microphone.py` — never referenced
+2. `os` from `src/tools/sandbox_manager.py` — file uses `pathlib.Path` exclusively
+3. `os` from `src/tools/story_manager.py` — file uses `pathlib.Path` exclusively
+4. `urllib.error` from `src/tools/comfyui/comfy_manager.py` — imported but never caught or referenced
+5. `urllib.parse` from `src/tools/comfyui/comfy_manga.py` — imported but no parse functions called (untracked file, not committed)
+6. `image_to_bytes` from `src/tools/comfyui/comfy_image.py:450` — imported in `generate_manga_page()` but never called
+
+### Housekeeping: Mark NOTES.md fine-tune feedback as DONE
+
+Ian's feedback about robotic training prompts was addressed in review 107 (145 pairs rewritten with dark humor, jealousy, loyalty personality traits). Added "(DONE)" marker.
+
+## Issues Found (Not Fixed)
+
+None. Full code quality scan came back clean:
+- No bare `except:` in src/
+- No missing `encoding=` on `open()` calls
+- No blocking `time.sleep()` in async functions
+- No dead code (unreachable functions)
+
+## Dependency Status
+
+Same as previous review (~100 outdated packages, most are safe to upgrade). No changes.
+- **Do NOT upgrade:** transformers (pinned 4.57.3), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4 for numba)
+
+## Tickets Addressed
+
+- **sys00003** (Code quality maintenance) — Removed 6 unused imports from 6 files. Full scan clean.
+
+## Test Results
+
+**1266 passed, 0 failed, 2 deselected** (all green, 29.79s)
+
+## Watch Items
+
+- **Fine-tune workflow**: Dataset at 145 pairs, ready for Ian to review and expand via Gemma.
+- **Multiple character mode** (ticket 1705ee92) — Architecture planned, awaiting prioritization.
+- **Desktop agent V2** — Settings page toggle, workspace checkbox, ESC kill switch still TODO.
+- **comfy_manga.py not tracked by git** — Allowlisted in .gitignore per MEMORY.md but never `git add`ed. The urllib.parse removal was applied locally but can't be committed. Low priority.
+
+## Suggested Next Steps
+
+1. **Review fine-tune pairs** — Run `python scripts/generate_finetune_data.py --use-model --expand-count 100` to test Gemma expansion with the new personality-heavy system prompt.
+2. **Multiple character mode V1** — Text-only 2-character mode with turn controller (ticket 1705ee92).
+3. **Desktop agent V2** — Settings page toggle for protected users.
+
+---
+
 # Review - 2026-04-09 (One Hundred and Seventh Review)
 
 ## Changes Made

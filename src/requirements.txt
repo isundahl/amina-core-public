@@ -1,33 +1,144 @@
-# === Core & Server ===
-aiohttp
-python-dotenv
-pydantic
-numpy
-fastapi
-uvicorn[standard]
-websockets
-psutil
-requests
+# Amina-Core Requirements
+# Organized by module/microservice for clean venv setup
+# Last updated: 2026-04-10
+#
+# IMPORTANT CONSTRAINTS:
+#   - Python 3.13 (main venv)
+#   - torch/torchvision/torchaudio: MUST be nightly cu130 for RTX 5090 (install manually)
+#   - numpy: MUST stay < 2.4 (numba compatibility)
+#   - transformers: pinned (qwen-tts legacy dep chain) — do NOT upgrade freely
+#   - llama-cpp-python: JamePeng fork, rebuild manually (CUDA sm_120)
+#
+# SEPARATE ENVIRONMENTS (not in this file):
+#   - CosyVoice TTS: conda env "amina_voice" (Python 3.11, torch 2.10+cu128)
+#   - PersonaPlex:    venv at models/personaplex/venv (Python 3.12, torch<2.5)
+#   - Fine-tune:      venv at amina_trainer_venv (unsloth, peft, bitsandbytes, trl)
 
-# === AI Brain (MANUAL INSTALL ONLY) ===
-# Do NOT uncomment the line below. It is already installed manually.
-# llama-cpp-python
+# ============================================================
+# CORE — Required for Amina to start (server + brain + memory)
+# ============================================================
+fastapi>=0.115
+uvicorn[standard]>=0.30
+starlette>=0.40               # comes with fastapi, but pinned for clarity
+python-dotenv>=1.0
+python-multipart>=0.0.12      # FastAPI file upload support
+pydantic>=2.0
+numpy<2.4                     # numba compat ceiling
+psutil>=5.9
+requests>=2.31
+aiohttp>=3.9
+websockets>=12.0
 
-# === AI Ears (Speech-to-Text) ===
-faster-whisper
+# ============================================================
+# BRAIN — LLM inference (llama-cpp-python installed manually)
+# ============================================================
+# llama-cpp-python             # MANUAL: JamePeng fork, rebuilt for CUDA sm_120
+#   pip install llama-cpp-python --no-cache-dir \
+#     --extra-index-url https://github.com/jamepark/llama-cpp-python/releases
 
-# === AI Voice (Safe ONNX Version) ===
-kokoro-onnx
-sounddevice
-soundfile
+# ============================================================
+# STT — Speech-to-Text (Silero VAD + faster-whisper)
+# ============================================================
+faster-whisper>=1.0
+silero-vad>=5.0
+sounddevice>=0.5
+PyAudio>=0.2.14
+# torch                       # MANUAL: nightly cu130 — see install note above
 
-# === Tools ===
-openai
-duckduckgo-search
-Pillow
-yt-dlp
-pygame
+# ============================================================
+# TTS — Text-to-Speech client (CosyVoice runs in separate env)
+# ============================================================
+soundfile>=0.12
+# Note: tts_engine.py is an HTTP client to CosyVoice microservice
+#   CosyVoice deps are in models/CosyVoice/requirements.txt
+#   Runs in conda env "amina_voice" (Python 3.11, torch 2.10+cu128)
 
-# === Testing ===
-pytest
-pytest-asyncio
+# ============================================================
+# SPEAKER ID — NeMo TitaNet voice verification
+# ============================================================
+# nemo-toolkit[asr]>=2.0      # MANUAL: heavy install, pulls many deps
+#   pip install nemo-toolkit[asr]
+
+# ============================================================
+# VISION — Screen analysis + camera capture
+# ============================================================
+opencv-python>=4.8
+Pillow>=10.0
+
+# ============================================================
+# MUSIC — Player + YouTube downloads + audio processing
+# ============================================================
+pygame>=2.5
+yt-dlp>=2024.1
+# ffmpeg                      # SYSTEM: must be on PATH (not a pip package)
+
+# ============================================================
+# COMFYUI INTEGRATION — Image/video/music generation
+# ============================================================
+websocket-client>=1.6         # WebSocket to ComfyUI server
+
+# ============================================================
+# WEB SEARCH
+# ============================================================
+duckduckgo-search>=6.0
+
+# ============================================================
+# ATMOSPHERE — Hue lights + OpenRGB PC lighting
+# ============================================================
+openrgb-python>=0.3
+# requests                    # already in CORE
+
+# ============================================================
+# WORKSPACE — Sandboxed code execution + rendering
+# ============================================================
+playwright>=1.40
+# After install: python -m playwright install chromium
+
+# ============================================================
+# DESKTOP AGENT — Screen capture + automation
+# ============================================================
+PyAutoGUI>=0.9.54
+mss>=9.0
+# keyboard                    # Only needed for standalone scripts/desktop_agent.py
+
+# ============================================================
+# SCHEDULER
+# ============================================================
+python-dateutil>=2.8
+
+# ============================================================
+# ENCRYPTION — User data encryption (7z preferred, py7zr fallback)
+# ============================================================
+py7zr>=1.0                    # Fallback if 7z.exe not found
+
+# ============================================================
+# TESTING
+# ============================================================
+pytest>=8.0
+pytest-asyncio>=0.23
+
+# ============================================================
+# OPTIONAL / SCRIPTS ONLY
+# ============================================================
+# keyboard                    # Desktop agent standalone script
+# screeninfo                  # Desktop agent screen resolution
+# scipy                       # Audio scripts (enroll_nemo_titanet.py)
+# torchaudio                  # MANUAL: nightly cu130 alongside torch
+# torchvision                 # MANUAL: nightly cu130 alongside torch
+
+# ============================================================
+# LEGACY — Installed but likely removable during venv reset
+# ============================================================
+# qwen-tts                    # Replaced by CosyVoice 3.0 — safe to remove
+# nano-qwen3tts-vllm          # Never worked (flash-attn hard dep) — safe to remove
+# kokoro-onnx                 # Replaced by CosyVoice — safe to remove
+# openai                      # Was used for API calls, currently unused in src/
+# accelerate                  # Was used for TTS model loading, now CosyVoice
+# transformers                # Only required by qwen-tts/nemo — remove if removing those
+# streamlit                   # Not used by amina-core
+# wandb                       # Not used by amina-core
+# ultralytics                 # Not used by amina-core
+# paddlepaddle                # Not used by amina-core
+# paddleocr                   # Not used by amina-core
+# anthropic                   # Not used by amina-core
+# tiktoken                    # Not used by amina-core
