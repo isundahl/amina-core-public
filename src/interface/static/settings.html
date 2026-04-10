@@ -525,6 +525,26 @@
       </div>
     </div>
 
+    <div class="settings-section" id="scheduleSection">
+      <div class="section-title">Schedule <span id="scheduleCount" style="font-size:0.8rem;color:#999;font-weight:400;margin-left:8px;"></span></div>
+      <div id="scheduleList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+        <input type="text" id="schedSubject" placeholder="Subject (e.g. Take meds)" style="flex:2;min-width:150px;padding:8px 12px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;">
+        <input type="text" id="schedTime" placeholder="Time (e.g. tomorrow 9am)" style="flex:1;min-width:120px;padding:8px 12px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;">
+        <select id="schedType" style="padding:8px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;">
+          <option value="reminder">Reminder</option>
+          <option value="wake">Wake-up</option>
+          <option value="text">Text (Telegram)</option>
+        </select>
+        <select id="schedRepeat" style="padding:8px 10px;border-radius:8px;border:1px solid #555;background:#2a2a2a;color:#e0e0e0;font-size:0.85rem;">
+          <option value="once">Once</option>
+          <option value="daily">Daily</option>
+          <option value="hourly">Hourly</option>
+        </select>
+        <button class="btn btn-sm btn-primary" onclick="addScheduleEvent()">Add</button>
+      </div>
+    </div>
+
     <div class="new-fact">
       <div class="form-row">
         <input type="text" id="newKey" placeholder="Fact name (e.g. Favorite Color)">
@@ -995,8 +1015,84 @@
     toastTimer = setTimeout(() => el.classList.remove('visible'), 2500);
   }
 
+  // --- SCHEDULE MANAGEMENT ---
+  async function loadSchedule() {
+    const list = document.getElementById('scheduleList');
+    const count = document.getElementById('scheduleCount');
+    try {
+      const res = await fetch('/api/schedule', { headers: _authHeaders() });
+      const data = await res.json();
+      const events = data.events || [];
+      count.textContent = events.length ? events.length + ' event' + (events.length !== 1 ? 's' : '') : '';
+      if (events.length === 0) {
+        list.innerHTML = '<div style="color:#888;font-size:0.85rem;padding:4px 0;">No scheduled events.</div>';
+        return;
+      }
+      list.innerHTML = events.map(e => {
+        const t = new Date(e.time);
+        const timeStr = isNaN(t) ? e.time : t.toLocaleString();
+        const typeBadge = e.type === 'wake' ? '<span style="background:#e67e22;color:#fff;padding:1px 6px;border-radius:4px;font-size:0.7rem;margin-left:6px;">WAKE</span>'
+          : e.type === 'text' ? '<span style="background:#3498db;color:#fff;padding:1px 6px;border-radius:4px;font-size:0.7rem;margin-left:6px;">TEXT</span>'
+          : e.type === 'command' ? '<span style="background:#9b59b6;color:#fff;padding:1px 6px;border-radius:4px;font-size:0.7rem;margin-left:6px;">CMD</span>'
+          : '';
+        const repeatBadge = e.repeat && e.repeat !== 'once'
+          ? '<span style="background:#555;color:#ccc;padding:1px 6px;border-radius:4px;font-size:0.7rem;margin-left:4px;">' + esc(e.repeat) + '</span>'
+          : '';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#1e1e1e;border-radius:8px;border:1px solid #333;">' +
+          '<div style="flex:1;">' +
+            '<div style="color:#e0e0e0;font-size:0.9rem;">' + esc(e.subject) + typeBadge + repeatBadge + '</div>' +
+            '<div style="color:#888;font-size:0.75rem;margin-top:2px;">' + esc(timeStr) + '</div>' +
+          '</div>' +
+          '<button class="btn btn-sm btn-ghost" onclick="deleteScheduleEvent(\'' + esc(e.id) + '\')" style="color:#e74c3c;font-size:0.8rem;">Cancel</button>' +
+        '</div>';
+      }).join('');
+    } catch (e) {
+      list.innerHTML = '<div style="color:#e74c3c;font-size:0.85rem;">Failed to load schedule.</div>';
+    }
+  }
+
+  async function addScheduleEvent() {
+    const subject = document.getElementById('schedSubject').value.trim();
+    const time = document.getElementById('schedTime').value.trim();
+    const taskType = document.getElementById('schedType').value;
+    const repeat = document.getElementById('schedRepeat').value;
+    if (!subject || !time) { showToast('Subject and time are required'); return; }
+    try {
+      const res = await fetch('/api/schedule', {
+        method: 'POST',
+        headers: _authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ subject, time, task_type: taskType, repeat })
+      });
+      const data = await res.json();
+      if (data.result && data.result.toLowerCase().includes('could not')) {
+        showToast(data.result);
+        return;
+      }
+      document.getElementById('schedSubject').value = '';
+      document.getElementById('schedTime').value = '';
+      showToast('Event scheduled');
+      loadSchedule();
+    } catch (e) {
+      showToast('Failed to add event');
+    }
+  }
+
+  async function deleteScheduleEvent(eventId) {
+    try {
+      const res = await fetch('/api/schedule/' + encodeURIComponent(eventId), {
+        method: 'DELETE',
+        headers: _authHeaders()
+      });
+      showToast('Event cancelled');
+      loadSchedule();
+    } catch (e) {
+      showToast('Failed to cancel event');
+    }
+  }
+
   // --- INIT ---
   init();
+  loadSchedule();
 </script>
 </body>
 </html>

@@ -299,3 +299,14 @@ def test_api_schedule_no_auth(schedule_api_client):
     resp = client.get("/api/schedule")
     data = resp.json()
     assert "error" in data
+
+
+def test_schedule_ui_in_settings():
+    """Settings page should have the schedule management section."""
+    settings_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static', 'settings.html')
+    with open(settings_path, 'r', encoding='utf-8') as f:
+        html = f.read()
+    assert 'scheduleSection' in html
+    assert 'loadSchedule' in html
+    assert '/api/schedule' in html
+    assert 'schedSubject' in html
