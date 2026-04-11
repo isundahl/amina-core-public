@@ -283,12 +283,11 @@ class ServiceManager:
                 user = self.deps.get('current_user_id')
                 if user:
                     await self.router.dispatch("Reloading brain and TTS...", mode=source)
-                    from src.main_service import transition_to_active, ServiceState
-                    # Reset state so transition_to_active doesn't early-return
                     import src.main_service as _ms
-                    _ms._service_state = ServiceState.BACKGROUND
+                    # Reset state so transition_to_active doesn't early-return
+                    _ms._service_state = _ms.ServiceState.BACKGROUND
                     try:
-                        await transition_to_active(user, source or "text")
+                        await _ms.transition_to_active(user, source or "text")
                     except Exception as e:
                         logger.error(f"Brain reload failed after PersonaPlex stop: {e}")
                         await self.router.dispatch(
@@ -654,15 +653,15 @@ class ServiceManager:
     async def _handle_wake_task(self, subject: str, payload: dict):
         """Wake Amina from BACKGROUND state and optionally inject a message."""
         try:
-            from src.main_service import transition_to_active, ServiceState, _service_state, INPUT_QUEUE
-            if _service_state == ServiceState.BACKGROUND:
+            import src.main_service as _ms
+            if _ms._service_state == _ms.ServiceState.BACKGROUND:
                 logger.warning(f"WAKE task triggered: {subject}")
                 # Wake as the default user (Ian) — future: per-task user field
                 wake_user = payload.get("user", "Ian")
-                await transition_to_active(wake_user, "text")
+                await _ms.transition_to_active(wake_user, "text")
                 # Inject the wake subject as a message so the brain can act on it
                 if subject:
-                    await INPUT_QUEUE.put((f"[Scheduled wake-up] {subject}", "text", wake_user))
+                    await _ms.INPUT_QUEUE.put((f"[Scheduled wake-up] {subject}", "text", wake_user))
             else:
                 # Already active — just deliver the message
                 logger.info(f"Wake task fired but already ACTIVE: {subject}")
@@ -685,8 +684,8 @@ class ServiceManager:
             else:
                 logger.warning(f"Text task fired but Telegram not available: {subject}")
                 # Fall back to voice if active
-                from src.main_service import _service_state, ServiceState
-                if _service_state == ServiceState.ACTIVE:
+                import src.main_service as _ms
+                if _ms._service_state == _ms.ServiceState.ACTIVE:
                     await self.router.dispatch(
                         f"I tried to send a text but Telegram is not configured: {subject}", mode="voice"
                     )
@@ -696,8 +695,8 @@ class ServiceManager:
     async def _handle_reminder_task(self, subject: str):
         """Speak a reminder — only works when ACTIVE."""
         try:
-            from src.main_service import _service_state, ServiceState
-            if _service_state == ServiceState.ACTIVE:
+            import src.main_service as _ms
+            if _ms._service_state == _ms.ServiceState.ACTIVE:
                 await self.router.dispatch(f"Reminder: {subject}", mode="voice")
             else:
                 logger.info(f"Reminder skipped (BACKGROUND state): {subject}")
@@ -730,9 +729,9 @@ class ServiceManager:
 
         elif cmd == "status":
             try:
-                from src.main_service import _service_state
+                import src.main_service as _ms
                 from src.interface.server import _current_user
-                state = _service_state.value if _service_state else "unknown"
+                state = _ms._service_state.value if _ms._service_state else "unknown"
                 user = _current_user or "none"
 
                 # Check which services are running
@@ -809,6 +808,11 @@ class ServiceManager:
         - 3s when ACTIVE or recently received a message (within 30 min)
         - 10s when idle in BACKGROUND mode
         """
+        # Import the module ONCE — then access attributes via module reference.
+        # Using `from X import _service_state` inside a loop creates a local binding
+        # that can go stale. Module-attribute access always reads the current value.
+        import src.main_service as _ms
+
         logger.info("Telegram receive loop started.")
         last_message_time = 0.0
         poll_count = 0
@@ -846,18 +850,17 @@ class ServiceManager:
                                 continue
 
                         try:
-                            from src.main_service import (
-                                _service_state, ServiceState, INPUT_QUEUE,
-                                transition_to_active
-                            )
+                            current_state = _ms._service_state
 
-                            if _service_state == ServiceState.BACKGROUND:
+                            if current_state == _ms.ServiceState.BACKGROUND:
                                 # Wake Amina for this user
                                 logger.warning(f"Telegram wake from {from_name} ({amina_user}): {text[:50]}...")
-                                await transition_to_active(amina_user, "text")
+                                await _ms.transition_to_active(amina_user, "telegram")
+                            elif current_state == _ms.ServiceState.ACTIVE:
+                                logger.info(f"Telegram message (ACTIVE state) from {from_name}: {text[:50]}...")
 
                             # Route message to INPUT_QUEUE with "telegram" source
-                            await INPUT_QUEUE.put((text, "telegram", amina_user))
+                            await _ms.INPUT_QUEUE.put((text, "telegram", amina_user))
                             logger.info(f"Telegram message queued for {amina_user}: {text[:50]}...")
                         except Exception as e:
                             logger.error(f"Failed to route Telegram message: {e}")
@@ -866,11 +869,10 @@ class ServiceManager:
 
             # Adaptive polling: fast when active/recent messages, slow when idle
             try:
-                from src.main_service import _service_state, ServiceState
                 recently_active = (time.time() - last_message_time) < ACTIVE_TIMEOUT
-                is_active = _service_state == ServiceState.ACTIVE
+                is_active = _ms._service_state == _ms.ServiceState.ACTIVE
                 interval = ACTIVE_POLL_INTERVAL if (is_active or recently_active) else IDLE_POLL_INTERVAL
-            except ImportError:
+            except Exception:
                 interval = ACTIVE_POLL_INTERVAL
             await asyncio.sleep(interval)
 

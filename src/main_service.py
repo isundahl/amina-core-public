@@ -787,8 +787,14 @@ async def transition_to_background():
         set_service_state_hook(_service_state.value)
 
         # 3. Unload Brain (frees ~4GB VRAM)
-        async with _brain_lock:
-            _unload_brain()
+        try:
+            async with _brain_lock:
+                _unload_brain()
+        except Exception as e:
+            # CUDA errors can occur during unload if brain was double-loaded
+            # (e.g., telegram triggered a second transition_to_active). Log but continue.
+            logger.error(f"Brain unload error (continuing): {e}")
+            deps.pop('brain', None)
 
         # 4. Stop Background Listeners
         mic = deps.get('mic')
@@ -1254,7 +1260,7 @@ async def idle_timeout_watcher():
             if 'router' in deps:
                 try:
                     await deps['router'].dispatch(
-                        "No activity detected for an hour. Going to background mode.", mode="text"
+                        "No activity detected. Going to background mode.", mode="text"
                     )
                 except Exception:
                     pass
@@ -1488,9 +1494,10 @@ async def run_amina():
                 # while we were blocked on INPUT_QUEUE.get(). If so, re-queue the
                 # message so the ACTIVE section can process it.
                 if _service_state == ServiceState.ACTIVE:
-                    logger.info(f"AUTH GATE: state is ACTIVE (external wake), re-queuing message for brain")
+                    logger.info(f"AUTH GATE: state is ACTIVE (external wake), re-queuing message from {source} for brain: {text_input[:60]!r}")
                     await INPUT_QUEUE.put((text_input, source, _queue_user))
                     continue
+                logger.debug(f"AUTH GATE: rejected (not a passphrase, state={_service_state.value}): {text_input[:60]!r}")
                 continue  # Not authorized, keep waiting
 
             # Notify web clients that brain is loading (indicator light)
