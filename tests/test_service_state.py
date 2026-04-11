@@ -26,7 +26,7 @@ class TestServiceStateEnum:
             ms._service_state = original
 
     def test_idle_timeout_constant(self):
-        assert ms.IDLE_TIMEOUT == 3600
+        assert ms.IDLE_TIMEOUT == 1800
 
 
 class TestTransitionToBackground:

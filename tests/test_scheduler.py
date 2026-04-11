@@ -692,3 +692,39 @@ async def test_telegram_receive_loop_skips_commands():
                     pass
                 # Command should NOT be queued to INPUT_QUEUE
                 mock_queue.put.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_telegram_receive_loop_adaptive_poll():
+    """telegram_receive_loop should use adaptive poll intervals (fast when active, slow when idle)."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.default_chat_id = "111"
+    mock_bot.poll_updates = AsyncMock(side_effect=[[], []])  # Two empty polls
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    sleep_values = []
+
+    async def track_sleep(val):
+        sleep_values.append(val)
+        if len(sleep_values) >= 2:
+            raise asyncio.CancelledError
+
+    with patch('src.brain.service_manager.asyncio.sleep', side_effect=track_sleep):
+        with patch('src.main_service._service_state') as mock_state:
+            mock_state.value = "background"
+            mock_state.__eq__ = lambda self, other: other == "background"
+            with patch('src.main_service.ServiceState') as mock_ss:
+                mock_ss.ACTIVE = "active"
+                mock_ss.BACKGROUND = "background"
+                try:
+                    await sm.telegram_receive_loop()
+                except asyncio.CancelledError:
+                    pass
+                # In BACKGROUND with no recent messages, should use idle interval (10s)
+                assert len(sleep_values) >= 1
+                assert sleep_values[0] == 10

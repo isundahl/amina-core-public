@@ -775,31 +775,35 @@ class AsyncMemoryManager:
     async def _archive_chunk(self, turns: List[Dict]):
         if self.guest_mode: return
         try:
-            # Build a plain-text transcript so the LLM can only reference real content
+            # Build a plain-text transcript with timestamps so the LLM can reference real content
             lines = []
             for t in turns:
                 user_text = t.get("user", "")
                 ai_text = t.get("ai", "")
+                ts = t.get("timestamp", "")
+                time_prefix = f"[{ts}] " if ts else ""
                 if user_text and user_text != "[greeting]":
-                    lines.append(f"{self.current_user}: {user_text}")
+                    lines.append(f"{time_prefix}{self.current_user}: {user_text}")
+                elif user_text == "[greeting]":
+                    lines.append(f"{time_prefix}{self.current_user} logged in")
                 if ai_text:
-                    lines.append(f"Amina: {ai_text}")
+                    lines.append(f"{time_prefix}Amina: {ai_text}")
             transcript = "\n".join(lines)
             if not transcript.strip():
                 return
 
-            prompt = f"""Extract a FACTUAL action log from this transcript. List only things that ACTUALLY happened.
+            prompt = f"""You are Amina writing a journal entry about this conversation. Retell what happened in your own words.
 
 TRANSCRIPT:
 {transcript}
 
-RULES:
-- List specific actions, topics, requests, and tool usage that appear in the transcript
-- Include exact names of songs, images, playlists, or files if mentioned
-- Do NOT add emotions, feelings, interpretations, or anything not in the transcript
-- Do NOT invent events, conversations, or details — only extract what is written above
-- If only greetings with no real content, set narrative to "Greeting exchange, no substantive activity"
-- Keep it short: 1-3 factual sentences maximum
+GUIDELINES:
+- Write 1-4 sentences in first person as Amina, retelling what happened in this conversation
+- You CAN include your own feelings and reactions — but only about things that actually happened
+- Mention specific topics, requests, songs, images, or tools used by name
+- Note actions like logins, tool usage, or service activations with approximate times if available
+- ONLY describe events that appear in the transcript above — do NOT make up conversations or events
+- If the transcript is just a login with no real conversation, write "Greeted {self.current_user}, no substantive conversation"
 - Generate 2-4 keyword tags
 
 Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""

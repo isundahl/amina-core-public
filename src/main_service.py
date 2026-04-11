@@ -61,7 +61,7 @@ class ServiceState(Enum):
     ACTIVE = "active"          # Fully operational — brain loaded, mic listening
     IDLE = "idle"              # Transitioning to background (timeout reached)
 
-IDLE_TIMEOUT = 3600  # 1 hour of no interaction → transition to background
+IDLE_TIMEOUT = 1800  # 30 min of no interaction → transition to background
 
 # === CONFIG ===
 WAKE_WORDS = ["amina", "i mean"]
@@ -71,6 +71,8 @@ USER_ID = "Ian"
 _handler = logging.StreamHandler()
 _handler.stream = open(sys.stderr.fileno(), mode='w', encoding='utf-8', errors='replace', closefd=False)
 logging.basicConfig(level=logging.INFO, handlers=[_handler])
+# Silence httpx request logging (python-telegram-bot polls every few seconds)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("Amina.Main")
 
 # Make stdout Unicode-safe too (print() calls for streaming tokens can contain emoji)
@@ -1392,19 +1394,45 @@ async def run_amina():
     logger.info("Scheduler auto-started (background poll active).")
 
     # 7. Initialize Telegram bot (send + receive messages)
+    # Load .env for telegram credentials — user settings may be encrypted in BACKGROUND
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
+    except ImportError:
+        pass
+
     try:
         from src.tools.telegram_bot import AminaTelegramBot
-        tg_bot = AminaTelegramBot()
+        from src.interface.server import _load_user_settings, PROTECTED_USERS
+
+        # Collect telegram config from all user settings (first non-empty wins)
+        # Settings may be empty if user data is encrypted — .env provides fallback
+        tg_token = ""
+        tg_default_chat = ""
+        tg_allowed = ""
+        user_chat_map = {}
+        for u in list(PROTECTED_USERS) + ["Default"]:
+            settings = _load_user_settings(u)
+            if not tg_token:
+                tg_token = settings.get("telegram_bot_token", "")
+            if not tg_allowed:
+                tg_allowed = settings.get("telegram_allowed_ids", "")
+            chat_id = settings.get("telegram_chat_id", "")
+            if chat_id:
+                user_chat_map[u] = chat_id
+                if not tg_default_chat:
+                    tg_default_chat = chat_id
+
+        # AminaTelegramBot.__init__ falls back to env vars (TELEGRAM_BOT_TOKEN, etc.)
+        # if settings are empty — which they will be when user data is encrypted
+        tg_bot = AminaTelegramBot(
+            bot_token=tg_token,
+            default_chat_id=tg_default_chat,
+            allowed_ids=tg_allowed,
+        )
 
         # Build per-user chat ID map from user settings
         if tg_bot.available:
-            from src.interface.server import _load_user_settings, PROTECTED_USERS
-            user_chat_map = {}
-            for u in list(PROTECTED_USERS) + ["Default"]:
-                settings = _load_user_settings(u)
-                chat_id = settings.get("telegram_chat_id", "")
-                if chat_id:
-                    user_chat_map[u] = chat_id
             if user_chat_map:
                 tg_bot.set_user_chat_ids(user_chat_map)
                 logger.info(f"Telegram user map: {user_chat_map}")
@@ -1456,6 +1484,13 @@ async def run_amina():
                     break
 
             if not authenticated_user:
+                # Check if state was changed to ACTIVE by telegram_receive_loop
+                # while we were blocked on INPUT_QUEUE.get(). If so, re-queue the
+                # message so the ACTIVE section can process it.
+                if _service_state == ServiceState.ACTIVE:
+                    logger.info(f"AUTH GATE: state is ACTIVE (external wake), re-queuing message for brain")
+                    await INPUT_QUEUE.put((text_input, source, _queue_user))
+                    continue
                 continue  # Not authorized, keep waiting
 
             # Notify web clients that brain is loading (indicator light)
@@ -1490,7 +1525,7 @@ async def run_amina():
             welcome_prompt = get_welcome_message(authenticated_user)
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word,
-            # but keep it recent enough that the idle_timeout_watcher (1hr) doesn't
+            # but keep it recent enough that the idle_timeout_watcher (30min) doesn't
             # immediately transition to background (which breaks brain swap).
             LAST_INTERACTION = time.time() - CONVERSATION_TIMEOUT - 1
             logger.info("Main Loop Active (Voice + Text)")

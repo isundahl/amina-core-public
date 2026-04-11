@@ -804,13 +804,23 @@ class ServiceManager:
         - Commands (/status, /ping, etc.) are handled immediately without brain
 
         Messages from unknown/unauthorized chat IDs are silently ignored.
+
+        Adaptive poll intervals:
+        - 3s when ACTIVE or recently received a message (within 30 min)
+        - 10s when idle in BACKGROUND mode
         """
         logger.info("Telegram receive loop started.")
+        last_message_time = 0.0
+        poll_count = 0
+        ACTIVE_POLL_INTERVAL = 3
+        IDLE_POLL_INTERVAL = 10
+        ACTIVE_TIMEOUT = 1800  # 30 minutes
         while True:
             try:
                 telegram_bot = self.deps.get('telegram_bot')
                 if telegram_bot and telegram_bot.available:
                     messages = await telegram_bot.poll_updates()
+                    poll_count += 1
                     for msg in messages:
                         chat_id = msg["chat_id"]
                         amina_user = msg["user"]
@@ -825,6 +835,8 @@ class ServiceManager:
                             else:
                                 logger.warning(f"Telegram message from unmapped chat_id {chat_id}, skipping")
                                 continue
+
+                        last_message_time = time.time()
 
                         # Handle bot commands immediately (no brain cycle needed)
                         if msg.get("is_command"):
@@ -851,7 +863,16 @@ class ServiceManager:
                             logger.error(f"Failed to route Telegram message: {e}")
             except Exception as e:
                 logger.error(f"Telegram receive loop error: {e}")
-            await asyncio.sleep(3)
+
+            # Adaptive polling: fast when active/recent messages, slow when idle
+            try:
+                from src.main_service import _service_state, ServiceState
+                recently_active = (time.time() - last_message_time) < ACTIVE_TIMEOUT
+                is_active = _service_state == ServiceState.ACTIVE
+                interval = ACTIVE_POLL_INTERVAL if (is_active or recently_active) else IDLE_POLL_INTERVAL
+            except ImportError:
+                interval = ACTIVE_POLL_INTERVAL
+            await asyncio.sleep(interval)
 
     async def email_heartbeat(self):
         logger.info("Email Heartbeat started.")

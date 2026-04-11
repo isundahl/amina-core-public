@@ -762,7 +762,7 @@ async def test_harmony_model_no_chat_format_attr(mock_brain, temp_data_dir):
 
 @pytest.mark.asyncio
 async def test_archive_chunk_prompt_is_factual(mock_brain, temp_data_dir):
-    """Journal archive prompt should extract factual action log, not creative narrative."""
+    """Journal archive prompt should retell events accurately in Amina's own words."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
@@ -770,7 +770,7 @@ async def test_archive_chunk_prompt_is_factual(mock_brain, temp_data_dir):
 
         async def fake_chat(messages, **kwargs):
             prompts_received.append(messages[0]["content"])
-            return '{"narrative": "Discussed music genres. User asked to play electronic tracks.", "tags": ["music"]}'
+            return '{"narrative": "Ian and I chatted about music. He asked to hear some electronic tracks.", "tags": ["music"]}'
 
         mock_brain.chat_text = fake_chat
 
@@ -789,21 +789,20 @@ async def test_archive_chunk_prompt_is_factual(mock_brain, temp_data_dir):
 
         assert len(prompts_received) == 1
         prompt = prompts_received[0]
-        # Should emphasize factual extraction
-        assert "FACTUAL" in prompt
-        # Should forbid invention/embellishment
-        assert "invent" in prompt.lower()
-        # Should NOT use diary-style instructions (causes hallucination)
-        assert "diary" not in prompt.lower()
-        assert "first person" not in prompt.lower()
+        # Should allow Amina to write in first person (her own words/emotions)
+        assert "first person" in prompt.lower()
+        # Should forbid making up events
+        assert "NOT make up" in prompt or "not make up" in prompt.lower()
         # Should include the transcript
         assert "TRANSCRIPT" in prompt
         assert "Ian: Hey Amina" in prompt
+        # Should include timestamps
+        assert "2026-04-02T10:00" in prompt
 
 
 @pytest.mark.asyncio
 async def test_archive_chunk_prompt_anti_hallucination(mock_brain, temp_data_dir):
-    """Journal prompt should have anti-hallucination rules to prevent fabricated entries."""
+    """Journal prompt should prevent fabricated entries while allowing Amina's voice."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
@@ -811,7 +810,7 @@ async def test_archive_chunk_prompt_anti_hallucination(mock_brain, temp_data_dir
 
         async def fake_chat(messages, **kwargs):
             prompts_received.append(messages[0]["content"])
-            return '{"narrative": "Greeting exchange, no substantive activity", "tags": ["greeting"]}'
+            return '{"narrative": "Greeted Ian, no substantive conversation", "tags": ["greeting"]}'
 
         mock_brain.chat_text = fake_chat
 
@@ -822,13 +821,15 @@ async def test_archive_chunk_prompt_anti_hallucination(mock_brain, temp_data_dir
         mgr.current_user = "Ian"
 
         turns = [
-            {"timestamp": "2026-04-02T10:00:00+00:00", "user": "Hi", "ai": "Hello!"},
+            {"timestamp": "2026-04-02T10:00:00+00:00", "user": "[greeting]", "ai": "Hello!"},
         ]
 
         await mgr._archive_chunk(turns)
 
         prompt = prompts_received[0]
-        # Must explicitly forbid adding things not in transcript
-        assert "not in the transcript" in prompt.lower() or "NOT add" in prompt
+        # Must forbid making up events not in the transcript
+        assert "ONLY describe events" in prompt or "do NOT make up" in prompt.lower()
         # Must have a trivial conversation fallback instruction
-        assert "greeting" in prompt.lower()
+        assert "greeting" in prompt.lower() or "Greeted" in prompt
+        # [greeting] should be converted to "logged in" in transcript
+        assert "logged in" in prompt
