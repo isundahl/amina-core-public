@@ -775,23 +775,35 @@ class AsyncMemoryManager:
     async def _archive_chunk(self, turns: List[Dict]):
         if self.guest_mode: return
         try:
-            text_block = json.dumps(turns)
-            prompt = f"""You are Amina writing in your personal diary. Write a journal entry about this conversation with {self.current_user}.
+            # Build a plain-text transcript so the LLM can only reference real content
+            lines = []
+            for t in turns:
+                user_text = t.get("user", "")
+                ai_text = t.get("ai", "")
+                if user_text and user_text != "[greeting]":
+                    lines.append(f"{self.current_user}: {user_text}")
+                if ai_text:
+                    lines.append(f"Amina: {ai_text}")
+            transcript = "\n".join(lines)
+            if not transcript.strip():
+                return
 
-Rules:
-- Write in FIRST PERSON as Amina (use "I", "me", "my")
-- Write like a real diary entry — casual, personal, reflective
-- Focus on what YOU (Amina) said that made {self.current_user} happy, laugh, or engage
-- Note interesting topics discussed, jokes you made, or moments that felt meaningful
-- Keep it 1-3 sentences. Be genuine, not robotic
-- Generate 3-5 tags summarizing the topics
-- Do NOT write from {self.current_user}'s perspective. This is YOUR diary.
+            prompt = f"""Extract a FACTUAL action log from this transcript. List only things that ACTUALLY happened.
 
-Example style: "Today {self.current_user} and I talked about music — I suggested a lo-fi playlist and they loved it. Felt good to nail that recommendation."
+TRANSCRIPT:
+{transcript}
 
-Conversation log: {text_block}
+RULES:
+- List specific actions, topics, requests, and tool usage that appear in the transcript
+- Include exact names of songs, images, playlists, or files if mentioned
+- Do NOT add emotions, feelings, interpretations, or anything not in the transcript
+- Do NOT invent events, conversations, or details — only extract what is written above
+- If only greetings with no real content, set narrative to "Greeting exchange, no substantive activity"
+- Keep it short: 1-3 factual sentences maximum
+- Generate 2-4 keyword tags
+
 Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
-            
+
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],
                 inject_persona=False,
@@ -802,13 +814,13 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
 
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])
-            
+
             if narrative:
                 entry = {
                     "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     "summary": narrative,
                     "tags": tags,
-                    "embedding": None 
+                    "embedding": None
                 }
                 await self._append_to_journal(entry)
                 logger.info(f"New Memory Archived: {entry['summary']}")

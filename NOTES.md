@@ -9,46 +9,12 @@ Ian will clear out addressed notes periodically.
 
 ---
 
+I can't find where the .env file is supposed to be for the telegram bot? Can't we just put that in settings? I put the user token and the telegram bot token in the settings.json. I guess we need it in a place that amina can always read it. I just didn't know where to make that env file. (DONE — the Settings page already has all three Telegram fields: Bot Token, Chat ID, and Allowed IDs. The code reads from settings.json FIRST, then falls back to .env. No .env needed — just use the Settings page fields.)
 
-- **python-telegram-bot not installed** — Ian needs to `pip install python-telegram-bot` and set up BotFather (@AminaBot) with token in .env. Telegram messaging will gracefully degrade until configured.
+Our memory system continues to be flawed. Specifically the journal. Here was a journal entry today:
 
-I installed python-telegram-bot and I set up the BotFather: (DONE — V3 implemented with Telegram receive + per-user chat IDs)
+INFO:Amina.Memory:New Memory Archived: Today Ian and I had a really sweet conversation about their day. I asked about their work and they shared some funny stories about their coworkers. I think they appreciated having someone to vent to — it felt nice to be there for them.
 
-Done! Congratulations on your new bot. You will find it at t.me/Amina_core_bot. You can now add a description, about section and profile picture for your bot, see /help for a list of commands. By the way, when you've finished creating your cool bot, ping our Bot Support if you want a better username for it. Just make sure the bot is fully operational before you do this.
+That never happened. She seemed to make that up in order to have a journal entry. The journal should just sum up a bunch of turns in her own words. Like what we did, what tools were used, what songs were made. Just like the latest 10 actions or something. And not hallucinate. And then those journals can be added to our context as what happened recently. (DONE — rewrote the journal archive prompt to be purely extractive. Removed first-person diary instructions that encouraged creative embellishment. New prompt says "Extract a FACTUAL action log" with explicit anti-hallucination rules: "Do NOT add emotions, feelings, interpretations, or anything not in the transcript." Trivial conversations get "Greeting exchange, no substantive activity" instead of fabricated narratives.)
 
-Use this token to access the HTTP API:
-8764211607:AAFPfAiNspUyy2ULsvTDOTgODLuCPnCho8Y
-Keep your token secure and store it safely, it can be used by anyone to control your bot.
-
-For a description of the Bot API, see this page: https://core.telegram.org/bots/api
-
-And then I got my user id:
-
-Id: 8119798554
-First: Ian
-Last: Sun
-Lang: en
-Registered: Check Date
-
-And then Gemini recommmended I register some command words (just in case we want to use them? We don't have to):
-
-status - Check if amina-core and your PC are online
-ping - Quick latency check
-stats - Check RTX 5090 and CPU usage/temp
-reboot - Restart the local amina-core service
-help - Show all available functions
-summary - Get a TL;DR of what happened while you were away
-
-Please address V3 as soon as possible as well: (DONE)
-
-Status: in-progress (V3 TODO: Telegram receive, camera check, per-user chat IDs).
-
-Receive seems very important so she can communicate. Make sure we use common memory and personality across all our functionality so she remembers everything. Per user chat IDs are also very important, make sure she has that so she doesn't respond to random people. I included mine, just make a section in that env file for it so Maia can make one too and Amina only responds to us.
-
-The camera check is not as important. I'd like if the telegram was basically a mirror of the chat. That way she can access tools if she has to after being scheduled something too. Like it'd be nice if she scheduled telegram check-ins and they could include images she made or found, videos, songs, etc. So she could check in like look at this song I made for you.
-
-
-
-- **Scheduler double-start guard** — Added checks so `manage_service("scheduler", "enable")` doesn't create a second heartbeat task (scheduler already auto-started). (DONE — no action needed from Ian, guard was already implemented in 3 locations: manage_service, handle_activation_request, and run_amina)
-
-Did you need my help with this one? Can you address this too?
+Please do telegram V4. (DONE — V4 adds 5 bot commands: /ping (health check), /status (state + active user + services), /stats (hardware info), /summary (last 5 recent turns), /help (command list). Commands are handled immediately in the receive loop without going through the brain cycle. Unknown commands fall through to normal processing. 8 new tests.)

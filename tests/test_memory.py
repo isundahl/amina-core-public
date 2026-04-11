@@ -761,8 +761,8 @@ async def test_harmony_model_no_chat_format_attr(mock_brain, temp_data_dir):
 # --- JOURNAL DIARY PERSPECTIVE TESTS ---
 
 @pytest.mark.asyncio
-async def test_archive_chunk_prompt_uses_diary_perspective(mock_brain, temp_data_dir):
-    """Journal archive prompt should instruct Amina to write in first-person diary style."""
+async def test_archive_chunk_prompt_is_factual(mock_brain, temp_data_dir):
+    """Journal archive prompt should extract factual action log, not creative narrative."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
@@ -770,7 +770,7 @@ async def test_archive_chunk_prompt_uses_diary_perspective(mock_brain, temp_data
 
         async def fake_chat(messages, **kwargs):
             prompts_received.append(messages[0]["content"])
-            return '{"narrative": "Today Ian and I talked about coding.", "tags": ["coding"]}'
+            return '{"narrative": "Discussed music genres. User asked to play electronic tracks.", "tags": ["music"]}'
 
         mock_brain.chat_text = fake_chat
 
@@ -789,18 +789,21 @@ async def test_archive_chunk_prompt_uses_diary_perspective(mock_brain, temp_data
 
         assert len(prompts_received) == 1
         prompt = prompts_received[0]
-        # Should instruct diary-style writing
-        assert "diary" in prompt.lower()
-        assert "FIRST PERSON" in prompt
-        # Should NOT tell Amina to record what user did/felt (old perspective)
-        assert "Record what" not in prompt
-        # Should tell Amina this is HER diary
-        assert "YOUR diary" in prompt
+        # Should emphasize factual extraction
+        assert "FACTUAL" in prompt
+        # Should forbid invention/embellishment
+        assert "invent" in prompt.lower()
+        # Should NOT use diary-style instructions (causes hallucination)
+        assert "diary" not in prompt.lower()
+        assert "first person" not in prompt.lower()
+        # Should include the transcript
+        assert "TRANSCRIPT" in prompt
+        assert "Ian: Hey Amina" in prompt
 
 
 @pytest.mark.asyncio
-async def test_archive_chunk_prompt_focuses_on_amina_not_user(mock_brain, temp_data_dir):
-    """Journal prompt should tell Amina to focus on what SHE said/did, not the user."""
+async def test_archive_chunk_prompt_anti_hallucination(mock_brain, temp_data_dir):
+    """Journal prompt should have anti-hallucination rules to prevent fabricated entries."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
@@ -808,7 +811,7 @@ async def test_archive_chunk_prompt_focuses_on_amina_not_user(mock_brain, temp_d
 
         async def fake_chat(messages, **kwargs):
             prompts_received.append(messages[0]["content"])
-            return '{"narrative": "Had a fun chat.", "tags": ["chat"]}'
+            return '{"narrative": "Greeting exchange, no substantive activity", "tags": ["greeting"]}'
 
         mock_brain.chat_text = fake_chat
 
@@ -820,13 +823,12 @@ async def test_archive_chunk_prompt_focuses_on_amina_not_user(mock_brain, temp_d
 
         turns = [
             {"timestamp": "2026-04-02T10:00:00+00:00", "user": "Hi", "ai": "Hello!"},
-            {"timestamp": "2026-04-02T10:01:00+00:00", "user": "Great joke", "ai": "Thanks!"},
         ]
 
         await mgr._archive_chunk(turns)
 
         prompt = prompts_received[0]
-        # Should instruct Amina to write about her own comments/actions
-        assert "you" in prompt.lower() or "YOU" in prompt
-        # Should mention focusing on what Amina said that the user enjoyed
-        assert "made" in prompt.lower() or "enjoyed" in prompt.lower() or "happy" in prompt.lower()
+        # Must explicitly forbid adding things not in transcript
+        assert "not in the transcript" in prompt.lower() or "NOT add" in prompt
+        # Must have a trivial conversation fallback instruction
+        assert "greeting" in prompt.lower()

@@ -704,12 +704,104 @@ class ServiceManager:
         except Exception as e:
             logger.error(f"Reminder task failed: {e}")
 
+    async def _handle_telegram_command(self, telegram_bot, msg: dict) -> bool:
+        """Handle a Telegram bot command. Returns True if handled (don't route to brain)."""
+        if not msg.get("is_command"):
+            return False
+
+        cmd = msg["command"]
+        chat_id = msg["chat_id"]
+
+        if cmd == "ping":
+            await telegram_bot.send_message("Pong! Amina is online.", chat_id=chat_id)
+            return True
+
+        elif cmd == "help":
+            help_text = (
+                "Available commands:\n"
+                "/ping - Check if Amina is online\n"
+                "/status - Current state and active user\n"
+                "/stats - Hardware stats (VRAM, CPU, RAM)\n"
+                "/summary - Recent activity summary\n"
+                "/help - Show this message"
+            )
+            await telegram_bot.send_message(help_text, chat_id=chat_id)
+            return True
+
+        elif cmd == "status":
+            try:
+                from src.main_service import _service_state
+                from src.interface.server import _current_user
+                state = _service_state.value if _service_state else "unknown"
+                user = _current_user or "none"
+
+                # Check which services are running
+                active_services = []
+                for svc in ("brain", "composer", "image_gen", "video_gen", "personaplex"):
+                    if self.deps.get(svc):
+                        active_services.append(svc)
+                svc_str = ", ".join(active_services) if active_services else "none"
+
+                status_text = (
+                    f"State: {state}\n"
+                    f"Active user: {user}\n"
+                    f"Services: {svc_str}"
+                )
+                await telegram_bot.send_message(status_text, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error getting status: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "stats":
+            try:
+                hw = self.deps.get('memory', None)
+                if hw and hasattr(hw, 'hardware'):
+                    stats = hw.hardware.get_snapshot()
+                else:
+                    from src.brain.hardware_monitor import HardwareMonitor
+                    stats = HardwareMonitor().get_snapshot()
+                await telegram_bot.send_message(f"System stats:\n{stats}", chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error getting stats: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "summary":
+            try:
+                memory = self.deps.get('memory')
+                if not memory:
+                    await telegram_bot.send_message("Memory system not loaded.", chat_id=chat_id)
+                    return True
+
+                # Get recent turns for a quick summary
+                recent = memory.recent[-5:] if memory.recent else []
+                if not recent:
+                    await telegram_bot.send_message("No recent activity.", chat_id=chat_id)
+                    return True
+
+                lines = []
+                for turn in recent:
+                    user_text = turn.get("user", "")
+                    ai_text = turn.get("ai", "")
+                    if user_text and user_text != "[greeting]":
+                        lines.append(f"User: {user_text[:80]}")
+                    if ai_text:
+                        lines.append(f"Amina: {ai_text[:80]}")
+                summary = "\n".join(lines[-10:])  # Last 10 lines
+                await telegram_bot.send_message(f"Recent activity:\n{summary}", chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error getting summary: {e}", chat_id=chat_id)
+            return True
+
+        # Unknown command — let it fall through to brain as regular text
+        return False
+
     async def telegram_receive_loop(self):
         """Poll Telegram for incoming messages and route them to Amina's brain.
 
         Runs in both ACTIVE and BACKGROUND states.
         - ACTIVE: message goes through the brain cycle like web chat
         - BACKGROUND: wakes Amina first, then processes the message
+        - Commands (/status, /ping, etc.) are handled immediately without brain
 
         Messages from unknown/unauthorized chat IDs are silently ignored.
         """
@@ -732,6 +824,13 @@ class ServiceManager:
                                 amina_user = "Ian"  # Default owner
                             else:
                                 logger.warning(f"Telegram message from unmapped chat_id {chat_id}, skipping")
+                                continue
+
+                        # Handle bot commands immediately (no brain cycle needed)
+                        if msg.get("is_command"):
+                            handled = await self._handle_telegram_command(telegram_bot, msg)
+                            if handled:
+                                logger.info(f"Telegram command /{msg['command']} handled for {from_name}")
                                 continue
 
                         try:

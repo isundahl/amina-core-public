@@ -526,3 +526,169 @@ def test_text_task_uses_recipient():
         mock_bot.send_message.assert_awaited_once_with("General message")
     finally:
         loop.close()
+
+
+# --- Telegram V4: Command handling tests ---
+
+def test_telegram_parse_command():
+    """parse_command should extract command name and arguments."""
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+        os.environ.pop("TELEGRAM_CHAT_ID", None)
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+    assert bot.parse_command("/status") == ("status", "")
+    assert bot.parse_command("/summary today") == ("summary", "today")
+    assert bot.parse_command("/ping") == ("ping", "")
+    assert bot.parse_command("/help@Amina_core_bot") == ("help", "")
+    assert bot.parse_command("hello") == ("", "hello")
+    assert bot.parse_command("") == ("", "")
+
+
+def test_telegram_is_command():
+    """is_command should detect /command messages."""
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+        os.environ.pop("TELEGRAM_CHAT_ID", None)
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+    assert bot.is_command("/status") is True
+    assert bot.is_command("/ping") is True
+    assert bot.is_command("hello") is False
+    assert bot.is_command("") is False
+    assert bot.is_command(None) is False
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_ping():
+    """_handle_telegram_command should respond to /ping."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.send_message = AsyncMock()
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "ping", "chat_id": "123", "text": "/ping"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+    assert result is True
+    mock_bot.send_message.assert_awaited_once()
+    assert "Pong" in mock_bot.send_message.call_args[1].get("text", mock_bot.send_message.call_args[0][0])
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_help():
+    """_handle_telegram_command should respond to /help with command list."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.send_message = AsyncMock()
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "help", "chat_id": "123", "text": "/help"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "/ping" in sent_text
+    assert "/status" in sent_text
+    assert "/summary" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_status():
+    """_handle_telegram_command should respond to /status with state info."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.send_message = AsyncMock()
+    deps = {'telegram_bot': mock_bot, 'brain': MagicMock()}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "status", "chat_id": "123", "text": "/status"}
+    with patch('src.main_service._service_state') as mock_state, \
+         patch('src.interface.server._current_user', "Ian"):
+        mock_state.value = "active"
+        result = await sm._handle_telegram_command(mock_bot, msg)
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "active" in sent_text
+    assert "Ian" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_summary():
+    """_handle_telegram_command should respond to /summary with recent activity."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.send_message = AsyncMock()
+    mock_memory = MagicMock()
+    mock_memory.recent = [
+        {"user": "Hey Amina", "ai": "Hey! What's up?", "timestamp": "2026-04-10T10:00:00"},
+        {"user": "Play some music", "ai": "Sure, playing now!", "timestamp": "2026-04-10T10:01:00"},
+    ]
+    deps = {'telegram_bot': mock_bot, 'memory': mock_memory}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "summary", "chat_id": "123", "text": "/summary"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Play some music" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_unknown_falls_through():
+    """Unknown commands should not be handled, returning False."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "unknown_cmd", "chat_id": "123", "text": "/unknown_cmd"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+    assert result is False
+
+
+@pytest.mark.asyncio
+async def test_telegram_receive_loop_skips_commands():
+    """telegram_receive_loop should handle commands without routing to INPUT_QUEUE."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.available = True
+    mock_bot.default_chat_id = "111"
+    mock_bot.send_message = AsyncMock()
+    # Return a /ping command then stop
+    mock_bot.poll_updates = AsyncMock(side_effect=[[{
+        "chat_id": "111", "user": "Ian", "text": "/ping",
+        "from_name": "Ian", "is_command": True, "command": "ping",
+        "command_args": ""
+    }]])
+    deps = {'telegram_bot': mock_bot}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    with patch('src.brain.service_manager.asyncio.sleep', side_effect=asyncio.CancelledError):
+        with patch('src.main_service._service_state') as mock_state:
+            mock_state.value = "active"
+            with patch('src.main_service.INPUT_QUEUE') as mock_queue:
+                mock_queue.put = AsyncMock()
+                try:
+                    await sm.telegram_receive_loop()
+                except asyncio.CancelledError:
+                    pass
+                # Command should NOT be queued to INPUT_QUEUE
+                mock_queue.put.assert_not_awaited()
