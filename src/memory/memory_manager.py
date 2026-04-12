@@ -227,7 +227,7 @@ class AsyncMemoryManager:
         self.relevance_threshold = 0.5
         self.session_gap_hours = 2  # Hours of inactivity before marking a new session
 
-        self.current_user = "Ian" # Default
+        self.current_user = "Default"
         self.guest_mode = False
         self.admin_mode = False
         self.current_chat_id = "default"
@@ -239,10 +239,11 @@ class AsyncMemoryManager:
         self.profile = {}
         self.chats_index = []  # [{id, title, created, updated}]
 
-        # Load default user immediately
+        # Initialize path attributes (pointing to Default user's paths).
+        # Don't load data here — switch_user() is always called right after
+        # and will load data for the correct user. Loading here with a
+        # hardcoded user causes crashes when that user's data is encrypted.
         self._refresh_paths()
-        self._load_all_sync()
-        self._load_chats_index()
 
     # --- PROFILE FACT HELPERS ---
     @staticmethod
@@ -472,6 +473,11 @@ class AsyncMemoryManager:
             self._refresh_paths()
             self._load_all_sync()
             self._load_chats_index()
+            # Archive stale recent turns from a prior session so the new
+            # session starts with a clean context. This prevents repetition
+            # loops where old greetings/responses in recent.json get compared
+            # against new responses by _detect_repetition().
+            self._archive_stale_session()
 
             # Admin Special: Pre-load merged profiles?
             # We handle Admin merging dynamically in get_context()
@@ -495,6 +501,39 @@ class AsyncMemoryManager:
                     pass
         except Exception as e:
             logger.error(f"Memory Load Error: {e}")
+
+    def _archive_stale_session(self):
+        """Archive old recent turns when a new session begins.
+
+        If the most recent turn is older than session_gap_hours, all loaded
+        recent turns belong to a prior session. Keep only the last 2 turns
+        (as brief prior-session context) and discard the rest.  This prevents
+        stale responses from triggering false positive repetition detection
+        when the user logs in again (especially via Telegram).
+        """
+        if not self.recent:
+            return
+        try:
+            last_ts_str = self.recent[-1].get("timestamp")
+            if not last_ts_str:
+                return
+            last_ts = datetime.datetime.fromisoformat(last_ts_str)
+            # Ensure timezone-aware comparison
+            now = datetime.datetime.now(datetime.timezone.utc)
+            if last_ts.tzinfo is None:
+                last_ts = last_ts.replace(tzinfo=datetime.timezone.utc)
+            gap = now - last_ts
+            gap_threshold = datetime.timedelta(hours=self.session_gap_hours)
+            if gap > gap_threshold:
+                stale_count = len(self.recent)
+                # Keep last 2 turns for brief prior-session context
+                self.recent = self.recent[-2:] if len(self.recent) > 2 else self.recent
+                logger.info(
+                    f"Session boundary detected ({gap.total_seconds()/3600:.1f}h gap). "
+                    f"Trimmed {stale_count} stale turns to {len(self.recent)} for prior context."
+                )
+        except (ValueError, TypeError) as e:
+            logger.debug(f"Could not parse session timestamp: {e}")
 
     def _sanitize_json(self, raw_str: str) -> str:
         try:

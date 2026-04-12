@@ -53,6 +53,7 @@ def temp_data_dir(tmp_path):
     """
     d = tmp_path / "data"
     d.mkdir()
-    # Create default user subdirectory for memory manager initialization
+    # Create user subdirectories for memory manager initialization
+    (d / "users" / "Default").mkdir(parents=True)
     (d / "users" / "Ian").mkdir(parents=True)
     return str(d)

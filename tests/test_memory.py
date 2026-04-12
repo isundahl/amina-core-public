@@ -833,3 +833,78 @@ async def test_archive_chunk_prompt_anti_hallucination(mock_brain, temp_data_dir
         assert "greeting" in prompt.lower() or "Greeted" in prompt
         # [greeting] should be converted to "logged in" in transcript
         assert "logged in" in prompt
+
+
+@pytest.mark.asyncio
+async def test_stale_session_trimmed_on_switch_user(mock_brain, temp_data_dir):
+    """switch_user() should trim stale recent turns when the last turn is old."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+
+        # Write stale recent data — 5 turns from 6 hours ago
+        stale_ts = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=6)
+        ).isoformat()
+        stale_turns = [
+            {"timestamp": stale_ts, "user": f"msg {i}", "ai": f"reply {i}"}
+            for i in range(5)
+        ]
+        user_dir = os.path.join(temp_data_dir, "users", "Ian")
+        os.makedirs(user_dir, exist_ok=True)
+        with open(os.path.join(user_dir, "recent.json"), "w") as f:
+            json.dump(stale_turns, f)
+
+        await mgr.switch_user("Ian")
+
+        # Should trim to last 2 turns (prior context)
+        assert len(mgr.recent) == 2
+        assert mgr.recent[0]["user"] == "msg 3"
+        assert mgr.recent[1]["user"] == "msg 4"
+
+
+@pytest.mark.asyncio
+async def test_fresh_session_not_trimmed_on_switch_user(mock_brain, temp_data_dir):
+    """switch_user() should NOT trim recent turns from an ongoing session."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+
+        # Write fresh recent data — 5 turns from 10 minutes ago
+        fresh_ts = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(minutes=10)
+        ).isoformat()
+        fresh_turns = [
+            {"timestamp": fresh_ts, "user": f"msg {i}", "ai": f"reply {i}"}
+            for i in range(5)
+        ]
+        user_dir = os.path.join(temp_data_dir, "users", "Ian")
+        os.makedirs(user_dir, exist_ok=True)
+        with open(os.path.join(user_dir, "recent.json"), "w") as f:
+            json.dump(fresh_turns, f)
+
+        await mgr.switch_user("Ian")
+
+        # All 5 turns should remain (session is current)
+        assert len(mgr.recent) == 5
+
+
+@pytest.mark.asyncio
+async def test_init_no_longer_loads_data(mock_brain, temp_data_dir):
+    """AsyncMemoryManager.__init__ should not load data (deferred to switch_user)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+
+        # __init__ should set paths but not load any data
+        assert mgr.recent == []
+        assert mgr.profile == {}
+        assert mgr.chats_index == []
+        assert mgr.current_user == "Default"
