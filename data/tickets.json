@@ -7,9 +7,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-30 (12th): 6 new tests for user media migration (3 migration + 3 helper functions). Updated story manager tests for new per-user paths. Total: 1147 passing. Previous: test_image_gen consolidation.",
+    "claude_note": "2026-04-05 (21st): FIXED ctranslate2 cublas64_12.dll loading! New src/utils/cuda_compat.py — disables ctranslate2's broken bundled cublas64_12.dll (built for CUDA 12.x, deps broken under CUDA 13.2 driver), preloads CUDA 12.8 toolkit version instead. Applied in conftest.py (tests) and main_service.py (runtime). All 1221 tests passing again (was 1106). Previous: 79 failures + 13 collection errors resolved.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-30T08:00:00"
+    "updated": "2026-04-05T12:00:00"
   },
   {
     "id": "sys00002",
@@ -19,9 +19,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-13: Updated CLAUDE.md — 6 stale sections rewritten for CosyVoice TTS migration: brain model default (Q5_K_M), vision model (Qwen3-VL-4B), TTS system (CosyVoice 3.0 subprocess), key directories, TTS config block, dependency warning (transformers pin). Previous: 2026-03-11 speaker name, tag-based dispatch, CosyVoice reference.",
+    "claude_note": "2026-04-07: Updated CLAUDE.md — brain model default (was Qwen3.5, now OpenAI-20B-NEO with per-user overrides), vision model (now 5-family auto-detection), user data privacy paths (was legacy flat files, now data/users/{user}/). Previous: 2026-03-13 CosyVoice TTS migration sections.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-13T12:00:00"
+    "updated": "2026-04-07T12:00:00"
   },
   {
     "id": "sys00003",
@@ -31,9 +31,9 @@
     "status": "open",
     "author": "system",
     "recurring": true,
-    "claude_note": "2026-03-30 (13th): User media consolidation — images/videos/stories now saved under data/users/{user}/ instead of data/generated_*/{user}/. Serving endpoints support both new and legacy paths. Previous: state hook bug fix.",
+    "claude_note": "2026-04-09 (27th): Removed 6 unused imports (time in microphone.py, os in sandbox_manager.py + story_manager.py, urllib.error in comfy_manager.py, urllib.parse in comfy_manga.py, image_to_bytes in comfy_image.py). Full scan clean: no bare excepts, no missing encoding, no blocking async, no dead code. Previous: GC-protected fire-and-forget tasks.",
     "created": "2026-02-10T15:00:00",
-    "updated": "2026-03-30T08:00:00"
+    "updated": "2026-04-09T20:00:00"
   },
   {
     "id": "e2e5101d",
@@ -196,7 +196,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V0.6 (2026-03-26): Manga page assembly from comfy_manga.py. (1) New manga_assembler.py: PIL post-processing — apply_manga_filter (greyscale/ink/binary), add_manga_dialogue (bubble/box/ellipse shapes with tail), assemble_manga_page (1-5 panel layouts, A4 page). (2) comfy_image.py: _run_manga_panel_job() with IP-Adapter weight control per panel, model wiring bypass when ip_weight=0. generate_manga_page() async entry point orchestrates multi-panel generation. _cleanup_comfy_output() removes ComfyUI duplicates. (3) server.py: POST /api/image-studio/generate-manga-page endpoint with storyboard validation. (4) image_studio.html: Storyboard mode toggle (Single Panel/Storyboard), panel count selector (1-5), per-panel config cards (prompt, dimensions, IP weight slider, dialogue, bubble shape), filter selector (None/Greyscale/Ink/Binary). (5) comfy_ltx.py: video output cleanup after download. 47 new tests. Previous: V0.5 reference image input.",
+    "claude_note": "V0.7 (2026-04-01): Fixed blank image bug — IPAdapter nodes (14, 15, 18, 19, 20, 21, 33) now removed from NovaAnimeXL workflow when ip_weight=0 or no reference image. ComfyUI was failing because hardcoded LoadImage filenames didn't exist. Fixed in both _run_manga_panel_job() and _run_image_job() manga paths. 2 new tests. Previous V0.6: manga page assembly.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
     "updated": "2026-03-26T12:00:00.000000"
@@ -352,10 +352,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "Phase 1 (2026-03-19): Fixed 3 critical memory system gaps — archive threshold, session-end consolidation, periodic fact synthesis. Phase 1.5 (2026-03-20): Fixed repetition loop pollution of memory. Phase 2 (2026-03-20): Simplified fact extraction prompts, removed refusal filtering. Phase 2.5 (2026-03-21): Per Ian's NOTES.md — fixed bad fact keys, request-like values, expanded _BAD_FACT_KEYS, rewrote prompts. Phase 3 (2026-03-21): Per Ian's NOTES.md — (1) Structured profile slots: 24 predefined categories (favorites, identity, preferences, Amina persona) seeded on profile load, empty slots hidden from context, filled slots displayed. (2) Slot-aware extraction: LLM sees empty slots and fills them using exact slot names. Values are now descriptive phrases not single words. (3) Harmony model recent context skip: models with chat_format='harmony' skip [RECENT CONVERSATION] block to avoid KV cache conflict. (4) Better synthesis: periodic batch review now shows slots. 8 new tests. Phase 4 TODO: semantic search via embeddings.",
+    "claude_note": "Phase 1 (2026-03-19): Fixed 3 critical memory system gaps — archive threshold, session-end consolidation, periodic fact synthesis. Phase 1.5 (2026-03-20): Fixed repetition loop pollution of memory. Phase 2 (2026-03-20): Simplified fact extraction prompts, removed refusal filtering. Phase 2.5 (2026-03-21): Per Ian's NOTES.md — fixed bad fact keys, request-like values, expanded _BAD_FACT_KEYS, rewrote prompts. Phase 3 (2026-03-21): Structured profile slots, slot-aware extraction, harmony model context skip. Phase 3.5 (2026-04-10): FIXED journal hallucination. Phase 4 (2026-04-11): Rewrote journal prompt per Ian's feedback — Amina can use her own words and emotions, but must accurately retell transcript events only. Added timestamps to transcript lines, [greeting]→'logged in' conversion. Prevents fabrication while keeping her natural voice. Phase 5 (2026-04-12): FIXED Default login crash + Telegram repetition. (1) __init__ no longer loads data with hardcoded user — deferred to switch_user(). (2) New _archive_stale_session() trims old turns (>2h gap) on login, preventing stale responses from triggering false repetition detection. Phase 5.5 (2026-04-12): Memory system audit per Ian's NOTES.md. Found and fixed 3 bugs: (1) _synthesize_session_facts was missing user-name-as-key and request-like-value rejection that _extract_facts had — caused profile pollution every 10 turns. (2) Added asyncio.Lock (_save_lock) to guard concurrent _save_async() calls — multiple background tasks (fact extraction, session synthesis, add_turn) were racing on the same JSON files. (3) Improved error logging: _archive_chunk now logs raw brain response on JSON parse failure; _extract_facts separates brain failures (WARNING) from parse failures (DEBUG). 5 new tests. Phase 6 TODO: semantic search via embeddings.",
     "user_note": "",
     "created": "2026-03-19T13:18:48.551073",
-    "updated": "2026-03-21T18:00:00.000000"
+    "updated": "2026-04-12T18:00:00.000000"
   },
   {
     "id": "2e12b30f",
@@ -391,10 +391,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. Phase 2 (2026-03-29): User data encryption module. Phase 2.1 (2026-03-29): ENCRYPTION BUG FIX — 3 root causes. Phase 3 DONE (2026-03-30): User media consolidation — generated images/videos/stories moved from data/generated_*/{user}/ to data/users/{user}/generated_*/. Updated comfy_image.py, comfy_ltx.py, story_manager.py, server.py (4 endpoints). Auto-migration via _migrate_user_media() on first login. Legacy paths preserved as fallback in serving endpoints. 6 new tests.",
+    "claude_note": "Phase 1 DONE (2026-03-25): Per-user data directories with auto-migration. Phase 2 (2026-03-29): User data encryption module. Phase 2.1 (2026-03-29): ENCRYPTION BUG FIX — 3 root causes. Phase 3 DONE (2026-03-30): User media consolidation. Phase 3.1 DONE (2026-03-30): Shared media API. Phase 4 (2026-04-01): Migration cleanup fix. Phase 4.1 (2026-04-04): Fixed encryption race condition in user_paths.py — get_user_dir() now checks for .7z archive before creating directory (was unconditionally creating empty dirs, masking encrypted archives).",
     "user_note": "",
     "created": "2026-03-24T22:25:29.312764",
-    "updated": "2026-03-30T18:00:00.000000"
+    "updated": "2026-04-04T18:00:00.000000"
   },
   {
     "id": "196e6813",
@@ -414,13 +414,13 @@
     "title": "Implement TurboQuant",
     "description": "I had Gemini write up a quick summary of the newly release Google technique named TurboQuant: \"TurboQuant effectively decapitates the memory bottleneck of long-context local inference. While standard quantization (like GGUF/EXL2) focuses on model weights, the KV Cache (the AI's working memory) remains a massive VRAM hog, often consuming 10GB+ for large context windows. TurboQuant uses a mathematically 'data-oblivious' approach—combining PolarQuant (rotating data into polar coordinates) and QJL (1-bit error correction)—to compress the KV Cache by 6x with zero accuracy loss. For our RTX 5090, this translates to an 8x speedup in attention calculations and allows us to run 70B+ models with 128k+ context windows entirely in VRAM, a feat previously impossible without sacrificing model intelligence or offloading to slow system RAM.\" Gemini also gave this summary for implementing it: \"Update CUDA: Ensure you are on CUDA 12.8 (13.1 is currently unstable for Blackwell MMQ).\n\nRebuild llama.cpp: Use the following specific CMake flags for the 5090:\n\ncmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120 -DGGML_CUDA_FORCE_CUBLAS=OFF\n\nEnable Flags: Append --cache-type-k tq3 and --cache-type-v tq3 to your run commands.\n\nVerify Flash Attention: TurboQuant requires Flash Attention to be active (--flash-attn on) to maintain its 8x speed advantage.\"   We should probably wait until it works natively in llama cpp though. I made this ticket anyways so we have a watch item.",
     "priority": "medium",
-    "status": "open",
+    "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-03-28: Watch item — as Ian noted, waiting for native llama.cpp support. TurboQuant KV cache quantization (tq3) would allow 70B+ models with 128k context on RTX 5090. Our current setup uses flash_attn=True already which is a prerequisite. When llama-cpp-python (JamePeng fork) adds cache_type_k/cache_type_v params, we can enable this by adding those params to AsyncLlamaCPP initialization. Will check for updates each review session.",
+    "claude_note": "Closed per Ian's request (2026-04-08). Status at close: PR #21089 (CPU-only TBQ3_0/TBQ4_0) is only surviving open PR, uncertain reception. Can reopen if/when llama.cpp merges TurboQuant natively.",
     "user_note": "",
     "created": "2026-03-27T21:52:40.004595",
-    "updated": "2026-03-28T12:00:00.000000"
+    "updated": "2026-04-08T12:00:00.000000"
   },
   {
     "id": "pub00001",
@@ -430,8 +430,59 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "2026-03-30: Ticket created per Ian's NOTES.md request. First phase should focus on identifying code duplication and hardcoded paths that need abstraction.",
+    "claude_note": "2026-04-10 (6th): Rewrote requirements.txt — comprehensive, organized by module/microservice (Core, Brain, STT, TTS, Speaker ID, Vision, Music, ComfyUI, Web Search, Atmosphere, Workspace, Desktop Agent, Scheduler, Encryption, Testing). Includes install notes for manual deps (torch nightly, llama-cpp-python fork, nemo-toolkit), separate env references (CosyVoice conda, PersonaPlex venv, trainer venv), and LEGACY section flagging ~10 packages safe to remove during venv reset (qwen-tts, kokoro-onnx, nano-qwen3tts-vllm, streamlit, wandb, ultralytics, paddlepaddle, etc.). Previous: Per-model vision params registry. Next: ComfyUI path config, session token extraction helper.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-03-30T18:00:00.000000"
+    "updated": "2026-04-04T18:00:00.000000"
+  },
+  {
+    "id": "e8056f46",
+    "title": "Add desktop_agent.py as a usable tool into amina core",
+    "description": "I created a script called desktop_agent.py in the scripts folder (C:\\Users\\Ian\\Desktop\\amina-core\\scripts\\desktop_agent.py). I want this to be another tool amina can have access too. Might be dangerous to give her autonomous use of this tool, so maybe protect this one under a separate check after allowing autonomous tool calling. I want this ability as an option in live and in workspace. In workspace, she devise a plan but if you are using desktop_agent, she would actually take over your computer, so like a checkbox to use that rather than our command line agent. The vision checkbox would be the same as the settings checkbox. If you give her access and we are in screenshot mode (or is it called watcher mode?) she can take over the monitor indefinitely in screenshot mode unless you escape out. Disable this mode for default users.",
+    "priority": "medium",
+    "status": "in-progress",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "V1.1 (2026-04-08): Integrated Ian's desktop_agent.py script fixes — (1) Normalized 0-1000 coordinate system (resolution-independent grid + coordinate translation at execution), (2) Resize BEFORE drawing overlays (crisp annotations), (3) Magenta grid with yellow labels (matching Ian's color scheme), (4) Larger 4px crosshair (impossible to miss), (5) Updated prompt with precision aiming, hotkey mandate, window management instructions, (6) presence_penalty=0.4 + frequency_penalty=0.6 (prevents stuck-on-subject loops), (7) New actions: maximize_window, zoom_in, zoom_out. 26 tests (1 new). V2 TODO: workspace integration (checkbox for desktop mode), Vision page toggle, ESC kill switch via WebSocket, Settings page toggle UI.",
+    "user_note": "",
+    "created": "2026-04-06T00:58:09.068651",
+    "updated": "2026-04-08T12:00:00.000000"
+  },
+  {
+    "id": "1705ee92",
+    "title": "Multiple character mode",
+    "description": "I want another subsection in chat. This one is called something like multi-persona mode. The point of this mode is having multiple characters to give the illusion you are talking to multiple people. For this mode, it should be possible to use STT + TTS or just one or the other, or just chat. But first you define the characters, the model can help you generate ideas for you. It is basically used for roleplaying, but with multiple characters. I feel like you could use model models, but the easiest way would be to have the same model but with different prompts that are generated for each based on the character sheets. If you are using TTS, you would have to select a voice for each of them and they'd have to be separate. The toughest part I think is controlling when each would speak and trying to make it seem as natural as possible. Just taking turns is not natural. The model has to know that it can not speak or choose to respond and then reliably not speak at the right moments. Bonus points if we can have it like a natural conversation between 3 or more people or we can have the model just talk to itself for a full debate. Like removing myself as a participant of the roleplay, and the different characters would just roleplay with themselves like have a debate. The model would have to be aware of how many participants there are. If there is only one other, it has to respond every time. If there are multiple, it has to identify who should be making the response and then decide to speak or not to speak.",
+    "priority": "medium",
+    "status": "open",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "2026-04-06: Planning notes. This is a substantial feature. Proposed architecture: (1) New multi_persona.py module — manages character sheets (name, personality prompt, voice ID, avatar), conversation state, and turn scheduling. (2) Character setup UI on chat page — define 2-6 characters with name, personality description, CosyVoice voice selection. LLM can help generate character ideas. (3) Turn controller: for 2-person mode (user + character), character always responds. For 3+ person mode, LLM decides who speaks next via a dispatcher prompt ('Given this conversation, which character should respond next? Or should nobody respond?'). (4) Auto-debate mode: user can be observer-only, characters converse with each other autonomously. (5) Each character gets own system prompt injected per-turn, but shares the same brain model. Recent context includes all character messages with name prefixes. (6) TTS: switch CosyVoice voice per character before each synthesis. (7) New /chat mode toggle: 'Standard' vs 'Multi-Persona'. Stored in chat metadata. This is a multi-phase feature — suggest starting with text-only 2-character mode as V1.",
+    "user_note": "",
+    "created": "2026-04-06T01:06:35.373087",
+    "updated": "2026-04-06T06:00:00.000000"
+  },
+  {
+    "id": "17a6f3ae",
+    "title": "Encryption and decryption speed",
+    "description": "py7zr is pure Python — 400MB takes 30-60s. Using native 7z.exe binary via subprocess would be significantly faster. Use the 7z.exe binary. It is located here: C:\\Program Files\\7-Zip\\7z.exe",
+    "priority": "medium",
+    "status": "done",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "Done (2026-04-06): Replaced py7zr with native 7z.exe subprocess calls. encrypt_user_data() and decrypt_user_data() now use C:\\Program Files\\7-Zip\\7z.exe via subprocess.run() with -t7z -mhe=on (AES-256 + header encryption). Falls back to py7zr if 7z.exe is not found. New internal functions: _find_7z_exe() (checks hardcoded path + PATH), _encrypt_native()/_decrypt_native() (subprocess wrappers with 5min timeout), _encrypt_py7zr()/_decrypt_py7zr() (fallbacks). 4 new tests: native detection, native round-trip, py7zr fallback, source verification. 1240 passed, 0 failed.",
+    "user_note": "",
+    "created": "2026-04-06T10:25:53.930471",
+    "updated": "2026-04-06T12:00:00.000000"
+  },
+  {
+    "id": "sched001",
+    "title": "Autonomous scheduling + text messaging for Amina",
+    "description": "Amina needs a [SCHEDULE] tool that lets her autonomously wake herself up and communicate. V1: (1) Expand existing AsyncScheduler to support 'wake' type — Amina schedules her own daily check-in (cameras, new schedule, etc.). (2) Add text messaging capability via a free SMS API (e.g., Twilio free tier, or email-to-SMS gateway). (3) Schedule tool can queue actions: send_text, check_cameras, run_agent. (4) At minimum she wakes once daily. (5) Add [SCHEDULE] examples to fine-tune data. Per Ian's NOTES.md.",
+    "priority": "high",
+    "status": "in-progress",
+    "author": "Ian",
+    "recurring": false,
+    "claude_note": "V7 (2026-04-11): REAL ROOT CAUSE — Python dual-module identity bug. When run.bat runs 'python src\\main_service.py', Python names the module '__main__'. But service_manager.py imports it as 'src.main_service', creating a SECOND separate module object with its own copy of _service_state, _activating, INPUT_QUEUE, etc. State changes in __main__ are invisible to src.main_service. This is why ALL previous fixes (V5 from-import, V6 module-attribute) failed — correct patterns but TWO module copies. Fix: sys.modules.setdefault('src.main_service', sys.modules[__name__]) at top of main_service.py unifies both module identities into ONE object. Previous V6: module-attribute access (correct pattern, wrong module). V7.1 TODO: auto-send media, camera check on wake.",
+    "created": "2026-04-10T12:00:00.000000",
+    "updated": "2026-04-11T22:00:00.000000"
   }
 ]

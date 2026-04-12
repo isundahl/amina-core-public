@@ -1,3 +1,152 @@
+# Review - 2026-04-12 Evening (One Hundred and Seventeenth Review)
+
+## Changes Made
+
+### Memory System Audit (per Ian's NOTES.md request)
+
+Ian wrote: "Her memory saving routines are not very good. Profile and journal are super buggy." Performed a deep audit of `src/memory/memory_manager.py` and found 3 actionable bugs:
+
+### 1. Fixed missing validation in `_synthesize_session_facts` (`src/memory/memory_manager.py:1053-1070`)
+
+**Bug:** The periodic fact synthesis (fires every 10 turns) was missing two critical checks that `_extract_facts` has:
+- User-name-as-key rejection (e.g. `{"Ian": "likes programming"}` should be rejected)
+- Request-like-value rejection (e.g. `{"Topic": "Ian wants to know about AI"}` should be rejected)
+
+**Impact:** Every 10 turns, the synthesis function could pollute the profile with invalid keys like the user's name or values describing questions rather than facts. This is a direct cause of profile bugginess.
+
+**Fix:** Added the same `k_stripped == user_id.lower()` check and `v_lower.startswith(...)` request-like prefix check from `_extract_facts`.
+
+### 2. Added asyncio save lock (`src/memory/memory_manager.py:236, 551`)
+
+**Bug:** `_save_async()` writes to `recent.json` and `profile.json` without synchronization. Multiple callers race on these files:
+- `add_turn()` calls `_save_async()` directly (line 784)
+- `_extract_facts()` calls `_save_async()` from a background task (line 1010)
+- `_synthesize_session_facts()` calls `_save_async()` from another background task (line 1080)
+
+**Impact:** On Windows, concurrent writes to the same JSON file can result in truncated or corrupted data, causing `json.JSONDecodeError` on next load.
+
+**Fix:** Added `self._save_lock = asyncio.Lock()` and wrapped `_save_async()` with `async with self._save_lock`.
+
+### 3. Improved error logging in `_archive_chunk` and `_extract_facts` (`src/memory/memory_manager.py:857-877, 972-1018`)
+
+**Bug:** When the brain returns invalid JSON, both functions caught all exceptions with minimal logging. Brain failures in `_extract_facts` were logged at DEBUG level (invisible in normal operation).
+
+**Fix:**
+- `_archive_chunk`: Separated JSON parse failures from other exceptions, logs raw response on parse failure
+- `_extract_facts`: Split into 3 try blocks — brain call failures logged at WARNING, JSON parse failures log raw response, validation errors logged at WARNING
+- Empty narrative in `_archive_chunk` now logged at DEBUG instead of silently passing
+
+### 4. Five new tests (`tests/test_memory.py`)
+
+- `test_synthesize_rejects_username_key` — verifies username-as-key rejection in synthesis
+- `test_synthesize_rejects_request_like_values` — verifies request-like-value rejection in synthesis
+- `test_save_lock_exists` — verifies the asyncio.Lock is initialized
+- `test_archive_chunk_empty_narrative` — verifies empty narrative doesn't write to journal
+- `test_extract_facts_brain_failure_logs_warning` — verifies brain failures logged at WARNING
+
+## Issues Found (Not Fixed)
+
+- **Memory quality ultimately depends on model intelligence.** The fixes above address code-level bugs (missing validation, race conditions, silent failures), but the fundamental challenge is that small local LLMs (20B) often return poor-quality JSON for fact extraction. Ian's fine-tune work may significantly improve this.
+- **Journal JSONL format has no fsync.** If the process crashes after `_append_to_journal` but before OS buffer flush, the entry is lost. Low risk since this only affects the last few seconds before a crash.
+- **No locking on `_append_to_journal`.** Multiple concurrent archive chunks could interleave writes. Low risk since archive events are infrequent.
+
+## Dependency Status
+
+- No dependency changes this session
+- ~100 outdated packages (same as previous reviews)
+
+## Tickets Addressed
+
+- **992ddd54** (Upgrades to memory system) — Phase 5.5: Memory audit per NOTES.md. Fixed 3 bugs: synthesis validation gap, save race condition, error logging. Status: in-progress.
+
+## Test Results
+
+**1307 passed, 0 failed, 2 deselected** (5 new tests added)
+
+## Watch Items
+
+- **Profile quality** — Monitor if the synthesis validation fix reduces junk facts in profile.json
+- **Ian's fine-tune** — Once the Gemma 4 fine-tune is ready, fact extraction quality should improve significantly
+- **Memory deeper audit** — If issues persist, consider embedding-based semantic search (Phase 6) and re-examining the extraction prompts
+
+## Suggested Next Steps
+
+1. Test memory improvements in live conversation (profile should accumulate fewer junk facts)
+2. Continue fine-tune work (scripts/generate_finetune_data.py, scripts/train_amina_gemma4.py)
+3. Work on v7 automation per NOTES.md (sched001 V7.1 — media sharing, camera check)
+4. Multi-character mode (ticket 1705ee92 — needs design approval)
+
+---
+
+# Review - 2026-04-12 (One Hundred and Sixteenth Review)
+
+## Changes Made
+
+### 1. Fixed Default profile load crash (`src/memory/memory_manager.py`)
+
+**Bug:** Logging in as "Default" user caused a crash:
+```
+ERROR: No such file or directory: 'data\users\Ian\chats.json'
+```
+
+**Root cause:** `AsyncMemoryManager.__init__` hardcoded `current_user = "Ian"` and immediately called `_load_all_sync()` + `_load_chats_index()`. When Ian's data is encrypted (stored as `.7z` archive), the `data/users/Ian/` directory doesn't exist, and the load throws `FileNotFoundError`. This happens before `switch_user("Default")` is called.
+
+**Fix:**
+- Changed `current_user` default from `"Ian"` to `"Default"`
+- Removed `_load_all_sync()` and `_load_chats_index()` from `__init__` — data loading is deferred to `switch_user()` which is always called right after construction
+- Kept `_refresh_paths()` in `__init__` to initialize path attributes (needed by other methods)
+
+### 2. Fixed Telegram repetition bug (`src/memory/memory_manager.py`)
+
+**Bug:** Amina gave the identical response to different Telegram messages. Even the repetition override injection didn't help — she said "Good evening, Ian. I'm doing wonderfully..." twice.
+
+**Root cause:** When `transition_to_active()` loads recent.json, it contains accumulated turns from previous sessions. Old greeting responses in recent history matched the new greeting, causing `_detect_repetition()` to fire (false positive). The context size actually *shrank* between messages (4127→3397 chars) because archiving triggered on the first `add_turn()` when loaded history + new turn exceeded `archive_threshold`.
+
+**Fix:** New `_archive_stale_session()` method called in `switch_user()` after loading data. If the most recent turn is older than `session_gap_hours` (2h), it trims the loaded turns to just the last 2 (kept as brief prior-session context). This ensures new sessions start with a clean slate, preventing stale responses from triggering false repetition detection.
+
+### 3. Test fixture update (`tests/conftest.py`)
+
+Updated `temp_data_dir` fixture to create both `users/Default/` and `users/Ian/` directories, matching the new default user in `__init__`.
+
+### 4. Three new tests (`tests/test_memory.py`)
+
+- `test_stale_session_trimmed_on_switch_user` — verifies old turns (6h gap) are trimmed to 2
+- `test_fresh_session_not_trimmed_on_switch_user` — verifies recent turns (10min gap) are preserved
+- `test_init_no_longer_loads_data` — verifies `__init__` doesn't load data from disk
+
+## Issues Found (Not Fixed)
+
+- **Ian's memory audit request (NOTES.md):** Ian says "Her memory saving routines are not very good. Profile and journal are super buggy." The session boundary fix addresses the immediate repetition bug, but a deeper audit of profile/journal persistence may be needed. The fine-tune upgrade Ian is working on may also improve fact extraction quality.
+- **Telegram message handling with Magidonia model:** The logs show Magidonia-24B is being used (not the default per-user setting for Ian, which should be OpenAI-20B-NEO). This may be intentional (Ian switched models) or a brain_model setting issue.
+
+## Dependency Status
+
+- No dependency changes this session
+- ~100 outdated packages (same as previous reviews)
+
+## Tickets Addressed
+
+- **992ddd54** (Upgrades to memory system) — Phase 5: Fixed Default login crash (deferred data loading from __init__) and Telegram repetition (stale session trimming). Status: in-progress.
+
+## Test Results
+
+**1302 passed, 0 failed, 2 deselected** (3 new tests added)
+
+## Watch Items
+
+- **Default user login** — Ian should test logging in as Default to confirm the crash is fixed
+- **Telegram repetition** — Ian should test a new Telegram conversation after the service has been idle for a while
+- **Memory quality** — Ian notes profile/journal are "super buggy" — may need deeper audit after fine-tune work completes
+
+## Suggested Next Steps
+
+1. Test the Default login fix and Telegram repetition fix
+2. Continue work on autonomous scheduling (sched001 V7.1 — media sharing, camera check)
+3. Multi-character mode (ticket 1705ee92 — substantial feature, needs design approval)
+4. Memory system deeper audit if issues persist after fine-tune
+
+---
+
 # Review - 2026-04-11 Night (One Hundred and Fifteenth Review)
 
 ## Changes Made

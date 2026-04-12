@@ -232,6 +232,7 @@ class AsyncMemoryManager:
         self.admin_mode = False
         self.current_chat_id = "default"
         self._session_turn_count = 0  # Turns since last fact review
+        self._save_lock = asyncio.Lock()  # Guards concurrent file writes
 
         # State containers
         self.visual_context = None
@@ -547,17 +548,18 @@ class AsyncMemoryManager:
         # GUEST RULE: Never save to disk
         if self.guest_mode: return
 
-        loop = asyncio.get_running_loop()
-        r_data = self.recent.copy()
-        p_data = self.profile.copy()
-        r_path = self.recent_file
-        p_path = self.profile_file
-        
-        def write_task():
-            with open(r_path, "w", encoding="utf-8") as f: json.dump(r_data, f, indent=2)
-            with open(p_path, "w", encoding="utf-8") as f: json.dump(p_data, f, indent=2)
+        async with self._save_lock:
+            loop = asyncio.get_running_loop()
+            r_data = self.recent.copy()
+            p_data = self.profile.copy()
+            r_path = self.recent_file
+            p_path = self.profile_file
 
-        await loop.run_in_executor(None, write_task)
+            def write_task():
+                with open(r_path, "w", encoding="utf-8") as f: json.dump(r_data, f, indent=2)
+                with open(p_path, "w", encoding="utf-8") as f: json.dump(p_data, f, indent=2)
+
+            await loop.run_in_executor(None, write_task)
 
     async def _append_to_journal(self, entry: dict):
         if self.guest_mode: return
@@ -853,7 +855,11 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                 max_tokens=512,
             )
             clean_json = self._sanitize_json(response)
-            data = json.loads(clean_json)
+            try:
+                data = json.loads(clean_json)
+            except json.JSONDecodeError as je:
+                logger.warning(f"Journal archive JSON parse failed: {je}. Raw response: {response[:200]}")
+                return
 
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])
@@ -867,8 +873,10 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                 }
                 await self._append_to_journal(entry)
                 logger.info(f"New Memory Archived: {entry['summary']}")
+            else:
+                logger.debug(f"Journal archive returned empty narrative for {len(turns)} turns")
         except Exception as e:
-            logger.warning(f"Archive skipped: {e}")
+            logger.warning(f"Archive failed: {e}")
 
     async def _search_journal(self, query: str, override_user=None) -> str:
         # Determine which file to search
@@ -961,14 +969,22 @@ RULES:
 - Most exchanges have NO facts. Return {{}} if unsure.
 
 JSON only: {{"Slot Name": "value"}} or {{}}"""
-        response = await self.brain.chat_text(
-            [{"role": "system", "content": prompt}],
-            inject_persona=False,
-            max_tokens=512,
-        )
+        try:
+            response = await self.brain.chat_text(
+                [{"role": "system", "content": prompt}],
+                inject_persona=False,
+                max_tokens=512,
+            )
+        except Exception as e:
+            logger.warning(f"Fact extraction brain call failed: {e}")
+            return
         try:
             clean_json = self._sanitize_json(response)
             new_facts = json.loads(clean_json)
+        except json.JSONDecodeError as je:
+            logger.debug(f"Fact extraction JSON parse failed: {je}. Raw: {response[:200]}")
+            return
+        try:
             # Reject generic/template keys the LLM might parrot from the prompt
             valid = {}
             for k, v in new_facts.items():
@@ -1001,7 +1017,7 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                 logger.info(f"Profile Update: {list(valid.keys())}")
                 await self._save_async()
         except Exception as e:
-            logger.debug(f"Fact extraction failed: {e}")
+            logger.warning(f"Fact extraction validation failed: {e}")
 
     async def _synthesize_session_facts(self, user_id: str):
         """Periodic batch review of recent turns for patterns and facts the per-turn extraction missed."""
@@ -1053,9 +1069,23 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
             for k, v in new_facts.items():
                 if not v:
                     continue
-                if k.lower().strip() in _BAD_FACT_KEYS:
+                k_stripped = k.lower().strip()
+                if k_stripped in _BAD_FACT_KEYS:
                     continue
                 if self.is_fact_pinned(k):
+                    continue
+                # Reject keys that are just the user's name
+                if k_stripped == user_id.lower():
+                    logger.debug(f"Synthesis rejecting user-name key: {k}")
+                    continue
+                # Reject values that describe requests/questions rather than facts
+                v_lower = str(v).lower()
+                if any(v_lower.startswith(p) for p in (
+                    f"{user_id.lower()} wants to", f"{user_id.lower()} asked",
+                    f"{user_id.lower()} is asking", "wants to know",
+                    "asked about", "requesting", "curious about"
+                )):
+                    logger.debug(f"Synthesis rejecting request-like value: {k}={v}")
                     continue
                 # Skip if the value is identical to what we already have
                 if self.get_fact_value(k) == str(v):

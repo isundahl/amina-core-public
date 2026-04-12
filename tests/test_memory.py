@@ -908,3 +908,117 @@ async def test_init_no_longer_loads_data(mock_brain, temp_data_dir):
         assert mgr.profile == {}
         assert mgr.chats_index == []
         assert mgr.current_user == "Default"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_rejects_username_key(mock_brain, temp_data_dir):
+    """_synthesize_session_facts should reject user-name-as-key, matching _extract_facts behavior."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"Ian": "likes programming", "Hobbies": "Programming and gaming"}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+        mgr.recent = [
+            {"timestamp": "2026-04-12T10:00:00+00:00", "user": "I like programming", "ai": "Cool!"},
+            {"timestamp": "2026-04-12T10:01:00+00:00", "user": "And gaming too", "ai": "Nice!"},
+        ]
+
+        await mgr._synthesize_session_facts("Ian")
+
+        # Username-as-key should be rejected
+        assert "Ian" not in mgr.profile
+        # Valid descriptive key should be kept
+        assert mgr.get_fact_value("Hobbies") == "Programming and gaming"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_rejects_request_like_values(mock_brain, temp_data_dir):
+    """_synthesize_session_facts should reject request-like values, matching _extract_facts behavior."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"Topic": "Ian wants to know about AI", "Location": "Seattle"}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+        mgr.recent = [
+            {"timestamp": "2026-04-12T10:00:00+00:00", "user": "Tell me about AI", "ai": "AI is..."},
+        ]
+
+        await mgr._synthesize_session_facts("Ian")
+
+        # Request-like value should be rejected
+        assert "Topic" not in mgr.profile
+        # Valid fact should be kept
+        assert mgr.get_fact_value("Location") == "Seattle"
+
+
+@pytest.mark.asyncio
+async def test_save_lock_exists(mock_brain, temp_data_dir):
+    """AsyncMemoryManager should have a _save_lock for concurrent write protection."""
+    import asyncio as _asyncio
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        assert hasattr(mgr, "_save_lock")
+        assert isinstance(mgr._save_lock, _asyncio.Lock)
+
+
+@pytest.mark.asyncio
+async def test_archive_chunk_empty_narrative(mock_brain, temp_data_dir):
+    """_archive_chunk should not write to journal when narrative is empty."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return '{"narrative": "", "tags": []}'
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.current_user = "Ian"
+
+        turns = [
+            {"timestamp": "2026-04-12T10:00:00+00:00", "user": "[greeting]", "ai": "Hello!"},
+        ]
+        await mgr._archive_chunk(turns)
+
+        # Journal file should not exist (no entry written)
+        assert not os.path.exists(mgr.journal_file)
+
+
+@pytest.mark.asyncio
+async def test_extract_facts_brain_failure_logs_warning(mock_brain, temp_data_dir):
+    """If the brain call fails, _extract_facts should log at WARNING level (not silently)."""
+    import logging
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def failing_chat(messages, **kwargs):
+            raise RuntimeError("Brain crashed")
+
+        mock_brain.chat_text = failing_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        with patch("src.memory.memory_manager.logger") as mock_logger:
+            await mgr._extract_facts("Ian", "Tell me something interesting")
+            mock_logger.warning.assert_called_once()
+            assert "brain call failed" in mock_logger.warning.call_args[0][0].lower()
