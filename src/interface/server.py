@@ -1732,7 +1732,7 @@ def api_reset_personality(user: str, request: Request):
 
 
 # --- USER SETTINGS ---
-_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False, "encrypt_data": False, "desktop_agent_enabled": False, "telegram_chat_id": ""}
+_DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf", "voice": "p014", "lyrics_density": "full", "action_narration": False, "vision_mode": "brain", "concise_speech": True, "thinking_mode": False, "stt_enabled": False, "tts_enabled": False, "encrypt_data": False, "desktop_agent_enabled": False, "telegram_chat_id": "", "telegram_bot_token": "", "telegram_allowed_ids": ""}
 
 # Per-model default inference parameters — models not listed use _DEFAULT_MODEL_PARAMS
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}

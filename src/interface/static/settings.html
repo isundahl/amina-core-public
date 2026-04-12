@@ -513,12 +513,32 @@
       </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Telegram Bot Token</div>
+          <div class="setting-hint">Bot token from @BotFather. Required for Telegram messaging. Restart Amina after changing.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="password" id="telegramBotTokenInput" placeholder="123456789:ABCdef..." style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
+          <button class="btn btn-sm btn-primary" onclick="saveSetting('telegram_bot_token', document.getElementById('telegramBotTokenInput').value.trim())">Save</button>
+        </div>
+      </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
           <div class="setting-label">Telegram Chat ID</div>
-          <div class="setting-hint">Your Telegram chat ID for 2-way messaging with Amina. Message @Amina_core_bot on Telegram, then check /getUpdates to find your ID.</div>
+          <div class="setting-hint">Your Telegram chat ID for 2-way messaging. Message your bot on Telegram to find it.</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="text" id="telegramChatIdInput" placeholder="e.g. 8119798554" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;min-width:150px;">
           <button class="btn btn-sm btn-primary" onclick="saveTelegramChatId()">Save</button>
+        </div>
+      </div>
+      <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
+        <div style="flex:1;min-width:200px;">
+          <div class="setting-label">Telegram Allowed IDs</div>
+          <div class="setting-hint">Comma-separated chat IDs that can message Amina. Your own chat ID is always allowed. Restart after changing.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="telegramAllowedIdsInput" placeholder="e.g. 8119798554,1234567890" style="padding:6px 10px;border-radius:8px;border:1px solid #555;background:#1e1e1e;color:#e0e0e0;font-size:0.85rem;min-width:200px;">
+          <button class="btn btn-sm btn-primary" onclick="saveSetting('telegram_allowed_ids', document.getElementById('telegramAllowedIdsInput').value.trim())">Save</button>
         </div>
       </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
@@ -692,7 +712,9 @@
       document.getElementById('ttsToggle').checked = s.tts_enabled === true;
       document.getElementById('sttToggle').checked = s.stt_enabled === true;
       document.getElementById('encryptDataToggle').checked = s.encrypt_data === true;
+      document.getElementById('telegramBotTokenInput').value = s.telegram_bot_token || '';
       document.getElementById('telegramChatIdInput').value = s.telegram_chat_id || '';
+      document.getElementById('telegramAllowedIdsInput').value = s.telegram_allowed_ids || '';
       document.getElementById('visionModeSelect').value = s.vision_mode || 'brain';
     } catch (e) {
       // silently fail

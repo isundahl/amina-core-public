@@ -1,3 +1,465 @@
+# Review - 2026-04-11 Night (One Hundred and Fifteenth Review)
+
+## Changes Made
+
+### 1. Fixed Telegram state bug — Python dual-module identity (V7)
+
+Ian tested V5 and V6 fixes and reported the same issues persisting:
+- From BACKGROUND: messages queued but no response generated
+- From ACTIVE (web login): Telegram still triggered a second brain load
+- CUDA crash on logout from double-loaded brain
+
+**ROOT CAUSE FOUND:** Python dual-module identity bug.
+
+When `run.bat` runs `python src\main_service.py`, Python names the module `__main__`. But when `service_manager.py` does `import src.main_service as _ms`, Python creates a **second, completely separate** module object under `sys.modules['src.main_service']`. Each has its own copy of `_service_state`, `_activating`, `INPUT_QUEUE`, `LAST_INTERACTION`, etc.
+
+This means when `transition_to_active()` sets `_service_state = ServiceState.ACTIVE` in `__main__`, the change is invisible to `service_manager.py` which reads `src.main_service._service_state` — the copy that was never updated. Every previous fix (V5's `from import` → local binding fix, V6's module-attribute access) was a correct Python pattern but was defeated by the fact that there were TWO independent copies of the entire module.
+
+**Fix (`src/main_service.py`):**
+```python
+if __name__ == "__main__":
+    sys.modules.setdefault("src.main_service", sys.modules[__name__])
+```
+This single line at the top of `main_service.py` registers the `__main__` module as `src.main_service` in `sys.modules`. When any other module does `import src.main_service`, Python finds the SAME module object. All state mutations are now visible everywhere.
+
+**Additional fix:** Added `_activating` guard to prevent concurrent `transition_to_active()` calls (belt-and-suspenders defense against race conditions).
+
+### 2. Uncommitted Telegram V5/V6 UI/settings changes
+
+Also committing several related Telegram improvements that were made in previous sessions but not yet committed:
+- `src/tools/telegram_bot.py`: Settings page fallback, per-user chat IDs, media send methods
+- `src/interface/server.py`: Added `telegram_bot_token`, `telegram_allowed_ids` to default settings
+- `src/interface/static/settings.html`: Bot token, chat ID, and allowed IDs input fields
+
+## Issues Found (Not Fixed)
+
+- Possible duplicate Telegram messages from the same poll (may be Ian sending the same message twice, or a Telegram API edge case) — low priority, the dual-module fix should make this a non-issue since duplicate messages will just process twice
+- Multi-character mode (ticket 1705ee92) — still open, substantial feature
+
+## Dependency Status
+
+- No dependency changes this session
+- ~100 outdated packages (same as previous reviews)
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V7: Found and fixed the REAL root cause — Python dual-module identity bug. `run.bat` creates `__main__` but imports reference `src.main_service`, creating two independent module objects with separate state. One-line fix: `sys.modules.setdefault("src.main_service", sys.modules[__name__])`. Status: in-progress (media sharing, camera check still TODO).
+
+## Test Results
+
+**1299 passed, 0 failed, 2 deselected** (no new tests — fix is a runtime-only module identity issue not reproducible in test environment where main_service.py is always imported as `src.main_service`)
+
+## Watch Items
+
+- **Telegram live test** — Ian should test all 3 scenarios:
+  1. Start in BACKGROUND → send Telegram message → should wake ONCE, reply via Telegram
+  2. Log in via web → send Telegram message → should NOT re-load brain, should reply normally
+  3. After testing, log out → should NOT crash (no double-loaded brain)
+- **Dual-module pattern** — This is a known Python pitfall when a module is both the entry point and an importable module. The fix is robust but any future module reorganization should keep this in mind.
+
+## Suggested Next Steps
+
+1. Test the V7 Telegram fix (all 3 scenarios above)
+2. If V7 works, proceed to Telegram media sharing (auto-send images/songs after creation)
+3. Multi-character mode (ticket 1705ee92 — substantial feature, needs design approval)
+
+---
+
+# Review - 2026-04-11 Evening (One Hundred and Fourteenth Review)
+
+## Changes Made
+
+### 1. Fixed Telegram double brain load + stale state bugs (NOTES.md critical bug report)
+
+Ian tested the V5 Telegram fix and found 3 remaining issues:
+
+**Bug 1 — No response from Telegram wake (pure Telegram, no web login):** Messages were queued but no brain cycle ran. The AUTH GATE re-queue path worked correctly, but the telegram_receive_loop's state check was unreliable.
+
+**Bug 2 — Double brain load (web login first, then Telegram):** After logging in via web (state = ACTIVE), sending a Telegram message caused `transition_to_active()` to be called AGAIN — loading a second brain instance into VRAM.
+
+**Bug 3 — CUDA crash on logout:** Caused by the double brain load in Bug 2. The second `_unload_brain()` in `transition_to_background()` hit a CUDA error because VRAM state was corrupted.
+
+**Root cause:** `telegram_receive_loop` (and all scheduler task handlers) used `from src.main_service import _service_state` inside their message-processing loops. This Python idiom creates a local variable binding. While Python's `from X import Y` re-reads the attribute on each execution, the pattern is fragile with module-level mutable variables in async coroutines. The result was that the telegram code saw stale BACKGROUND state when the system was already ACTIVE.
+
+**Fix (`src/brain/service_manager.py`):** Switched all state checks from `from src.main_service import _service_state` to module-attribute access:
+```python
+import src.main_service as _ms  # Done once per method
+_ms._service_state  # Always reads current module attribute
+```
+Applied to: `telegram_receive_loop`, `_handle_wake_task`, `_handle_text_task`, `_handle_reminder_task`, `_handle_telegram_command` (/status), and PersonaPlex reload.
+
+**Additional fixes:**
+- `src/main_service.py`: Added try/except around brain unload in `transition_to_background()` — CUDA errors during unload no longer crash logout
+- Changed telegram wake source from `"text"` to `"telegram"` for accurate routing
+- Enhanced AUTH GATE re-queue logging (shows source and message text)
+- Fixed idle timeout message from "for an hour" to generic (actual timeout is 30 min)
+
+### 2. Answered Ian's NOTES.md question
+
+Explained the difference between TELEGRAM_CHAT_ID (default/fallback recipient) and TELEGRAM_ALLOWED_IDS (security gate). For a single user they're the same value. ALLOWED_IDS is optional since the code auto-adds CHAT_ID to the allowed set.
+
+## Issues Found (Not Fixed)
+
+- **Telegram media sharing** — auto-send images/songs/videos to Telegram after creation (V6.1 TODO)
+- **Camera check on wake** — from V3 deferred items
+- **Multi-character mode** (ticket 1705ee92) — still open, substantial feature
+
+## Dependency Status
+
+- No dependency changes this session
+- ~100 outdated packages (same as previous reviews)
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V6: Fixed double brain load + stale state bugs in telegram_receive_loop. All state checks now use module-attribute access. CUDA crash guard in transition_to_background. Status: in-progress (media sharing, camera check still TODO).
+
+## Test Results
+
+**1299 passed, 0 failed, 2 deselected** (no new tests — existing telegram tests continue to pass with the module-attribute access pattern)
+
+## Watch Items
+
+- **Telegram live test** — Ian should test all 3 scenarios:
+  1. Start in BACKGROUND → send Telegram message → should wake ONCE, reply via Telegram
+  2. Log in via web → send Telegram message → should NOT re-load brain, should reply normally
+  3. After testing, log out → should NOT crash (CUDA guard)
+- **Stale import pattern** — The `from X import mutable_var` pattern may exist in other files. Should audit for similar issues if other async state-sharing bugs appear.
+
+## Suggested Next Steps
+
+1. Test the V6 Telegram fixes (all 3 scenarios above)
+2. Telegram media sharing (auto-send images/songs after creation)
+3. Multi-character mode (ticket 1705ee92 — substantial feature, needs design approval)
+4. Workspace V5 improvements (if model quality is still an issue)
+
+---
+
+# Review - 2026-04-11 (One Hundred and Thirteenth Review)
+
+## Changes Made
+
+### 1. Fixed Telegram brain-blocking bug (NOTES.md critical bug report)
+
+Ian reported that Telegram messages were received but Amina couldn't reply, and web chat was also broken. Root cause identified:
+
+**The AUTH GATE consumed and discarded Telegram messages.** When the telegram receive loop wakes Amina from BACKGROUND, it calls `transition_to_active()` which sets state to ACTIVE. But the main loop was still blocked at `INPUT_QUEUE.get()` in the AUTH GATE section. When the telegram message arrived, the AUTH GATE consumed it, tried to match auth keywords, failed (it's a normal message, not a passphrase), and discarded it with `continue`. The brain never saw the message.
+
+**Fix** (`src/main_service.py`): After failing the auth keyword check, the AUTH GATE now checks if state was externally changed to ACTIVE. If so, it re-queues the message for the ACTIVE section to process:
+```python
+if _service_state == ServiceState.ACTIVE:
+    await INPUT_QUEUE.put((text_input, source, _queue_user))
+    continue
+```
+
+### 2. Silenced httpx console spam + adaptive polling (NOTES.md request)
+
+Ian reported the console was flooded with `INFO:httpx:HTTP Request: POST .../getUpdates` every 3 seconds.
+
+**Fixes** (`src/main_service.py`, `src/brain/service_manager.py`):
+- Set `httpx` logger to WARNING level (silences all poll request logs)
+- Adaptive poll intervals in `telegram_receive_loop()`: 3s when ACTIVE or recently received a message (within 30 min), 10s when idle in BACKGROUND
+- Reduced `IDLE_TIMEOUT` from 3600s (1hr) to 1800s (30min) per Ian's request
+
+### 3. Telegram .env fallback for BACKGROUND mode (NOTES.md request)
+
+Ian pointed out that user settings are encrypted in BACKGROUND mode, so the Telegram bot can't read bot token/chat ID from settings.json.
+
+**Fix** (`src/main_service.py`): Added `load_dotenv()` call before Telegram initialization. The `AminaTelegramBot.__init__` already falls back to env vars (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ALLOWED_IDS`) — this just ensures the .env file is loaded into the environment first.
+
+**Action required:** Ian needs to add these 3 vars to his `.env` file:
+```
+TELEGRAM_BOT_TOKEN=8764211607:AAFPfAiNspUyy2ULsvTDOTgODLuCPnCho8Y
+TELEGRAM_CHAT_ID=8119798554
+TELEGRAM_ALLOWED_IDS=8119798554
+```
+
+### 4. Rewrote journal archive prompt (NOTES.md feedback)
+
+Ian wanted Amina to write journal entries in her own words with emotions, not the overly restrictive "FACTUAL action log" style. The issue was fabricated events, not the writing style.
+
+**Fix** (`src/memory/memory_manager.py`): Rewrote `_archive_chunk()` prompt:
+- Now says "You are Amina writing a journal entry" — first person, her own words
+- CAN include feelings and reactions about things that actually happened
+- MUST only describe events from the transcript (prevents fabrication)
+- Added timestamps to transcript lines so the LLM can reference times
+- `[greeting]` turns now show as "{user} logged in" (better context for short sessions)
+- Trivial sessions get "Greeted {user}, no substantive conversation" (not fabricated stories)
+
+Updated 2 existing tests to match new prompt style. Added 1 new test for adaptive polling.
+
+## Issues Found (Not Fixed)
+
+- **Telegram media sharing** — auto-send images/songs/videos to Telegram after creation (V5.1 TODO)
+- **Camera check on wake** — from V3 deferred items
+- **Multi-character mode** (ticket 1705ee92) — still open, substantial feature
+
+## Dependency Status
+
+- No dependency changes this session
+- ~100 outdated packages (same as previous reviews)
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V5: Fixed brain-blocking bug, console spam, .env fallback, adaptive polling. Status: in-progress (media sharing, camera check still TODO).
+- **992ddd54** (Memory system upgrades) — Phase 4: Journal prompt rewrite per Ian's feedback. Status: in-progress.
+
+## Test Results
+
+**1299 passed, 0 failed, 2 deselected** (1 new test for adaptive telegram polling, 2 updated tests for journal prompt, 1 updated test for idle timeout)
+
+## Watch Items
+
+- **Telegram live test** — Ian should test sending a message to @Amina_core_bot from BACKGROUND state. The message should now wake Amina AND get a reply. Also verify the console is clean (no httpx spam).
+- **.env file** — Ian needs to add TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, and TELEGRAM_ALLOWED_IDS to the .env file for BACKGROUND mode Telegram to work.
+- **Journal quality** — The new prompt allows Amina's personality while preventing fabrication. Check upcoming entries to verify accuracy.
+- **30-minute idle timeout** — Changed from 1 hour per Ian's request. If it feels too aggressive, can adjust back.
+
+## Suggested Next Steps
+
+1. **Add .env vars** — TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_ALLOWED_IDS
+2. **Test Telegram from BACKGROUND** — send a message, verify reply comes back
+3. **Monitor journal entries** — verify natural but accurate entries
+4. **Multi-character mode V1** — text-only 2-character mode (ticket 1705ee92)
+5. **Telegram V5.1** — auto-send generated media to Telegram
+
+---
+
+# Review - 2026-04-10 (One Hundred and Twelfth Review)
+
+## Changes Made
+
+### 1. Fixed journal hallucination (NOTES.md request)
+
+Ian reported fabricated journal entries like "Today Ian and I had a really sweet conversation about their day" that never happened. Root cause: the archive prompt told the LLM to "write in first person as Amina" and act like a diary — this encouraged creative embellishment.
+
+**Fix** (`src/memory/memory_manager.py`): Rewrote `_archive_chunk()` prompt from creative diary style to factual extraction:
+- Changed from "Write 1-3 short sentences in first person as Amina" to "Extract a FACTUAL action log from this transcript"
+- Added explicit anti-hallucination rules: "Do NOT add emotions, feelings, interpretations, or anything not in the transcript"
+- Trivial conversations now get "Greeting exchange, no substantive activity" instead of fabricated narratives
+- Removed all "diary" and "first person" instructions
+
+Updated 2 existing tests (`test_memory.py`) to match new factual style:
+- `test_archive_chunk_prompt_is_factual` — verifies FACTUAL keyword, anti-invention rules, transcript inclusion
+- `test_archive_chunk_prompt_anti_hallucination` — verifies anti-hallucination guardrails and trivial conversation handling
+
+### 2. Telegram V4: Bot commands (NOTES.md request)
+
+Ian asked "Please do telegram V4." Added 5 bot commands handled immediately in the receive loop (no brain cycle needed):
+
+**New `_handle_telegram_command()` method** in `src/brain/service_manager.py`:
+- `/ping` — Health check, responds "Pong! Amina is online."
+- `/status` — Shows service state (ACTIVE/BACKGROUND), active user, running services
+- `/stats` — Hardware stats (VRAM, CPU, RAM) via HardwareMonitor
+- `/summary` — Last 5 recent turns as a quick activity overview
+- `/help` — Lists all available commands
+
+Commands are intercepted BEFORE routing to INPUT_QUEUE. Unknown commands (e.g. `/randomthing`) fall through to normal brain processing.
+
+8 new tests in `tests/test_scheduler.py`:
+- `test_telegram_parse_command` — command name + args extraction, @botname stripping
+- `test_telegram_is_command` — /command detection
+- `test_telegram_command_ping/help/status/summary` — each command response
+- `test_telegram_command_unknown_falls_through` — unknown commands return False
+- `test_telegram_receive_loop_skips_commands` — commands don't reach INPUT_QUEUE
+
+### 3. Telegram .env confusion (NOTES.md answer)
+
+Ian asked "I can't find where the .env file is supposed to be for the telegram bot?" — the code already reads from Settings page FIRST (added in V3), then falls back to .env. No .env file needed. Marked as (DONE) in NOTES.md with explanation.
+
+## Issues Found (Not Fixed)
+
+- **Telegram media sharing** — Ian mentioned sending images/songs/videos via Telegram. The `send_photo()`, `send_audio()`, `send_video()`, `send_media_to_user()` methods exist in telegram_bot.py but aren't wired into any trigger. This would need: (1) auto-send generated images/songs after creation, or (2) a `/send` command. Deferred.
+- **Camera check on wake** — from V3 deferred items. Not addressed this session.
+- **Multi-character mode** (ticket 1705ee92) — still open, substantial feature.
+
+## Dependency Status
+
+- ~100 outdated packages (same as previous reviews)
+- **Do NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy
+- No new dependency changes this session
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V4 commands implemented. Status: in-progress (media sharing, camera check still TODO).
+- **992ddd54** (Memory system upgrades) — Journal hallucination fix. Status: in-progress (factual extraction prompt rewrite).
+
+## Test Results
+
+**1298 passed, 0 failed, 2 deselected** (8 new tests for V4 commands, 2 updated tests for journal prompt)
+
+## Watch Items
+
+- **Journal quality monitoring** — The new factual prompt should prevent hallucination. Ian should check upcoming journal entries to verify they're accurate summaries of actual conversations.
+- **Telegram commands live test** — Ian should try `/ping` and `/status` on @Amina_core_bot after starting Amina.
+- **Telegram media auto-send** — Natural V4.1 feature: auto-send generated images/songs to user's Telegram after creation.
+
+## Suggested Next Steps
+
+1. **Test Telegram commands** — message @Amina_core_bot with /ping, /status, /summary
+2. **Monitor journal entries** — verify no more hallucinated entries after the prompt fix
+3. **Multi-character mode V1** — text-only 2-character mode (ticket 1705ee92)
+4. **Telegram V4.1** — media auto-send (images, songs, videos to Telegram)
+
+---
+
+# Review - 2026-04-10 (One Hundred and Eleventh Review)
+
+## Changes Made
+
+### Schedule V3: Telegram 2-way chat, per-user chat IDs, security
+
+Per Ian's NOTES.md — prioritized V3 as requested ("Please address V3 as soon as possible").
+
+1. **telegram_bot.py rewritten**: AminaTelegramBot now supports both sending AND receiving. New methods:
+   - `poll_updates()`: Non-blocking poll for incoming Telegram messages
+   - `set_user_chat_ids({"Ian": "8119798554", ...})`: Per-user chat ID registry
+   - `is_allowed(chat_id)`: Security gate — only processes messages from TELEGRAM_ALLOWED_IDS
+   - `get_user_for_chat_id()` / `get_chat_id_for_user()`: Bidirectional lookup
+   - `send_to_user(user, text)`: Routes to per-user chat ID, falls back to default
+
+2. **Per-user Telegram chat IDs in settings**: New `telegram_chat_id` field in `_DEFAULT_SETTINGS`. Settings page has input field with Save button. Numeric validation in UI.
+
+3. **telegram_receive_loop() in service_manager.py**: New heartbeat that polls Telegram every 3 seconds:
+   - Routes incoming messages to INPUT_QUEUE as `("text", "telegram", user)`
+   - Auto-wakes Amina from BACKGROUND if needed (like wake tasks)
+   - Maps Telegram chat IDs to Amina users via the registered map
+   - Unmapped chat IDs with matching default_chat_id default to "Ian"
+
+4. **main_service.py Telegram source handling**: "telegram" source integrated into 6 locations:
+   - `should_process` gate (always process, like "text")
+   - Token streaming to web UI (stream_token events)
+   - stream_end broadcast
+   - Early-return stream_end broadcasts (brain not loaded, brain locked)
+   - Response delivery: sends reply back via Telegram + pushes to web chat
+   - Full brain cycle with memory, personality, tools — Telegram is a true mirror of web chat
+
+5. **_handle_text_task updated**: Now uses `recipient` field from task payload to route text messages to specific users' chat IDs.
+
+6. **Security**: `TELEGRAM_ALLOWED_IDS` env var (comma-separated chat IDs). Only messages from allowed IDs are processed. Default chat ID is always allowed. Per-user IDs added to allowed set automatically.
+
+### Scheduler double-start guard (NOTES.md answer)
+
+Ian asked "Did you need my help with this one? Can you address this too?" — the guard was already implemented in 3 locations:
+- `_start_service("scheduler")` line 377: `if 'scheduler' not in self.tasks or self.tasks['scheduler'].done()`
+- `handle_activation_request()` line 578: same check
+- `run_amina()`: direct creation (first time, no guard needed)
+No action was needed from Ian. Marked as DONE in NOTES.md.
+
+## Issues Found (Not Fixed)
+
+- **Camera check integration** — Not implemented in V3. Ian said "not as important." Would need vision_watcher integration when Telegram triggers a wake-up. Deferred to V4.
+- **Telegram media sharing** — Ian mentioned "images she made, videos, songs." python-telegram-bot supports `send_photo()`, `send_audio()`, etc. Deferred to V4.
+- **Telegram commands** — Ian registered /status, /ping, /stats, /summary, /help with BotFather. These could be handled as special commands in the receive loop. Deferred to V4.
+
+## Dependency Status
+
+- ~100 outdated packages (same as previous reviews)
+- **Do NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy
+- python-telegram-bot now installed by Ian (was pending last review)
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V3 done. Telegram receive, per-user chat IDs, security, 2-way messaging. Status: in-progress (V4 TODO: camera check, Telegram commands, media sharing).
+
+## Test Results
+
+**1290 passed, 0 failed, 2 deselected** (10 new V3 tests — user chat IDs, allowed IDs, security gate, poll empty, send_to_user with map, send_to_user fallback, settings default, settings UI, receive loop routing, text task recipient)
+
+Updated 1 existing test (test_web_voice_processed_without_wake_word) to match new "telegram" source in should_process gate.
+
+## Watch Items
+
+- **Ian .env setup needed**: Add `TELEGRAM_ALLOWED_IDS=8119798554` to .env. Go to Settings page and enter `8119798554` in the Telegram Chat ID field, click Save.
+- **Telegram bot test**: After .env setup, try messaging @Amina_core_bot on Telegram. Amina should wake from background and respond through the brain cycle.
+- **Multiple character mode** (ticket 1705ee92) — still pending
+- **Schedule V4** — Telegram commands (/status, /summary), camera check on wake, media sharing (send images/songs/videos)
+
+## Suggested Next Steps
+
+1. **Test Telegram 2-way** — message @Amina_core_bot after adding TELEGRAM_ALLOWED_IDS to .env
+2. **Schedule V4** — Telegram commands, camera check, media sharing
+3. **Multiple character mode V1** — Text-only 2-character mode (ticket 1705ee92)
+4. **Venv reset** using new requirements.txt — will cut installed packages from 384 to ~50-60
+
+---
+
+# Review - 2026-04-10 (One Hundred and Tenth Review)
+
+## Changes Made
+
+### Schedule V1: Background wake-ups, Telegram messaging, cancel tasks
+
+Per Ian's NOTES.md: "Can you do schedule ticket v1 and then push into v2 if you have time."
+
+Upgraded the entire scheduling system from basic reminders to a full autonomous scheduling tool:
+
+1. **scheduler.py**: Added `cancel_task()` method — cancel by subject keyword, exact ID, or cancel_all. Persists changes to disk.
+
+2. **service_manager.py**: Completely rewrote `scheduler_heartbeat()` with 4 task type handlers:
+   - `reminder`: Speak via TTS (ACTIVE state only, skipped in BACKGROUND)
+   - `wake`: Call `transition_to_active()` from BACKGROUND state, inject subject into INPUT_QUEUE so brain can act on it
+   - `text`: Send Telegram message via new bot module (works in any state)
+   - `command`: Placeholder for future tool execution
+
+3. **New `src/tools/telegram_bot.py`**: `AminaTelegramBot` wraps python-telegram-bot async API. Reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from .env. Graceful fallback if package not installed or not configured.
+
+4. **main_service.py**: Scheduler now auto-starts in `run_amina()` — runs even in BACKGROUND state (required for wake-up tasks). Telegram bot initialized at startup. Schedule intent keywords added to INTENT_FORCE_MAP.
+
+5. **orchestrator.py**: Schedule tool prompt expanded with task_type (reminder/wake/text), action (add/cancel), repeat (once/daily/hourly), payload. Tool execution upgraded to pass all new args.
+
+6. **server.py**: Three new API endpoints — GET /api/schedule (list), POST /api/schedule (add), DELETE /api/schedule/{id} (cancel).
+
+7. **requirements.txt**: Added `python-telegram-bot>=22.0` to Scheduler section.
+
+### Schedule V2: Settings page schedule manager UI
+
+Added a "Schedule" section to the Settings page (settings.html):
+- View all upcoming events with type badges (WAKE/TEXT/CMD) and repeat badges (daily/hourly)
+- Add new events with subject, time, task type, and repeat controls
+- Cancel individual events with one click
+- Auto-loads on page init alongside other settings
+
+### Doc sync
+
+- NOTES.md: Marked schedule request as (DONE)
+- Ticket sched001: Updated with V1+V2 completion details and V3 TODO
+
+## Issues Found (Not Fixed)
+
+- **python-telegram-bot not installed** — Ian needs to `pip install python-telegram-bot` and set up BotFather (@AminaBot) with token in .env. Telegram messaging will gracefully degrade until configured.
+- **Scheduler double-start guard** — Added checks so `manage_service("scheduler", "enable")` doesn't create a second heartbeat task (scheduler already auto-started).
+
+## Dependency Status
+
+- ~100 outdated packages (same as previous reviews)
+- **Do NOT upgrade:** transformers, torch/torchvision/torchaudio, numpy
+- **New optional dep:** python-telegram-bot>=22.0 (for scheduled text messages)
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging) — V1 + V2 done. Wake-up from BACKGROUND, Telegram text, cancel tasks, REST API, Settings page UI. Status: in-progress (V3 TODO: Telegram receive, camera check, per-user chat IDs).
+
+## Test Results
+
+**1280 passed, 0 failed, 2 deselected** (21 scheduler tests — 7 existing + 14 new)
+
+New tests cover: cancel by subject, cancel all, cancel nonexistent, cancel by ID, wake task type, text task type, poll preserves task type, Telegram bot no token, Telegram send without config, schedule API list/add/delete/no-auth, settings UI elements.
+
+## Watch Items
+
+- **Telegram bot setup** — Ian needs: (a) `pip install python-telegram-bot`, (b) BotFather → create @AminaBot, (c) add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env, (d) message the bot to get chat_id via /getUpdates
+- **Multiple character mode** (ticket 1705ee92) — still pending from previous review
+- **Schedule V3** — Telegram receive (2-way chat), camera check integration when waking, per-user Telegram chat IDs in settings
+
+## Suggested Next Steps
+
+1. **Set up Telegram bot** — create @AminaBot via BotFather, configure .env, test with a scheduled text message
+2. **Schedule V3** — Telegram receive handler for 2-way messaging, camera check on wake-up
+3. **Multiple character mode V1** — Text-only 2-character mode (ticket 1705ee92)
+4. **Venv reset** using new requirements.txt — will cut installed packages from 384 to ~50-60
+
+---
+
 # Review - 2026-04-10 (One Hundred and Ninth Review)
 
 ## Changes Made

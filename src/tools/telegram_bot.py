@@ -2,13 +2,11 @@
 
 Sends and receives messages via Telegram Bot API. Requires:
 - python-telegram-bot package (pip install python-telegram-bot)
-- TELEGRAM_BOT_TOKEN in .env (from @BotFather)
-- TELEGRAM_CHAT_ID in .env (default/fallback chat ID)
-- Per-user chat IDs stored in user settings (telegram_chat_id field)
+- Bot token + chat IDs configured via Settings page OR .env
 
-Allowed chat IDs are set via TELEGRAM_ALLOWED_IDS in .env (comma-separated).
-Only messages from allowed chat IDs are processed. This prevents random people
-from talking to Amina through Telegram.
+Token resolution order (first non-empty wins):
+1. Settings page fields (telegram_bot_token, telegram_chat_id, telegram_allowed_ids)
+2. Environment variables (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_ALLOWED_IDS)
 
 Falls back gracefully if not configured or package not installed.
 """
@@ -33,15 +31,21 @@ except ImportError:
 class AminaTelegramBot:
     """Async wrapper around python-telegram-bot for sending and receiving messages."""
 
-    def __init__(self):
-        self.token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-        self.default_chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    def __init__(self, bot_token: str = "", default_chat_id: str = "", allowed_ids: str = ""):
+        """Initialize Telegram bot.
+
+        Args:
+            bot_token: Bot token (from @BotFather). Falls back to TELEGRAM_BOT_TOKEN env var.
+            default_chat_id: Default/fallback chat ID. Falls back to TELEGRAM_CHAT_ID env var.
+            allowed_ids: Comma-separated allowed chat IDs. Falls back to TELEGRAM_ALLOWED_IDS env var.
+        """
+        self.token = bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        self.default_chat_id = default_chat_id or os.environ.get("TELEGRAM_CHAT_ID", "")
         self._bot = None
         self.available = False
 
         # Allowed chat IDs — only these can talk to Amina
-        # Format: TELEGRAM_ALLOWED_IDS=8119798554,1234567890
-        allowed_raw = os.environ.get("TELEGRAM_ALLOWED_IDS", "")
+        allowed_raw = allowed_ids or os.environ.get("TELEGRAM_ALLOWED_IDS", "")
         self._allowed_ids: set[str] = set()
         if allowed_raw:
             self._allowed_ids = {cid.strip() for cid in allowed_raw.split(",") if cid.strip()}
@@ -61,11 +65,11 @@ class AminaTelegramBot:
             return
 
         if not self.token:
-            logger.info("Telegram bot unavailable (TELEGRAM_BOT_TOKEN not set in .env)")
+            logger.info("Telegram bot unavailable (no bot token in settings or environment)")
             return
 
         if not self.default_chat_id:
-            logger.warning("TELEGRAM_CHAT_ID not set — will need explicit chat_id per message")
+            logger.warning("No default chat ID set — will need explicit chat_id per message")
 
         try:
             self._bot = TelegramBot(token=self.token)
@@ -116,11 +120,11 @@ class AminaTelegramBot:
             Success/failure message string
         """
         if not self.available or not self._bot:
-            return "Telegram messaging is not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env"
+            return "Telegram messaging is not configured. Set bot token and chat ID in Settings page."
 
         target = chat_id or self.default_chat_id
         if not target:
-            return "No chat ID specified and TELEGRAM_CHAT_ID not set in .env"
+            return "No chat ID specified and no default chat ID configured in Settings."
 
         try:
             await self._bot.send_message(chat_id=target, text=text)
@@ -142,10 +146,120 @@ class AminaTelegramBot:
         # Fallback to default
         return await self.send_message(text)
 
+    async def send_photo(self, photo_path: str, caption: str = "", chat_id: str = None) -> str:
+        """Send a photo via Telegram.
+
+        Args:
+            photo_path: Local file path to the image
+            caption: Optional caption text
+            chat_id: Target chat ID (defaults to default_chat_id)
+        """
+        if not self.available or not self._bot:
+            return "Telegram not configured."
+        target = chat_id or self.default_chat_id
+        if not target:
+            return "No chat ID specified."
+        try:
+            with open(photo_path, "rb") as f:
+                await self._bot.send_photo(chat_id=target, photo=f, caption=caption[:1024] if caption else None)
+            logger.info(f"Telegram photo sent to {target}: {photo_path}")
+            return "Photo sent via Telegram."
+        except Exception as e:
+            logger.error(f"Telegram send_photo failed: {e}")
+            return f"Failed to send photo: {e}"
+
+    async def send_audio(self, audio_path: str, caption: str = "", chat_id: str = None) -> str:
+        """Send an audio file via Telegram.
+
+        Args:
+            audio_path: Local file path to the audio (MP3, WAV, etc.)
+            caption: Optional caption text
+            chat_id: Target chat ID (defaults to default_chat_id)
+        """
+        if not self.available or not self._bot:
+            return "Telegram not configured."
+        target = chat_id or self.default_chat_id
+        if not target:
+            return "No chat ID specified."
+        try:
+            with open(audio_path, "rb") as f:
+                await self._bot.send_audio(chat_id=target, audio=f, caption=caption[:1024] if caption else None)
+            logger.info(f"Telegram audio sent to {target}: {audio_path}")
+            return "Audio sent via Telegram."
+        except Exception as e:
+            logger.error(f"Telegram send_audio failed: {e}")
+            return f"Failed to send audio: {e}"
+
+    async def send_video(self, video_path: str, caption: str = "", chat_id: str = None) -> str:
+        """Send a video file via Telegram.
+
+        Args:
+            video_path: Local file path to the video (MP4, etc.)
+            caption: Optional caption text
+            chat_id: Target chat ID (defaults to default_chat_id)
+        """
+        if not self.available or not self._bot:
+            return "Telegram not configured."
+        target = chat_id or self.default_chat_id
+        if not target:
+            return "No chat ID specified."
+        try:
+            with open(video_path, "rb") as f:
+                await self._bot.send_video(chat_id=target, video=f, caption=caption[:1024] if caption else None)
+            logger.info(f"Telegram video sent to {target}: {video_path}")
+            return "Video sent via Telegram."
+        except Exception as e:
+            logger.error(f"Telegram send_video failed: {e}")
+            return f"Failed to send video: {e}"
+
+    async def send_media_to_user(self, user: str, file_path: str, media_type: str = "photo", caption: str = "") -> str:
+        """Send media to a specific Amina user via their Telegram chat ID.
+
+        Args:
+            user: Amina username
+            file_path: Local file path
+            media_type: "photo", "audio", or "video"
+            caption: Optional caption
+        """
+        chat_id = self.get_chat_id_for_user(user) or self.default_chat_id
+        if not chat_id:
+            return "No chat ID for user."
+        if media_type == "audio":
+            return await self.send_audio(file_path, caption=caption, chat_id=chat_id)
+        elif media_type == "video":
+            return await self.send_video(file_path, caption=caption, chat_id=chat_id)
+        else:
+            return await self.send_photo(file_path, caption=caption, chat_id=chat_id)
+
+    def is_command(self, text: str) -> bool:
+        """Check if a message is a bot command (starts with /)."""
+        return bool(text and text.startswith("/"))
+
+    def parse_command(self, text: str) -> tuple[str, str]:
+        """Parse a /command message into (command_name, arguments).
+
+        Returns:
+            Tuple of (command, args_string). e.g. "/summary today" -> ("summary", "today")
+        """
+        if not text or not text.startswith("/"):
+            return ("", text or "")
+        parts = text.split(None, 1)
+        cmd = parts[0].lstrip("/").lower().split("@")[0]  # Strip @botname suffix
+        args = parts[1] if len(parts) > 1 else ""
+        return (cmd, args)
+
     async def poll_updates(self) -> list[dict]:
         """Poll Telegram for new incoming messages.
 
-        Returns list of dicts: [{"chat_id": str, "user": str|None, "text": str, "from_name": str}]
+        Returns list of dicts with keys:
+        - chat_id: str
+        - user: str|None (Amina username if mapped)
+        - text: str
+        - from_name: str
+        - is_command: bool
+        - command: str (e.g. "status", empty if not a command)
+        - command_args: str (arguments after the command)
+
         Only returns messages from allowed chat IDs.
         """
         if not self.available or not self._bot:
@@ -181,11 +295,15 @@ class AminaTelegramBot:
                 continue
 
             amina_user = self.get_user_for_chat_id(chat_id)
+            cmd, cmd_args = self.parse_command(msg.text)
             results.append({
                 "chat_id": chat_id,
                 "user": amina_user,
                 "text": msg.text,
                 "from_name": from_name,
+                "is_command": self.is_command(msg.text),
+                "command": cmd,
+                "command_args": cmd_args,
             })
             logger.info(f"Telegram received from {from_name} (chat={chat_id}, user={amina_user}): {msg.text[:50]}...")
 

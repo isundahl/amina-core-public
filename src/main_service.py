@@ -1,6 +1,15 @@
 import sys
 import os
 
+# CRITICAL: When run directly (python src/main_service.py), Python names this module
+# "__main__". But other modules import it as "src.main_service", creating a SECOND
+# module object with its own copy of module-level variables (_service_state, etc.).
+# This dual-identity causes state mutations in __main__ to be invisible to code that
+# imported src.main_service — the root cause of the Telegram double-brain-load bug.
+# Fix: register __main__ as src.main_service so all imports share ONE module object.
+if __name__ == "__main__":
+    sys.modules.setdefault("src.main_service", sys.modules[__name__])
+
 # Path setup (must be before src.* imports)
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -106,6 +115,7 @@ INPUT_INTERCEPTOR = None
 # execute_brain_cycle checks this non-blocking to avoid streaming during swap.
 _brain_lock = asyncio.Lock()
 _transition_lock = asyncio.Lock()  # Guards transition_to_background from concurrent calls
+_activating = False  # True while transition_to_active is in progress (prevents concurrent calls)
 
 def get_service_state() -> str:
     return _service_state.value
@@ -722,7 +732,8 @@ def get_welcome_message(user_name):
 
 async def transition_to_background():
     """Unload brain and heavy resources, keep server alive."""
-    global _service_state
+    global _service_state, _activating
+    _activating = False  # Reset in case a prior activation was interrupted
 
     # Prevent concurrent transitions (e.g. double-click logout, idle timeout + manual logout).
     # Without this lock, a second call during encryption sees state=BACKGROUND and exits early,
@@ -824,10 +835,23 @@ async def transition_to_background():
 
 
 async def transition_to_active(user: str, source: str = "voice"):
-    """Load brain, start mic, fully activate."""
-    global _service_state, LAST_INTERACTION
+    """Load brain, start mic, fully activate.
+
+    Uses _transition_lock to prevent concurrent calls (e.g. web login
+    + telegram wake arriving simultaneously). If a transition is already in
+    progress, this call waits briefly then returns if state became ACTIVE.
+    """
+    global _service_state, LAST_INTERACTION, _activating
     if _service_state == ServiceState.ACTIVE:
         return
+
+    # Prevent concurrent transition_to_active calls. Without this, a Telegram
+    # wake and a web login can race: both pass the ACTIVE check above, then both
+    # try to load the brain (double load → CUDA crash on logout).
+    if _activating:
+        logger.info(f"transition_to_active: already in progress — skipping (source={source})")
+        return
+    _activating = True
 
     logger.info(f"☀️ Transitioning to ACTIVE state for {user}...")
 
@@ -982,10 +1006,11 @@ async def transition_to_active(user: str, source: str = "voice"):
 
     _service_state = ServiceState.ACTIVE
     LAST_INTERACTION = time.time()
+    _activating = False
 
     # 🚨 ADD THIS LINE: Tell server.py the system is officially awake
     set_service_state_hook(_service_state.value)
-    
+
     logger.info("☀️ ACTIVE state ready.")
 
 
@@ -1304,7 +1329,7 @@ def mic_producer_thread(loop):
         asyncio.run_coroutine_threadsafe(INPUT_QUEUE.put((text_chunk, "voice", None)), loop)
         
 async def run_amina():
-    global _service_state
+    global _service_state, _activating
 
     # 1. Hardware Initialization (lightweight — no brain yet)
     # STT (mic) and TTS (CosyVoice) are OFF by default to save VRAM.
@@ -1494,7 +1519,7 @@ async def run_amina():
                 # while we were blocked on INPUT_QUEUE.get(). If so, re-queue the
                 # message so the ACTIVE section can process it.
                 if _service_state == ServiceState.ACTIVE:
-                    logger.info(f"AUTH GATE: state is ACTIVE (external wake), re-queuing message from {source} for brain: {text_input[:60]!r}")
+                    logger.warning(f"AUTH GATE: state is ACTIVE (external wake), re-queuing message from {source} for brain: {text_input[:60]!r}")
                     await INPUT_QUEUE.put((text_input, source, _queue_user))
                     continue
                 logger.debug(f"AUTH GATE: rejected (not a passphrase, state={_service_state.value}): {text_input[:60]!r}")
@@ -1507,6 +1532,7 @@ async def run_amina():
             try:
                 await transition_to_active(authenticated_user, source)
             except Exception as e:
+                _activating = False  # Reset flag so retry is possible
                 logger.error(f"Brain activation failed during login: {e}")
                 await broadcast_event({"type": "service_state", "state": "error", "user": authenticated_user}, user=authenticated_user)
                 await deps['router'].dispatch(f"Brain failed to load: {e}", mode=source)
