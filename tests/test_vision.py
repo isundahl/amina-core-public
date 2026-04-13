@@ -286,6 +286,67 @@ def test_select_chat_handler_gemma4():
     mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
 
 
+def test_vision_html_has_auth_headers():
+    """vision.html must define _authHeaders() for screenshot mode API calls."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "interface" / "static" / "vision.html").read_text(encoding="utf-8")
+    assert "function _authHeaders()" in code, (
+        "vision.html is missing _authHeaders() — screenshot mode POST will fail with ReferenceError"
+    )
+
+
+def test_screenshot_endpoint_auto_loads_vision():
+    """POST /api/vision/screenshot auto-loads VisionSystem when deps['vision'] is None."""
+    sys.modules.setdefault("llama_cpp", MagicMock())
+    sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+    import src.interface.server as server_mod
+    from src.interface.server import app
+    from fastapi.testclient import TestClient
+
+    mock_watcher = MagicMock()
+    # Make watcher.start an async function
+    import asyncio
+    async def _mock_start(*a, **kw): pass
+    mock_watcher.start = _mock_start
+
+    original_deps = server_mod._deps
+    original_sessions = server_mod._sessions.copy()
+
+    # Create a session for auth
+    from src.interface.server import create_session
+    token = create_session("Ian")
+
+    server_mod._deps = {
+        "vision_watcher": mock_watcher,
+        "vision": None,  # Not loaded yet
+        "user_registry": {"Ian": ["code", "821"]},
+    }
+
+    client = TestClient(app)
+
+    # Mock VisionSystem to avoid loading real GGUF models
+    mock_vs = MagicMock()
+    with patch("src.tools.vision.VisionSystem", return_value=mock_vs), \
+         patch("src.interface.server._load_user_settings", return_value={"vision_mode": "brain"}), \
+         patch("src.interface.server.find_brain_mmproj", return_value=(None, None)):
+        res = client.post(
+            "/api/vision/screenshot",
+            json={"action": "start", "mode": "passive"},
+            headers={"x-session-token": token}
+        )
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data.get("ok") is True
+    # Vision should have been auto-loaded into deps
+    assert server_mod._deps["vision"] is mock_vs
+
+    # Cleanup
+    server_mod._deps = original_deps
+    server_mod._sessions.clear()
+    server_mod._sessions.update(original_sessions)
+
+
 def test_vision_system_stores_per_model_params():
     """VisionSystem should store per-model inference params at init."""
     from src.tools.vision import VisionSystem

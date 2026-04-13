@@ -849,6 +849,30 @@ async def api_vision_screenshot(request: Request):
     action = body.get("action", "start")
     if action == "start":
         mode = body.get("mode", "passive")
+        # Auto-load VisionSystem if not yet loaded (needed for frame analysis)
+        if not _deps.get("vision"):
+            try:
+                import src.tools.vision
+                vision_model_path = None
+                vision_mmproj_path = None
+                settings = _load_user_settings(user)
+                vision_mode = settings.get("vision_mode", "brain")
+                if vision_mode == "brain":
+                    vision_model_path, vision_mmproj_path = find_brain_mmproj(user)
+                    if vision_mmproj_path:
+                        logger.info(f"Vision auto-load: brain mode — using mmproj: {os.path.basename(vision_mmproj_path)}")
+                    else:
+                        logger.info("Vision auto-load: brain mode — no mmproj, using caption model")
+                else:
+                    logger.info("Vision auto-load: caption mode — using dedicated VL model")
+                _deps['vision'] = src.tools.vision.VisionSystem(
+                    model_path=vision_model_path,
+                    mmproj_path=vision_mmproj_path,
+                )
+                logger.info("VisionSystem auto-loaded for screenshot mode")
+            except Exception as e:
+                logger.error(f"Failed to auto-load VisionSystem: {e}")
+                return {"ok": True, "mode": mode, "source": "screen", "warning": "Vision model failed to load — screenshots captured but not analyzed"}
         await watcher.start(_deps, mode=mode, source="screen")
         return {"ok": True, "mode": mode, "source": "screen"}
     elif action == "stop":

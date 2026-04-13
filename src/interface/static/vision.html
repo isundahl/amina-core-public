@@ -482,6 +482,10 @@
     } catch (e) { return null; }
   }
 
+  function _authHeaders() {
+    return stored && stored.token ? {"x-session-token": stored.token} : {};
+  }
+
   // --- AUTH CHECK ---
   const stored = getStoredSession();
   if (!stored || !stored.token) {
