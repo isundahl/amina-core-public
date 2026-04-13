@@ -531,33 +531,40 @@
   function connectWs() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${location.host}/ws?session_token=${stored.token}`;
+    console.log("[Vision] Connecting WebSocket:", url);
     ws = new WebSocket(url);
 
     ws.onopen = function() {
+      console.log("[Vision] WebSocket connected");
       document.getElementById("statusDot").className = "status-dot connected";
       document.getElementById("statusText").textContent = "Connected";
     };
 
-    ws.onclose = function() {
+    ws.onclose = function(evt) {
+      console.warn("[Vision] WebSocket closed:", evt.code, evt.reason);
       document.getElementById("statusDot").className = "status-dot disconnected";
       document.getElementById("statusText").textContent = "Disconnected";
       setTimeout(connectWs, 3000);
     };
 
-    ws.onerror = function() {
+    ws.onerror = function(evt) {
+      console.error("[Vision] WebSocket error:", evt);
       document.getElementById("statusDot").className = "status-dot disconnected";
       document.getElementById("statusText").textContent = "Error";
     };
 
     ws.onmessage = function(ev) {
       if (ev.data instanceof Blob) {
+        console.log("[Vision] Received audio blob:", ev.data.size, "bytes");
         playAudioBlob(ev.data);
         return;
       }
       try {
         const data = JSON.parse(ev.data);
         handleMessage(data);
-      } catch (e) { /* ignore */ }
+      } catch (e) {
+        console.warn("[Vision] Failed to parse WebSocket message:", e);
+      }
     };
   }
 
@@ -649,13 +656,16 @@
       if (!ttsActive) missing.push("Voice (TTS)");
 
       if (missing.length > 0) {
+        console.warn("[Vision] Required services not running:", missing.join(", "));
         bannerText.textContent = missing.join(" and ") + " must be enabled for vision mode.";
         banner.classList.remove("hidden");
         btn.disabled = false;
       } else {
+        console.log("[Vision] All required services running (STT:", sttActive, "TTS:", ttsActive, ")");
         banner.classList.add("hidden");
       }
     } catch (e) {
+      console.error("[Vision] Failed to check services:", e);
       // Can't reach server — leave banner hidden
     }
   }
@@ -665,9 +675,11 @@
     const bannerText = document.getElementById("bannerText");
     btn.disabled = true;
     bannerText.textContent = "Starting services...";
+    console.log("[Vision] Enabling required services (STT:", !sttActive, "TTS:", !ttsActive, ")");
     try {
       const tasks = [];
       if (!sttActive) {
+        console.log("[Vision] Starting STT service...");
         sttStartedByVision = true;
         tasks.push(fetch("/api/service/stt", {
           method: "POST",
@@ -676,6 +688,7 @@
         }));
       }
       if (!ttsActive) {
+        console.log("[Vision] Starting TTS service...");
         ttsStartedByVision = true;
         tasks.push(fetch("/api/service/tts", {
           method: "POST",
@@ -684,10 +697,12 @@
         }));
       }
       await Promise.all(tasks);
+      console.log("[Vision] Services started, waiting 2s for initialization...");
       // Wait a moment for services to initialize
       await new Promise(r => setTimeout(r, 2000));
       await checkRequiredServices();
     } catch (e) {
+      console.error("[Vision] Failed to start services:", e);
       bannerText.textContent = "Failed to start services. Try again.";
       btn.disabled = false;
     }
@@ -700,6 +715,7 @@
   function initMic() {
     navigator.mediaDevices.getUserMedia({ audio: true })
       .then(stream => {
+        console.log("[Vision] Microphone access granted", stream.getAudioTracks()[0].label);
         mediaRecorder = new MediaRecorder(stream);
         mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunks.push(e.data);
@@ -707,33 +723,52 @@
         mediaRecorder.onstop = () => {
           const blob = new Blob(audioChunks, { type: "audio/webm" });
           audioChunks = [];
+          console.log("[Vision] Sending audio blob:", blob.size, "bytes");
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(blob);
             addTranscriptLine("(listening...)", "user");
+          } else {
+            console.warn("[Vision] WebSocket not open, cannot send audio");
           }
           if (!alwaysOnMode) {
             setMood(currentMood);
           }
         };
         document.getElementById("micBtn").style.opacity = "1";
+        document.getElementById("micBtn").title = stream.getAudioTracks()[0].label || "Microphone ready";
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("[Vision] Microphone access failed:", err.name, err.message);
         document.getElementById("micBtn").style.opacity = "0.3";
-        document.getElementById("micBtn").title = "Microphone unavailable";
+        document.getElementById("micBtn").title = "Microphone unavailable: " + err.message;
       });
   }
 
   function startRecording() {
-    if (!mediaRecorder || mediaRecorder.state === "recording") return;
+    if (!mediaRecorder) {
+      console.error("[Vision] Cannot start recording: MediaRecorder not initialized");
+      return;
+    }
+    if (mediaRecorder.state === "recording") {
+      console.warn("[Vision] Already recording, ignoring duplicate start");
+      return;
+    }
     audioChunks = [];
-    try { mediaRecorder.start(); } catch (e) { return; }
-    document.getElementById("micBtn").classList.add("recording");
-    document.getElementById("orb").className = "orb listening";
-    document.getElementById("moodLabel").textContent = "listening";
+    try {
+      mediaRecorder.start();
+      console.log("[Vision] Recording started");
+      document.getElementById("micBtn").classList.add("recording");
+      document.getElementById("orb").className = "orb listening";
+      document.getElementById("moodLabel").textContent = "listening";
+    } catch (e) {
+      console.error("[Vision] Failed to start recording:", e.name, e.message);
+      addTranscriptLine("Microphone error: " + e.message, "system");
+    }
   }
 
   function stopRecording() {
     if (!mediaRecorder || mediaRecorder.state !== "recording") return;
+    console.log("[Vision] Recording stopped");
     mediaRecorder.stop();
     document.getElementById("micBtn").classList.remove("recording");
   }
