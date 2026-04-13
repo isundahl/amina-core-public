@@ -1,3 +1,78 @@
+# Review - 2026-04-12 Night (One Hundred and Eighteenth Review)
+
+## Changes Made
+
+### 1. Fixed Gemma 4 26B degenerate output bug (`src/interface/server.py`, `src/brain/llm_client.py`)
+
+**Root cause:** Gemma 4 models were assigned `"chatml"` chat format, but Google Gemma uses a different format (`<start_of_turn>user\n...<end_of_turn>`). When receiving chatml tokens (`<|im_start|>`), the model echoed them as text, then degenerated into repetition loops.
+
+**Fix:**
+- Added pattern-based chat format inference (`_infer_chat_format()`) — any model with "gemma" in its name auto-detects to `"gemma"` format. No more brittle per-filename entries.
+- Added `_FORMAT_PATTERNS` and `_PARAMS_PATTERNS` lists for pattern-based config (temperature 0.8, repeat_penalty 1.1 for Gemma)
+- Added `_is_agentic()` with `_AGENTIC_PATTERNS` for pattern-based agentic model detection
+- Removed stale `gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf` entries (model was renamed/re-quantized)
+- All three lookup functions (`list_brain_models`, `get_brain_model_path`, `get_model_params`) now use pattern matching as fallback
+- Added chatml token stripping (`<|im_start|>/<|im_end|>`) to `strip_llm_thinking()` as defense-in-depth
+
+### 2. Fixed Vision page screenshot mode (`src/interface/static/vision.html`, `src/interface/server.py`)
+
+**Issue:** Ian reported "only cameras show up" — the Screenshot/Camera mode toggle buttons existed but were separate from the camera dropdown. Screenshot mode didn't actually start the server-side vision watcher.
+
+**Fix:**
+- Unified into a single dropdown: "Screenshot (Server)" appears as first option, followed by detected cameras
+- Screenshot mode now starts the server-side VisionWatcher via new `POST /api/vision/screenshot` endpoint
+- Screenshot mode starts automatically when page loads; stops on page exit
+- Removed old mode-toggle buttons and associated CSS
+- Camera detection failure no longer prevents screenshot mode from working
+
+### 3. Fixed mmproj linking for new models (`src/interface/server.py`)
+
+**Issue:** Ian updated many models recently. The quant suffix regex didn't handle dot-separated patterns (e.g., `model.q5_k_s.gguf`).
+
+**Fix:**
+- Extended quant suffix regex to handle `.q5_k_s` (dot-separated) in addition to `-Q5_K_S`/`_Q5_K_S`
+- Added 2 new mmproj candidate patterns: `{model_base}-mmproj.f16.gguf` and `{model_base}-mmproj-BF16.gguf`
+- Verified all 5 brain models find their mmproj files correctly
+
+### 4. Updated tests (`tests/test_memory_api.py`, `tests/test_display_clean.py`)
+
+- `test_gemma4_model_infers_gemma_format` — tests pattern-based format inference (replaces stale filename test)
+- `test_gemma4_in_agentic_models` — tests pattern-based agentic detection
+- `test_gemma4_model_has_custom_params` — tests pattern-based param inference
+- `test_strip_llm_thinking_chatml_tokens` — tests chatml token stripping in strip_llm_thinking
+
+## Issues Found (Not Fixed)
+
+- **Harmony models also break per Ian's note** — "Our harmony models completely break as well." This needs investigation with logs. The harmony chat format registration looks correct in llm_client.py, so this may be a different issue (context overflow, KV cache, or model-specific).
+- **Vision watcher "every 3 turns" speech** — The MAX_VISION_HISTORY=3 ring buffer maintains context, but there's no mechanism to proactively trigger Amina to comment on what she sees every N turns. The vision context is available to the brain during normal conversation, but she won't speak unprompted about it. This would require an active-mode feature that injects vision observations into the conversation.
+
+## Dependency Status
+
+- No dependency changes this session
+
+## Tickets Addressed
+
+- No ticket status changes — all work was from NOTES.md items
+
+## Test Results
+
+**1308 passed, 0 failed, 2 deselected** (1 new test, 3 updated tests)
+
+## Watch Items
+
+- **Harmony model breakage** — Ian reports harmony models also break. Need logs to diagnose.
+- **Gemma 4 live testing** — The format fix should resolve the degenerate output, but needs live verification
+- **Proactive vision comments** — Ian wants Amina to speak about what she sees every ~3 turns. Would need a turn counter + injection mechanism.
+
+## Suggested Next Steps
+
+1. Test Gemma 4 brain with the format fix — should no longer echo/degenerate
+2. Investigate harmony model breakage (need Ian's logs showing the symptoms)
+3. Continue sched001 V7.1 work (autonomous scheduling + media sharing)
+4. Consider adding proactive vision commentary (every N turns, inject vision context prompt)
+
+---
+
 # Review - 2026-04-12 Evening (One Hundred and Seventeenth Review)
 
 ## Changes Made

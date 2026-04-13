@@ -815,10 +815,13 @@ def test_magidonia_model_has_chat_format():
     assert server_mod._MODEL_CHAT_FORMATS["Magidonia-24B-v4.3-Q5_K_M.gguf"] == "chatml"
 
 
-def test_gemma4_model_has_chat_format():
-    """Gemma 4 should have chatml chat format in _MODEL_CHAT_FORMATS."""
-    from src.interface import server as server_mod
-    assert "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf" in server_mod._MODEL_CHAT_FORMATS
+def test_gemma4_model_infers_gemma_format():
+    """Any Gemma model should infer 'gemma' chat format via pattern matching."""
+    from src.interface.server import _infer_chat_format
+    assert _infer_chat_format("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf") == "gemma"
+    assert _infer_chat_format("google_gemma-4-31B-it-Q5_K_S.gguf") == "gemma"
+    # Non-Gemma models should still default to chatml
+    assert _infer_chat_format("some-unknown-model.gguf") == "chatml"
 
 
 def test_magidonia_in_agentic_models():
@@ -828,9 +831,10 @@ def test_magidonia_in_agentic_models():
 
 
 def test_gemma4_in_agentic_models():
-    """Gemma 4 should be in the agentic models set."""
-    from src.interface import server as server_mod
-    assert "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf" in server_mod._AGENTIC_MODELS
+    """Gemma 4 should be detected as agentic via pattern matching."""
+    from src.interface.server import _is_agentic
+    assert _is_agentic("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf")
+    assert _is_agentic("google_gemma-4-31B-it-Q5_K_S.gguf")
 
 
 def test_magidonia_model_has_custom_params():
@@ -841,10 +845,11 @@ def test_magidonia_model_has_custom_params():
 
 
 def test_gemma4_model_has_custom_params():
-    """Gemma 4 should have custom inference params."""
+    """Gemma 4 should have custom inference params via pattern matching."""
     from src.interface.server import get_model_params
-    params = get_model_params("gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf")
+    params = get_model_params("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf")
     assert params["temperature"] == 0.8
+    assert params["repeat_penalty"] == 1.1
 
 
 def test_llm_client_stores_repeat_penalty():

@@ -825,6 +825,39 @@ async def api_vision_frame(request: Request):
         return {"error": str(e)}
 
 
+@app.post("/api/vision/screenshot")
+async def api_vision_screenshot(request: Request):
+    """Start or stop server-side screenshot capture for the vision page.
+
+    Body: {"action": "start", "mode": "passive"|"active"} or {"action": "stop"}
+    """
+    user = _get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if not _deps:
+        return {"error": "Service not initialized"}
+
+    watcher = _deps.get("vision_watcher")
+    if not watcher:
+        return {"error": "Vision watcher not available"}
+
+    try:
+        body = await request.json()
+    except Exception:
+        return {"error": "Invalid JSON body"}
+
+    action = body.get("action", "start")
+    if action == "start":
+        mode = body.get("mode", "passive")
+        await watcher.start(_deps, mode=mode, source="screen")
+        return {"ok": True, "mode": mode, "source": "screen"}
+    elif action == "stop":
+        await watcher.stop()
+        return {"ok": True, "stopped": True}
+    else:
+        return {"error": f"Unknown action: {action}"}
+
+
 @app.websocket("/ws/personaplex")
 async def ws_personaplex_proxy(ws: WebSocket):
     """WebSocket proxy to PersonaPlex with server-side Opus transcoding.
@@ -1739,9 +1772,12 @@ _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
 _MODEL_PARAMS = {
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": {"temperature": 0.7, "repeat_penalty": 1.15},
     "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.05},
-    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf": {"temperature": 0.8, "repeat_penalty": 1.05},
     # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
 }
+# Pattern-based model params — checked when model not in _MODEL_PARAMS
+_PARAMS_PATTERNS: list[tuple[str, dict]] = [
+    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.1}),
+]
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
@@ -1753,15 +1789,34 @@ _USER_DEFAULT_BRAIN = {
 # --- BRAIN MODEL REGISTRY ---
 _models_dir = Path(__file__).parent.parent.parent / "models"
 
-# Known chat formats for specific models (default: "chatml")
+# Known chat formats for specific models — explicit overrides
 _MODEL_CHAT_FORMATS = {
     "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf": "chatml",
     "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q8_0.gguf": "chatml",
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": "harmony",
     "Magidonia-24B-v4.3-Q5_K_M.gguf": "chatml",
-    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf": "chatml",
 }
+
+# Pattern-based chat format inference for models not explicitly listed above.
+# Checked in order; first match wins. Prevents wrong-format bugs when models are
+# renamed/re-quantized (e.g. Gemma 4 was assigned "chatml" causing degenerate output).
+_FORMAT_PATTERNS: list[tuple[str, str]] = [
+    ("gemma", "gemma"),       # Google Gemma family — uses <start_of_turn>/<end_of_turn>
+    ("neo-uncensored", "harmony"),  # GPT-OSS / OpenAI-NEO family
+]
+
+
+def _infer_chat_format(model_name: str) -> str:
+    """Determine chat format for a model: explicit registry first, then pattern match, then chatml default."""
+    fmt = _MODEL_CHAT_FORMATS.get(model_name)
+    if fmt:
+        return fmt
+    name_lower = model_name.lower()
+    for pattern, fmt in _FORMAT_PATTERNS:
+        if pattern in name_lower:
+            return fmt
+    return "chatml"
 
 # Models recommended for agentic/workspace workflows (>= 20B params, good at multi-step reasoning)
 _AGENTIC_MODELS = {
@@ -1769,11 +1824,20 @@ _AGENTIC_MODELS = {
     "Qwen3.5-35B-A3B-HauhauCS-Aggressive-Q5_K_M.gguf",
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
     "Magidonia-24B-v4.3-Q5_K_M.gguf",
-    "gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf",
 }
+# Patterns for models that are agentic but may have varying quant suffixes
+_AGENTIC_PATTERNS = ["gemma-4", "google_gemma-4"]
 
 # Vision model patterns to exclude from brain model list
 _VISION_MODEL_PATTERNS = (".mmproj-", "mmproj-", "-VL-", "-vl-")
+
+
+def _is_agentic(model_name: str) -> bool:
+    """Check if a model is agentic — explicit set or pattern match."""
+    if model_name in _AGENTIC_MODELS:
+        return True
+    name_lower = model_name.lower()
+    return any(p in name_lower for p in _AGENTIC_PATTERNS)
 
 
 def list_brain_models() -> list:
@@ -1787,13 +1851,13 @@ def list_brain_models() -> list:
         if any(pat in f.name for pat in _VISION_MODEL_PATTERNS):
             continue
         size_gb = f.stat().st_size / (1024 ** 3)
-        chat_format = _MODEL_CHAT_FORMATS.get(f.name, "chatml")
-        params = _MODEL_PARAMS.get(f.name, _DEFAULT_MODEL_PARAMS)
+        chat_format = _infer_chat_format(f.name)
+        params = get_model_params(f.name)
         models.append({
             "filename": f.name,
             "size_gb": round(size_gb, 1),
             "chat_format": chat_format,
-            "agentic": f.name in _AGENTIC_MODELS,
+            "agentic": _is_agentic(f.name),
             "temperature": params["temperature"],
             "repeat_penalty": params["repeat_penalty"],
         })
@@ -1821,16 +1885,23 @@ def get_brain_model_path(user: str) -> tuple:
             model_name = available[0]["filename"]
             model_path = _models_dir / model_name
         # else: will fail at load time with a clear error
-    chat_format = _MODEL_CHAT_FORMATS.get(model_name, "chatml")
+    chat_format = _infer_chat_format(model_name)
     return str(model_path), chat_format
 
 
 def get_model_params(model_name: str) -> dict:
     """Return inference parameters (temperature, repeat_penalty) for a model.
 
-    Returns model-specific params if configured, otherwise defaults.
+    Returns model-specific params if configured, otherwise pattern-match, otherwise defaults.
     """
-    return dict(_MODEL_PARAMS.get(model_name, _DEFAULT_MODEL_PARAMS))
+    params = _MODEL_PARAMS.get(model_name)
+    if params:
+        return dict(params)
+    name_lower = model_name.lower()
+    for pattern, p in _PARAMS_PATTERNS:
+        if pattern in name_lower:
+            return dict(p)
+    return dict(_DEFAULT_MODEL_PARAMS)
 
 
 def find_brain_mmproj(user: str) -> tuple:
@@ -1849,8 +1920,9 @@ def find_brain_mmproj(user: str) -> tuple:
 
     # Strip common quantization suffixes to get the base model name
     # e.g. "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M" → "Qwen3.5-27B-HauhauCS-Aggressive"
+    # Also handles dot-separated quants: "model.q5_k_s" → "model"
     import re as _re
-    _quant_suffix = _re.compile(r"[-_](Q\d+_[A-Z0-9_]+|[Ff]\d+|i1-Q\d+_[A-Z0-9]+|GGUF)$", _re.IGNORECASE)
+    _quant_suffix = _re.compile(r"[-_.](Q\d+_[A-Z0-9_]+|q\d+_[a-z0-9_]+|[Ff]\d+|i1[-.]Q?\d+[_A-Za-z0-9]*|GGUF)$", _re.IGNORECASE)
     model_base = _quant_suffix.sub("", model_stem)
 
     # Search for mmproj files that match the brain model
@@ -1863,6 +1935,8 @@ def find_brain_mmproj(user: str) -> tuple:
         model_dir / f"{model_stem}.mmproj-Q8_0.gguf",
         model_dir / f"{model_base}.mmproj-f16.gguf",
         model_dir / f"{model_stem}-mmproj.gguf",
+        model_dir / f"{model_base}-mmproj.f16.gguf",
+        model_dir / f"{model_base}-mmproj-BF16.gguf",
     ]
     for candidate in candidates:
         if candidate.exists():

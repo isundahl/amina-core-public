@@ -27,6 +27,9 @@ def strip_llm_thinking(text):
     # 2. Harmony format tokens (GPT-OSS models)
     text = re.sub(r'<\|start\|>.*?<\|end\|>', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|(start|end|message|channel)\|>', '', text)
+    # 2b. ChatML format tokens (leaked by models using wrong chat format)
+    text = re.sub(r'<\|im_start\|>.*?(?:<\|im_end\|>|(?=<\|im_start\|>))', '', text, flags=re.DOTALL)
+    text = re.sub(r'<\|im_(start|end)\|>', '', text)
     # 3. Plain-text thinking preambles (Qwen 3.5 sometimes outputs untagged)
     text = re.sub(r'^Thinking(?:\s+Process)?:.*?(?=\n[A-Z][A-Za-z\s]{1,30}:|\Z)', '', text, flags=re.DOTALL | re.IGNORECASE)
     return text

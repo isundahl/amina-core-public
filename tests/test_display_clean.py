@@ -203,6 +203,19 @@ def test_strip_llm_thinking_no_false_positives():
     assert strip_llm_thinking(text) == text
 
 
+def test_strip_llm_thinking_chatml_tokens():
+    """strip_llm_thinking should remove leaked <|im_start|>/<|im_end|> chatml tokens."""
+    from src.brain.llm_client import strip_llm_thinking
+    # Full chatml block with content
+    text = "Hello there.<|im_start|>user\nTell me a joke.<|im_end|><|im_start|>assistant\nWhy?"
+    result = strip_llm_thinking(text)
+    assert "<|im_start|>" not in result
+    assert "<|im_end|>" not in result
+    assert "Hello there." in result
+    # Orphan tokens
+    assert strip_llm_thinking("Good answer<|im_start|>") == "Good answer"
+
+
 # ---------------------------------------------------------------------------
 #  parse_block_response — time signature validation
 # ---------------------------------------------------------------------------

@@ -40,44 +40,16 @@
     .nav a:hover { color: var(--text-main); }
     .nav .title { color: var(--accent); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
     .nav .spacer { flex: 1; }
-    .mode-toggle {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      display: flex;
-      overflow: hidden;
-      flex-shrink: 0;
-    }
-    .mode-toggle button, .mode-toggle select {
-      background: none;
-      border: none;
-      color: var(--text-dim);
-      padding: 6px 14px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .mode-toggle button.active {
-      background: var(--accent);
-      color: #fff;
-    }
-    .mode-toggle button:hover:not(.active) { color: var(--text-main); }
-    .mode-toggle button:disabled {
-      opacity: 0.3;
-      cursor: not-allowed;
-    }
     .camera-select {
       background: var(--surface) !important;
       color: var(--text-main);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 4px 8px;
-      font-size: 11px;
+      padding: 6px 10px;
+      font-size: 12px;
       margin-left: 4px;
-      max-width: 180px;
-      display: none;
+      max-width: 240px;
     }
-    .camera-select.visible { display: inline-block; }
 
     /* --- CAMERA PREVIEW --- */
     .camera-preview {
@@ -419,7 +391,7 @@
     @media (max-width: 600px) {
       .nav { padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
       .nav .title { font-size: 12px; letter-spacing: 0.5px; }
-      .mode-toggle button { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
+      .camera-select { font-size: 11px; max-width: 180px; }
       .vision-context { display: none; }
       .camera-preview { max-width: 150px; }
       .orb { width: min(50vw, 180px); height: min(50vw, 180px); }
@@ -437,11 +409,9 @@
     <a href="/">Menu</a>
     <span class="title">Live Vision</span>
     <span class="spacer"></span>
-    <div class="mode-toggle">
-      <button id="btnScreenshot" class="active" onclick="setMode('screenshot')">Screenshot</button>
-      <button id="btnCamera" onclick="setMode('camera')">Camera</button>
-    </div>
-    <select id="cameraSelect" class="camera-select" onchange="switchCamera()"></select>
+    <select id="cameraSelect" class="camera-select visible" onchange="switchSource()">
+      <option value="screenshot">Screenshot (Server)</option>
+    </select>
     <select id="visionModelSelect" style="background:var(--surface);color:var(--text-main);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;margin-left:4px;" onchange="switchVisionMode(this.value)">
       <option value="brain">Brain Vision</option>
       <option value="caption">Caption Model</option>
@@ -860,37 +830,57 @@
     }).catch(() => {});
   }
 
-  // --- MODE TOGGLE (Screenshot / Camera) ---
+  // --- SOURCE SELECTOR (Screenshot / Camera devices) ---
   let currentMode = "screenshot";
   let cameraStream = null;
   let cameraFrameInterval = null;
   let availableCameras = [];
 
-  function setMode(mode) {
-    currentMode = mode;
-    document.getElementById("btnScreenshot").classList.toggle("active", mode === "screenshot");
-    document.getElementById("btnCamera").classList.toggle("active", mode === "camera");
-
-    const cameraPreview = document.getElementById("cameraPreview");
-    const cameraSelect = document.getElementById("cameraSelect");
+  async function switchSource() {
+    const sel = document.getElementById("cameraSelect");
+    const value = sel.value;
     const vcSource = document.getElementById("vcSource");
+    const cameraPreview = document.getElementById("cameraPreview");
 
-    if (mode === "camera") {
-      vcSource.textContent = "Camera";
-      cameraSelect.classList.add("visible");
-      startCamera();
-    } else {
+    if (value === "screenshot") {
+      // Stop any camera, start server-side screenshot capture
+      currentMode = "screenshot";
       vcSource.textContent = "Screenshot";
-      cameraSelect.classList.remove("visible");
       cameraPreview.classList.remove("visible");
       stopCamera();
+      startScreenshotMode();
+    } else {
+      // Camera device selected — stop screenshot mode, start camera
+      currentMode = "camera";
+      vcSource.textContent = "Camera";
+      stopScreenshotMode();
+      await startCamera(value);
     }
+  }
+
+  async function startScreenshotMode() {
+    try {
+      await fetch("/api/vision/screenshot", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", ..._authHeaders()},
+        body: JSON.stringify({action: "start", mode: "passive"})
+      });
+    } catch (e) { console.error("Screenshot mode start failed:", e); }
+  }
+
+  async function stopScreenshotMode() {
+    try {
+      await fetch("/api/vision/screenshot", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", ..._authHeaders()},
+        body: JSON.stringify({action: "stop"})
+      });
+    } catch (e) { /* ignore stop errors */ }
   }
 
   // --- CAMERA DETECTION ---
   async function detectCameras() {
     const sel = document.getElementById("cameraSelect");
-    const camBtn = document.getElementById("btnCamera");
     try {
       // Need temporary permission to enumerate labeled devices
       const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -899,34 +889,21 @@
       const devices = await navigator.mediaDevices.enumerateDevices();
       availableCameras = devices.filter(d => d.kind === "videoinput");
 
-      if (availableCameras.length === 0) {
-        camBtn.disabled = true;
-        camBtn.title = "No cameras detected";
-        return;
-      }
-
-      // Populate camera dropdown
-      sel.innerHTML = "";
+      // Add camera devices after the Screenshot option
       availableCameras.forEach((cam, i) => {
         const opt = document.createElement("option");
         opt.value = cam.deviceId;
         opt.textContent = cam.label || ("Camera " + (i + 1));
         sel.appendChild(opt);
       });
-
-      camBtn.disabled = false;
-      camBtn.title = availableCameras.length + " camera(s) available";
     } catch (e) {
-      // No camera permission or no cameras — disable camera button
-      camBtn.disabled = true;
-      camBtn.title = "Camera unavailable";
+      // No camera permission or no cameras — screenshot mode still works
+      console.log("Camera detection unavailable, screenshot mode only");
     }
   }
 
-  async function startCamera() {
+  async function startCamera(deviceId) {
     stopCamera();
-    const sel = document.getElementById("cameraSelect");
-    const deviceId = sel.value || undefined;
     const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : true };
 
     try {
@@ -954,12 +931,6 @@
     }
     const video = document.getElementById("cameraVideo");
     if (video) video.srcObject = null;
-  }
-
-  function switchCamera() {
-    if (currentMode === "camera") {
-      startCamera();
-    }
   }
 
   // Capture frames from camera video and send to server for vision analysis
@@ -1004,11 +975,16 @@
   initMic();
   detectCameras();
   checkRequiredServices();
+  // Start screenshot mode by default
+  startScreenshotMode();
 
   // Revert services to user's saved settings when leaving vision mode.
   // persist:false stops the service without changing the saved setting.
   window.addEventListener("pagehide", () => {
     if (!stored || !stored.token) return;
+    // Stop screenshot mode when leaving
+    navigator.sendBeacon("/api/vision/screenshot?session_token=" + stored.token,
+      new Blob([JSON.stringify({action: "stop"})], {type: "application/json"}));
     // Use sendBeacon for reliable delivery during page unload
     if (sttStartedByVision) {
       navigator.sendBeacon("/api/service/stt?session_token=" + stored.token,
