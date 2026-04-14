@@ -466,6 +466,8 @@
   </div>
 
 <script>
+  // Set to true to enable verbose console logging for debugging mic/vision issues
+  const _VISION_DEBUG = false;
   const SESSION_KEY = "amina_session";
   let ws = null;
   let mediaRecorder = null;
@@ -531,11 +533,11 @@
   function connectWs() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${location.host}/ws?session_token=${stored.token}`;
-    console.log("[Vision] Connecting WebSocket:", url);
+    _VISION_DEBUG && console.log("[Vision] Connecting WebSocket:", url);
     ws = new WebSocket(url);
 
     ws.onopen = function() {
-      console.log("[Vision] WebSocket connected");
+      _VISION_DEBUG && console.log("[Vision] WebSocket connected");
       document.getElementById("statusDot").className = "status-dot connected";
       document.getElementById("statusText").textContent = "Connected";
     };
@@ -555,7 +557,7 @@
 
     ws.onmessage = function(ev) {
       if (ev.data instanceof Blob) {
-        console.log("[Vision] Received audio blob:", ev.data.size, "bytes");
+        _VISION_DEBUG && console.log("[Vision] Received audio blob:", ev.data.size, "bytes");
         playAudioBlob(ev.data);
         return;
       }
@@ -661,7 +663,7 @@
         banner.classList.remove("hidden");
         btn.disabled = false;
       } else {
-        console.log("[Vision] All required services running (STT:", sttActive, "TTS:", ttsActive, ")");
+        _VISION_DEBUG && console.log("[Vision] All required services running (STT:", sttActive, "TTS:", ttsActive, ")");
         banner.classList.add("hidden");
       }
     } catch (e) {
@@ -675,11 +677,11 @@
     const bannerText = document.getElementById("bannerText");
     btn.disabled = true;
     bannerText.textContent = "Starting services...";
-    console.log("[Vision] Enabling required services (STT:", !sttActive, "TTS:", !ttsActive, ")");
+    _VISION_DEBUG && console.log("[Vision] Enabling required services (STT:", !sttActive, "TTS:", !ttsActive, ")");
     try {
       const tasks = [];
       if (!sttActive) {
-        console.log("[Vision] Starting STT service...");
+        _VISION_DEBUG && console.log("[Vision] Starting STT service...");
         sttStartedByVision = true;
         tasks.push(fetch("/api/service/stt", {
           method: "POST",
@@ -688,7 +690,7 @@
         }));
       }
       if (!ttsActive) {
-        console.log("[Vision] Starting TTS service...");
+        _VISION_DEBUG && console.log("[Vision] Starting TTS service...");
         ttsStartedByVision = true;
         tasks.push(fetch("/api/service/tts", {
           method: "POST",
@@ -697,7 +699,7 @@
         }));
       }
       await Promise.all(tasks);
-      console.log("[Vision] Services started, waiting 2s for initialization...");
+      _VISION_DEBUG && console.log("[Vision] Services started, waiting 2s for initialization...");
       // Wait a moment for services to initialize
       await new Promise(r => setTimeout(r, 2000));
       await checkRequiredServices();
@@ -715,7 +717,7 @@
   function initMic() {
     navigator.mediaDevices.getUserMedia({ audio: true })
       .then(stream => {
-        console.log("[Vision] Microphone access granted", stream.getAudioTracks()[0].label);
+        _VISION_DEBUG && console.log("[Vision] Microphone access granted", stream.getAudioTracks()[0].label);
         mediaRecorder = new MediaRecorder(stream);
         mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunks.push(e.data);
@@ -723,7 +725,7 @@
         mediaRecorder.onstop = () => {
           const blob = new Blob(audioChunks, { type: "audio/webm" });
           audioChunks = [];
-          console.log("[Vision] Sending audio blob:", blob.size, "bytes");
+          _VISION_DEBUG && console.log("[Vision] Sending audio blob:", blob.size, "bytes");
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(blob);
             addTranscriptLine("(listening...)", "user");
@@ -756,7 +758,7 @@
     audioChunks = [];
     try {
       mediaRecorder.start();
-      console.log("[Vision] Recording started");
+      _VISION_DEBUG && console.log("[Vision] Recording started");
       document.getElementById("micBtn").classList.add("recording");
       document.getElementById("orb").className = "orb listening";
       document.getElementById("moodLabel").textContent = "listening";
@@ -768,7 +770,7 @@
 
   function stopRecording() {
     if (!mediaRecorder || mediaRecorder.state !== "recording") return;
-    console.log("[Vision] Recording stopped");
+    _VISION_DEBUG && console.log("[Vision] Recording stopped");
     mediaRecorder.stop();
     document.getElementById("micBtn").classList.remove("recording");
   }
@@ -937,7 +939,7 @@
       });
     } catch (e) {
       // No camera permission or no cameras — screenshot mode still works
-      console.log("Camera detection unavailable, screenshot mode only");
+      _VISION_DEBUG && console.log("Camera detection unavailable, screenshot mode only");
     }
   }
 

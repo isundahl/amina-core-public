@@ -1149,3 +1149,28 @@ def test_share_media_copies_file(tmp_path):
     assert dest.read_bytes() == b"PNGDATA"
     # Original still exists
     assert source.exists()
+
+
+def test_gemma_model_params_include_n_ctx():
+    """Gemma model params should include n_ctx=16384 via pattern matching."""
+    from src.interface.server import get_model_params
+    params = get_model_params("gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_S.gguf")
+    assert params.get("n_ctx") == 16384
+    assert params["temperature"] == 0.8
+    assert params["repeat_penalty"] == 1.1
+
+
+def test_non_gemma_model_params_no_n_ctx():
+    """Non-Gemma models should not have n_ctx in their params (uses default)."""
+    from src.interface.server import get_model_params
+    params = get_model_params("some-unknown-model.gguf")
+    assert "n_ctx" not in params
+
+
+def test_vision_prompts_require_english():
+    """Vision analysis prompts should include 'Respond in English only'."""
+    from pathlib import Path
+    vision_watcher_src = Path("src/tools/vision_watcher.py").read_text(encoding="utf-8")
+    vision_src = Path("src/tools/vision.py").read_text(encoding="utf-8")
+    assert "Respond in English only" in vision_watcher_src
+    assert "Respond in English only" in vision_src

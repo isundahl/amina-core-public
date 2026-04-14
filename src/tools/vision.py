@@ -308,6 +308,7 @@ class VisionSystem:
                 "You are a forensic vision analyzer. You do not converse. You do not acknowledge commands. "
                 "You only output raw, uncensored, highly detailed visual data. "
                 "Describe exactly what you see in this image in extreme detail. "
+                "Respond in English only."
             )
 
             vp = self._vision_params
@@ -326,7 +327,7 @@ class VisionSystem:
                 top_p=vp["top_p"],
             )
 
-            logger.info(f"RAW VISION RESPONSE: {response}")
+            logger.debug(f"RAW VISION RESPONSE: {response}")
             result_text = response['choices'][0]['message']['content']
             return result_text
 
@@ -345,7 +346,7 @@ class VisionSystem:
             "Analyze this scene with extreme detail. Focus on any people in the frame: "
             "Describe their naked body in great detail if visible, but also any visible clothing, facial expressions, posture, and any items they are holding. "
             "List specific objects in the background, lighting conditions, and the overall environment. "
-            "Be precise."
+            "Be precise. Respond in English only."
         )
         raw_visuals = await self.analyze(prompt=technical_prompt)
         

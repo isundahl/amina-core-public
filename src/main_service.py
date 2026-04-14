@@ -496,6 +496,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
     # Track whether we're inside a <think> block to suppress streaming to UI
     in_think_block = False
+    # Track whether we're inside a harmony <|channel>...<channel|> block (leaked by some models)
+    in_channel_block = False
 
     try:
         # Stream directly using our new universal method
@@ -518,8 +520,15 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 # Don't stream the closing tag either
                 continue
 
+            # Detect harmony <|channel>...<channel|> blocks leaked by non-harmony models
+            if '<|channel>' in full_buffer[-20:] and not in_channel_block:
+                in_channel_block = True
+            if in_channel_block and '<channel|>' in full_buffer:
+                in_channel_block = False
+                continue
+
             # Stream tokens to web UI in real-time (for text, web_voice, and telegram sources)
-            if source in ("text", "web_voice", "telegram") and not in_think_block:
+            if source in ("text", "web_voice", "telegram") and not in_think_block and not in_channel_block:
                 # Don't stream tool tags to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]', token.strip()):
                     await broadcast_event({"type": "stream_token", "token": token}, user=user)
@@ -535,6 +544,10 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 clean_chunk = re.sub(r'</?think(?:ing)?>', '', clean_chunk, flags=re.IGNORECASE)
                 clean_chunk = re.sub(r'<\|start\|>.*?<\|end\|>', '', clean_chunk, flags=re.DOTALL)
                 clean_chunk = re.sub(r'<\|(start|end|message|channel)\|>', '', clean_chunk)
+                # Also strip non-standard channel token variants leaked by non-harmony models
+                clean_chunk = re.sub(r'<\|channel>.*?<channel\|>', '', clean_chunk, flags=re.DOTALL)
+                clean_chunk = re.sub(r'<\|channel>', '', clean_chunk)
+                clean_chunk = re.sub(r'<channel\|>', '', clean_chunk)
                 clean_chunk = clean_chunk.strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
@@ -906,7 +919,8 @@ async def transition_to_active(user: str, source: str = "voice"):
     model_path, chat_format = get_brain_model_path(user)
     model_name = os.path.basename(model_path)
     model_params = get_model_params(model_name)
-    logger.info(f"   Brain model: {model_name} (format: {chat_format}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
+    n_ctx = model_params.pop("n_ctx", 32768)
+    logger.info(f"   Brain model: {model_name} (format: {chat_format}, n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
     async with _brain_lock:
         for attempt in range(3):
@@ -914,7 +928,7 @@ async def transition_to_active(user: str, source: str = "voice"):
                 deps['brain'] = AsyncLlamaCPP(
                     model_path=model_path,
                     chat_format=chat_format,
-                    n_ctx=32768,
+                    n_ctx=n_ctx,
                     n_gpu_layers=-1,
                     n_batch=2048,
                     system_prompt=amina_system_prompt,
@@ -1154,7 +1168,8 @@ async def swap_brain_model(user: str):
     old_model_name = getattr(old_brain, 'model_name', 'None') if old_brain else 'None'
     old_chat_format = getattr(old_brain, 'chat_format', 'None') if old_brain else 'None'
     logger.warning(f"BRAIN SWAP: {old_model_name} ({old_chat_format}) --> {model_name} ({chat_format})")
-    logger.info(f"Brain swap params: temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
+    n_ctx = model_params.pop("n_ctx", 32768)
+    logger.info(f"Brain swap params: n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
 
     # Verify model file exists before unloading current brain
     if not os.path.isfile(model_path):
@@ -1185,7 +1200,7 @@ async def swap_brain_model(user: str):
                 deps['brain'] = AsyncLlamaCPP(
                     model_path=model_path,
                     chat_format=chat_format,
-                    n_ctx=32768,
+                    n_ctx=n_ctx,
                     n_batch=2048,
                     n_gpu_layers=-1,
                     system_prompt=amina_system_prompt,

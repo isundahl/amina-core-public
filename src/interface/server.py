@@ -53,6 +53,10 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'<\|im_end\|>', '', text)
     text = re.sub(r'<\|start\|>.*?<\|end\|>', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|(start|end|message|channel)\|>', '', text)
+    # Non-standard channel token variants (leaked by non-harmony models like Gemma)
+    text = re.sub(r'<\|channel>.*?<channel\|>', '', text, flags=re.DOTALL)
+    text = re.sub(r'<\|channel>', '', text)
+    text = re.sub(r'<channel\|>', '', text)
     # Clean up excess whitespace but preserve paragraph breaks
     text = re.sub(r'[ \t]+', ' ', text)
     text = re.sub(r'\n{3,}', '\n\n', text)
@@ -1800,7 +1804,7 @@ _MODEL_PARAMS = {
 }
 # Pattern-based model params — checked when model not in _MODEL_PARAMS
 _PARAMS_PATTERNS: list[tuple[str, dict]] = [
-    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.1}),
+    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.1, "n_ctx": 16384}),
 ]
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {

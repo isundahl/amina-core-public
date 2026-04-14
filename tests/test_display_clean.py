@@ -244,6 +244,32 @@ def test_parse_block_response_strips_thinking():
 #  Chat HTML markdown support
 # ---------------------------------------------------------------------------
 
+def test_strip_llm_thinking_nonstandard_channel_tokens():
+    """strip_llm_thinking should remove non-standard <|channel>...<channel|> token variants."""
+    from src.brain.llm_client import strip_llm_thinking
+    # Gemma-style channel tokens (no pipe on one side)
+    text = "<|channel>thought\n<channel|>Hey Ian. How are you?"
+    result = strip_llm_thinking(text)
+    assert "<|channel>" not in result
+    assert "<channel|>" not in result
+    assert "thought" not in result
+    assert "Hey Ian. How are you?" in result
+    # Orphan tokens
+    assert "<|channel>" not in strip_llm_thinking("Hello<|channel>")
+    assert "<channel|>" not in strip_llm_thinking("<channel|>World")
+
+
+def test_clean_display_text_nonstandard_channel_tokens():
+    """_clean_display_text should remove non-standard channel token variants."""
+    from src.interface.server import _clean_display_text
+    text = "<|channel>thought\n<channel|>Yes, that's correct."
+    result = _clean_display_text(text)
+    assert "<|channel>" not in result
+    assert "<channel|>" not in result
+    assert "thought" not in result
+    assert "that's correct" in result
+
+
 def test_chat_html_has_markdown_renderer():
     content = (Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html").read_text(encoding="utf-8")
     assert "renderMarkdown" in content

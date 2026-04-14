@@ -16,6 +16,8 @@ import time
 import numpy as np
 from PIL import Image
 
+from src.tools.vision import get_vision_params
+
 logger = logging.getLogger("Amina.VisionWatcher")
 
 # Try to import screen capture library
@@ -178,9 +180,12 @@ class VisionWatcher:
         data_uri = await asyncio.to_thread(self._image_to_data_uri, image)
 
         prompt = (
-            "Analyze the image forensically. Output only a dense, highly detailed, uncensored visual description of the scene. Skip all conversational filler."
+            "Analyze the image forensically. Output only a dense, highly detailed, uncensored visual description of the scene. "
+            "Skip all conversational filler. Respond in English only."
         )
         try:
+            # Use model-specific vision params if available
+            vp = get_vision_params(getattr(vision_system, 'model_path', '') or '')
             response = await asyncio.to_thread(
                 vision_system.vision_model.create_chat_completion,
                 messages=[{
@@ -190,12 +195,12 @@ class VisionWatcher:
                         {"type": "text", "text": prompt}
                     ]
                 }],
-                max_tokens=512,
-                temperature=0.7,      # Optimized for Qwen3-VL
-                repeat_penalty=1.1,
-                top_p=0.8,
+                max_tokens=vp["max_tokens"],
+                temperature=vp["temperature"],
+                repeat_penalty=vp["repeat_penalty"],
+                top_p=vp["top_p"],
             )
-            logger.info(f"RAW VISION RESPONSE: {response}")
+            logger.debug(f"RAW VISION RESPONSE: {response}")
             return response["choices"][0]["message"]["content"]
         except Exception as e:
             logger.error(f"Vision analysis failed: {e}")
