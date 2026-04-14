@@ -276,3 +276,77 @@ def test_chat_html_has_markdown_renderer():
     assert ".msg table" in content
     assert ".msg code" in content
     assert ".msg strong" in content
+
+
+# ---------------------------------------------------------------------------
+#  Gemma system role folding
+# ---------------------------------------------------------------------------
+
+def test_fold_system_into_user_basic():
+    """_fold_system_into_user converts system messages to user prefixes for Gemma."""
+    from src.brain.llm_client import AsyncLlamaCPP
+    # Create a minimal mock to test the method directly
+    brain = object.__new__(AsyncLlamaCPP)
+    brain.chat_format = "gemma"
+    messages = [
+        {"role": "system", "content": "You are Amina."},
+        {"role": "user", "content": "Hello!"},
+    ]
+    result = brain._fold_system_into_user(messages)
+    assert len(result) == 1
+    assert result[0]["role"] == "user"
+    assert "You are Amina." in result[0]["content"]
+    assert "Hello!" in result[0]["content"]
+
+
+def test_fold_system_into_user_no_user_message():
+    """System-only messages should become a user message."""
+    from src.brain.llm_client import AsyncLlamaCPP
+    brain = object.__new__(AsyncLlamaCPP)
+    brain.chat_format = "gemma"
+    messages = [{"role": "system", "content": "Analyze this image."}]
+    result = brain._fold_system_into_user(messages)
+    assert len(result) == 1
+    assert result[0]["role"] == "user"
+    assert "Analyze this image." in result[0]["content"]
+
+
+def test_fold_system_preserves_non_system_messages():
+    """Non-system messages should pass through unchanged."""
+    from src.brain.llm_client import AsyncLlamaCPP
+    brain = object.__new__(AsyncLlamaCPP)
+    brain.chat_format = "gemma"
+    messages = [
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Hello!"},
+        {"role": "user", "content": "How are you?"},
+    ]
+    result = brain._fold_system_into_user(messages)
+    assert len(result) == 3
+    assert all(m["role"] != "system" for m in result)
+
+
+def test_inject_system_prompt_gemma_no_system_role():
+    """_inject_system_prompt with Gemma format should produce no system role messages."""
+    from src.brain.llm_client import AsyncLlamaCPP
+    brain = object.__new__(AsyncLlamaCPP)
+    brain.chat_format = "gemma"
+    brain.system_prompt = "You are Amina."
+    messages = [{"role": "user", "content": "Hello!"}]
+    result = brain._inject_system_prompt(messages)
+    assert all(m["role"] != "system" for m in result)
+    assert result[0]["role"] == "user"
+    assert "You are Amina." in result[0]["content"]
+    assert "Hello!" in result[0]["content"]
+
+
+def test_inject_system_prompt_chatml_keeps_system_role():
+    """_inject_system_prompt with chatml format should keep system role."""
+    from src.brain.llm_client import AsyncLlamaCPP
+    brain = object.__new__(AsyncLlamaCPP)
+    brain.chat_format = "chatml"
+    brain.system_prompt = "You are Amina."
+    messages = [{"role": "user", "content": "Hello!"}]
+    result = brain._inject_system_prompt(messages)
+    assert result[0]["role"] == "system"
+    assert result[0]["content"] == "You are Amina."

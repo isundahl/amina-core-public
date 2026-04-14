@@ -142,25 +142,53 @@ class AsyncLlamaCPP:
         """Ensures the persona is always the first message without mutating global state."""
         if not self.system_prompt:
             return messages
-            
+
         # 🚨 Deep copy prevents polluting the orchestrator's shared history
         msgs = copy.deepcopy(messages)
 
         if not msgs:
-            return [{"role": "system", "content": self.system_prompt}]
-
-        if msgs[0]['role'] != 'system':
+            msgs = [{"role": "system", "content": self.system_prompt}]
+        elif msgs[0]['role'] != 'system':
             msgs.insert(0, {"role": "system", "content": self.system_prompt})
         else:
             if self.system_prompt not in msgs[0]['content']:
                 msgs[0]['content'] = self.system_prompt + "\n\n" + msgs[0]['content']
-        
+
+        # Gemma models don't support role='system' — fold into first user message
+        if self.chat_format == "gemma":
+            msgs = self._fold_system_into_user(msgs)
+
         return msgs
+
+    def _fold_system_into_user(self, messages):
+        """Convert system messages to user message prefixes for models that don't support system role."""
+        result = []
+        pending_system = []
+        for msg in messages:
+            if msg["role"] == "system":
+                pending_system.append(msg["content"])
+            else:
+                if pending_system and msg["role"] == "user":
+                    # Prepend accumulated system content to the user message
+                    msg = dict(msg)
+                    msg["content"] = "\n\n".join(pending_system) + "\n\n" + msg["content"]
+                    pending_system = []
+                elif pending_system:
+                    # Insert as a synthetic user message before non-user messages
+                    result.append({"role": "user", "content": "\n\n".join(pending_system)})
+                    pending_system = []
+                result.append(msg)
+        # If only system messages remain (no user message follows), add as user message
+        if pending_system:
+            result.append({"role": "user", "content": "\n\n".join(pending_system)})
+        return result
 
     # --- PATH 1: STREAMING CHAT ---
     async def stream_chat(self, messages, inject_persona=True, max_tokens=None, temperature=None):
         if inject_persona:
             messages = self._inject_system_prompt(messages)
+        elif self.chat_format == "gemma":
+            messages = self._fold_system_into_user(copy.deepcopy(messages))
 
         async with self.lock:
             self._check_model_health()
@@ -232,6 +260,8 @@ class AsyncLlamaCPP:
     async def chat_text(self, messages, inject_persona=True, max_tokens=1024):
         if inject_persona:
             messages = self._inject_system_prompt(messages)
+        elif self.chat_format == "gemma":
+            messages = self._fold_system_into_user(copy.deepcopy(messages))
         async with self.lock:
             self._check_model_health()
             def _run():

@@ -1,3 +1,182 @@
+# Review - 2026-04-14 (One Hundred and Twenty-Second Review)
+
+## Changes Made
+
+### 1. Fixed Gemma `role='system'` warning (`src/brain/llm_client.py`)
+
+**Issue:** llama-cpp-python logged `'role='system'' messages are not allowed on Google's Gemma models.` every time a system-role message was sent to a Gemma brain. The warning was harmless (the library silently folded it into user turn) but indicated suboptimal message construction.
+
+**Fix:** Added `_fold_system_into_user()` method to `AsyncLlamaCPP` that converts system-role messages into user-message prefixes when `chat_format == "gemma"`. Applied at three entry points:
+1. `_inject_system_prompt()` — automatically folds after injecting persona (covers `stream_chat` and `chat_text` with `inject_persona=True`)
+2. `stream_chat()` with `inject_persona=False` — folds if caller passes system messages directly
+3. `chat_text()` with `inject_persona=False` — same (covers `vision.py:process_request()` which builds `[{"role": "system", ...}]` messages)
+
+The method handles: system before user (merge into user), system before assistant (insert as synthetic user message), and system-only messages (convert to user). Non-Gemma models are unaffected.
+
+### 2. Regression tests (5 new in `tests/test_display_clean.py`)
+
+- `test_fold_system_into_user_basic` — system + user → single merged user message
+- `test_fold_system_into_user_no_user_message` — system-only → user message
+- `test_fold_system_preserves_non_system_messages` — user/assistant messages pass through unchanged
+- `test_inject_system_prompt_gemma_no_system_role` — verifies full inject pipeline produces no system roles for Gemma
+- `test_inject_system_prompt_chatml_keeps_system_role` — verifies chatml format is unaffected
+
+## TTS Speed Research (Response to Ian's NOTES.md Question)
+
+Ian asked: "What do you think is our best option for getting closer to real time speech?"
+
+### Current situation
+CosyVoice 3.0 synthesis itself is fast (~150ms inference), but end-to-end latency for a typical response (~443 chars) is **~27 seconds** because we synthesize the entire response as one batch after streaming completes. The bottleneck isn't inference speed — it's the **batch architecture**.
+
+### Options ranked by effort vs. payoff
+
+**Option 1: Sentence-level streaming with CosyVoice (LOW effort, MEDIUM payoff)**
+We already do sentence-level batching for the `voice` (local mic) path. The `web_voice` path accumulates the entire response into `web_voice_buffer` before one big synthesis call. Switching web_voice to sentence-level synthesis (same pattern as voice path) would reduce perceived latency from 27s to ~3-5s (first sentence synthesized while remaining tokens still streaming). This is a 1-2 hour change in main_service.py.
+
+**Option 2: CosyVoice + vLLM streaming (MEDIUM effort, HIGH payoff)**
+CosyVoice 2/3 officially supports vLLM 0.11+ for streaming synthesis. vLLM accelerates the LLM component and enables streaming — first audio packets in ~150ms. However:
+- vLLM has **no native Windows support** — requires WSL2 or Docker
+- vLLM 0.17+ supports RTX 5090 (SM120) with FP8 optimizations
+- Requires separate environment: vllm==0.11+, torch 2.7+, transformers 4.51+
+- ~2-3 day effort to set up WSL2 vLLM server + modify tts_engine.py to use streaming endpoint
+- 20-30% performance penalty on WSL2 vs bare-metal Linux
+
+**Option 3: Switch to Kyutai Pocket TTS (MEDIUM effort, MEDIUM payoff)**
+Released January 2026. 100M parameters, runs on **CPU only** at 6x real-time speed. Zero-shot voice cloning from 20s of audio. Elo score 2016 (slightly below Chatterbox Turbo). Advantages: frees GPU entirely for brain model, pip-installable, no CUDA/vLLM complexity. Disadvantages: quality slightly below CosyVoice 3, CPU-only means competing with other CPU tasks.
+
+**Option 4: Switch to Dia2 by Nari Labs (HIGH effort, HIGH payoff)**
+1.6B parameter model with native streaming architecture — begins synthesizing from first tokens. ~40 tokens/sec on consumer GPUs. Multi-speaker support. Requires ~10GB VRAM (competing with brain model). Apache 2.0 license. Would need significant integration work.
+
+**Option 5: Voxtral (HIGH effort, UNKNOWN payoff)**
+Mistral's TTS offering. Less community adoption than other options. Would need evaluation.
+
+### My recommendation
+**Start with Option 1** (sentence-level web_voice streaming) — it's a quick win that dramatically reduces perceived latency. Then evaluate **Option 2** (CosyVoice + vLLM via WSL2) or **Option 3** (Pocket TTS for CPU offloading) based on whether you want to invest in WSL2 infrastructure or keep things simple.
+
+## Issues Found (Not Fixed)
+
+- **sched001 V7.1** — Autonomous daily wake-up with Telegram media is the next high-priority ticket. V7 fixed the dual-module identity bug. V7.1 needs: auto-send images/songs via Telegram, daily midday check-in where Amina audits context and decides what to schedule.
+
+## Dependency Status
+
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, fastapi, uvicorn, yt-dlp, pytest, ruff
+
+## Tickets Addressed
+
+- No ticket status changes this session — work was on NOTES.md items (Gemma warning fix + TTS research)
+
+## Test Results
+
+**1320 passed, 0 failed, 2 deselected** (5 new tests)
+
+## Watch Items
+
+- **TTS sentence-level streaming** — Quick win for web_voice latency (Option 1 above)
+- **CosyVoice + vLLM via WSL2** — Best long-term path for real-time TTS
+- **Pocket TTS** — Interesting CPU-only alternative worth evaluating
+- **sched001 V7.1** — Autonomous daily wake-up with Telegram media (high priority)
+- **Gemma system role fix verification** — Test with Gemma brain to confirm no more warnings
+
+## Suggested Next Steps
+
+1. **Implement TTS sentence-level streaming for web_voice** — Quick 1-2 hour change for dramatic latency reduction
+2. **sched001 V7.1** — Autonomous daily check-in with Telegram media sharing
+3. **Evaluate Pocket TTS** — pip install and benchmark voice quality vs CosyVoice
+4. **CosyVoice + vLLM WSL2 setup** — If Ian wants to invest in the infrastructure
+
+---
+
+# Review - 2026-04-13 Night (One Hundred and Twenty-First Review)
+
+## Changes Made
+
+### 1. Per-model context window — Gemma 16384 (`src/interface/server.py`, `src/main_service.py`)
+
+**Issue:** Ian reported Gemma 4 26B was using 31.5/31.8GB VRAM (99%) at 32768 context. That's too tight for a 16GB model.
+
+**Fix:** Extended `_PARAMS_PATTERNS` to include `n_ctx` alongside temperature/repeat_penalty. Gemma models now load with `n_ctx=16384` (half the default 32768). Both `transition_to_active()` and `swap_brain_model()` now read `n_ctx` from the model params dict, with 32768 as the default for non-Gemma models. This halves the KV cache VRAM usage for Gemma, leaving headroom for vision model + TTS.
+
+### 2. Channel token stripping — 4-layer defense (`src/brain/llm_client.py`, `src/main_service.py`, `src/interface/server.py`)
+
+**Issue:** Gemma 4 was outputting `<|channel>thought\n<channel|>` tokens (harmony format artifacts from fine-tuning data). These were visible in the web chat and TTS output because the existing stripping only handled the standard `<|channel|>` variant (with pipes on both sides).
+
+**Fix:** Added stripping for the non-standard variant `<|channel>...<channel|>` at all 4 layers:
+1. `strip_llm_thinking()` — handles `<|channel>.*<channel|>` blocks and orphans
+2. Streaming path — new `in_channel_block` flag suppresses tokens between `<|channel>` and `<channel|>` from WebSocket
+3. TTS sentence chunks — regex strips the variant tokens before speech synthesis
+4. `_clean_display_text()` — strips variant tokens before web display
+
+### 3. Vision prompts — English language requirement (`src/tools/vision.py`, `src/tools/vision_watcher.py`)
+
+**Issue:** Gemma 4 26B vision analysis output was in Korean instead of English. The vision prompts had no language specification.
+
+**Fix:** Added "Respond in English only." to all 3 vision analysis prompts:
+- `vision_watcher.py` `_analyze_frame()` prompt
+- `vision.py` `analyze()` prompt
+- `vision.py` `process_request()` technical prompt
+
+### 4. Vision watcher model-specific params (`src/tools/vision_watcher.py`)
+
+**Issue:** `vision_watcher.py` was using hardcoded inference params (temp=0.7, repeat_penalty=1.1) optimized for Qwen3-VL, regardless of which vision model was loaded. This meant Gemma 4 was running at temp=0.7 instead of its optimal 0.3.
+
+**Fix:** Now imports and uses `get_vision_params()` from `vision.py` to get model-specific params (temperature, repeat_penalty, top_p, max_tokens) based on the loaded model.
+
+### 5. Vision debug logging reduction (`src/tools/vision_watcher.py`, `src/tools/vision.py`, `src/interface/static/vision.html`)
+
+**Issue:** Ian reported "the debug output for the vision is flooding the console."
+
+**Fix:**
+- `RAW VISION RESPONSE` log entries in both `vision_watcher.py` and `vision.py` reduced from INFO to DEBUG (no longer visible at default log level)
+- `vision.html` console.log statements gated behind `_VISION_DEBUG` flag (default `false`). Errors and warnings remain always-on. Toggle with `_VISION_DEBUG = true` in the script block for debugging.
+
+### 6. Regression tests (5 new)
+
+- `test_strip_llm_thinking_nonstandard_channel_tokens` — verifies `<|channel>thought<channel|>` is stripped
+- `test_clean_display_text_nonstandard_channel_tokens` — verifies `_clean_display_text()` strips variant tokens
+- `test_gemma_model_params_include_n_ctx` — verifies Gemma gets n_ctx=16384
+- `test_non_gemma_model_params_no_n_ctx` — verifies non-Gemma models don't get n_ctx override
+- `test_vision_prompts_require_english` — verifies English language requirement in vision prompts
+
+## Issues Found (Not Fixed)
+
+- **Qwen 9B panic loop** — Ian's Qwen3.5-9B model went into an infinite thinking/decision loop (repeated "I'll pick this... wait let me reconsider..." for hundreds of tokens). This is a model behavior issue, not a code bug. The `repeat_penalty` (1.05 for Qwen) isn't strong enough to prevent deliberation loops in the thinking block. A possible fix would be to add a max_tokens limit for thinking blocks or increase repeat_penalty for smaller Qwen models, but this risks impacting quality. Leaving as a watch item.
+
+- **CosyVoice latency** — Ian notes CosyVoice is too slow (~27s for 443 chars). Mentions possibly transitioning to vLLM for native CosyVoice support. This is a major architectural change — leaving as a watch item.
+
+- **Gemma vision `role='system'` warning** — llama-cpp-python logs `'role='system'' messages are not allowed on Google's Gemma models.` This is harmless (the system message is silently folded into the user turn) but could be suppressed by detecting gemma format and not sending a system role message. Low priority.
+
+## Dependency Status
+
+- No dependency changes this session
+- Safe upgrades available: aiofiles, fastapi, uvicorn, yt-dlp, pytest, ruff (same as previous review)
+
+## Tickets Addressed
+
+- No ticket status changes — all work was from NOTES.md feedback
+- **sched001 V7.1** still pending — autonomous daily wake-up with Telegram media
+
+## Test Results
+
+**1315 passed, 0 failed, 2 deselected** (5 new tests)
+
+## Watch Items
+
+- **Gemma 4 26B VRAM with n_ctx=16384** — Verify this setting gives comfortable headroom. If still too tight, consider n_ctx=8192.
+- **Qwen 9B thinking loop** — May need model-specific max_tokens for thinking blocks
+- **CosyVoice vLLM migration** — Ian exploring vLLM for faster TTS inference
+- **sched001 V7.1** — Autonomous scheduling with Telegram media (high priority per Ian)
+- **Gemma system role warning** — Could optimize by skipping system role for gemma format models
+
+## Suggested Next Steps
+
+1. **Test Gemma 4 with n_ctx=16384** — Verify VRAM usage is reasonable and quality isn't degraded
+2. **sched001 V7.1** — Implement autonomous daily wake-up: midday audit, Telegram messaging with optional media
+3. **CosyVoice latency investigation** — Benchmark vLLM vs current subprocess approach
+4. **Safe dependency upgrades** — aiofiles, fastapi, uvicorn when time permits
+
+---
+
 # Review - 2026-04-13 Evening (One Hundred and Twentieth Review)
 
 ## Changes Made
