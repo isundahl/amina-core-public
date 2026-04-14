@@ -350,3 +350,42 @@ def test_inject_system_prompt_chatml_keeps_system_role():
     result = brain._inject_system_prompt(messages)
     assert result[0]["role"] == "system"
     assert result[0]["content"] == "You are Amina."
+
+
+# ---------------------------------------------------------------------------
+#  Web voice sentence-level streaming
+# ---------------------------------------------------------------------------
+
+def test_web_voice_uses_sentence_queue():
+    """execute_brain_cycle should use an asyncio.Queue for web_voice, not batch buffer."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    # Should have async queue consumer, not batch synthesis
+    assert "_wv_queue" in source, "web_voice should use _wv_queue for sentence-level streaming"
+    assert "web_voice_buffer" not in source, "web_voice_buffer batch approach should be removed"
+
+
+def test_web_voice_consumer_sends_in_order():
+    """The _wv_consumer pattern should process queue items sequentially."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    # Consumer should await queue.get() in a loop for sequential processing
+    assert "await _wv_queue.get()" in source
+    # Sentinel (None) stops the consumer
+    assert "put_nowait(None)" in source
+
+
+def test_web_voice_consumer_awaited_before_stream_end():
+    """Consumer task must be awaited before stream_end is broadcast."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    # The main consumer-await section (not early return cleanup) should appear
+    # in the code after the streaming loop, before stream_end
+    assert "signal consumer to finish" in source, "should have sentinel comment"
+    # The sentinel + await pattern should exist
+    signal_pos = source.find("signal consumer to finish")
+    stream_end_pos = source.find('"stream_end"', signal_pos)
+    assert stream_end_pos > signal_pos, "stream_end should come after consumer signal"

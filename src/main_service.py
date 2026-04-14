@@ -468,7 +468,24 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     first_token_time = None 
     full_buffer = "" # Holds the complete response for memory/tools
     sentence_buffer = "" # Holds chunks for TTS sentence streaming (voice source only)
-    web_voice_buffer = "" # Accumulates full response for web_voice (CosyVoice handles larger text faster)
+    # Web voice: async queue + consumer ensures sentences are synthesized and sent in order
+    _wv_queue: asyncio.Queue | None = None
+    _wv_consumer_task: asyncio.Task | None = None
+    if source == "web_voice":
+        _wv_queue = asyncio.Queue()
+        async def _wv_consumer():
+            from src.interface.server import push_audio_chunk
+            while True:
+                text = await _wv_queue.get()
+                if text is None:  # Sentinel: done
+                    break
+                try:
+                    wav = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, text)
+                    if wav:
+                        await push_audio_chunk(wav, user=user)
+                except Exception as e:
+                    logger.error(f"Web voice sentence synthesis error: {e}")
+        _wv_consumer_task = asyncio.create_task(_wv_consumer())
 
     print("\n[GLM] ", end="", flush=True)
 
@@ -477,6 +494,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     if 'brain' not in deps or deps['brain'] is None:
         logger.error(f"Brain not loaded — cannot process request (state={_service_state.value}, brain_in_deps={'brain' in deps}, brain_val={type(deps.get('brain')).__name__})")
         await deps['router'].dispatch("I'm still loading, give me a moment and try again.", mode=source)
+        if _wv_consumer_task:
+            _wv_queue.put_nowait(None); await _wv_consumer_task
         if source in ("text", "web_voice", "telegram"):
             await broadcast_event({"type": "stream_end"}, user=user)
         return
@@ -485,6 +504,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     if _brain_lock.locked():
         logger.warning("Brain swap in progress — deferring request.")
         await deps['router'].dispatch("I'm switching models, give me a moment.", mode=source)
+        if _wv_consumer_task:
+            _wv_queue.put_nowait(None); await _wv_consumer_task
         if source in ("text", "web_voice", "telegram"):
             await broadcast_event({"type": "stream_end"}, user=user)
         return
@@ -561,8 +582,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                         deps['router'].tts.speak_stream(clean_chunk)
 
                     elif source == "web_voice":
-                        # Accumulate for batch synthesis after streaming (CosyVoice is faster with longer text)
-                        web_voice_buffer += (" " if web_voice_buffer else "") + clean_chunk
+                        # Queue sentence for sequential synthesis (consumer sends in order)
+                        _wv_queue.put_nowait(clean_chunk)
 
                     elif source == "text":
                         pass
@@ -590,15 +611,12 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                     mic.last_amina_speech = (mic.last_amina_speech or "") + " " + remainder
                 deps['router'].tts.speak_stream(remainder)
             elif source == "web_voice":
-                web_voice_buffer += (" " if web_voice_buffer else "") + remainder
+                _wv_queue.put_nowait(remainder)
 
-    # For web_voice: synthesize the full response in one CosyVoice call (faster than per-sentence)
-    if source == "web_voice" and web_voice_buffer.strip():
-        logger.info(f"⏱️ Web voice batch synthesis: {len(web_voice_buffer)} chars")
-        wav_data = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, web_voice_buffer)
-        from src.interface.server import push_audio_chunk
-        if wav_data:
-            await push_audio_chunk(wav_data, user=user)
+    # For web_voice: signal consumer to finish, then wait for all sentences to be sent
+    if source == "web_voice" and _wv_consumer_task:
+        _wv_queue.put_nowait(None)  # Sentinel to stop consumer
+        await _wv_consumer_task
 
     # Signal end of token stream to web UI (scoped to requesting user)
     if source in ("text", "web_voice", "telegram"):
