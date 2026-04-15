@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 from PIL import Image
 
-from src.tools.vision_watcher import VisionWatcher
+from src.tools.vision_watcher import VisionWatcher, _gpu_inference_lock
 
 
 @pytest.fixture
@@ -203,8 +203,8 @@ class TestProactiveSpeech:
         assert watcher._silent_steps == 0
 
     def test_proactive_steps_constant(self, watcher):
-        """PROACTIVE_STEPS should be 8 (configurable, not too aggressive)."""
-        assert watcher.PROACTIVE_STEPS == 8
+        """PROACTIVE_STEPS should be 3 per Ian's request (lowered from 8)."""
+        assert watcher.PROACTIVE_STEPS == 3
 
     @pytest.mark.asyncio
     async def test_stop_clears_silent_steps(self, watcher, memory):
@@ -250,3 +250,98 @@ class TestCombinedSTTVision:
         """capture_fresh_context returns gracefully when no vision model loaded."""
         await watcher.capture_fresh_context({"vision": None})
         memory.update_visual_context.assert_not_called()
+
+
+class TestGPUInferenceLock:
+    @pytest.mark.asyncio
+    async def test_analyze_frame_skips_when_gpu_busy(self, watcher):
+        """_analyze_frame should return empty string when GPU lock is held."""
+        mock_vision = MagicMock()
+        mock_vision.vision_model = MagicMock()
+        img = _make_image()
+
+        # Hold the lock to simulate brain streaming
+        await _gpu_inference_lock.acquire()
+        try:
+            result = await watcher._analyze_frame(mock_vision, img)
+            assert result == ""
+            # Vision model should NOT have been called
+            mock_vision.vision_model.create_chat_completion.assert_not_called()
+        finally:
+            _gpu_inference_lock.release()
+
+    @pytest.mark.asyncio
+    async def test_analyze_frame_runs_when_gpu_free(self, watcher):
+        """_analyze_frame should run normally when GPU lock is free."""
+        mock_vision = MagicMock()
+        mock_vision.vision_model = MagicMock()
+        mock_vision.vision_model.create_chat_completion.return_value = {
+            "choices": [{"message": {"content": "Test description"}}]
+        }
+        mock_vision.model_path = "test.gguf"
+        img = _make_image()
+
+        result = await watcher._analyze_frame(mock_vision, img)
+        assert result == "Test description"
+
+    def test_gpu_inference_lock_is_asyncio_lock(self):
+        """GPU inference lock should be an asyncio.Lock for async safety."""
+        assert isinstance(_gpu_inference_lock, asyncio.Lock)
+
+
+class TestDynamicVisionContext:
+    def test_build_vision_context_empty(self, watcher):
+        """Empty history returns empty string."""
+        assert watcher._build_vision_context() == ""
+
+    def test_build_vision_context_single_entry(self, watcher):
+        """Single entry shows as CURRENT."""
+        watcher._vision_history = [("12:00:00", "Desktop with VS Code open")]
+        ctx = watcher._build_vision_context("VS Code")
+        assert "CURRENT:" in ctx
+        assert "Desktop with VS Code open" in ctx
+        assert "Earlier observations" not in ctx
+
+    def test_build_vision_context_multiple_entries(self, watcher):
+        """Multiple entries show current + abbreviated history."""
+        watcher._vision_history = [
+            ("12:00:00", "First observation" * 20),  # Long description
+            ("12:00:30", "Second observation"),
+            ("12:01:00", "Current screen state"),
+        ]
+        ctx = watcher._build_vision_context()
+        assert "CURRENT: Current screen state" in ctx
+        assert "Earlier observations" in ctx
+        # First entry should be truncated (>200 chars)
+        assert "..." in ctx
+        # Current entry should be the last one
+        lines = ctx.split("\n")
+        current_line = [l for l in lines if "CURRENT:" in l][0]
+        assert "Current screen state" in current_line
+
+    def test_build_vision_context_preserves_window_title(self, watcher):
+        """Window title should appear in context."""
+        watcher._vision_history = [("12:00:00", "Some screen")]
+        ctx = watcher._build_vision_context("Chrome - Google")
+        assert "Active Window: Chrome - Google" in ctx
+
+    def test_max_vision_history_is_10(self, watcher):
+        """MAX_VISION_HISTORY should be 10 (up from 5) for richer session history."""
+        assert watcher.MAX_VISION_HISTORY == 10
+
+
+class TestMicNoiseThreshold:
+    def test_noise_gate_threshold_increased(self):
+        """Microphone noise gate should be 1500 (was 500) to reduce phantom inputs."""
+        import inspect
+        from src.inputs.microphone import MicrophoneListener
+        source = inspect.getsource(MicrophoneListener.listen_utterances)
+        assert "1500" in source
+        assert "> 1500" in source or ">1500" in source
+
+    def test_min_speech_ms_increased(self):
+        """Minimum speech duration should be 400ms (was 200ms)."""
+        import inspect
+        from src.inputs.microphone import MicrophoneListener
+        source = inspect.getsource(MicrophoneListener.listen_utterances)
+        assert "min_speech_ms=400" in source

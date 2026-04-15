@@ -311,7 +311,12 @@ class CosyVoiceManager:
                     break
                 text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
-                    logger.info(f"[CosyVoice {name}] {text}")
+                    # Log errors/warnings at INFO so they're visible;
+                    # routine synthesis progress at DEBUG to reduce console spam.
+                    if "ERROR" in text or "error" in text.lower() or "WARNING" in text:
+                        logger.info(f"[CosyVoice {name}] {text}")
+                    else:
+                        logger.debug(f"[CosyVoice {name}] {text}")
         except Exception:
             pass
 

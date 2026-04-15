@@ -1,3 +1,276 @@
+# Review - 2026-04-15 (One Hundred and Twenty-Fifth Review)
+
+## Changes Made
+
+### 1. GPU inference lock — prevents vision+brain CUDA crash (`src/tools/vision_watcher.py`, `src/main_service.py`)
+
+**Issue:** Ian's logs showed repeated `ERROR:Amina.VisionWatcher:Vision analysis failed: Llama.eval(decode): Fatal Decode Error at Pos 0, Batch size 95: llama_decode failed (code -1)`. Root cause: the brain model and vision model are separate Llama instances on the same GPU with no synchronization. When the vision watcher's 4-second timer fires while the brain is mid-stream, both call `llama_decode()` concurrently, corrupting CUDA graph state.
+
+**Fix:** Added `_gpu_inference_lock` (asyncio.Lock) shared between brain and vision:
+- Brain streaming acquires the lock before `stream_chat()` and releases in `finally` block
+- Vision `_analyze_frame()` checks if lock is held — if busy, silently skips that analysis cycle instead of crashing
+- Non-blocking pattern: vision never waits for brain, just skips. Brain never waits for vision.
+
+### 2. Lowered PROACTIVE_STEPS 8→3 (`src/tools/vision_watcher.py`)
+
+**Issue:** Ian requested: "Let's try like 3 or 4? But we again have to make sure she's not too heavily pushed to make a comment."
+
+**Fix:** Changed `PROACTIVE_STEPS = 8` to `PROACTIVE_STEPS = 3`. At 4-second intervals in active mode, this means Amina considers commenting after ~12 seconds of silent observation (was ~32 seconds). The balanced prompt remains unchanged — brain can still respond `[SILENT]` to stay quiet.
+
+### 3. Dynamic vision history context (`src/tools/vision_watcher.py`)
+
+**Issue:** Ian requested a more dynamic vision context instead of "just plopping in the last 5 visual analyses." Wanted: current screen + history of differences, preserving the session narrative.
+
+**Fix:**
+- `MAX_VISION_HISTORY` increased from 5 → 10 to preserve longer session narrative
+- New `_build_vision_context()` method produces structured context:
+  - Header: source type and mode
+  - Active window title
+  - "CURRENT: [full latest description]" — the most recent analysis in full
+  - "Earlier observations: [abbreviated]" — previous entries truncated to 200 chars each, in reverse chronological order
+- Both `_watch_loop` and `capture_fresh_context` use this new builder
+- Brain sees the full current state plus a compressed history, instead of N raw dumps
+
+### 4. Microphone noise gate hardening (`src/inputs/microphone.py`)
+
+**Issue:** Ian reported "the microphone was hallucinating" — phantom transcriptions like "You", "I", "Mm-hm", "For more information visit www.fema.gov" from background noise. The noise fragments were low-energy but passed the old noise gate (threshold 500) and minimum speech duration (200ms).
+
+**Fix:**
+- Noise gate threshold: 500 → 1500 (rejects low-energy ambient hum, keyboard clicks, breathing)
+- Minimum speech duration: 200ms → 400ms (rejects short clicks/pops that the VAD briefly classifies as speech)
+- TitaNet speaker verification IS working (confirmed in Ian's logs: "TitaNet loaded on cuda:0", "Speaker gate active for: Ian") but the fragments were so low-energy they triggered the VAD without being substantial enough for speaker verification to reject them
+
+### 5. CosyVoice + Vision log spam gated behind DEBUG (`src/tools/cosyvoice_manager.py`, `src/tools/vision_watcher.py`)
+
+**Issue:** Ian reported "hide a lot of these logs behind our debug flag, specifically the vision outputs and the cosy voice ones. It spams during vision mode."
+
+**Fix:**
+- CosyVoice subprocess output: routine synthesis logs demoted from INFO to DEBUG. Errors and warnings remain at INFO.
+- Vision watcher: full description logged at DEBUG, abbreviated 120-char summary at INFO. Raw vision response already at DEBUG.
+- Use `--debug` flag to see full output when needed.
+
+### 6. Regression tests (10 new, 1 updated)
+
+**GPU inference lock (3 new):**
+- `test_analyze_frame_skips_when_gpu_busy` — verifies vision skips when brain has lock
+- `test_analyze_frame_runs_when_gpu_free` — verifies vision runs normally when free
+- `test_gpu_inference_lock_is_asyncio_lock` — type safety check
+
+**Dynamic vision context (5 new):**
+- `test_build_vision_context_empty` — empty history returns empty string
+- `test_build_vision_context_single_entry` — single entry shows as CURRENT
+- `test_build_vision_context_multiple_entries` — multiple entries: CURRENT + abbreviated history
+- `test_build_vision_context_preserves_window_title` — window title in context
+- `test_max_vision_history_is_10` — verifies new MAX_VISION_HISTORY value
+
+**Mic noise threshold (2 new):**
+- `test_noise_gate_threshold_increased` — verifies 1500 threshold in source
+- `test_min_speech_ms_increased` — verifies 400ms min speech duration
+
+**Updated:**
+- `test_proactive_steps_constant` — updated assertion from 8 to 3
+
+## Issues Found (Not Fixed)
+
+- **`find_slot: non-consecutive token position` spam** — These messages come from llama.cpp's C++ backend writing directly to stdout, not through Python logging. Cannot be suppressed from Python. They appear when the Qwen3.5 vision model processes multi-modal inputs. Harmless but noisy. Would require rebuilding llama-cpp-python with modified logging or piping stdout.
+- **FastAPI `on_event` deprecation warning** — `@app.on_event("startup")` in main_service.py line 1731. FastAPI recommends using lifespan event handlers instead. Low priority cosmetic fix.
+- **sched001 V7.1** — Autonomous daily check-in with Telegram media still pending.
+
+## Dependency Status
+
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, fastapi, uvicorn, yt-dlp, pytest, ruff
+
+## Tickets Addressed
+
+- No ticket status changes — all work was from NOTES.md direct feedback
+
+## Test Results
+
+**1346 passed, 0 failed, 2 deselected** (10 new tests, 1 updated)
+
+## Watch Items
+
+- **Mic noise threshold verification** — Ian should test vision mode with desktop mic. If legitimate speech is now being rejected (threshold too high), lower from 1500 to ~1000.
+- **GPU inference lock impact** — The vision watcher will skip analysis cycles when brain is streaming. In heavy conversation, vision context may update less frequently. If this is a problem, could add a post-stream "catch-up" analysis.
+- **PROACTIVE_STEPS = 3 tuning** — ~12 seconds between potential unprompted comments in active mode. If too frequent, increase to 4-5.
+- **Dynamic vision context quality** — The abbreviated history (200 chars) may lose important details from longer descriptions. Monitor brain response quality.
+- **sched001 V7.1** — Autonomous daily check-in with Telegram media (high priority per NOTES.md)
+
+## Suggested Next Steps
+
+1. **Test vision mode** — Desktop mic with these noise threshold changes. Verify phantom inputs are gone while real speech still works.
+2. **sched001 V7.1** — Implement autonomous daily check-in with Telegram media sharing
+3. **Multi-persona mode** — Ticket 1705ee92, substantial feature but Ian wants it
+4. **Safe dependency upgrades** — aiofiles, fastapi, uvicorn when time permits
+
+---
+
+# Review - 2026-04-14 Night (One Hundred and Twenty-Fourth Review)
+
+## Changes Made
+
+### 1. Fixed vision VRAM crash — removed CPU fallback (`src/tools/vision.py`)
+
+**Issue:** Ian reported that running vision with the Gemma 4 26B model crashed because VRAM was saturated (only 0.5GB free). The system fell back to loading the vision model on CPU, which caused a fatal CUDA graph crash: `CUDA error: operation not permitted when stream is capturing`. The crash was caused by the CPU-computed vision tensors desyncing with the GPU text generation pipeline.
+
+**Fix:** Removed the CPU fallback path entirely. When VRAM is insufficient (`< 6.5GB free`), `_load_vision_model()` now refuses to load and returns `None` with a warning message explaining the user should free VRAM or use a smaller brain model. This prevents the cascading failure chain: VRAM exhaustion → CPU fallback → KV cache desync → CUDA graph capture crash.
+
+### 2. Vision console flooding fix (`src/tools/vision.py`, `src/main_service.py`)
+
+**Issue:** Ian reported "these layer logs are flooding the console." The vision model was loaded with `verbose=True`, causing llama.cpp to print hundreds of lines of tensor metadata (kv pairs, layer types, tokenizer info) every time the vision model loaded.
+
+**Fix:**
+- Set `verbose=False` on the vision model Llama instantiation (was `verbose=True` in both GPU and CPU paths — now only GPU path remains, with `verbose=False`)
+- Added `--debug` CLI flag to main_service.py for when verbose output is desired: `python src\main_service.py --debug` enables DEBUG-level logging
+- Silenced noisy third-party loggers: NeMo, numexpr, nv_one_logger (these were also cluttering startup output)
+
+### 3. Combined STT+vision processing (`src/main_service.py`, `src/tools/vision_watcher.py`)
+
+**Issue:** Ian requested: "if she gets a STT prompt, we take an image at the same time and process them both together." Previously, when the user spoke, the brain only saw the last periodic vision analysis (which could be up to 30 seconds old in passive mode or 4 seconds old in active mode).
+
+**Fix:** Added `capture_fresh_context()` method to VisionWatcher. When the user speaks while the watcher is active, main_service.py now:
+1. Calls `watcher.reset_silent_steps()` to reset the proactive speech counter
+2. Calls `watcher.capture_fresh_context(deps)` which takes a new screenshot, runs vision analysis, and updates memory context immediately
+3. Then proceeds to execute the brain cycle with both the user's text AND the fresh visual context
+
+This ensures the brain always sees the current screen state alongside the user's spoken input, not a stale analysis from the last periodic cycle.
+
+### 4. Proactive speech after 8 silent observations (`src/tools/vision_watcher.py`, `src/main_service.py`)
+
+**Issue:** Ian requested: "reduce that decision whether to talk unprompted with the vision data from 3 steps to like 8 or 10. Make it not weighted either way."
+
+**Fix:**
+- Added `_silent_steps` counter to VisionWatcher — increments each time a new vision analysis is performed with no user speech
+- After `PROACTIVE_STEPS = 8` silent analysis cycles, injects a balanced proactive prompt into the INPUT_QUEUE: "Based on the LIVE SCREEN CONTEXT, decide: do you have something brief and useful to say, or would you rather continue watching silently? If you have nothing relevant, just reply with exactly: [SILENT]"
+- When the brain responds with `[SILENT]`, `execute_brain_cycle` suppresses all output (no TTS, no chat, no memory archival)
+- Counter resets when user speaks OR when proactive prompt is injected (prevents spam)
+- `MAX_VISION_HISTORY` increased from 3 → 5 for richer accumulated context
+
+The prompt is deliberately neutral ("not weighted either way" per Ian) — it doesn't pressure the brain to speak or to stay silent.
+
+### 5. Regression tests (13 new, 1 updated)
+
+**Vision watcher tests (6 new):**
+- `test_silent_steps_initialized_to_zero`
+- `test_reset_silent_steps`
+- `test_proactive_steps_constant`
+- `test_stop_clears_silent_steps`
+- `test_max_vision_history_increased`
+- `test_capture_fresh_context_updates_memory`
+- `test_capture_fresh_context_resets_counter`
+- `test_capture_fresh_context_no_vision_model`
+
+**Display/main_service tests (5 new):**
+- `test_silent_response_suppressed`
+- `test_combined_stt_vision_capture`
+- `test_vision_verbose_false`
+- `test_vision_no_cpu_fallback`
+
+**Vision model tests (2 new, 1 updated):**
+- `test_load_vision_model_refuses_on_low_vram` (new — replaces CPU fallback test)
+- `test_load_vision_model_gpu_success` (new)
+- `test_vision_refuses_on_low_vram` (updated from `test_vision_falls_back_to_cpu`)
+
+## Issues Found (Not Fixed)
+
+- **Quantize mmproj BF16 → Q8_0** — Gemini recommended quantizing the Gemma mmproj from BF16 to Q8_0 to reduce VRAM footprint. This would let vision fit alongside the brain model. This is a model-level change Ian would need to do with llama-quantize.
+- **Qwen 3.5 9B vision hallucination** — Ian noted it "correctly identified the screen but made up a story about us doing acceptance testing." This is a model behavior issue. The "Respond in English only" fix from the previous review was for language, not hallucination. May need more restrictive prompts or a different model for vision.
+- **TitaNet not loading?** — Ian noticed "I don't think titanet was enabled." Looking at the error log, TitaNet DID load (`TitaNet loaded on cuda:0`, `Speaker gate active for: Ian`), so it should be working. Ian may have experienced the speaker gate rejecting utterances (score threshold too high for phone mic vs enrolled desktop voice profile). Worth investigating.
+- **Linux migration** — Ian is considering switching from Windows to Ubuntu. This would help with TTS latency (vLLM native support), CUDA performance, and general AI tooling. No code changes needed — the codebase is cross-platform compatible with minor path adjustments.
+
+## Dependency Status
+
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, fastapi, uvicorn, yt-dlp, pytest, ruff
+
+## Tickets Addressed
+
+- No ticket status changes — work was from NOTES.md direct feedback
+- **sched001 V7.1** — Still pending (autonomous daily check-in with Telegram media)
+
+## Test Results
+
+**1336 passed, 0 failed, 2 deselected** (13 new tests, 1 updated)
+
+## Watch Items
+
+- **Vision VRAM fix verification** — Ian should test vision with a model that leaves enough VRAM (e.g., Qwen 3.5 9B brain + Qwen3-VL-4B vision, or use a quantized mmproj)
+- **Proactive speech tuning** — 8 steps × 4 sec = ~32 seconds between potential unprompted comments. Ian may want to adjust PROACTIVE_STEPS up or down.
+- **Combined STT+vision latency** — The fresh capture adds vision inference time to the STT-to-response path. If latency is noticeable, could be made optional or async.
+- **TitaNet phone threshold** — Speaker verification enrolled from desktop mic may not match phone mic characteristics well. Threshold (0.4) may need lowering for phone use.
+- **Console output with --debug** — Ian can now run `python src\main_service.py --debug` for verbose output when debugging
+- **sched001 V7.1** — Autonomous daily wake-up with Telegram media (high priority per NOTES.md)
+
+## Suggested Next Steps
+
+1. **Test vision with sufficient VRAM** — Use Qwen 3.5 9B brain + dedicated VL model, or quantize Gemma mmproj to Q8
+2. **Try the --debug flag** — `python src\main_service.py --debug` for verbose output
+3. **sched001 V7.1** — Implement autonomous daily check-in with Telegram media sharing
+4. **Linux migration planning** — If Ian proceeds, main changes: path separators (mostly handled), CUDA toolkit paths, conda env paths, run.bat → run.sh
+5. **TitaNet phone testing** — Test speaker verification from phone mic, may need to lower threshold
+
+---
+
+# Review - 2026-04-14 Evening (One Hundred and Twenty-Third Review)
+
+## Changes Made
+
+### 1. Web voice sentence-level TTS streaming (`src/main_service.py`)
+
+**Issue:** Web voice (phone/browser mic) TTS had ~10-30s latency — the entire LLM response was accumulated into `web_voice_buffer` and synthesized as one batch after all tokens finished streaming. The local voice path already had per-sentence streaming for ~1-2s latency to first audio. This was identified as "Option 1" in the previous review's TTS speed research.
+
+**Fix:** Replaced `web_voice_buffer` batch approach with an async queue + consumer pattern:
+- An `asyncio.Queue` is created when `source == "web_voice"`
+- A consumer task reads sentences from the queue sequentially, synthesizes each via `generate_audio_bytes()` in a thread, and sends the WAV chunk to the browser via `push_audio_chunk()`
+- Each completed sentence is `put_nowait()` into the queue immediately during token streaming (same trigger point as the voice path — `.!?` detection)
+- The consumer processes sentences in FIFO order, preserving correct playback sequence
+- After streaming completes, a `None` sentinel signals the consumer to finish, and we `await` it before sending `stream_end`
+- Early return paths (brain not loaded, brain lock) also clean up the consumer task
+
+The browser already has sequential audio playback via `_audioQueue` with `onended` callbacks, so multiple WAV chunks play in order without any client-side changes.
+
+**Expected improvement:** First audio plays after ~1-2s (first sentence synthesis) instead of waiting 10-30s for the full response. Total synthesis time is roughly the same (CosyVoice overhead per-sentence vs batch is minimal), but perceived latency drops dramatically.
+
+### 2. Regression tests (3 new in `tests/test_display_clean.py`)
+
+- `test_web_voice_uses_sentence_queue` — verifies `_wv_queue` is present and `web_voice_buffer` is removed
+- `test_web_voice_consumer_sends_in_order` — verifies sequential `await _wv_queue.get()` loop with sentinel pattern
+- `test_web_voice_consumer_awaited_before_stream_end` — verifies consumer finishes before `stream_end` is broadcast
+
+## Issues Found (Not Fixed)
+
+- **sched001 V7.1** — Autonomous daily wake-up with Telegram media is the next high-priority ticket per NOTES.md. V7 fixed the dual-module identity bug. V7.1 needs: auto-send images/songs via Telegram, daily midday check-in.
+
+## Dependency Status
+
+- No dependency changes this session
+- Safe upgrades still available: aiofiles, fastapi, uvicorn, yt-dlp, pytest, ruff
+
+## Tickets Addressed
+
+- No ticket status changes — work was on the TTS latency improvement identified in last review's research (directly responds to Ian's NOTES.md question about real-time speech)
+
+## Test Results
+
+**1323 passed, 0 failed, 2 deselected** (3 new tests)
+
+## Watch Items
+
+- **Web voice streaming verification** — Ian should test phone mic to confirm per-sentence audio is noticeably faster
+- **CosyVoice + vLLM via WSL2** — Next tier of TTS speed improvement if per-sentence streaming isn't enough
+- **Pocket TTS** — CPU-only alternative worth evaluating (frees GPU entirely)
+- **sched001 V7.1** — Autonomous daily check-in with Telegram media (high priority per NOTES.md)
+
+## Suggested Next Steps
+
+1. **Test web voice streaming** — Use phone mic to verify the latency improvement is noticeable
+2. **sched001 V7.1** — Autonomous daily check-in with Telegram media sharing
+3. **Multi-persona mode** — Ticket 1705ee92, substantial feature but Ian wants it
+4. **CosyVoice + vLLM WSL2 setup** — If Ian wants to invest in near-real-time TTS
+
+---
+
 # Review - 2026-04-14 (One Hundred and Twenty-Second Review)
 
 ## Changes Made

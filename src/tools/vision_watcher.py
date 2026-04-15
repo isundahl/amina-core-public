@@ -20,6 +20,11 @@ from src.tools.vision import get_vision_params
 
 logger = logging.getLogger("Amina.VisionWatcher")
 
+# Global GPU inference lock — prevents concurrent llama.cpp decode calls between
+# the brain model and the vision model, which crash the CUDA graph on shared GPU.
+# Imported by main_service.py to wrap brain streaming; used here for vision analysis.
+_gpu_inference_lock = asyncio.Lock()
+
 # Try to import screen capture library
 try:
     import mss
@@ -44,14 +49,16 @@ class VisionWatcher:
     # Pixel diff threshold (0-255 scale, mean absolute difference on downsampled frame)
     CHANGE_THRESHOLD = 2.5
 
-    # Number of recent vision descriptions to keep for brain context
-    MAX_VISION_HISTORY = 5
+    # Number of recent vision descriptions to keep for brain context.
+    # Raw entries are stored but context is built dynamically: current screen +
+    # summarised history of changes (not just the raw last-N dump).
+    MAX_VISION_HISTORY = 10
 
     # Number of silent analysis steps before Amina may choose to speak unprompted.
     # Each step is one ACTIVE_INTERVAL cycle where the screen was analyzed but no user
     # speech occurred.  After this many steps, a proactive prompt is injected into the
     # brain cycle asking Amina whether she wants to comment or continue silently.
-    PROACTIVE_STEPS = 8
+    PROACTIVE_STEPS = 3
 
     def __init__(self, memory_manager):
         self.memory = memory_manager
@@ -147,14 +154,8 @@ class VisionWatcher:
         if len(self._vision_history) > self.MAX_VISION_HISTORY:
             self._vision_history = self._vision_history[-self.MAX_VISION_HISTORY:]
 
-        source_label = "Camera" if self.source == "camera" else "Screen"
-        mode_label = self.mode.capitalize()
-        context_lines = [f"[{source_label} - {mode_label} Watch]"]
-        if window_title:
-            context_lines.append(f"Active Window: {window_title}")
-        for entry_ts, entry_desc in self._vision_history:
-            context_lines.append(f"[{entry_ts}] {entry_desc}")
-        await self.memory.update_visual_context("\n".join(context_lines))
+        context = self._build_vision_context(window_title)
+        await self.memory.update_visual_context(context)
 
         self._last_analysis = description
         self._last_analysis_time = time.time()
@@ -220,6 +221,37 @@ class VisionWatcher:
         self._last_thumbnail = arr
         return diff > self.CHANGE_THRESHOLD
 
+    def _build_vision_context(self, window_title: str = "") -> str:
+        """Build a dynamic vision context for the brain.
+
+        Instead of dumping the raw last-N descriptions, produces:
+        - Current screen description (most recent entry)
+        - Summarised history of earlier observations (timestamps + abbreviated)
+        This keeps context concise while preserving the full session narrative.
+        """
+        if not self._vision_history:
+            return ""
+
+        source_label = "Camera" if self.source == "camera" else "Screen"
+        mode_label = self.mode.capitalize()
+        lines = [f"[{source_label} - {mode_label} Watch]"]
+
+        if window_title:
+            lines.append(f"Active Window: {window_title}")
+
+        # Most recent = current screen (full description)
+        current_ts, current_desc = self._vision_history[-1]
+        lines.append(f"[{current_ts}] CURRENT: {current_desc}")
+
+        # Earlier entries = abbreviated history (first 200 chars each)
+        if len(self._vision_history) > 1:
+            lines.append("--- Earlier observations ---")
+            for ts, desc in self._vision_history[-2::-1]:  # reverse, skip current
+                abbrev = desc[:200] + "..." if len(desc) > 200 else desc
+                lines.append(f"[{ts}] {abbrev}")
+
+        return "\n".join(lines)
+
     def _image_to_data_uri(self, image: Image.Image) -> str:
         """Convert PIL image to JPEG base64 data URI for the vision model."""
         # Resize to reasonable inference size (max 1280px wide)
@@ -234,7 +266,11 @@ class VisionWatcher:
         return f"data:image/jpeg;base64,{b64}"
 
     async def _analyze_frame(self, vision_system, image: Image.Image) -> str:
-        """Run vision model inference on a frame."""
+        """Run vision model inference on a frame.
+
+        Acquires _gpu_inference_lock to prevent concurrent llama.cpp decode
+        calls between the vision model and brain model on the same GPU.
+        """
         if not vision_system or not vision_system.vision_model:
             return ""
 
@@ -245,22 +281,28 @@ class VisionWatcher:
             "Skip all conversational filler. Respond in English only."
         )
         try:
-            # Use model-specific vision params if available
-            vp = get_vision_params(getattr(vision_system, 'model_path', '') or '')
-            response = await asyncio.to_thread(
-                vision_system.vision_model.create_chat_completion,
-                messages=[{
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": data_uri}},
-                        {"type": "text", "text": prompt}
-                    ]
-                }],
-                max_tokens=vp["max_tokens"],
-                temperature=vp["temperature"],
-                repeat_penalty=vp["repeat_penalty"],
-                top_p=vp["top_p"],
-            )
+            # Skip if the brain is actively inferencing — don't block the watcher
+            if _gpu_inference_lock.locked():
+                logger.debug("GPU busy (brain inferencing) — skipping vision analysis this cycle")
+                return ""
+
+            async with _gpu_inference_lock:
+                # Use model-specific vision params if available
+                vp = get_vision_params(getattr(vision_system, 'model_path', '') or '')
+                response = await asyncio.to_thread(
+                    vision_system.vision_model.create_chat_completion,
+                    messages=[{
+                        "role": "user",
+                        "content": [
+                            {"type": "image_url", "image_url": {"url": data_uri}},
+                            {"type": "text", "text": prompt}
+                        ]
+                    }],
+                    max_tokens=vp["max_tokens"],
+                    temperature=vp["temperature"],
+                    repeat_penalty=vp["repeat_penalty"],
+                    top_p=vp["top_p"],
+                )
             logger.debug(f"RAW VISION RESPONSE: {response}")
             return response["choices"][0]["message"]["content"]
         except Exception as e:
@@ -313,8 +355,9 @@ class VisionWatcher:
                         source_label = "Camera" if self.source == "camera" else "Screen"
                         mode_label = self.mode.capitalize()
 
-                        # Log the FULL description (not truncated)
-                        logger.info(f"Vision update ({source_label}/{mode_label}): {description}")
+                        # Log abbreviated description at INFO, full at DEBUG
+                        logger.info(f"Vision update ({source_label}/{mode_label}): {description[:120]}...")
+                        logger.debug(f"Vision update FULL: {description}")
 
                         # Add to ring buffer with timestamp
                         ts = datetime.datetime.now().strftime("%H:%M:%S")
@@ -324,13 +367,8 @@ class VisionWatcher:
                         if len(self._vision_history) > self.MAX_VISION_HISTORY:
                             self._vision_history = self._vision_history[-self.MAX_VISION_HISTORY:]
 
-                        # Build multi-entry context for the brain
-                        context_lines = [f"[{source_label} - {mode_label} Watch]"]
-                        if window_title:
-                            context_lines.append(f"Active Window: {window_title}")
-                        for entry_ts, entry_desc in self._vision_history:
-                            context_lines.append(f"[{entry_ts}] {entry_desc}")
-                        context = "\n".join(context_lines)
+                        # Build dynamic context for the brain
+                        context = self._build_vision_context(window_title)
                         await self.memory.update_visual_context(context)
 
                         # Broadcast vision update to web clients

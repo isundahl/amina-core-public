@@ -98,7 +98,7 @@ class MicrophoneListener:
             pcm = (indata[:, 0] * 32768).astype(np.int16).tobytes()
             self.audio_queue.put(pcm)
 
-    def listen_utterances(self, min_speech_ms=200, end_silence_ms=500):
+    def listen_utterances(self, min_speech_ms=400, end_silence_ms=500):
         # Increased silence buffer slightly for neural VAD
         speech = bytearray()
         speech_frames = 0
@@ -145,11 +145,14 @@ class MicrophoneListener:
 
                     if speech_frames >= min_speech_frames and silence_frames >= end_silence_frames:
                         raw_audio = np.frombuffer(bytes(speech), dtype=np.int16)
-                        if np.abs(raw_audio).mean() > 500: # Simple noise gate
+                        # Noise gate: reject low-energy audio (ambient hum, keyboard clicks).
+                        # Threshold raised from 500→1500 to reduce phantom transcriptions
+                        # like "You", "I", "Mm-hm" from background noise.
+                        if np.abs(raw_audio).mean() > 1500:
                             self.transcription_queue.put(bytes(speech))
-                        
+
                         USER_IS_SPEAKING.clear()
-                        speech.clear() 
+                        speech.clear()
                         speech_frames = 0
                         silence_frames = 0
 

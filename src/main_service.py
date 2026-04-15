@@ -48,7 +48,7 @@ from src.tools.music_player import MusicPlayer
 # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
 _background_tasks = set()
 from src.tools.playlist_manager import PlaylistManager
-from src.tools.vision_watcher import VisionWatcher
+from src.tools.vision_watcher import VisionWatcher, _gpu_inference_lock
 from src.tools.web_search import WebSearch
 from src.tools.cloudflare import ensure_tunnel_running
 from src.memory.memory_manager import AsyncMemoryManager
@@ -526,7 +526,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     in_channel_block = False
 
     try:
-        # Stream directly using our new universal method
+        # Acquire GPU inference lock so vision watcher skips analysis while brain is streaming.
+        # This prevents concurrent llama_decode calls that crash with "Fatal Decode Error".
+        await _gpu_inference_lock.acquire()
         async for token in deps['brain'].stream_chat(chat_messages):
             if not first_token_time:
                 first_token_time = time.time()
@@ -597,6 +599,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                     chunk_start_time = time.time()
 
     except Exception as e: logger.error(f"❌ STREAM ERROR: {e}")
+    finally:
+        if _gpu_inference_lock.locked():
+            _gpu_inference_lock.release()
 
     # Flush any remaining sentence_buffer (text that didn't end with .!?)
     if sentence_buffer.strip():
