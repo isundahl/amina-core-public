@@ -77,11 +77,16 @@ WAKE_WORDS = ["amina", "i mean"]
 USER_ID = "Ian"
 
 # Configure logging with Unicode-safe handler (Windows cp1252 crashes on emoji)
+# Default: INFO level. Use --debug flag for DEBUG-level verbose output.
 _handler = logging.StreamHandler()
 _handler.stream = open(sys.stderr.fileno(), mode='w', encoding='utf-8', errors='replace', closefd=False)
-logging.basicConfig(level=logging.INFO, handlers=[_handler])
-# Silence httpx request logging (python-telegram-bot polls every few seconds)
+_log_level = logging.DEBUG if "--debug" in sys.argv else logging.INFO
+logging.basicConfig(level=_log_level, handlers=[_handler])
+# Silence noisy third-party loggers
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("nemo_logger").setLevel(logging.WARNING)
+logging.getLogger("nv_one_logger").setLevel(logging.WARNING)
+logging.getLogger("numexpr").setLevel(logging.WARNING)
 logger = logging.getLogger("Amina.Main")
 
 # Make stdout Unicode-safe too (print() calls for streaming tokens can contain emoji)
@@ -715,6 +720,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
     clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()
+
+    # Handle proactive vision [SILENT] — brain chose not to speak
+    if "[SILENT]" in clean_reply or clean_reply.strip().upper() == "SILENT":
+        logger.info("Vision proactive: brain chose to stay silent")
+        return
 
     # 5. Output to Chat UI (Double Speak Fix)
     # We already spoke via streaming. Do NOT dispatch as 'voice' again.
@@ -1674,6 +1684,19 @@ async def run_amina():
         if should_process:
             if deps['router'].tts and deps['router'].tts.is_playing: deps['router'].tts.flush()
 
+            # Combined STT+vision: when user speaks while vision watcher is active,
+            # take a fresh screenshot so the brain sees the current screen alongside
+            # the user's words (instead of relying on the last periodic analysis).
+            watcher = deps.get('vision_watcher')
+            if watcher and watcher.running:
+                watcher.reset_silent_steps()
+                try:
+                    await asyncio.wait_for(watcher.capture_fresh_context(deps), timeout=5.0)
+                except asyncio.TimeoutError:
+                    logger.warning("Fresh vision capture timed out")
+                except Exception as e:
+                    logger.warning(f"Fresh vision capture failed: {e}")
+
             # Clear the old speech buffer now that we have confirmed new user input
             mic = deps.get('mic')
             if mic is not None: mic.last_amina_speech = ""
@@ -1686,6 +1709,7 @@ if __name__ == "__main__":
     parser.add_argument("--text", action="store_true")
     parser.add_argument("--no-audio", action="store_true")
     parser.add_argument("--no-services", action="store_true")
+    parser.add_argument("--debug", action="store_true", help="Enable verbose DEBUG logging")
     args = parser.parse_args()
     
     if args.text: FLAGS['text_loop'] = True

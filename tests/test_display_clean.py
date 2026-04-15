@@ -389,3 +389,39 @@ def test_web_voice_consumer_awaited_before_stream_end():
     signal_pos = source.find("signal consumer to finish")
     stream_end_pos = source.find('"stream_end"', signal_pos)
     assert stream_end_pos > signal_pos, "stream_end should come after consumer signal"
+
+
+def test_silent_response_suppressed():
+    """Brain cycle should suppress output when brain responds with [SILENT]."""
+    import inspect
+    from src.main_service import execute_brain_cycle
+    source = inspect.getsource(execute_brain_cycle)
+    assert "[SILENT]" in source, "execute_brain_cycle should handle [SILENT] proactive vision response"
+    assert "brain chose to stay silent" in source, "should log when brain stays silent"
+
+
+def test_combined_stt_vision_capture():
+    """Main loop should capture fresh vision context when user speaks while watcher is active."""
+    import inspect
+    from src.main_service import run_amina
+    source = inspect.getsource(run_amina)
+    assert "capture_fresh_context" in source, "should call watcher.capture_fresh_context when user speaks"
+    assert "reset_silent_steps" in source, "should reset proactive step counter on user speech"
+
+
+def test_vision_verbose_false():
+    """Vision model should load with verbose=False to prevent console flooding."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
+    # Should NOT have verbose=True in the load path
+    load_section = code[code.find("def _load_vision_model"):]
+    assert "verbose=False" in load_section, "vision model should use verbose=False"
+    assert "verbose=True" not in load_section, "vision model should NOT use verbose=True"
+
+
+def test_vision_no_cpu_fallback():
+    """Vision model should NOT fall back to CPU (causes CUDA graph crashes)."""
+    from pathlib import Path
+    code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
+    load_section = code[code.find("def _load_vision_model"):]
+    assert "n_gpu_layers=0" not in load_section, "vision model should NOT have CPU fallback"

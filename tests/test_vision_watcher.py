@@ -129,7 +129,7 @@ class TestVisionHistory:
 
     def test_history_caps_at_max(self, watcher):
         """Buffer should not exceed MAX_VISION_HISTORY entries."""
-        for i in range(5):
+        for i in range(watcher.MAX_VISION_HISTORY + 2):
             watcher._vision_history.append((f"14:00:0{i}", f"Frame {i}"))
         # Simulate the cap logic from the watch loop
         if len(watcher._vision_history) > watcher.MAX_VISION_HISTORY:
@@ -191,3 +191,62 @@ class TestScreenCapture:
     def test_capture_camera_no_vision(self, watcher):
         result = watcher._capture_camera(None)
         assert result is None
+
+
+class TestProactiveSpeech:
+    def test_silent_steps_initialized_to_zero(self, watcher):
+        assert watcher._silent_steps == 0
+
+    def test_reset_silent_steps(self, watcher):
+        watcher._silent_steps = 5
+        watcher.reset_silent_steps()
+        assert watcher._silent_steps == 0
+
+    def test_proactive_steps_constant(self, watcher):
+        """PROACTIVE_STEPS should be 8 (configurable, not too aggressive)."""
+        assert watcher.PROACTIVE_STEPS == 8
+
+    @pytest.mark.asyncio
+    async def test_stop_clears_silent_steps(self, watcher, memory):
+        watcher._silent_steps = 7
+        watcher.running = False
+        await watcher.stop()
+        assert watcher._silent_steps == 0
+
+    def test_max_vision_history_increased(self, watcher):
+        """MAX_VISION_HISTORY should be >= 5 to accumulate more context."""
+        assert watcher.MAX_VISION_HISTORY >= 5
+
+
+class TestCombinedSTTVision:
+    @pytest.mark.asyncio
+    async def test_capture_fresh_context_updates_memory(self, watcher, memory):
+        """capture_fresh_context should update visual context in memory."""
+        mock_vision = MagicMock()
+        mock_vision.vision_model = MagicMock()
+        mock_vision.model_path = "test_model.gguf"
+
+        # Mock screen capture
+        img = _make_image()
+        with patch.object(watcher, '_capture_screen', return_value=img), \
+             patch.object(watcher, '_analyze_frame', new_callable=AsyncMock, return_value="Person typing at desk"), \
+             patch.object(watcher, '_get_active_window', return_value="VS Code"):
+            watcher.source = "screen"
+            await watcher.capture_fresh_context({"vision": mock_vision})
+
+        memory.update_visual_context.assert_called_once()
+        context = memory.update_visual_context.call_args[0][0]
+        assert "Person typing at desk" in context
+
+    @pytest.mark.asyncio
+    async def test_capture_fresh_context_resets_counter(self, watcher, memory):
+        """capture_fresh_context is called alongside reset_silent_steps by main_service."""
+        watcher._silent_steps = 5
+        watcher.reset_silent_steps()
+        assert watcher._silent_steps == 0
+
+    @pytest.mark.asyncio
+    async def test_capture_fresh_context_no_vision_model(self, watcher, memory):
+        """capture_fresh_context returns gracefully when no vision model loaded."""
+        await watcher.capture_fresh_context({"vision": None})
+        memory.update_visual_context.assert_not_called()

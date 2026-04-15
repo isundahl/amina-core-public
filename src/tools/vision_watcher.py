@@ -45,7 +45,13 @@ class VisionWatcher:
     CHANGE_THRESHOLD = 2.5
 
     # Number of recent vision descriptions to keep for brain context
-    MAX_VISION_HISTORY = 3
+    MAX_VISION_HISTORY = 5
+
+    # Number of silent analysis steps before Amina may choose to speak unprompted.
+    # Each step is one ACTIVE_INTERVAL cycle where the screen was analyzed but no user
+    # speech occurred.  After this many steps, a proactive prompt is injected into the
+    # brain cycle asking Amina whether she wants to comment or continue silently.
+    PROACTIVE_STEPS = 8
 
     def __init__(self, memory_manager):
         self.memory = memory_manager
@@ -62,6 +68,9 @@ class VisionWatcher:
 
         # Ring buffer of recent vision descriptions (for brain context)
         self._vision_history = []  # list of (timestamp, description) tuples
+
+        # Proactive speech step counter — counts analysis cycles since last user interaction
+        self._silent_steps = 0
 
     @property
     def interval(self) -> float:
@@ -95,9 +104,61 @@ class VisionWatcher:
         self._last_analysis = ""
         self._last_window_title = ""
         self._vision_history = []
+        self._silent_steps = 0
         if self.memory:
             await self.memory.update_visual_context(None)
         logger.info("Vision watcher stopped")
+
+    def reset_silent_steps(self):
+        """Reset the proactive speech counter — called when user speaks."""
+        self._silent_steps = 0
+
+    async def capture_fresh_context(self, deps: dict) -> None:
+        """Take a fresh screenshot/camera frame, analyze it, and update memory context.
+
+        Called from main_service when the user speaks while the watcher is active.
+        This ensures the brain sees the *current* screen alongside the user's words,
+        rather than relying on the last periodic analysis which may be stale.
+        """
+        vision = deps.get("vision")
+        if not vision or not getattr(vision, 'vision_model', None):
+            return
+
+        # Capture
+        if self.source == "camera":
+            image = await asyncio.to_thread(self._capture_camera, vision)
+        else:
+            image = await asyncio.to_thread(self._capture_screen)
+        if image is None:
+            return
+
+        # Analyze
+        description = await self._analyze_frame(vision, image)
+        if not description:
+            return
+
+        # Update context
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        window_title = ""
+        if self.source == "screen":
+            window_title = self._get_active_window()
+        entry = f"[{window_title}] {description}" if window_title else description
+        self._vision_history.append((ts, entry))
+        if len(self._vision_history) > self.MAX_VISION_HISTORY:
+            self._vision_history = self._vision_history[-self.MAX_VISION_HISTORY:]
+
+        source_label = "Camera" if self.source == "camera" else "Screen"
+        mode_label = self.mode.capitalize()
+        context_lines = [f"[{source_label} - {mode_label} Watch]"]
+        if window_title:
+            context_lines.append(f"Active Window: {window_title}")
+        for entry_ts, entry_desc in self._vision_history:
+            context_lines.append(f"[{entry_ts}] {entry_desc}")
+        await self.memory.update_visual_context("\n".join(context_lines))
+
+        self._last_analysis = description
+        self._last_analysis_time = time.time()
+        logger.info(f"Fresh vision capture for STT: {description[:80]}...")
 
     async def set_mode(self, mode: str):
         """Switch between passive and active without restarting."""
@@ -279,7 +340,25 @@ class VisionWatcher:
                         except Exception:
                             pass
 
-                # 4. Wait for next interval
+                        # 5. Proactive speech — after N silent observations, ask
+                        # the brain if it wants to comment on what it sees.
+                        self._silent_steps += 1
+                        if self._silent_steps >= self.PROACTIVE_STEPS:
+                            self._silent_steps = 0  # reset so we don't spam
+                            try:
+                                from src.main_service import INPUT_QUEUE
+                                proactive_prompt = (
+                                    "System: You have been observing the user's screen silently for a while. "
+                                    "Based on the LIVE SCREEN CONTEXT, decide: do you have something brief "
+                                    "and useful to say, or would you rather continue watching silently? "
+                                    "If you have nothing relevant, just reply with exactly: [SILENT]"
+                                )
+                                await INPUT_QUEUE.put((proactive_prompt, "text", self.memory.current_user))
+                                logger.info(f"Proactive vision prompt injected after {self.PROACTIVE_STEPS} silent steps")
+                            except Exception as e:
+                                logger.warning(f"Could not inject proactive prompt: {e}")
+
+                # 6. Wait for next interval
                 await asyncio.sleep(self.interval)
 
             except asyncio.CancelledError:

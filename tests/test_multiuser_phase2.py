@@ -141,11 +141,14 @@ class TestVisionVRAMCheck:
         model_source = inspect.getsource(VisionSystem._load_vision_model)
         assert "n_gpu_layers" in model_source
 
-    def test_vision_falls_back_to_cpu(self):
-        """Vision falls back to CPU (n_gpu_layers=0) when GPU fails or VRAM insufficient."""
+    def test_vision_refuses_on_low_vram(self):
+        """Vision refuses to load (returns None) when VRAM insufficient — no CPU fallback."""
         from src.tools.vision import VisionSystem
         source = inspect.getsource(VisionSystem._load_vision_model)
-        assert "n_gpu_layers=0" in source or "n_gpu_layers = 0" in source
+        # Should NOT have CPU fallback (n_gpu_layers=0) — causes CUDA graph crashes
+        assert "n_gpu_layers=0" not in source
+        # Should return None when VRAM insufficient
+        assert "Vision model NOT loaded" in source or "insufficient VRAM" in source
 
 
 class TestMainLoopUnpacks3Tuple:

@@ -230,44 +230,30 @@ class VisionSystem:
         if free_gb is not None:
             logger.info(f"VRAM check: {free_gb:.1f}GB free")
 
-        # Try GPU first if VRAM looks sufficient, then fall back to CPU on failure
-        if free_gb is None or free_gb >= VISION_VRAM_THRESHOLD_GB:
-            try:
-                model = Llama(
-                    model_path=model_path,
-                    chat_handler=chat_handler,
-                    n_ctx=8192,
-                    n_batch=2048,
-                    n_gpu_layers=-1,
-                    flash_attn=True,
-                    verbose=True
-                )
-                logger.info("Vision Model Loaded Successfully (GPU).")
-                return model
-            except Exception as e:
-                logger.warning(
-                    f"GPU load failed: {e} -- falling back to CPU."
-                )
-        else:
+        # Refuse to load if VRAM insufficient — CPU fallback causes CUDA graph
+        # crashes when vision tensors on CPU desync with GPU text generation.
+        if free_gb is not None and free_gb < VISION_VRAM_THRESHOLD_GB:
             logger.warning(
                 f"Only {free_gb:.1f}GB VRAM free (need {VISION_VRAM_THRESHOLD_GB}GB). "
-                "Loading vision model on CPU."
+                "Vision model NOT loaded — insufficient VRAM. Free up VRAM by "
+                "stopping other services or using a smaller brain model."
             )
+            return None
 
-        # CPU fallback
         try:
             model = Llama(
                 model_path=model_path,
                 chat_handler=chat_handler,
                 n_ctx=8192,
                 n_batch=2048,
-                n_gpu_layers=0,
-                verbose=True
+                n_gpu_layers=-1,
+                flash_attn=True,
+                verbose=False
             )
-            logger.info("Vision Model Loaded Successfully (CPU fallback).")
+            logger.info("Vision Model Loaded Successfully (GPU).")
             return model
         except Exception as e:
-            logger.critical(f"FAILED TO LOAD VISION MODEL (CPU): {e}")
+            logger.critical(f"FAILED TO LOAD VISION MODEL: {e}")
             return None
 
     def _update_loop(self):

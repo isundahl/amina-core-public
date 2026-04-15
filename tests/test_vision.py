@@ -152,12 +152,28 @@ def test_load_vision_model_missing_file():
     assert vs.vision_model is None
 
 
-def test_load_vision_model_gpu_fallback_to_cpu():
-    """Vision model falls back to CPU when GPU load fails."""
+def test_load_vision_model_refuses_on_low_vram():
+    """Vision model refuses to load when VRAM is insufficient (no CPU fallback)."""
     from src.tools.vision import VisionSystem
     mock_llama = MagicMock()
-    # First call (GPU) raises, second call (CPU) succeeds
-    mock_llama.side_effect = [RuntimeError("invalid vector subscript"), MagicMock()]
+
+    with patch("cv2.VideoCapture") as mock_cap, \
+         patch("src.tools.vision.VISION_MODEL_PATH", __file__), \
+         patch("src.tools.vision._find_mmproj", return_value=__file__), \
+         patch("src.tools.vision._select_chat_handler", return_value=MagicMock()), \
+         patch("src.tools.vision._get_free_vram_gb", return_value=0.5), \
+         patch("src.tools.vision.Llama", mock_llama):
+        mock_cap.return_value.isOpened.return_value = False
+        vs = VisionSystem()
+    # Should NOT have loaded — VRAM too low
+    assert vs.vision_model is None
+    assert mock_llama.call_count == 0
+
+
+def test_load_vision_model_gpu_success():
+    """Vision model loads on GPU when VRAM is sufficient."""
+    from src.tools.vision import VisionSystem
+    mock_llama = MagicMock()
 
     with patch("cv2.VideoCapture") as mock_cap, \
          patch("src.tools.vision.VISION_MODEL_PATH", __file__), \
@@ -167,11 +183,10 @@ def test_load_vision_model_gpu_fallback_to_cpu():
          patch("src.tools.vision.Llama", mock_llama):
         mock_cap.return_value.isOpened.return_value = False
         vs = VisionSystem()
-    # Should have succeeded on CPU fallback
     assert vs.vision_model is not None
-    assert mock_llama.call_count == 2
-    # Second call should have n_gpu_layers=0
-    assert mock_llama.call_args_list[1][1]["n_gpu_layers"] == 0
+    assert mock_llama.call_count == 1
+    # Should use GPU (n_gpu_layers=-1)
+    assert mock_llama.call_args_list[0][1]["n_gpu_layers"] == -1
 
 
 def test_vision_analyze_uses_repeat_penalty():
