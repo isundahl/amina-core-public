@@ -332,12 +332,12 @@ class TestDynamicVisionContext:
 
 class TestMicNoiseThreshold:
     def test_noise_gate_threshold_increased(self):
-        """Microphone noise gate should be 1500 (was 500) to reduce phantom inputs."""
+        """Microphone noise gate should be 2000 (was 1500) to reduce phantom inputs."""
         import inspect
         from src.inputs.microphone import MicrophoneListener
         source = inspect.getsource(MicrophoneListener.listen_utterances)
-        assert "1500" in source
-        assert "> 1500" in source or ">1500" in source
+        assert "2000" in source
+        assert "> 2000" in source or ">2000" in source
 
     def test_min_speech_ms_increased(self):
         """Minimum speech duration should be 400ms (was 200ms)."""

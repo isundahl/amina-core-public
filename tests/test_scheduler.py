@@ -752,29 +752,28 @@ def test_build_wake_prompt_contains_context():
 
 
 def test_build_wake_prompt_offers_three_choices():
-    """V7.1 dynamic prompt: A) Telegram, B) Media+Telegram (if media), C) Nothing/[SILENT]."""
+    """V8 prompt: A) Telegram, B) Create media (if tools available), C) Stay silent."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
     sched = MagicMock()
     sched.get_upcoming_summary = MagicMock(return_value="No events.")
-    deps = {'scheduler': sched}
+    # With image_gen available, all 3 choices should be offered
+    deps = {'scheduler': sched, 'image_gen': True}
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
-    # With media summary present, all 3 choices should be offered
-    with patch.object(sm, '_get_recent_media_summary', return_value="- Image: test.png (2h ago)"):
-        prompt = sm._build_wake_prompt("Ian", "")
+    prompt = sm._build_wake_prompt("Ian", "")
 
-    assert "three choices" in prompt.lower() or "3 choices" in prompt.lower()
+    assert "three choices" in prompt.lower() or "3 choices" in prompt.lower() or "A)" in prompt
     assert "A)" in prompt
-    assert "B)" in prompt
+    assert "B)" in prompt  # Media creation option
     assert "C)" in prompt
-    assert "[MEDIA_SHARE]" in prompt
+    assert "[IMAGE]" in prompt  # Tool reference for media creation
     assert "[SILENT]" in prompt
 
 
-def test_build_wake_prompt_no_pressure_language():
-    """The prompt must explicitly say Amina doesn't have to act, per Ian's instruction."""
+def test_build_wake_prompt_personality_driven():
+    """V8: No 'be spontaneous' directive — relies on personality and memories."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
     sched = MagicMock()
@@ -783,13 +782,15 @@ def test_build_wake_prompt_no_pressure_language():
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
-    with patch.object(sm, '_get_recent_media_summary', return_value=""):
-        prompt = sm._build_wake_prompt("Ian", "")
+    prompt = sm._build_wake_prompt("Ian", "")
 
-    # Ian's instruction: "don't heavily weight her doing something"
-    assert "not required" in prompt.lower() or "no pressure" in prompt.lower()
-    # When no media is available, media option should be omitted from the list
-    assert "No recent media" in prompt or "no recent media" in prompt
+    # Should NOT contain "be spontaneous" or "no pressure" — personality-driven instead
+    assert "spontaneous" not in prompt.lower()
+    assert "no pressure" not in prompt.lower()
+    # Should still allow doing nothing
+    assert "[SILENT]" in prompt
+    # When no creative tools available, media option should be omitted
+    assert "B)" not in prompt  # No image_gen or composer in deps
 
 
 def test_build_wake_prompt_no_subject():
@@ -798,7 +799,7 @@ def test_build_wake_prompt_no_subject():
     router = AsyncMock()
     sched = MagicMock()
     sched.get_upcoming_summary = MagicMock(return_value="No upcoming events.")
-    deps = {'scheduler': sched}
+    deps = {'scheduler': sched, 'composer': True}  # composer available
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
@@ -806,6 +807,7 @@ def test_build_wake_prompt_no_subject():
     assert "[Autonomous Wake-Up]" in prompt
     assert "Maia" in prompt
     assert "Note:" not in prompt  # no subject → no note line
+    assert "[COMPOSER]" in prompt  # composer available → media option mentions it
 
 
 def test_get_recent_media_summary_empty():

@@ -33,6 +33,35 @@ from enum import Enum
 from src.brain.llm_client import AsyncLlamaCPP, strip_llm_thinking
 from src.brain.orchestrator import background_tool_processor
 from src.brain.service_manager import ServiceManager
+
+# Suppress noisy llama.cpp C-level log messages (find_slot, token position, etc.)
+# These bypass Python's logging and go straight to stderr.
+try:
+    import ctypes
+    from llama_cpp import llama_log_set
+
+    _llama_logger = logging.getLogger("llama.cpp")
+    # Messages containing these substrings are silenced (DEBUG-only)
+    _LLAMA_NOISE = (b"find_slot", b"non-consecutive token", b"slot ", b"KV cache")
+
+    @ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
+    def _llama_log_callback(level, text, user_data):
+        if text is None:
+            return
+        # level: 2=ERROR, 3=WARN, 4=INFO, 5=DEBUG in ggml
+        if any(noise in text for noise in _LLAMA_NOISE):
+            return  # Suppress completely
+        msg = text.decode("utf-8", errors="replace").rstrip()
+        if not msg:
+            return
+        if level <= 3:
+            _llama_logger.warning(msg)
+        else:
+            _llama_logger.debug(msg)
+
+    llama_log_set(_llama_log_callback, ctypes.c_void_p(0))
+except Exception:
+    pass  # Non-critical — noisy logs are just cosmetic
 from src.utils.vram_monitor import (
     get_vram_used_mb as _get_vram_used_mb,
     get_vram_free_mb as _get_vram_free_mb,
@@ -87,6 +116,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("nemo_logger").setLevel(logging.WARNING)
 logging.getLogger("nv_one_logger").setLevel(logging.WARNING)
 logging.getLogger("numexpr").setLevel(logging.WARNING)
+logging.getLogger("faster_whisper").setLevel(logging.WARNING)
 logger = logging.getLogger("Amina.Main")
 
 # Make stdout Unicode-safe too (print() calls for streaming tokens can contain emoji)
@@ -1447,7 +1477,7 @@ async def run_amina():
             return None
         text = await asyncio.to_thread(mic.transcribe_file, filename)
         if text:
-            print(f"Web Input: {text}")
+            logger.info(f"Web Input: {text}")
         return text
 
     set_transcriber(bridge_web_audio)

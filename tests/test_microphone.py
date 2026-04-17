@@ -112,3 +112,44 @@ def test_stop_sets_flag(mock_mic_deps):
     mic = mock_mic_deps["mic"]
     mic.stop()
     assert mic.running is False
+
+
+# --- Whisper hallucination filter tests ---
+
+def test_hallucination_filter_rejects_known_patterns():
+    """is_hallucinated_text should reject known Whisper phantom outputs."""
+    from src.inputs.microphone import is_hallucinated_text
+    # Single-word hallucinations
+    assert is_hallucinated_text("You")
+    assert is_hallucinated_text("you")
+    assert is_hallucinated_text("I")
+    assert is_hallucinated_text("Thank you.")
+    assert is_hallucinated_text("foreign")
+    assert is_hallucinated_text("Mm-hm")
+    # Dot patterns
+    assert is_hallucinated_text(". . . . . . . . . .")
+    assert is_hallucinated_text("...")
+    assert is_hallucinated_text(". . .")
+    # Very short text
+    assert is_hallucinated_text("a")
+    assert is_hallucinated_text("")
+
+
+def test_hallucination_filter_accepts_real_speech():
+    """is_hallucinated_text should accept genuine speech."""
+    from src.inputs.microphone import is_hallucinated_text
+    assert not is_hallucinated_text("Can you see what I'm doing?")
+    assert not is_hallucinated_text("Amina, can you hear me?")
+    assert not is_hallucinated_text("Play some music")
+    assert not is_hallucinated_text("What's the weather like today?")
+
+
+def test_hallucination_filter_rejects_repetitive_phrases():
+    """Repeated phrases like Whisper's looping outputs should be rejected."""
+    from src.inputs.microphone import is_hallucinated_text
+    assert is_hallucinated_text(
+        "I'm going to go. I'm going to go. I'm going to go."
+    )
+    assert is_hallucinated_text(
+        "Let's go. Let's go. Let's go."
+    )

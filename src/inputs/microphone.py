@@ -1,16 +1,64 @@
 import queue
+import re
 import numpy as np
 import sounddevice as sd
 import torch # Replaces webrtcvad
 import threading
 import asyncio
 import logging
-from difflib import SequenceMatcher 
+from difflib import SequenceMatcher
 from faster_whisper import WhisperModel
 
 # --- GLOBAL FLAG ---
 USER_IS_SPEAKING = asyncio.Event()
 logger = logging.getLogger(__name__)
+
+# Known Whisper hallucination patterns — these appear when the model is
+# given near-silence or background noise. They are not real speech.
+_HALLUCINATION_PATTERNS = {
+    # Single words / short filler
+    "you", "i", "the", "a", "oh", "hmm", "mm-hm", "mm", "ah", "uh",
+    "hm", "um", "okay", "so", "bye", "foreign", "thank you",
+    "thanks", "nice to meet you", "hello", "hi",
+    # Repetitive noise artifacts
+    "you you you", "the the the",
+}
+
+# Regex for repetitive dot/punctuation patterns like ". . . . . . . . . ."
+_DOTS_RE = re.compile(r'^[\s.*·•,\-_]+$')
+
+
+def _has_repetitive_sentences(text: str) -> bool:
+    """Detect text with the same sentence repeated 3+ times (Whisper loop artifact)."""
+    # Split on sentence boundaries
+    sentences = [s.strip().lower() for s in re.split(r'[.!?]+', text) if s.strip()]
+    if len(sentences) < 3:
+        return False
+    # Check if the most common sentence appears in 60%+ of total
+    from collections import Counter
+    counts = Counter(sentences)
+    most_common_count = counts.most_common(1)[0][1]
+    return most_common_count >= 3 and most_common_count / len(sentences) >= 0.6
+
+
+def is_hallucinated_text(text: str) -> bool:
+    """Detect Whisper hallucination patterns that are not real speech."""
+    if not text:
+        return True
+    clean = text.strip().lower().rstrip('.!?,')
+    # Exact match against known hallucinations
+    if clean in _HALLUCINATION_PATTERNS:
+        return True
+    # Dots / punctuation only
+    if _DOTS_RE.match(text.strip()):
+        return True
+    # Repeated sentences (e.g. "I'm going to go. I'm going to go. I'm going to go.")
+    if _has_repetitive_sentences(text):
+        return True
+    # Very short text (1-2 chars after stripping) is almost never real speech
+    if len(clean) <= 2:
+        return True
+    return False
 
 class MicrophoneListener:
     def __init__(self, sample_rate=16000, frame_ms=32, vad_threshold=0.5, model_name="deepdml/faster-whisper-large-v3-turbo-ct2"):
@@ -64,9 +112,11 @@ class MicrophoneListener:
                         continue
 
                 text = self._transcribe_pcm16(audio_bytes)
-                if text:
+                if text and not is_hallucinated_text(text):
                     logger.info(f"[Local Mic] {text}")
                     self.final_text_queue.put(text)
+                elif text:
+                    logger.debug(f"[Local Mic] Rejected hallucination: {text!r}")
             except Exception as e:
                 logger.error(f"Transcription error: {e}")
 
@@ -75,6 +125,9 @@ class MicrophoneListener:
             try:
                 segments, _ = self.model.transcribe(file_path, beam_size=5, language="en")
                 text = " ".join(s.text.strip() for s in segments).strip()
+                if text and is_hallucinated_text(text):
+                    logger.debug(f"[Web STT] Rejected hallucination: {text!r}")
+                    return ""
                 return text
             except Exception as e:
                 logger.error(f"Web audio error: {e}")
@@ -146,9 +199,8 @@ class MicrophoneListener:
                     if speech_frames >= min_speech_frames and silence_frames >= end_silence_frames:
                         raw_audio = np.frombuffer(bytes(speech), dtype=np.int16)
                         # Noise gate: reject low-energy audio (ambient hum, keyboard clicks).
-                        # Threshold raised from 500→1500 to reduce phantom transcriptions
-                        # like "You", "I", "Mm-hm" from background noise.
-                        if np.abs(raw_audio).mean() > 1500:
+                        # Threshold: 500→1500 (V3)→2000 (V4) to reduce phantom transcriptions.
+                        if np.abs(raw_audio).mean() > 2000:
                             self.transcription_queue.put(bytes(speech))
 
                         USER_IS_SPEAKING.clear()

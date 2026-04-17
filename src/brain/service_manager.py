@@ -655,8 +655,13 @@ class ServiceManager:
     async def _handle_wake_task(self, subject: str, payload: dict):
         """Wake Amina from BACKGROUND state with autonomous decision-making.
 
-        V7.1: Dynamic wake-up — Amina decides what to do (telegram, media, or nothing)
-        and schedules her own next wake-up (recommended 8-24 hours).
+        V8: Personality-driven wake-up. Amina decides what to do based on her
+        personality and memories (no "be spontaneous" directive).
+
+        Three paths:
+          A) Send Telegram message → reschedule
+          B) Generate media → send media+message via Telegram → reschedule
+          C) Stay silent → reschedule
         """
         try:
             import src.main_service as _ms
@@ -672,12 +677,12 @@ class ServiceManager:
 
                 # After brain cycle: auto-background + ensure next wake-up
                 async def _post_wake_cleanup():
-                    # Wait for brain cycle to complete (give tool dispatch time too)
-                    await asyncio.sleep(60)
+                    # Wait for brain cycle + any tool dispatch (media gen can be slow)
+                    await asyncio.sleep(90)
                     # Safety net: ensure brain scheduled the next wake-up
                     await self.ensure_wake_task_exists()
                     # Wait a short window for potential Telegram replies
-                    await asyncio.sleep(240)  # 4 more minutes (5 total)
+                    await asyncio.sleep(210)  # 3.5 more minutes (5 total)
                     if _ms._service_state == _ms.ServiceState.ACTIVE:
                         idle = time.time() - _ms.LAST_INTERACTION
                         if idle >= 120:  # Only if no interaction in last 2 min
@@ -698,25 +703,29 @@ class ServiceManager:
     def _build_wake_prompt(self, user: str, subject: str) -> str:
         """Build the autonomous wake-up prompt for the brain.
 
-        V7.1 Dynamic: gives Amina context and three explicit choices —
-          (A) Send a Telegram message
-          (B) Share media (image/song) + Telegram message
-          (C) Do nothing ([SILENT])
+        V8: Personality-driven decisions. No "be spontaneous" directive — Amina
+        decides based on her personality and memories. Three branching options:
+          (A) Send a Telegram message to the user
+          (B) Create media (image or music) and then send it with a message
+          (C) Stay silent and reschedule
 
-        There is no pressure to act. She should be spontaneous, not programmed.
-        After her choice, she schedules her own next wake-up via [SCHEDULE],
-        recommended 8-24 hours out (but she decides).
+        The media option generates NEW content (not shares existing). If Amina
+        picks media, she uses [IMAGE] or [COMPOSER] to create it, then sends
+        the result via Telegram with a caption describing what she made.
+        All paths end with [SCHEDULE] to set the next wake-up.
         """
         now = datetime.datetime.now()
         time_str = now.strftime("%I:%M %p").lstrip("0")
         day_str = now.strftime("%A, %B %d")
 
-        # Find recent media to potentially share
-        media_summary = self._get_recent_media_summary(user)
-
         # Check current schedule for context
         scheduler = self.deps.get('scheduler')
         schedule_summary = scheduler.get_upcoming_summary(limit=5) if scheduler else "No events."
+
+        # Check which creative tools are available
+        has_image = bool(self.deps.get('image_gen'))
+        has_composer = bool(self.deps.get('composer'))
+        can_create_media = has_image or has_composer
 
         prompt = (
             f"[Autonomous Wake-Up] You woke yourself up. It is {time_str} on {day_str}.\n"
@@ -726,27 +735,31 @@ class ServiceManager:
 
         prompt += f"\nYour schedule:\n{schedule_summary}\n"
 
-        if media_summary:
-            prompt += f"\nRecent media you could share with {user}:\n{media_summary}\n"
-        else:
-            prompt += "\n(No recent media available to share.)\n"
-
         prompt += (
-            f"\nYou have three choices — pick whichever feels right, no pressure:\n"
-            f"  A) Send a short Telegram message to {user} (a thought, a check-in, a comment on the day).\n"
+            f"\nYou have three choices. Decide based on how you feel and what you "
+            f"know about {user}:\n"
+            f"  A) Send {user} a short Telegram message — a thought, a check-in, "
+            f"a comment about the day, whatever you want to say.\n"
         )
-        if media_summary:
+        if can_create_media:
+            tools_available = []
+            if has_image:
+                tools_available.append("an image with [IMAGE]")
+            if has_composer:
+                tools_available.append("a song with [COMPOSER]")
+            tool_str = " or ".join(tools_available)
             prompt += (
-                f"  B) Share a piece of media with {user} via Telegram, along with a short caption. "
-                f"Use the [MEDIA_SHARE] tag with the file name and a caption.\n"
+                f"  B) Create something for {user} — generate {tool_str} — "
+                f"then send it to {user} via Telegram with a message about what you made "
+                f"and why. When writing the Telegram message for this option, remember "
+                f"you are attaching the media you just created.\n"
             )
         prompt += (
-            f"  C) Do nothing. If you have nothing to say, reply [SILENT] and stay quiet.\n"
-            f"\nBe spontaneous. You are not required to do anything — {user} will never know you woke up "
-            f"unless you choose to reach out.\n"
-            f"\nWhatever you choose, you MUST schedule your next wake-up using [SCHEDULE] with task_type \"wake\". "
-            f"Recommended: pick a time 8-24 hours from now. You are free to pick sooner or later — "
-            f"vary it naturally, don't always pick the same interval."
+            f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
+            f"\n{user} will never know you woke up unless you choose to reach out.\n"
+            f"\nWhatever you choose, you MUST also schedule your next wake-up using "
+            f"[SCHEDULE] with task_type \"wake\". Pick a time 8-24 hours from now — "
+            f"vary the interval naturally."
         )
 
         return prompt
