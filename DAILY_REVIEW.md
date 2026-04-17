@@ -1,3 +1,102 @@
+# Review - 2026-04-17 (One Hundred and Twenty-Seventh Review)
+
+## Summary
+
+Primary focus from Ian's NOTES.md: STT hallucination filtering, console log flooding, and sched001 V8 wake-up prompt redesign. Also addressed vision feedback from Ian's live testing session.
+
+## Changes Made
+
+### 1. Whisper hallucination filter (`src/inputs/microphone.py`)
+
+**Issue:** Ian's live vision session showed massive STT noise — "You", ". . . . . . . . . .", "I'm going to go. I'm going to go.", "foreign", "Nice to meet you." etc. These are Whisper hallucination patterns produced when given near-silence audio. The web voice path had NO filtering at all (local mic had energy gate but phantoms still got through).
+
+**Fix:** New `is_hallucinated_text()` function with three-layer detection:
+- **Known patterns:** Curated set of ~25 common Whisper phantoms ("you", "thank you", "foreign", "mm-hm", etc.)
+- **Dot/punctuation patterns:** Regex catches ". . . . . ." and similar
+- **Repetitive sentences:** `_has_repetitive_sentences()` detects when 60%+ of sentences are identical (Whisper loop artifacts)
+
+Applied at two code paths:
+- `transcribe_file()` (web voice) — was completely unfiltered
+- `_transcription_worker()` (local mic) — added as additional layer after energy gate
+
+Also raised noise gate threshold 1500→2000.
+
+### 2. Console log suppression (`src/main_service.py`)
+
+**Issue:** Ian's logs showed massive `find_slot: non-consecutive token position` messages from llama.cpp flooding the console, plus `INFO:faster_whisper:Processing audio with duration` for every audio chunk.
+
+**Fix:**
+- **llama.cpp C-level log callback:** Used `llama_log_set()` to install a ctypes callback that suppresses messages containing "find_slot", "non-consecutive token", "slot ", and "KV cache". Errors and warnings still pass through.
+- **faster_whisper logger:** Silenced to WARNING level (was flooding INFO with every audio chunk)
+- **Web Input print():** Changed from `print()` to `logger.info()` for proper log control
+
+### 3. sched001 V8 wake-up prompt (`src/brain/service_manager.py`)
+
+**Issue:** Per Ian's NOTES.md, two problems with V7.1 prompt: (1) "Be spontaneous" directive felt programmed — Ian wants Amina to decide based on personality/memories. (2) Media option was sharing existing files but should be creating NEW media.
+
+**Fix:** Rewrote `_build_wake_prompt()`:
+- Removed "Be spontaneous" and "no pressure" directives
+- Changed language to "Decide based on how you feel and what you know about {user}"
+- Option B now generates NEW media with [IMAGE]/[COMPOSER] tags instead of sharing existing via [MEDIA_SHARE]
+- Prompt checks `deps` for available creative tools (`image_gen`, `composer`) — omits option B when neither is loaded
+- When option B is chosen, prompt tells Amina she is attaching the media she just created
+
+### 4. Tests updated
+
+- 3 new tests in `test_microphone.py`: hallucination rejection, real speech acceptance, repetitive phrase detection
+- Updated 2 wake-up tests in `test_scheduler.py` for V8 prompt format
+- Updated noise gate test in `test_vision_watcher.py` (1500→2000)
+
+## Issues Found (Not Fixed)
+
+### Vision issues from Ian's live session (items 1-3 from NOTES.md)
+
+1. **Repeating same lines:** The `_detect_repetition()` mechanism caught this (logs show "Repetitive AI response detected") but the damage was already done — the response was already spoken via TTS. The repetition likely stems from the same noise-polluted context being fed back in. The hallucination filter should help prevent noise from accumulating in context.
+
+2. **Overthinking with Qwen 3.5:** The logs show massive `<think>` blocks (200+ lines of reasoning for "You"). This is a model behavior issue. Options: (a) Use a non-thinking variant (e.g., Qwen 3.5 Instruct vs Uncensored), (b) Set a max_tokens cap on thinking, (c) Switch to Gemma 4 E4B which may handle vision better.
+
+3. **TTS latency:** First sentence took 13.5s (subsequent sentences ~0.1-0.4s). The 13.5s is mostly brain TTFT (1-5s) + CosyVoice first synthesis. Options: (a) Linux may help (Windows audio stack overhead), (b) Smaller/faster model, (c) Pre-generate greeting audio.
+
+4. **Gemma 4 E4B for vision:** Ian downloaded this model. It may be better optimized for vision and reportedly has audio built in. Need to investigate: (a) Does it have an mmproj file or is it natively multimodal? (b) What chat handler does it need? (c) Does "audio built in" mean it's an omni model that needs special handling?
+
+**Questions for Ian:**
+- For the Gemma 4 E4B: What's the exact filename of the model? Is there a separate mmproj/clip file? I need to check if our existing Gemma3ChatHandler works or if we need a new one.
+- For the thinking/latency: Would you be willing to try a non-thinking Qwen 3.5 variant (instruct-tuned)? Or should we prioritize switching to Gemma 4 E4B for vision?
+- For the sched001 media creation flow: The current architecture dispatches tool tags in the background (fire-and-forget). For option B to work properly (create media → wait → send via Telegram), we'd need a two-phase wake handler. Is this a priority, or is the current single-pass approach acceptable for now?
+
+## Dependency Status
+
+No changes. Previous session's audit still applies.
+
+## Tickets Addressed
+
+- **sched001** (in-progress) — V8 wake-up prompt redesign per Ian's feedback. Removed "be spontaneous", media option now generates new content. TODO: two-phase handler for media+telegram flow.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 18.04s
+```
+
+3 new tests added (hallucination filter). All passing, zero regressions.
+
+## Watch Items
+
+- **Gemma 4 E4B:** Ian downloaded this for vision. May need new handler investigation.
+- **CosyVoice latency:** First-sentence synthesis still slow (~13s including brain TTFT). Linux migration may help.
+- **sched001 two-phase wake:** Architecture needed for media generation → Telegram delivery flow.
+- **Whisper hallucination filter:** Monitor if the curated pattern list catches enough. May need expansion based on live testing.
+
+## Suggested Next Steps
+
+1. **Test the hallucination filter live** — Have Ian test voice mode and see if phantom inputs are eliminated
+2. **Investigate Gemma 4 E4B** — Check model format, mmproj availability, handler compatibility
+3. **Consider non-thinking Qwen 3.5** — The massive think blocks are the primary source of latency + confusion
+4. **sched001 two-phase wake handler** — If media creation during wake-ups is a priority
+5. **Multiple character mode** (ticket 1705ee92) — Next major user feature
+
+---
+
 # Review - 2026-04-16 (One Hundred and Twenty-Sixth Review)
 
 ## Summary
