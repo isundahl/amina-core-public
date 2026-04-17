@@ -888,7 +888,8 @@ async def test_handle_wake_task_uses_telegram_source():
          patch('src.main_service.ServiceState') as mock_ss, \
          patch('src.main_service.transition_to_active', new_callable=AsyncMock) as mock_activate, \
          patch('src.main_service.INPUT_QUEUE') as mock_queue, \
-         patch('src.main_service._background_tasks', set()):
+         patch('src.main_service._background_tasks', set()), \
+         patch.object(sm, '_snapshot_user_media', return_value=set()):
         mock_state.__eq__ = lambda self, other: other == mock_ss.BACKGROUND
         mock_queue.put = AsyncMock()
 
@@ -900,3 +901,76 @@ async def test_handle_wake_task_uses_telegram_source():
         assert args[1] == "telegram"  # source should be telegram
         assert args[2] == "Ian"  # user
         assert "[Autonomous Wake-Up]" in args[0]  # prompt
+
+
+def test_snapshot_user_media_empty():
+    """_snapshot_user_media should return empty set when no media dirs exist."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    with patch('src.brain.service_manager.Path') as mock_path:
+        mock_path.return_value.exists.return_value = False
+        result = sm._snapshot_user_media("Ian")
+    assert isinstance(result, set)
+
+
+def test_snapshot_user_media_finds_files(tmp_path):
+    """_snapshot_user_media should collect image files."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+    (img_dir / "test.png").write_text("fake")
+    (img_dir / "test2.jpg").write_text("fake")
+
+    # Mock both image dir and music dir to isolate from real filesystem
+    music_dir = tmp_path / "music" / "Amina Generations"
+    music_dir.mkdir(parents=True)
+
+    with patch('src.utils.user_paths.get_user_images_dir', return_value=str(img_dir)), \
+         patch.dict(os.environ, {"AMINA_MUSIC_DIR": str(tmp_path / "music")}):
+        result = sm._snapshot_user_media("Ian")
+    assert len(result) == 2
+    assert any("test.png" in f for f in result)
+
+
+@pytest.mark.asyncio
+async def test_wait_for_new_media_detects_new_file(tmp_path):
+    """_wait_for_new_media should detect a newly created file."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+
+    # Pre-snapshot is empty
+    pre = set()
+
+    # Mock _snapshot_user_media to return the new file on second call
+    new_file = str(img_dir / "new_image.png")
+    (img_dir / "new_image.png").write_text("fake")
+    sm._snapshot_user_media = MagicMock(return_value={new_file})
+
+    results = await sm._wait_for_new_media("Ian", pre, timeout=10)
+    assert len(results) == 1
+    assert results[0][0] == new_file
+    assert results[0][1] == "photo"
+
+
+@pytest.mark.asyncio
+async def test_wait_for_new_media_timeout():
+    """_wait_for_new_media should return empty list on timeout."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    # Pre-snapshot equals current (no new files)
+    pre = {"/some/file.png"}
+    sm._snapshot_user_media = MagicMock(return_value={"/some/file.png"})
+
+    results = await sm._wait_for_new_media("Ian", pre, timeout=6)
+    assert results == []

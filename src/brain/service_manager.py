@@ -655,12 +655,16 @@ class ServiceManager:
     async def _handle_wake_task(self, subject: str, payload: dict):
         """Wake Amina from BACKGROUND state with autonomous decision-making.
 
-        V8: Personality-driven wake-up. Amina decides what to do based on her
-        personality and memories (no "be spontaneous" directive).
+        V9 (two-phase): Personality-driven wake-up with media delivery.
+
+        Phase 1: Brain cycle generates response + fires tool tags (image/composer).
+                 Text reply goes to Telegram immediately.
+        Phase 2: Post-wake cleanup polls for newly-created media files.
+                 If found, sends them via Telegram as follow-up attachments.
 
         Three paths:
           A) Send Telegram message → reschedule
-          B) Generate media → send media+message via Telegram → reschedule
+          B) Generate media → text goes first → media follows → reschedule
           C) Stay silent → reschedule
         """
         try:
@@ -670,26 +674,51 @@ class ServiceManager:
                 wake_user = payload.get("user", "Ian")
                 await _ms.transition_to_active(wake_user, "text")
 
+                # Snapshot: record what files exist BEFORE brain cycle
+                pre_wake_files = self._snapshot_user_media(wake_user)
+
                 # Build autonomous wake-up prompt and send via telegram source
                 # so the brain's response automatically goes to Telegram.
                 wake_prompt = self._build_wake_prompt(wake_user, subject)
                 await _ms.INPUT_QUEUE.put((wake_prompt, "telegram", wake_user))
 
-                # After brain cycle: auto-background + ensure next wake-up
-                async def _post_wake_cleanup():
-                    # Wait for brain cycle + any tool dispatch (media gen can be slow)
-                    await asyncio.sleep(90)
+                # Phase 2: wait for media generation, then deliver via Telegram
+                async def _post_wake_media_delivery():
+                    # Wait for brain cycle to complete and tool dispatch to start
+                    await asyncio.sleep(15)
+
+                    # Poll for new media files (image/music generation takes 30-120s)
+                    new_media = await self._wait_for_new_media(
+                        wake_user, pre_wake_files, timeout=180
+                    )
+
+                    # Send any new media via Telegram
+                    if new_media:
+                        telegram_bot = self.deps.get('telegram_bot')
+                        if telegram_bot and telegram_bot.available:
+                            for file_path, media_type in new_media:
+                                caption = ""  # Text was already sent in Phase 1
+                                try:
+                                    await telegram_bot.send_media_to_user(
+                                        wake_user, file_path,
+                                        media_type=media_type, caption=caption
+                                    )
+                                    logger.info(f"Wake media delivered: {file_path}")
+                                except Exception as e:
+                                    logger.error(f"Wake media delivery failed: {e}")
+
                     # Safety net: ensure brain scheduled the next wake-up
                     await self.ensure_wake_task_exists()
-                    # Wait a short window for potential Telegram replies
-                    await asyncio.sleep(210)  # 3.5 more minutes (5 total)
+
+                    # Wait for potential Telegram replies before backgrounding
+                    await asyncio.sleep(120)
                     if _ms._service_state == _ms.ServiceState.ACTIVE:
                         idle = time.time() - _ms.LAST_INTERACTION
                         if idle >= 120:  # Only if no interaction in last 2 min
-                            logger.info("Auto-background after autonomous wake-up (5 min, no interaction).")
+                            logger.info("Auto-background after autonomous wake-up.")
                             await _ms.transition_to_background()
 
-                task = asyncio.create_task(_post_wake_cleanup())
+                task = asyncio.create_task(_post_wake_media_delivery())
                 _ms._background_tasks.add(task)
                 task.add_done_callback(_ms._background_tasks.discard)
             else:
@@ -797,6 +826,56 @@ class ServiceManager:
             pass
 
         return "\n".join(items) if items else ""
+
+    def _snapshot_user_media(self, user: str) -> set:
+        """Snapshot all current media file paths for a user. Used to detect new files."""
+        files = set()
+        from src.utils.user_paths import get_user_images_dir
+        try:
+            img_dir = Path(get_user_images_dir(user))
+            if img_dir.exists():
+                for f in img_dir.iterdir():
+                    if f.is_file():
+                        files.add(str(f))
+        except Exception:
+            pass
+
+        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+        try:
+            if music_dir.exists():
+                for f in music_dir.rglob("*.mp3"):
+                    files.add(str(f))
+        except Exception:
+            pass
+
+        return files
+
+    async def _wait_for_new_media(self, user: str, pre_snapshot: set,
+                                   timeout: int = 180) -> list:
+        """Poll for new media files created after the pre-snapshot.
+
+        Returns list of (file_path, media_type) tuples for newly created files.
+        Polls every 5 seconds up to timeout.
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            await asyncio.sleep(5)
+            current = self._snapshot_user_media(user)
+            new_files = current - pre_snapshot
+            if new_files:
+                results = []
+                for f in new_files:
+                    lower = f.lower()
+                    if lower.endswith(('.png', '.jpg', '.jpeg', '.webp')):
+                        results.append((f, "photo"))
+                    elif lower.endswith('.mp3'):
+                        results.append((f, "audio"))
+                    elif lower.endswith(('.mp4', '.webm')):
+                        results.append((f, "video"))
+                if results:
+                    logger.info(f"Wake media detected: {len(results)} new file(s)")
+                    return results
+        return []
 
     async def ensure_wake_task_exists(self):
         """If no wake task is scheduled, auto-schedule one in ~1 hour.

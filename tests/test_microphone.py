@@ -119,29 +119,39 @@ def test_stop_sets_flag(mock_mic_deps):
 def test_hallucination_filter_rejects_known_patterns():
     """is_hallucinated_text should reject known Whisper phantom outputs."""
     from src.inputs.microphone import is_hallucinated_text
-    # Single-word hallucinations
-    assert is_hallucinated_text("You")
-    assert is_hallucinated_text("you")
-    assert is_hallucinated_text("I")
-    assert is_hallucinated_text("Thank you.")
+    # Subtitle / translation artifacts
     assert is_hallucinated_text("foreign")
+    # Non-word filler sounds
     assert is_hallucinated_text("Mm-hm")
+    assert is_hallucinated_text("hmm")
+    assert is_hallucinated_text("um")
     # Dot patterns
     assert is_hallucinated_text(". . . . . . . . . .")
     assert is_hallucinated_text("...")
     assert is_hallucinated_text(". . .")
-    # Very short text
+    # Single character
     assert is_hallucinated_text("a")
     assert is_hallucinated_text("")
+    # Repetitive noise
+    assert is_hallucinated_text("you you you")
 
 
 def test_hallucination_filter_accepts_real_speech():
-    """is_hallucinated_text should accept genuine speech."""
+    """is_hallucinated_text should accept genuine speech — never block real words."""
     from src.inputs.microphone import is_hallucinated_text
+    # Full sentences
     assert not is_hallucinated_text("Can you see what I'm doing?")
     assert not is_hallucinated_text("Amina, can you hear me?")
     assert not is_hallucinated_text("Play some music")
     assert not is_hallucinated_text("What's the weather like today?")
+    # Short but real phrases that should NOT be blocked
+    assert not is_hallucinated_text("Thank you")
+    assert not is_hallucinated_text("Hello")
+    assert not is_hallucinated_text("Hi")
+    assert not is_hallucinated_text("Okay")
+    assert not is_hallucinated_text("Bye")
+    assert not is_hallucinated_text("Yes")
+    assert not is_hallucinated_text("No")
 
 
 def test_hallucination_filter_rejects_repetitive_phrases():

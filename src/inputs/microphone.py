@@ -15,11 +15,13 @@ logger = logging.getLogger(__name__)
 
 # Known Whisper hallucination patterns — these appear when the model is
 # given near-silence or background noise. They are not real speech.
+# IMPORTANT: Do NOT add phrases a user could reasonably say (e.g. "thank you",
+# "hello", "okay"). Only include patterns that are clearly NOT real speech.
 _HALLUCINATION_PATTERNS = {
-    # Single words / short filler
-    "you", "i", "the", "a", "oh", "hmm", "mm-hm", "mm", "ah", "uh",
-    "hm", "um", "okay", "so", "bye", "foreign", "thank you",
-    "thanks", "nice to meet you", "hello", "hi",
+    # Subtitle/translation artifacts
+    "foreign",
+    # Non-word filler sounds (not real utterances)
+    "hmm", "mm-hm", "mm", "hm", "um", "uh", "ah",
     # Repetitive noise artifacts
     "you you you", "the the the",
 }
@@ -55,8 +57,8 @@ def is_hallucinated_text(text: str) -> bool:
     # Repeated sentences (e.g. "I'm going to go. I'm going to go. I'm going to go.")
     if _has_repetitive_sentences(text):
         return True
-    # Very short text (1-2 chars after stripping) is almost never real speech
-    if len(clean) <= 2:
+    # Single character after stripping is never real speech
+    if len(clean) <= 1:
         return True
     return False
 
