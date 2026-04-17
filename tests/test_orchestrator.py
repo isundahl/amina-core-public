@@ -422,3 +422,58 @@ class TestStdoutEmojiSafety:
         main_code = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
         assert "_verify_vram_freed" in main_code, "Brain swap should verify VRAM freed via nvidia-smi polling"
         assert "_brain_health_check" in main_code, "Brain swap should health-check after loading"
+
+
+class TestMediaShareTool:
+    """Tests for the [MEDIA_SHARE] tool — used during autonomous wake-ups."""
+
+    def test_media_share_in_tool_registry(self):
+        """media_share tool should be registered in TOOL_REGISTRY with telegram_bot check."""
+        from src.brain.orchestrator import TOOL_REGISTRY
+        assert "media_share" in TOOL_REGISTRY
+        assert TOOL_REGISTRY["media_share"]["check"] == "telegram_bot"
+
+    def test_media_share_prompt_documents_args(self):
+        """media_share prompt should document filename, media_type, caption args."""
+        deps = {"telegram_bot": True}
+        prompt = build_dynamic_prompt(deps)
+        assert '"media_share"' in prompt
+        assert "filename" in prompt
+        assert "media_type" in prompt
+        assert "caption" in prompt
+
+    def test_media_share_marked_offline_when_no_telegram(self):
+        """media_share should be OFFLINE when telegram_bot not in deps."""
+        deps = {"brain": True}  # no telegram_bot
+        prompt = build_dynamic_prompt(deps)
+        # The offline template should appear for media_share
+        assert "media_share" in prompt and "OFFLINE" in prompt
+
+    def test_media_share_tag_in_tool_tag_map(self):
+        """[media_share] tag should be in main_service.py TOOL_TAG_MAP."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "main_service.py").read_text(encoding="utf-8")
+        assert '"[media_share]": "media_share"' in src
+
+    def test_media_share_in_tool_defs(self):
+        """[MEDIA_SHARE] should be in TOOL_DEFS with telegram_bot dep."""
+        from src.main_service import TOOL_DEFS
+        tags = {t[0] for t in TOOL_DEFS}
+        assert "[MEDIA_SHARE]" in tags
+        # Verify the dep key is telegram_bot
+        for tag, desc, deps, _u, _a in TOOL_DEFS:
+            if tag == "[MEDIA_SHARE]":
+                assert "telegram_bot" in deps
+
+    def test_resolve_media_file_returns_none_for_missing(self):
+        """_resolve_media_file returns None when file doesn't exist."""
+        from src.brain.orchestrator import _resolve_media_file
+        result = _resolve_media_file("nonexistent_file_xyz.png", "TestUser", "photo")
+        assert result is None
+
+    def test_media_share_tag_stripped_from_display(self):
+        """[MEDIA_SHARE] tag should be stripped from web-displayed text."""
+        from src.interface.server import _clean_display_text
+        out = _clean_display_text("Here's an image for you. [MEDIA_SHARE]")
+        assert "[MEDIA_SHARE]" not in out
+        assert "[media_share]" not in out.lower()

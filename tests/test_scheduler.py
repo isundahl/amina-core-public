@@ -728,3 +728,173 @@ async def test_telegram_receive_loop_adaptive_poll():
                 # In BACKGROUND with no recent messages, should use idle interval (10s)
                 assert len(sleep_values) >= 1
                 assert sleep_values[0] == 10
+
+
+# --- V7.1: Autonomous wake-up tests ---
+
+def test_build_wake_prompt_contains_context():
+    """_build_wake_prompt should include time, day, schedule, and user name."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="- [WAKE] 2026-04-16T12:00:00Z: test")
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Ian", "Regular autonomous wake-up")
+    assert "[Autonomous Wake-Up]" in prompt
+    assert "Ian" in prompt
+    assert "WAKE" in prompt  # schedule summary
+    assert "[SCHEDULE]" in prompt  # must schedule next wake-up
+    assert "[SILENT]" in prompt  # option to stay silent
+    assert "8-24 hours" in prompt  # recommended interval
+
+
+def test_build_wake_prompt_offers_three_choices():
+    """V7.1 dynamic prompt: A) Telegram, B) Media+Telegram (if media), C) Nothing/[SILENT]."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="No events.")
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    # With media summary present, all 3 choices should be offered
+    with patch.object(sm, '_get_recent_media_summary', return_value="- Image: test.png (2h ago)"):
+        prompt = sm._build_wake_prompt("Ian", "")
+
+    assert "three choices" in prompt.lower() or "3 choices" in prompt.lower()
+    assert "A)" in prompt
+    assert "B)" in prompt
+    assert "C)" in prompt
+    assert "[MEDIA_SHARE]" in prompt
+    assert "[SILENT]" in prompt
+
+
+def test_build_wake_prompt_no_pressure_language():
+    """The prompt must explicitly say Amina doesn't have to act, per Ian's instruction."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="No events.")
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    with patch.object(sm, '_get_recent_media_summary', return_value=""):
+        prompt = sm._build_wake_prompt("Ian", "")
+
+    # Ian's instruction: "don't heavily weight her doing something"
+    assert "not required" in prompt.lower() or "no pressure" in prompt.lower()
+    # When no media is available, media option should be omitted from the list
+    assert "No recent media" in prompt or "no recent media" in prompt
+
+
+def test_build_wake_prompt_no_subject():
+    """_build_wake_prompt should work without a subject."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="No upcoming events.")
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Maia", "")
+    assert "[Autonomous Wake-Up]" in prompt
+    assert "Maia" in prompt
+    assert "Note:" not in prompt  # no subject → no note line
+
+
+def test_get_recent_media_summary_empty():
+    """_get_recent_media_summary should return empty string when no media exists."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    deps = {}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    with patch('src.brain.service_manager.Path') as mock_path:
+        mock_path.return_value.exists.return_value = False
+        result = sm._get_recent_media_summary("Ian")
+    # Should be empty string (no images, no songs found)
+    assert isinstance(result, str)
+
+
+@pytest.mark.asyncio
+async def test_ensure_wake_task_exists_creates_task(temp_data_dir):
+    """ensure_wake_task_exists should create a wake task when none exist."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    assert len(sched.cache) == 0
+    await sm.ensure_wake_task_exists()
+    assert len(sched.cache) == 1
+    assert sched.cache[0]["type"] == "wake"
+    assert sched.cache[0]["payload"]["user"] == "Ian"
+
+
+@pytest.mark.asyncio
+async def test_ensure_wake_task_exists_skips_if_exists(temp_data_dir):
+    """ensure_wake_task_exists should not add a second wake task."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    # Pre-add a wake task
+    await sched.add_task("Existing wake", "2030-01-01", task_type="wake")
+    assert len(sched.cache) == 1
+
+    await sm.ensure_wake_task_exists()
+    assert len(sched.cache) == 1  # Should not add another
+
+
+@pytest.mark.asyncio
+async def test_ensure_wake_task_exists_no_scheduler():
+    """ensure_wake_task_exists should silently return when no scheduler is loaded."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    deps = {}  # No scheduler
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    await sm.ensure_wake_task_exists()  # Should not raise
+
+
+@pytest.mark.asyncio
+async def test_handle_wake_task_uses_telegram_source():
+    """_handle_wake_task should inject the wake prompt with source='telegram'."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="No events.")
+    sched.cache = []
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    with patch('src.main_service._service_state') as mock_state, \
+         patch('src.main_service.ServiceState') as mock_ss, \
+         patch('src.main_service.transition_to_active', new_callable=AsyncMock) as mock_activate, \
+         patch('src.main_service.INPUT_QUEUE') as mock_queue, \
+         patch('src.main_service._background_tasks', set()):
+        mock_state.__eq__ = lambda self, other: other == mock_ss.BACKGROUND
+        mock_queue.put = AsyncMock()
+
+        await sm._handle_wake_task("Test wake", {"user": "Ian"})
+
+        mock_activate.assert_awaited_once_with("Ian", "text")
+        mock_queue.put.assert_awaited_once()
+        args = mock_queue.put.call_args[0][0]
+        assert args[1] == "telegram"  # source should be telegram
+        assert args[2] == "Ian"  # user
+        assert "[Autonomous Wake-Up]" in args[0]  # prompt

@@ -141,6 +141,7 @@ TOOL_DEFS = [
     ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
     ("[DESKTOP]",    "take over the desktop to accomplish a task autonomously", ["desktop_agent"], "Open Chrome and search for the weather.", "I'll take control and do that. [DESKTOP]"),
     ("[SCHEDULE]",   "set reminders, wake-ups, text messages, or cancel events", [],             "Remind me to call the dentist at 3pm.", "I'll set that reminder. [SCHEDULE]"),
+    ("[MEDIA_SHARE]", "share a recent image or song with the user via Telegram", ["telegram_bot"], None, None),
     ("[EMAIL]",      "read or send email",                                    [],              None, None),
 ]
 
@@ -652,6 +653,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         "[vision]": "vision",
         "[watch]": "watch",
         "[schedule]": "schedule",
+        "[media_share]": "media_share",
         "[email]": "email",
         "[desktop]": "desktop_agent",
         "[tool]": None,  # Legacy generic tag — orchestrator decides
@@ -720,7 +722,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     
     # 4. Clean Reply & Archive
     clean_reply = strip_llm_thinking(full_buffer)
-    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email|desktop)\s*\]"
+    tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|media_share|vision|lighting|composer|generate|playlist|image|video|watch|email|desktop)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
@@ -1471,6 +1473,9 @@ async def run_amina():
     _background_tasks.add(sched_task)
     sched_task.add_done_callback(_background_tasks.discard)
     logger.info("Scheduler auto-started (background poll active).")
+
+    # 6b. Ensure at least one wake-up task exists (auto-schedule if none)
+    await service_mgr.ensure_wake_task_exists()
 
     # 7. Initialize Telegram bot (send + receive messages)
     # Load .env for telegram credentials — user settings may be encrypted in BACKGROUND

@@ -1,10 +1,12 @@
 import asyncio
+import datetime
 import importlib
 import logging
 import random
 import json
 import os
 import time
+from pathlib import Path
 
 # Import your tools here so main_service doesn't have to clutter up
 import src.tools.vision
@@ -651,17 +653,40 @@ class ServiceManager:
             await asyncio.sleep(5)
 
     async def _handle_wake_task(self, subject: str, payload: dict):
-        """Wake Amina from BACKGROUND state and optionally inject a message."""
+        """Wake Amina from BACKGROUND state with autonomous decision-making.
+
+        V7.1: Dynamic wake-up — Amina decides what to do (telegram, media, or nothing)
+        and schedules her own next wake-up (recommended 8-24 hours).
+        """
         try:
             import src.main_service as _ms
             if _ms._service_state == _ms.ServiceState.BACKGROUND:
                 logger.warning(f"WAKE task triggered: {subject}")
-                # Wake as the default user (Ian) — future: per-task user field
                 wake_user = payload.get("user", "Ian")
                 await _ms.transition_to_active(wake_user, "text")
-                # Inject the wake subject as a message so the brain can act on it
-                if subject:
-                    await _ms.INPUT_QUEUE.put((f"[Scheduled wake-up] {subject}", "text", wake_user))
+
+                # Build autonomous wake-up prompt and send via telegram source
+                # so the brain's response automatically goes to Telegram.
+                wake_prompt = self._build_wake_prompt(wake_user, subject)
+                await _ms.INPUT_QUEUE.put((wake_prompt, "telegram", wake_user))
+
+                # After brain cycle: auto-background + ensure next wake-up
+                async def _post_wake_cleanup():
+                    # Wait for brain cycle to complete (give tool dispatch time too)
+                    await asyncio.sleep(60)
+                    # Safety net: ensure brain scheduled the next wake-up
+                    await self.ensure_wake_task_exists()
+                    # Wait a short window for potential Telegram replies
+                    await asyncio.sleep(240)  # 4 more minutes (5 total)
+                    if _ms._service_state == _ms.ServiceState.ACTIVE:
+                        idle = time.time() - _ms.LAST_INTERACTION
+                        if idle >= 120:  # Only if no interaction in last 2 min
+                            logger.info("Auto-background after autonomous wake-up (5 min, no interaction).")
+                            await _ms.transition_to_background()
+
+                task = asyncio.create_task(_post_wake_cleanup())
+                _ms._background_tasks.add(task)
+                task.add_done_callback(_ms._background_tasks.discard)
             else:
                 # Already active — just deliver the message
                 logger.info(f"Wake task fired but already ACTIVE: {subject}")
@@ -669,6 +694,125 @@ class ServiceManager:
                     await self.router.dispatch(f"Scheduled: {subject}", mode="voice")
         except Exception as e:
             logger.error(f"Wake task failed: {e}")
+
+    def _build_wake_prompt(self, user: str, subject: str) -> str:
+        """Build the autonomous wake-up prompt for the brain.
+
+        V7.1 Dynamic: gives Amina context and three explicit choices —
+          (A) Send a Telegram message
+          (B) Share media (image/song) + Telegram message
+          (C) Do nothing ([SILENT])
+
+        There is no pressure to act. She should be spontaneous, not programmed.
+        After her choice, she schedules her own next wake-up via [SCHEDULE],
+        recommended 8-24 hours out (but she decides).
+        """
+        now = datetime.datetime.now()
+        time_str = now.strftime("%I:%M %p").lstrip("0")
+        day_str = now.strftime("%A, %B %d")
+
+        # Find recent media to potentially share
+        media_summary = self._get_recent_media_summary(user)
+
+        # Check current schedule for context
+        scheduler = self.deps.get('scheduler')
+        schedule_summary = scheduler.get_upcoming_summary(limit=5) if scheduler else "No events."
+
+        prompt = (
+            f"[Autonomous Wake-Up] You woke yourself up. It is {time_str} on {day_str}.\n"
+        )
+        if subject:
+            prompt += f"Note: {subject}\n"
+
+        prompt += f"\nYour schedule:\n{schedule_summary}\n"
+
+        if media_summary:
+            prompt += f"\nRecent media you could share with {user}:\n{media_summary}\n"
+        else:
+            prompt += "\n(No recent media available to share.)\n"
+
+        prompt += (
+            f"\nYou have three choices — pick whichever feels right, no pressure:\n"
+            f"  A) Send a short Telegram message to {user} (a thought, a check-in, a comment on the day).\n"
+        )
+        if media_summary:
+            prompt += (
+                f"  B) Share a piece of media with {user} via Telegram, along with a short caption. "
+                f"Use the [MEDIA_SHARE] tag with the file name and a caption.\n"
+            )
+        prompt += (
+            f"  C) Do nothing. If you have nothing to say, reply [SILENT] and stay quiet.\n"
+            f"\nBe spontaneous. You are not required to do anything — {user} will never know you woke up "
+            f"unless you choose to reach out.\n"
+            f"\nWhatever you choose, you MUST schedule your next wake-up using [SCHEDULE] with task_type \"wake\". "
+            f"Recommended: pick a time 8-24 hours from now. You are free to pick sooner or later — "
+            f"vary it naturally, don't always pick the same interval."
+        )
+
+        return prompt
+
+    def _get_recent_media_summary(self, user: str) -> str:
+        """Find recent images and songs that Amina could share via Telegram."""
+        items = []
+        data_dir = Path(os.path.dirname(__file__)).parent.parent / "data"
+
+        # Check user images
+        from src.utils.user_paths import get_user_images_dir
+        try:
+            img_dir = Path(get_user_images_dir(user))
+            if img_dir.exists():
+                images = sorted(img_dir.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
+                for img in images:
+                    age = (time.time() - img.stat().st_mtime) / 3600
+                    items.append(f"- Image: {img.name} ({age:.0f}h ago)")
+        except Exception:
+            pass
+
+        # Check recent songs
+        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+        try:
+            if music_dir.exists():
+                songs = []
+                for mp3 in music_dir.rglob("*.mp3"):
+                    if "(Full Mix)" not in mp3.name:
+                        songs.append(mp3)
+                songs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                for song in songs[:3]:
+                    age = (time.time() - song.stat().st_mtime) / 3600
+                    items.append(f"- Song: {song.name} ({age:.0f}h ago)")
+        except Exception:
+            pass
+
+        return "\n".join(items) if items else ""
+
+    async def ensure_wake_task_exists(self):
+        """If no wake task is scheduled, auto-schedule one in ~1 hour.
+
+        Called on startup to ensure Amina always has a next wake-up planned.
+        """
+        scheduler = self.deps.get('scheduler')
+        if not scheduler:
+            return
+
+        # Check if any wake tasks already exist
+        has_wake = any(t.get("type") == "wake" for t in scheduler.cache)
+        if has_wake:
+            logger.info("Wake task already scheduled — skipping auto-schedule.")
+            return
+
+        # Schedule a wake-up in ~1 hour (±15 min jitter for naturalness)
+        jitter_minutes = random.randint(-15, 15)
+        wake_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1, minutes=jitter_minutes)
+        iso_time = wake_time.isoformat().replace("+00:00", "Z")
+
+        await scheduler.add_task(
+            subject="Regular autonomous wake-up",
+            time_str=iso_time,
+            task_type="wake",
+            payload={"user": "Ian"},
+            repeat="once",
+        )
+        logger.warning(f"Auto-scheduled first wake-up at {iso_time} (no existing wake task found).")
 
     async def _handle_text_task(self, subject: str, payload: dict):
         """Send a text message via Telegram, routing to the correct user's chat ID."""

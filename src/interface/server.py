@@ -45,7 +45,7 @@ def _clean_display_text(text: str) -> str:
     # Remove any unpaired/orphan think tags
     text = re.sub(r'</?think(?:ing)?>', '', text)
     # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
-    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|vision|lighting|watch|composer|generate|playlist|image|video|email|desktop)\s*\]', '', text)
+    text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|media_share|vision|lighting|watch|composer|generate|playlist|image|video|email|desktop)\s*\]', '', text)
     # Remove fenced code blocks containing JSON objects/arrays — LLM tool output
     text = re.sub(r'```(?:json)?\s*[\{\[].*?[\}\]]\s*```', '', text, flags=re.DOTALL)
     # Remove chat template tokens leaked by LLM (chatml and harmony formats)

@@ -21,6 +21,35 @@ def _fire_and_forget(coro) -> asyncio.Task:
     return task
 
 
+def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None:
+    """Resolve a bare filename to an absolute path for [MEDIA_SHARE].
+
+    Searches the user's images directory (for photos) or the Amina Generations
+    folder (for audio). Returns None if not found.
+    """
+    import os
+    from pathlib import Path
+    try:
+        if media_type in ("audio", "song", "music"):
+            music_root = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+            if music_root.exists():
+                for mp3 in music_root.rglob(filename):
+                    if mp3.is_file():
+                        return str(mp3)
+        else:
+            try:
+                from src.utils.user_paths import get_user_images_dir
+                img_dir = Path(get_user_images_dir(user))
+                candidate = img_dir / filename
+                if candidate.exists() and candidate.is_file():
+                    return str(candidate)
+            except Exception:
+                pass
+    except Exception as e:
+        logger.warning(f"_resolve_media_file failed: {e}")
+    return None
+
+
 # === 1. BASE INSTRUCTIONS ===
 BASE_SYSTEM_PROMPT = """
 Analyze the user input and the AI's reply. Use the context to determine what tool to use, if any.
@@ -140,6 +169,14 @@ TOOL_REGISTRY = {
    Captures screenshots, reasons about the UI, and executes mouse/keyboard actions.
    args: "goal" (what to accomplish), "max_steps" (optional, default 25).
    Example: {"tool": "desktop_agent", "args": {"goal": "Open Chrome and search for weather"}}"""
+    },
+    "media_share": {
+        "check": "telegram_bot",
+        "prompt": """- "media_share": Share a recent image or song with the current user via Telegram.
+   Used for autonomous wake-ups when Amina wants to share something she generated earlier.
+   args: "filename" (the file name from the recent media list), "media_type" ("photo" or "audio"),
+         "caption" (optional short caption).
+   Example: {"tool": "media_share", "args": {"filename": "sunset_forest.png", "media_type": "photo", "caption": "Thought you might like this one."}}"""
     }
 }
 
@@ -245,7 +282,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     logger.info(f"Orchestrator Engaged.\n   > Trigger Reply: '{raw_reply}'\n   > Tool Hint: {tool_hint or 'auto'}")
     # Strip ALL tool tags from the reply before passing to planner
     clean_reply_for_planner = re.sub(
-        r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|watch|email)\s*\]',
+        r'(?i)\[\s*(music|tool|atmosphere|search|schedule|media_share|vision|lighting|composer|generate|playlist|image|watch|email)\s*\]',
         '', raw_reply
     ).strip()
 
@@ -348,6 +385,25 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
                 payload=tool_args.get('payload', {}),
                 repeat=tool_args.get('repeat', 'once'),
             )
+
+    elif tool_name == "media_share":
+        telegram_bot = deps.get('telegram_bot')
+        if telegram_bot and getattr(telegram_bot, 'available', False):
+            filename = tool_args.get('filename', '') or ''
+            media_type = tool_args.get('media_type', 'photo')
+            caption = tool_args.get('caption', '') or ''
+            if not filename:
+                tool_result = "No filename provided for media share."
+            else:
+                resolved = _resolve_media_file(filename, user, media_type)
+                if resolved:
+                    tool_result = await telegram_bot.send_media_to_user(
+                        user, resolved, media_type=media_type, caption=caption
+                    )
+                else:
+                    tool_result = f"Could not find media file: {filename}"
+        else:
+            tool_result = "Telegram is not available — cannot share media."
 
     elif tool_name == "atmosphere":
         description = tool_args.get("description", "neutral")
