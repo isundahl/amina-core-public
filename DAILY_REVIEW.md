@@ -1,3 +1,95 @@
+# Review - 2026-04-17 Evening (One Hundred and Twenty-Eighth Review)
+
+## Summary
+
+Addressed all three items from Ian's NOTES.md: fixed hallucination filter (removing real phrases), verified Gemma 4 E4B auto-detection, and built the two-phase wake handler for sched001 media delivery.
+
+## Changes Made
+
+### 1. Hallucination filter fix (`src/inputs/microphone.py`)
+
+**Issue:** Ian flagged that "thank you", "hello", "hi", "bye", "okay" etc. are real phrases he might say. The filter was too aggressive.
+
+**Fix:** Stripped `_HALLUCINATION_PATTERNS` down to only truly nonsensical patterns:
+- **Kept:** "foreign" (subtitle artifact), filler sounds ("hmm", "mm-hm", "mm", "hm", "um", "uh", "ah"), repetitive noise ("you you you", "the the the")
+- **Removed:** "you", "i", "the", "a", "oh", "okay", "so", "bye", "thank you", "thanks", "nice to meet you", "hello", "hi"
+- **Short text threshold:** lowered from `<=2` to `<=1` char (so "Hi" passes through)
+- **Added comment:** warning not to add phrases a user could reasonably say
+
+### 2. Gemma 4 E4B model verification (no code changes)
+
+**Ian provided:** `Gemma-4-E4B-Uncensored-Q5_K_M.gguf` + `mmproj-Gemma-4-E4B-Uncensored-f16.gguf`
+
+**Verified all 8 detection functions pass:**
+- `_infer_chat_format()` → "gemma" (via `"gemma" in name_lower`)
+- `get_model_params()` → n_ctx=16384, temp=0.8, repeat_penalty=1.1
+- `_is_agentic()` → True (via `"gemma-4" in name_lower`)
+- `list_brain_models()` → included in dropdown
+- `find_brain_mmproj()` → direct match on candidate `mmproj-{model_base}-f16.gguf`
+- `_select_chat_handler()` → Gemma3ChatHandler (covers Gemma 3 and 4)
+- `get_vision_params()` → Gemma 4 tuned params
+- `_find_mmproj()` → direct match + wildcard fallback
+
+### 3. sched001 V9: Two-phase wake handler (`src/brain/service_manager.py`)
+
+**Issue:** Per Ian's request, when Amina wakes and creates media (option B), the media should actually be delivered via Telegram — not just fire-and-forget.
+
+**Implementation:**
+- **Phase 1:** Brain cycle processes wake prompt, text reply sent to Telegram immediately (unchanged)
+- **Phase 2:** `_post_wake_media_delivery()` runs in background:
+  1. Takes a pre-snapshot of user's media files via `_snapshot_user_media()`
+  2. Waits 15s for brain cycle to complete and tool dispatch to start
+  3. Polls for new files every 5s for up to 180s via `_wait_for_new_media()`
+  4. When new media detected (images: photo, mp3s: audio, mp4s: video), sends via `send_media_to_user()`
+  5. Calls `ensure_wake_task_exists()` as safety net
+  6. Waits 120s for Telegram replies, then auto-backgrounds if idle
+
+**New helper methods:**
+- `_snapshot_user_media(user)` — collects all current file paths from user's image dir + Amina Generations music dir
+- `_wait_for_new_media(user, pre_snapshot, timeout)` — polls snapshots, returns list of (file_path, media_type) for new files
+
+### 4. Tests updated
+
+- Updated 3 hallucination filter tests in `test_microphone.py` — removed assertions for now-allowed phrases, added assertions for "Hi", "Okay", "Yes", "No" being accepted
+- Updated wake handler test to mock `_snapshot_user_media`
+- Added 4 new tests in `test_scheduler.py`: `test_snapshot_user_media_empty`, `test_snapshot_user_media_finds_files`, `test_wait_for_new_media_detects_new_file`, `test_wait_for_new_media_timeout`
+
+## Issues Found (Not Fixed)
+
+None. All three NOTES.md items fully addressed.
+
+## Dependency Status
+
+No changes from previous session.
+
+## Tickets Addressed
+
+- **sched001** (in-progress) — V9 two-phase wake handler. Text message goes immediately, media follows within 180s as Telegram attachment. Updated ticket claude_note.
+
+## Test Results
+
+```
+1369 passed, 2 deselected in 32.79s
+```
+
+4 new tests added. All passing, zero regressions.
+
+## Watch Items
+
+- **Gemma 4 E4B live testing:** Model files verified compatible. Ian can select it in the brain dropdown and it should work out of the box.
+- **Hallucination filter coverage:** The reduced filter may let through more Whisper noise. The noise gate (2000) + speaker verification should handle most cases. Monitor whether additional non-word patterns need to be added.
+- **Two-phase wake delivery:** First real test will be next scheduled wake-up. If image/music generation takes >180s (unlikely), the media won't be sent. Can increase timeout if needed.
+- **Qwen 3.5 non-thinking variant:** Ian will look for a 9B instruct variant. Our existing `thinking_mode` setting already controls think block generation via system prompt.
+
+## Suggested Next Steps
+
+1. **Test the wake handler live** — Wait for next scheduled wake-up to verify media delivery works end-to-end
+2. **Multiple character mode** (ticket 1705ee92) — Next major user feature, planning notes already written
+3. **Story mode V2** — async pipelining, chapter text streaming
+4. **Public fork prep** — ComfyUI path config, session token extraction helper
+
+---
+
 # Review - 2026-04-17 (One Hundred and Twenty-Seventh Review)
 
 ## Summary
