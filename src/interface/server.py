@@ -2616,6 +2616,10 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
   --- TOOL: note <text> ---
   Write a note to AGENT_NOTES.md (persistent across steps). Use this to track decisions, known issues, or direction changes.
 
+  --- TOOL: append_file <filename> ---
+  Append content to an existing file (content follows on next lines until next --- marker or end).
+  Use this for large files — write the file in chunks instead of one massive write_file.
+
   --- TOOL: run <filename.py> ---
   Execute a Python script and get stdout/stderr output. Use this to test your code.
   You can also run inline code: --- TOOL: run python -c "print('hello')" ---
@@ -2650,6 +2654,7 @@ OUTPUT RULES:
 4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
+7. For LARGE files (>200 lines), use append_file to write in chunks instead of one massive --- FILE: block. First write the initial part with --- FILE:, then use --- TOOL: append_file <filename> --- to add the rest in sections. This prevents output truncation.
 """}]
 
         try:
@@ -2710,6 +2715,22 @@ OUTPUT RULES:
                             tool_results.append(f"--- RESULT: search {args} ---\n" + "\n".join(lines))
                         else:
                             tool_results.append(f"--- RESULT: search {args} ---\nNo matches found.")
+                    elif cmd == "append_file":
+                        # Content to append follows after the tool line until next --- marker
+                        tool_end = m.end()
+                        next_marker = raw_result.find("\n---", tool_end)
+                        append_content = raw_result[tool_end:next_marker].strip() if next_marker > tool_end else raw_result[tool_end:].strip()
+                        # Strip markdown fences if present
+                        fence_m = re.search(r'```(?:\w+)?\s*\n(.*?)```', append_content, re.DOTALL)
+                        if fence_m:
+                            append_content = fence_m.group(1)
+                        if append_content:
+                            ok = sandbox.append_file(args, append_content + "\n")
+                            tool_results.append(f"--- RESULT: append_file {args} ---\nAppended {len(append_content)} chars.")
+                            # Update tracked content
+                            project_files[args] = (project_files.get(args, "") + append_content + "\n")
+                        else:
+                            tool_results.append(f"--- RESULT: append_file {args} ---\nNo content to append.")
                     elif cmd == "delete_file":
                         ok = sandbox.delete_file(args)
                         tool_results.append(f"--- RESULT: delete_file {args} ---\n{'Deleted.' if ok else 'File not found.'}")

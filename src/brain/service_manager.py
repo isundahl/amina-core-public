@@ -774,19 +774,22 @@ class ServiceManager:
         mem = self.deps.get('memory')
         recent_msgs = ""
         if mem and hasattr(mem, 'recent'):
-            # Get last few turns to avoid repeating yourself
-            last_turns = mem.recent[-4:] if len(mem.recent) >= 4 else mem.recent
+            # Get last 8 turns for conversation continuity (recent is our short-term memory)
+            last_turns = mem.recent[-8:] if len(mem.recent) >= 8 else mem.recent
             if last_turns:
                 lines = []
                 for t in last_turns:
-                    u = t.get('user', '?')
-                    a = t.get('assistant', '?')
-                    lines.append(f"  You said: \"{a[:120]}\"")
+                    u_msg = t.get('user', '')
+                    a_msg = t.get('assistant', '')
+                    if u_msg:
+                        lines.append(f"  {user}: \"{u_msg[:120]}\"")
+                    if a_msg:
+                        lines.append(f"  You: \"{a_msg[:120]}\"")
                 recent_msgs = "\n".join(lines)
 
         if recent_msgs:
             prompt += (
-                f"\nYour recent messages (DO NOT repeat yourself — say something different):\n"
+                f"\nRecent conversation history (DO NOT repeat yourself — say something new):\n"
                 f"{recent_msgs}\n"
             )
 
@@ -805,9 +808,10 @@ class ServiceManager:
             tool_str = " or ".join(tools_available)
             prompt += (
                 f"  B) Create something for {user} — generate {tool_str} — "
-                f"then send it to {user} via Telegram with a message about what you made "
-                f"and why. Do NOT name specific songs or files — just say you are "
-                f"making something. The media will be attached automatically.\n"
+                f"then send a Telegram message about what you made and why, like a "
+                f"real text message. Talk about it naturally — you can name the song "
+                f"or describe the image since you already made it. The media file "
+                f"will be attached automatically.\n"
             )
         prompt += (
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"

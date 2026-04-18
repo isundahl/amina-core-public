@@ -32,6 +32,19 @@ class SandboxManager:
             f.write(content)
         return True
 
+    def append_file(self, filename: str, content: str) -> bool:
+        """Append content to an existing file in the sandbox, or create it if new."""
+        if not self._is_safe_path(filename):
+            logger.warning(f"Security blocked appending to: {filename}")
+            return False
+
+        file_path = self.base_dir / filename
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(file_path, "a", encoding="utf-8") as f:
+            f.write(content)
+        return True
+
     def read_file(self, filename: str) -> str | None:
         """Read a file from the sandbox. Returns None if not found or blocked."""
         if not self._is_safe_path(filename):

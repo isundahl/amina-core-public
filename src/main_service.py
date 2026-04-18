@@ -516,7 +516,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 if text is None:  # Sentinel: done
                     break
                 try:
-                    wav = await asyncio.to_thread(deps['router'].tts.generate_audio_bytes, text)
+                    tts = deps['router'].tts
+                    if tts is None:
+                        logger.warning("TTS unavailable for web voice synthesis — skipping")
+                        continue
+                    wav = await asyncio.to_thread(tts.generate_audio_bytes, text)
                     if wav:
                         await push_audio_chunk(wav, user=user)
                 except Exception as e:
@@ -617,7 +621,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                         mic = deps.get('mic')
                         if mic is not None:
                             mic.last_amina_speech = (mic.last_amina_speech or "") + " " + clean_chunk
-                        deps['router'].tts.speak_stream(clean_chunk)
+                        if deps['router'].tts:
+                            deps['router'].tts.speak_stream(clean_chunk)
 
                     elif source == "web_voice":
                         # Queue sentence for sequential synthesis (consumer sends in order)
@@ -650,7 +655,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 mic = deps.get('mic')
                 if mic is not None:
                     mic.last_amina_speech = (mic.last_amina_speech or "") + " " + remainder
-                deps['router'].tts.speak_stream(remainder)
+                if deps['router'].tts:
+                    deps['router'].tts.speak_stream(remainder)
             elif source == "web_voice":
                 _wv_queue.put_nowait(remainder)
 

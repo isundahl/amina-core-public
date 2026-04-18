@@ -1391,3 +1391,68 @@ def test_stt_tts_api_persist_param():
     tts_source = inspect.getsource(api_tts_toggle)
     assert "persist" in stt_source
     assert "persist" in tts_source
+
+
+# ── V5 Tests — append_file + TTS guard ─────────────────────────────────
+
+def test_workspace_prompt_has_append_file_docs():
+    """Workspace agent prompt should document append_file tool."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert "TOOL: append_file" in source
+    assert "large files" in source.lower() or "Large files" in source or "LARGE files" in source
+
+
+def test_workspace_agent_handles_append_file_tool():
+    """Workspace agent tool dispatch should handle append_file."""
+    import inspect
+    import src.interface.server as server_mod
+    source = inspect.getsource(server_mod._run_workspace_agent)
+    assert 'cmd == "append_file"' in source
+    assert "sandbox.append_file" in source
+
+
+def test_tts_guard_in_web_voice_consumer():
+    """Web voice TTS consumer should check for None TTS before calling generate_audio_bytes."""
+    import inspect
+    import src.main_service as ms
+    source = inspect.getsource(ms.execute_brain_cycle)
+    assert "tts is None" in source or "tts = deps" in source
+
+
+def test_tts_guard_in_voice_streaming():
+    """Voice source TTS streaming should check for None TTS."""
+    import inspect
+    import src.main_service as ms
+    source = inspect.getsource(ms.execute_brain_cycle)
+    # Both the main sentence streaming and remainder flush should guard TTS
+    assert "deps['router'].tts:" in source or "if deps['router'].tts" in source
+
+
+def test_wake_prompt_uses_8_turns():
+    """Wake prompt should include last 8 turns of recent memory."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._build_wake_prompt)
+    assert "[-8:]" in source
+
+
+def test_wake_prompt_includes_user_messages():
+    """Wake prompt recent context should show both user and assistant messages."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._build_wake_prompt)
+    assert "u_msg" in source or "user" in source
+    # Should show user's messages too, not just assistant
+    assert 'f"  {user}:' in source or '{user}:' in source
+
+
+def test_wake_prompt_allows_naming_media():
+    """Wake prompt should NOT restrict Amina from naming songs or images."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._build_wake_prompt)
+    # The old restrictive language should be gone
+    assert "Do NOT name specific songs" not in source
+    assert "just say you are making" not in source

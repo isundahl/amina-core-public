@@ -82,6 +82,30 @@ async def test_render_missing_file(sandbox):
     assert screenshot is None
 
 
+def test_append_file_creates_and_appends(sandbox):
+    """append_file creates file if new, appends if existing."""
+    result = sandbox.append_file("output.js", "const a = 1;\n")
+    assert result is True
+    assert (sandbox.base_dir / "output.js").read_text(encoding="utf-8") == "const a = 1;\n"
+    # Append more
+    result2 = sandbox.append_file("output.js", "const b = 2;\n")
+    assert result2 is True
+    assert (sandbox.base_dir / "output.js").read_text(encoding="utf-8") == "const a = 1;\nconst b = 2;\n"
+
+
+def test_append_file_blocks_traversal(sandbox):
+    """append_file rejects path traversal attempts."""
+    result = sandbox.append_file("../../etc/passwd", "pwned")
+    assert result is False
+
+
+def test_append_file_creates_subdirs(sandbox):
+    """append_file creates parent directories."""
+    result = sandbox.append_file("sub/dir/output.txt", "content")
+    assert result is True
+    assert (sandbox.base_dir / "sub" / "dir" / "output.txt").exists()
+
+
 def test_workspace_page_route():
     """Workspace page is served at /workspace."""
     import sys
