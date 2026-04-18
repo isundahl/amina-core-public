@@ -393,6 +393,54 @@ def test_user_paths_get_user_dir_creates_normally(tmp_path, monkeypatch):
     assert result.is_dir()
 
 
+def test_user_paths_images_dir_guards_encrypted_archive(tmp_path, monkeypatch):
+    """get_user_images_dir should NOT create parent dir when .7z archive exists."""
+    from src.utils import user_paths
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    # Create .7z archive
+    (users_dir / "EncUser.7z").write_bytes(b"fake archive")
+    result = user_paths.get_user_images_dir("EncUser")
+    # Should return path but NOT create the user directory
+    assert result == users_dir / "EncUser" / "generated_images"
+    assert not (users_dir / "EncUser").is_dir()
+
+
+def test_user_paths_videos_dir_guards_encrypted_archive(tmp_path, monkeypatch):
+    """get_user_videos_dir should NOT create parent dir when .7z archive exists."""
+    from src.utils import user_paths
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    (users_dir / "EncUser.7z").write_bytes(b"fake archive")
+    result = user_paths.get_user_videos_dir("EncUser")
+    assert result == users_dir / "EncUser" / "generated_videos"
+    assert not (users_dir / "EncUser").is_dir()
+
+
+def test_user_paths_stories_dir_guards_encrypted_archive(tmp_path, monkeypatch):
+    """get_user_stories_dir should NOT create parent dir when .7z archive exists."""
+    from src.utils import user_paths
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    (users_dir / "EncUser.7z").write_bytes(b"fake archive")
+    result = user_paths.get_user_stories_dir("EncUser")
+    assert result == users_dir / "EncUser" / "generated_stories"
+    assert not (users_dir / "EncUser").is_dir()
+
+
+def test_user_paths_images_dir_creates_when_no_archive(tmp_path, monkeypatch):
+    """get_user_images_dir should create dir normally when no archive exists."""
+    from src.utils import user_paths
+    monkeypatch.setattr(user_paths, "_DATA_DIR", tmp_path)
+    users_dir = tmp_path / "users"
+    users_dir.mkdir(parents=True)
+    result = user_paths.get_user_images_dir("NormalUser")
+    assert result.is_dir()
+
+
 def test_tts_api_passes_voice_id_on_start():
     """TTS API endpoint should pass user's preferred voice when starting CosyVoice."""
     import inspect

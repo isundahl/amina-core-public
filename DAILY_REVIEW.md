@@ -1,3 +1,93 @@
+# Review - 2026-04-17 Night (One Hundred and Twenty-Ninth Review)
+
+## Summary
+
+Addressed all 3 bugs from Ian's NOTES.md (Qwen 3.6 test run), plus suppressed CUDA graph warmup log spam.
+
+## Changes Made
+
+### 1. Encrypted user directory guard (`src/utils/user_paths.py`)
+
+**Bug:** `get_user_images_dir()`, `get_user_videos_dir()`, and `get_user_stories_dir()` used `d.mkdir(parents=True, exist_ok=True)` unconditionally. This creates the parent `data/users/{user}/` directory as a side effect, which masks an encrypted `.7z` archive and causes `is_encrypted()` to return False. If any code (e.g. `_snapshot_user_media` during a scheduled wake) called these before decryption, the user directory would be pre-created with default settings.
+
+**Fix:** Added `_is_user_encrypted()` guard — all three media dir functions now skip directory creation when an encrypted archive exists, matching the existing guard in `get_user_dir()`. Also upgraded the decryption exception handler in `main_service.py` from `logger.warning` to `logger.error`.
+
+### 2. Qwen 3.6 agentic model detection (`src/interface/server.py`)
+
+**Bug:** Two issues:
+1. `_AGENTIC_PATTERNS` didn't include Qwen 3.5/3.6 patterns — only `gemma-4` was pattern-matched
+2. `api_workspace_preflight()` at line 2198 used `current_model in _AGENTIC_MODELS` (explicit set only) instead of `_is_agentic()` (which also checks patterns)
+
+**Fix:** Added `"qwen3.5"`, `"qwen3.6"`, `"openai-20b-neo"`, `"magidonia"` to `_AGENTIC_PATTERNS`. Changed preflight check to use `_is_agentic(current_model)`.
+
+### 3. Workspace improvements (`src/interface/server.py`)
+
+**Bug:** The workspace agent tried `--- TOOL: run python3 -c "code" ---` to execute inline Python, but the `run` tool only accepted `.py` filenames. Also `python3` isn't available on Windows.
+
+**Fix:**
+- Added inline Python support: `run` tool now detects `python -c "code"` / `python3 -c "code"` patterns, writes code to temp file `_inline_exec.py`, executes it, then cleans up
+- Updated `run` tool prompt to show inline usage example
+- Added stronger file linking guidance: explicit warning against absolute paths, reminder that every referenced CSS/JS file must be output via FILE markers
+
+### 4. CUDA graph warmup log suppression (`src/main_service.py`)
+
+**Bug:** Qwen 3.6 (qwen35moe architecture) generates hundreds of `CUDA graph warmup reset/complete` messages that flood the logs, making real errors impossible to find.
+
+**Fix:** Added `b"CUDA graph warmup"` to `_LLAMA_NOISE` filter list in the `llama_log_set` callback.
+
+### 5. Tests added
+
+- `test_user_paths_images_dir_guards_encrypted_archive` — images dir skips mkdir when archive exists
+- `test_user_paths_videos_dir_guards_encrypted_archive` — videos dir same
+- `test_user_paths_stories_dir_guards_encrypted_archive` — stories dir same
+- `test_user_paths_images_dir_creates_when_no_archive` — normal creation still works
+- `test_agentic_patterns_detect_qwen36` — _is_agentic detects Qwen 3.6 and other pattern models
+- `test_workspace_preflight_uses_is_agentic` — preflight uses pattern-based check
+- `test_workspace_run_tool_supports_inline_python` — run tool has inline execution code
+
+## Issues Found (Not Fixed)
+
+### Workspace agent quality
+Ian noted the workspace agent "collapsed" after step 1 and couldn't link files correctly for a ski resort tycoon game. After examining the test output, the actual file output (index.html, styles.css, app.js) uses correct relative paths and file linking. The issue was likely:
+1. The model tried `python3 -c "..."` (Windows doesn't have `python3`) to read truncated files — now fixed with inline run support
+2. The CUDA graph warmup spam may have caused timeouts or distracted the model's context — now suppressed
+3. The model may have hit context limits with large app.js files being passed back repeatedly
+
+These are model capability limitations rather than infrastructure bugs. The fixes above (inline run, better file linking guidance, log suppression) should help but the workspace quality ultimately depends on the model's agentic capability.
+
+### Decryption root cause uncertainty
+The exact scenario that triggered Ian's decryption issue is unclear from logs (no error messages appeared). The `get_user_images_dir` guard is a strong candidate — `_snapshot_user_media` in the scheduler calls it during wake events which happen before any user login. But Ian's `encrypt_data` setting is `False` by default, so this bug would only trigger if he had enabled encryption. The guard is correct regardless — it prevents a real race condition.
+
+## Dependency Status
+
+No changes from previous session.
+
+## Tickets Addressed
+
+None — focused on NOTES.md bug reports this session.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 50.59s
+```
+
+7 new tests added. All passing, zero regressions.
+
+## Watch Items
+
+- **Qwen 3.6 workspace quality:** The inline run fix and file linking guidance should help, but workspace performance depends heavily on model capability. Monitor next test run.
+- **Encryption guard coverage:** Other code paths that create user subdirectories should be audited — any `os.makedirs` or `Path.mkdir` call under `data/users/` could mask archives.
+
+## Suggested Next Steps
+
+1. **Test workspace with Qwen 3.6 again** — the inline run support and log suppression should help
+2. **Multi-persona mode** (ticket 1705ee92) — significant feature, waiting on Ian's prioritization
+3. **Story mode V2** (ticket 196e6813) — async pipelining, chapter streaming
+4. **Public fork** (ticket pub00001) — ComfyUI path config, session token extraction
+
+---
+
 # Review - 2026-04-17 Evening (One Hundred and Twenty-Eighth Review)
 
 ## Summary

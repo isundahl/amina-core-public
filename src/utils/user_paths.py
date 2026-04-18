@@ -47,15 +47,22 @@ def get_user_file(user: str, filename: str) -> Path:
     return get_user_dir(user) / filename
 
 
+def _is_user_encrypted(user: str) -> bool:
+    """Check if a user's .7z archive exists (data not yet decrypted)."""
+    return (_DATA_DIR / "users" / f"{user}.7z").exists()
+
+
 def get_user_images_dir(user: str | None) -> Path:
     """Return the image output directory for a user.
 
     New: data/users/{user}/generated_images/
     No user: data/generated_images/ (shared/legacy root)
-    Creates the directory if it doesn't exist.
+    Creates the directory if it doesn't exist, UNLESS user data is encrypted.
     """
     if user:
         d = _DATA_DIR / "users" / user / "generated_images"
+        if _is_user_encrypted(user):
+            return d
     else:
         d = _DATA_DIR / "generated_images"
     d.mkdir(parents=True, exist_ok=True)
@@ -67,10 +74,12 @@ def get_user_videos_dir(user: str | None) -> Path:
 
     New: data/users/{user}/generated_videos/
     No user: data/generated_videos/ (shared/legacy root)
-    Creates the directory if it doesn't exist.
+    Creates the directory if it doesn't exist, UNLESS user data is encrypted.
     """
     if user:
         d = _DATA_DIR / "users" / user / "generated_videos"
+        if _is_user_encrypted(user):
+            return d
     else:
         d = _DATA_DIR / "generated_videos"
     d.mkdir(parents=True, exist_ok=True)
@@ -81,9 +90,11 @@ def get_user_stories_dir(user: str) -> Path:
     """Return the stories directory for a user.
 
     data/users/{user}/generated_stories/
-    Creates the directory if it doesn't exist.
+    Creates the directory if it doesn't exist, UNLESS user data is encrypted.
     """
     d = _DATA_DIR / "users" / user / "generated_stories"
+    if _is_user_encrypted(user):
+        return d
     d.mkdir(parents=True, exist_ok=True)
     return d
 

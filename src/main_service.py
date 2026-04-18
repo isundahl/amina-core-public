@@ -42,7 +42,7 @@ try:
 
     _llama_logger = logging.getLogger("llama.cpp")
     # Messages containing these substrings are silenced (DEBUG-only)
-    _LLAMA_NOISE = (b"find_slot", b"non-consecutive token", b"slot ", b"KV cache")
+    _LLAMA_NOISE = (b"find_slot", b"non-consecutive token", b"slot ", b"KV cache", b"CUDA graph warmup")
 
     @ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
     def _llama_log_callback(level, text, user_data):
@@ -961,7 +961,7 @@ async def transition_to_active(user: str, source: str = "voice"):
                 except Exception:
                     pass
     except Exception as e:
-        logger.warning(f"User data decryption failed: {e}")
+        logger.error(f"User data decryption failed: {e}")
 
     # Activate speaker gate (only if mic is already running — STT auto-start handled below)
     mic = deps.get('mic')

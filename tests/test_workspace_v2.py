@@ -544,6 +544,34 @@ def test_agentic_models_include_q5km():
     assert "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf" in _AGENTIC_MODELS
 
 
+def test_agentic_patterns_detect_qwen36():
+    """_is_agentic should detect Qwen 3.6 models via pattern matching."""
+    from src.interface.server import _is_agentic
+    assert _is_agentic("Qwen_Qwen3.6-35B-A3B-Q5_K_M.gguf")
+    assert _is_agentic("Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf")
+    assert _is_agentic("OpenAI-20B-NEO-Uncensored2-Q5_1.gguf")
+    assert _is_agentic("Magidonia-24B-v4.3-Q5_K_M.gguf")
+    # Should not match small models
+    assert not _is_agentic("Huihui-Qwen3-4B-Instruct.gguf")
+
+
+def test_workspace_preflight_uses_is_agentic():
+    """Workspace preflight check should use _is_agentic (pattern-based), not just _AGENTIC_MODELS set."""
+    import inspect
+    from src.interface.server import api_workspace_preflight
+    source = inspect.getsource(api_workspace_preflight)
+    assert "_is_agentic" in source
+
+
+def test_workspace_run_tool_supports_inline_python():
+    """Workspace run tool should support inline python -c commands."""
+    import inspect
+    import src.interface.server as srv
+    source = inspect.getsource(srv._run_workspace_agent)
+    assert 'python' in source.lower()
+    assert '_inline_exec.py' in source
+
+
 def test_model_chat_formats_include_q5km():
     """Chat format registry should include Q5_K_M Qwen3.5 model."""
     from src.interface.server import _MODEL_CHAT_FORMATS

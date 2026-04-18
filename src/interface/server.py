@@ -1854,7 +1854,11 @@ _AGENTIC_MODELS = {
     "Magidonia-24B-v4.3-Q5_K_M.gguf",
 }
 # Patterns for models that are agentic but may have varying quant suffixes
-_AGENTIC_PATTERNS = ["gemma-4", "google_gemma-4"]
+_AGENTIC_PATTERNS = [
+    "gemma-4", "google_gemma-4",
+    "qwen3.5", "qwen3.6",
+    "openai-20b-neo", "magidonia",
+]
 
 # Vision model patterns to exclude from brain model list
 _VISION_MODEL_PATTERNS = (".mmproj-", "mmproj-", "-VL-", "-vl-")
@@ -2191,7 +2195,7 @@ async def api_workspace_preflight(request: Request):
     agentic_models = [m for m in models if m.get("agentic")]
     settings = _load_user_settings(caller)
     current_model = settings.get("brain_model", _DEFAULT_SETTINGS["brain_model"])
-    current_is_agentic = current_model in _AGENTIC_MODELS
+    current_is_agentic = _is_agentic(current_model)
 
     # List active services that could be deloaded
     active_services = []
@@ -2612,8 +2616,9 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
   --- TOOL: note <text> ---
   Write a note to AGENT_NOTES.md (persistent across steps). Use this to track decisions, known issues, or direction changes.
 
-  --- TOOL: run <filename> ---
+  --- TOOL: run <filename.py> ---
   Execute a Python script and get stdout/stderr output. Use this to test your code.
+  You can also run inline code: --- TOOL: run python -c "print('hello')" ---
 
 After tool commands, STOP output. You will receive the tool results and can then continue with more tools or file output.
 
@@ -2631,6 +2636,8 @@ FILE LINKING — when creating multi-file projects, use relative paths for links
   <script src="app.js"></script>
   <img src="assets/logo.png">
 All files live in the same sandbox directory, so relative paths work correctly.
+NEVER use absolute paths (e.g. /styles.css) — they will fail. Always use relative paths.
+Every CSS/JS file referenced in HTML MUST be output using --- FILE: filename --- markers.
 
 OUTPUT RULES:
 1. You may start with tool calls to inspect the project, then write files.
@@ -2724,14 +2731,28 @@ OUTPUT RULES:
                         else:
                             tool_results.append(f"--- RESULT: diff {args} ---\nFile not found: {args}")
                     elif cmd == "run":
-                        if args.endswith('.py'):
+                        # Support both filename.py and inline python -c "code" / python3 -c "code"
+                        inline_match = re.match(r'^python[3]?\s+-c\s+["\'](.+)["\']$', args, re.DOTALL)
+                        if inline_match:
+                            # Inline code: write to temp file and execute
+                            inline_code = inline_match.group(1)
+                            tmp_name = "_inline_exec.py"
+                            sandbox.write_file(tmp_name, inline_code)
+                            try:
+                                output = await sandbox.run_python_script(tmp_name)
+                                tool_results.append(f"--- RESULT: run {args} ---\n{output[:2000]}")
+                            except Exception as run_err:
+                                tool_results.append(f"--- RESULT: run {args} ---\nExecution error: {run_err}")
+                            finally:
+                                sandbox.delete_file(tmp_name)
+                        elif args.endswith('.py'):
                             try:
                                 output = await sandbox.run_python_script(args)
                                 tool_results.append(f"--- RESULT: run {args} ---\n{output[:2000]}")
                             except Exception as run_err:
                                 tool_results.append(f"--- RESULT: run {args} ---\nExecution error: {run_err}")
                         else:
-                            tool_results.append(f"--- RESULT: run {args} ---\nOnly .py files can be executed.")
+                            tool_results.append(f"--- RESULT: run {args} ---\nOnly .py files can be executed. Use: run script.py or run python -c \"code\"")
                     elif cmd == "note":
                         # Append to AGENT_NOTES.md
                         notes_file = "AGENT_NOTES.md"
