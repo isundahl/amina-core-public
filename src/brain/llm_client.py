@@ -36,6 +36,9 @@ def strip_llm_thinking(text):
     text = re.sub(r'<\|im_(start|end)\|>', '', text)
     # 3. Plain-text thinking preambles (Qwen 3.5 sometimes outputs untagged)
     text = re.sub(r'^Thinking(?:\s+Process)?:.*?(?=\n[A-Z][A-Za-z\s]{1,30}:|\Z)', '', text, flags=re.DOTALL | re.IGNORECASE)
+    # 4. Gemma 4 untagged thinking — "thought" prefix before actual content
+    # Gemma leaks internal analysis as plain text starting with "thought" keyword
+    text = re.sub(r'^(?:thought\s*)+', '', text, flags=re.IGNORECASE | re.MULTILINE)
     return text
 
 
@@ -243,6 +246,7 @@ class AsyncLlamaCPP:
                 kwargs = {
                     "messages": messages,
                     "temperature": 0.2,
+                    "repeat_penalty": self.repeat_penalty,
                     "max_tokens": 1024,
                 }
                 # Use grammar if available; fall back to response_format hint
@@ -268,6 +272,9 @@ class AsyncLlamaCPP:
                 return self.model.create_chat_completion(
                     messages=messages,
                     temperature=0.6,
+                    repeat_penalty=self.repeat_penalty,
+                    top_p=0.9,
+                    min_p=0.1,
                     max_tokens=max_tokens
                 )
             response = await asyncio.to_thread(_run)

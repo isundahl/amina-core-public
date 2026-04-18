@@ -757,6 +757,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
     clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()
+    # Strip schedule metadata that leaks into message text (task_type/time params)
+    clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: ]+["\']?', '', clean_reply).strip()
+    clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?', '', clean_reply).strip()
 
     # Handle proactive vision [SILENT] — brain chose not to speak
     if "[SILENT]" in clean_reply or clean_reply.strip().upper() == "SILENT":

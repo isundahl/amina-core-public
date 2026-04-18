@@ -1804,7 +1804,7 @@ _MODEL_PARAMS = {
 }
 # Pattern-based model params — checked when model not in _MODEL_PARAMS
 _PARAMS_PATTERNS: list[tuple[str, dict]] = [
-    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.1, "n_ctx": 16384}),
+    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384}),
 ]
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {

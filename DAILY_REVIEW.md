@@ -1,3 +1,87 @@
+# Review - 2026-04-18 (One Hundred and Thirtieth Review)
+
+## Summary
+
+Addressed 3 of 4 bugs from NOTES.md: Gemma 4 repetition spirals, encryption leftover folders, and Telegram bot issues. Workspace append_file planned for next session.
+
+## Changes Made
+
+### 1. Gemma 4 repetition spiral fix (`src/brain/llm_client.py`, `src/interface/server.py`)
+
+**Root cause:** `chat_text()` and `chat_json()` (used by composer, planner, memory, and ~15 other call sites) did NOT pass `repeat_penalty` to `create_chat_completion()`. This meant llama-cpp used its default of 1.0 (no penalty), causing Gemma 4 to spiral into degenerate output ("st-st-st-st", "thoughtDust", all-zeros). Only `stream_chat()` (the main chat path) correctly passed `repeat_penalty`.
+
+**Fixes:**
+- `chat_text()`: Now passes `repeat_penalty=self.repeat_penalty`, `top_p=0.9`, `min_p=0.1` (matching `stream_chat()` params)
+- `chat_json()`: Now passes `repeat_penalty=self.repeat_penalty`
+- Bumped Gemma `_PARAMS_PATTERNS` `repeat_penalty` from 1.1 to 1.25 (1.1 was too weak)
+- Added Gemma 4 "thought" prefix stripping in `strip_llm_thinking()` (catches untagged thinking preambles like "thoughtDust and Bambara")
+
+**Why other models worked:** OpenAI-20B-NEO uses `stream_chat()` for main chat (which passed repeat_penalty). Qwen3.5 is more robust to low repeat_penalty. Only Gemma 4 was sensitive to the missing parameter across ALL inference paths.
+
+### 2. Encryption leftover folder fix (`src/memory/user_encryption.py`)
+
+**Bug:** After encryption, `shutil.rmtree(user_dir)` was called but empty directories (`data/users/Ian/` and `data/users/Ian/generated_images/`) survived. On Windows, rmtree can fail silently when file handles are still open.
+
+**Fix:** Added `ignore_errors=True` to rmtree, then added retry cleanup: walks remaining dirs bottom-up with `os.rmdir()`, then retries `shutil.rmtree()`. Logs a warning if dirs still survive (archive is still valid).
+
+### 3. Telegram bot V10 (`src/brain/service_manager.py`, `src/main_service.py`)
+
+**Bug 1 — Schedule metadata leaking:** Brain output like `task_type: "wake" time: "2026-04-17 13:00"` was not being stripped from the Telegram message. Fixed: added regex to `execute_brain_cycle()` clean_reply to strip schedule metadata patterns.
+
+**Bug 2 — Duplicate messages:** Brain had no awareness of previous wake-up messages. Fixed: `_build_wake_prompt()` now includes the last 4 assistant messages from memory with "DO NOT repeat yourself" instruction.
+
+**Bug 3 — Hallucinated songs:** Brain was naming specific files that didn't exist. Fixed: prompt now says "Do NOT name specific songs or files — just say you are making something. The media will be attached automatically."
+
+**Bug 4 — Stats attribution:** Brain attributed GPU/RAM usage to Ian when it's Amina's own inference. Fixed: prompt now explicitly states "Any GPU/RAM/CPU usage you see in system stats is from YOUR OWN model running."
+
+**Bug 5 — Schedule format:** Changed schedule instruction from inline to explicit separate-line format with "NEVER include the [SCHEDULE] line inside your Telegram message text."
+
+### 4. Tests
+
+4 new tests added:
+- `test_strip_llm_thinking_gemma_thought_prefix` — Gemma thought stripping
+- `test_clean_reply_strips_schedule_metadata` — schedule param stripping
+- `test_gemma_repeat_penalty_bumped` — confirms 1.25 setting
+- `test_encrypt_retries_cleanup_on_stubborn_dirs` — encryption dir cleanup pattern
+
+2 existing tests updated for Gemma repeat_penalty change (1.1 -> 1.25).
+
+## Issues Found (Not Fixed)
+
+### Workspace agent truncation (NOTES.md #3)
+Ian confirmed the workspace agent fails on large files because the model hits max_tokens mid-output, producing truncated JavaScript that the render check then flags as a bug, causing a debugging death spiral. The recommended fix is adding an `append_file` tool to SandboxManager so the model can write files incrementally instead of requiring a single massive `write_file`. This is a significant change planned for next session.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): Updated to V10 with duplicate message prevention, stats attribution fix, schedule metadata stripping, and hallucinated file prevention. Status: in-progress.
+
+## Test Results
+
+```
+1380 passed, 2 deselected in 33.18s
+```
+
+4 new tests, 2 updated. All passing, zero regressions.
+
+## Watch Items
+
+- **Gemma 4 testing needed:** The repeat_penalty fix should eliminate spirals, but needs real-world validation with Ian. If spirals persist, may need to increase to 1.3.
+- **Workspace append_file:** Next priority — enables incremental file output for large codegen tasks.
+- **Telegram conversation context:** The recent messages included in wake prompt come from memory.recent, which may be stale if the model was backgrounded. May need dedicated Telegram message history tracking.
+
+## Suggested Next Steps
+
+1. **Test Gemma 4** with the repeat_penalty fix — try a composer playlist and chat
+2. **Test encryption** flow — logout with encrypt_data enabled, verify no leftover dirs
+3. **Workspace V5** — add append_file tool for incremental file writing
+4. **Test Telegram** — verify wake messages don't leak schedule metadata
+
+---
+
 # Review - 2026-04-17 Night (One Hundred and Twenty-Ninth Review)
 
 ## Summary

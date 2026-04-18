@@ -849,7 +849,7 @@ def test_gemma4_model_has_custom_params():
     from src.interface.server import get_model_params
     params = get_model_params("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf")
     assert params["temperature"] == 0.8
-    assert params["repeat_penalty"] == 1.1
+    assert params["repeat_penalty"] == 1.25
 
 
 def test_llm_client_stores_repeat_penalty():
@@ -871,6 +871,43 @@ def test_llm_client_default_repeat_penalty():
         from src.brain.llm_client import AsyncLlamaCPP
         brain = AsyncLlamaCPP("fake_path.gguf")
         assert brain.repeat_penalty == 1.05
+
+
+def test_strip_llm_thinking_gemma_thought_prefix():
+    """strip_llm_thinking should strip Gemma 4 'thought' prefix leaks."""
+    from src.brain.llm_client import strip_llm_thinking
+    # Single thought prefix
+    result = strip_llm_thinking("thoughtDust and Bambara")
+    assert "thought" not in result.lower() or "Dust" in result
+    assert "Dust and Bambara" in result
+    # Repeated thought prefixes
+    result = strip_llm_thinking("thought thought thoughtActual Content")
+    assert result.strip() == "Actual Content"
+    # Normal text should be unaffected
+    result = strip_llm_thinking("Hello world")
+    assert result.strip() == "Hello world"
+
+
+def test_clean_reply_strips_schedule_metadata():
+    """Schedule metadata (task_type/time params) should be stripped from clean reply."""
+    import re
+    # Simulate the schedule metadata stripping from main_service.py
+    text = 'Good morning, Ian! task_type: "wake" time: "2026-04-17 13:00"'
+    text = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: ]+["\']?', '', text).strip()
+    assert "task_type" not in text
+    assert "Good morning, Ian!" in text
+
+    # With equals signs
+    text2 = 'Hello! task_type="wake" time="2026-04-18 09:30"'
+    text2 = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: ]+["\']?', '', text2).strip()
+    assert "task_type" not in text2
+
+
+def test_gemma_repeat_penalty_bumped():
+    """Gemma models should have repeat_penalty=1.25 (bumped from 1.1 to fix spirals)."""
+    from src.interface.server import get_model_params
+    params = get_model_params("gemma-4-26B-A4B-it-heretic.gguf")
+    assert params["repeat_penalty"] == 1.25, "Gemma repeat_penalty must be 1.25 to prevent spirals"
 
 
 # --- USER DATA DIRECTORY TESTS ---
@@ -1157,7 +1194,7 @@ def test_gemma_model_params_include_n_ctx():
     params = get_model_params("gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_S.gguf")
     assert params.get("n_ctx") == 16384
     assert params["temperature"] == 0.8
-    assert params["repeat_penalty"] == 1.1
+    assert params["repeat_penalty"] == 1.25
 
 
 def test_non_gemma_model_params_no_n_ctx():

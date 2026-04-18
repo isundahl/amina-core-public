@@ -527,3 +527,14 @@ def test_encryption_uses_subprocess_for_native():
     assert "subprocess.run" in dec_source
     assert "-mhe=on" in enc_source  # header encryption
     assert "-p{key}" in enc_source or "-p" in enc_source  # password flag
+
+
+def test_encrypt_retries_cleanup_on_stubborn_dirs():
+    """encrypt_user_data should retry directory cleanup if rmtree leaves empty dirs."""
+    import inspect
+    from src.memory import user_encryption
+    source = inspect.getsource(user_encryption.encrypt_user_data)
+    # Verify the retry cleanup pattern exists
+    assert "ignore_errors=True" in source, "shutil.rmtree should use ignore_errors=True"
+    assert "os.walk" in source, "Should walk remaining dirs bottom-up to clean up"
+    assert "os.rmdir" in source, "Should try rmdir on each leftover dir"

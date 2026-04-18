@@ -765,6 +765,32 @@ class ServiceManager:
         prompt += f"\nYour schedule:\n{schedule_summary}\n"
 
         prompt += (
+            f"\nIMPORTANT: Any GPU/RAM/CPU usage you see in system stats is from YOUR "
+            f"OWN model running on {user}'s computer. Do NOT attribute system load to "
+            f"{user} — it is you (Amina) consuming those resources.\n"
+        )
+
+        # Include recent Telegram messages for continuity
+        mem = self.deps.get('memory')
+        recent_msgs = ""
+        if mem and hasattr(mem, 'recent'):
+            # Get last few turns to avoid repeating yourself
+            last_turns = mem.recent[-4:] if len(mem.recent) >= 4 else mem.recent
+            if last_turns:
+                lines = []
+                for t in last_turns:
+                    u = t.get('user', '?')
+                    a = t.get('assistant', '?')
+                    lines.append(f"  You said: \"{a[:120]}\"")
+                recent_msgs = "\n".join(lines)
+
+        if recent_msgs:
+            prompt += (
+                f"\nYour recent messages (DO NOT repeat yourself — say something different):\n"
+                f"{recent_msgs}\n"
+            )
+
+        prompt += (
             f"\nYou have three choices. Decide based on how you feel and what you "
             f"know about {user}:\n"
             f"  A) Send {user} a short Telegram message — a thought, a check-in, "
@@ -780,15 +806,18 @@ class ServiceManager:
             prompt += (
                 f"  B) Create something for {user} — generate {tool_str} — "
                 f"then send it to {user} via Telegram with a message about what you made "
-                f"and why. When writing the Telegram message for this option, remember "
-                f"you are attaching the media you just created.\n"
+                f"and why. Do NOT name specific songs or files — just say you are "
+                f"making something. The media will be attached automatically.\n"
             )
         prompt += (
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
             f"\n{user} will never know you woke up unless you choose to reach out.\n"
-            f"\nWhatever you choose, you MUST also schedule your next wake-up using "
-            f"[SCHEDULE] with task_type \"wake\". Pick a time 8-24 hours from now — "
-            f"vary the interval naturally."
+            f"\nAfter your message, output your next wake-up on a SEPARATE LINE using "
+            f"ONLY this exact format (nothing else on that line):\n"
+            f"[SCHEDULE] task_type=\"wake\" time=\"YYYY-MM-DD HH:MM\"\n"
+            f"Pick a time 8-24 hours from now. Vary the interval naturally.\n"
+            f"NEVER include the [SCHEDULE] line or task_type/time data inside your "
+            f"Telegram message text. Keep them strictly separate."
         )
 
         return prompt

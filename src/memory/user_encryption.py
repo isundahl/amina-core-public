@@ -268,7 +268,27 @@ def encrypt_user_data(base_data_dir: str, user: str) -> bool:
         return False
 
     # Remove the original directory only after successful encryption
-    shutil.rmtree(user_dir)
+    shutil.rmtree(user_dir, ignore_errors=True)
+
+    # Verify removal — Windows can leave empty dirs if file handles are held.
+    # Retry cleanup for any surviving empty subdirs/parent dirs.
+    if user_dir.exists():
+        # Try removing any leftover empty subdirectories bottom-up
+        for dirpath, dirnames, filenames in os.walk(str(user_dir), topdown=False):
+            try:
+                os.rmdir(dirpath)
+            except OSError:
+                pass  # Non-empty or locked — skip
+        # Final attempt on the root user dir
+        try:
+            if user_dir.exists():
+                shutil.rmtree(user_dir, ignore_errors=True)
+        except Exception:
+            pass
+        if user_dir.exists():
+            logger.warning(f"Could not fully remove {user_dir} after encryption — "
+                           f"empty dirs may remain. Archive is valid.")
+
     logger.info(f"User data encrypted: {user} ({archive_path.stat().st_size} bytes)")
     return True
 
