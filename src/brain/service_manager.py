@@ -732,29 +732,65 @@ class ServiceManager:
     def _build_wake_prompt(self, user: str, subject: str) -> str:
         """Build the autonomous wake-up prompt for the brain.
 
-        V8: Personality-driven decisions. No "be spontaneous" directive — Amina
-        decides based on her personality and memories. Three branching options:
-          (A) Send a Telegram message to the user
-          (B) Create media (image or music) and then send it with a message
-          (C) Stay silent and reschedule
-
-        The media option generates NEW content (not shares existing). If Amina
-        picks media, she uses [IMAGE] or [COMPOSER] to create it, then sends
-        the result via Telegram with a caption describing what she made.
-        All paths end with [SCHEDULE] to set the next wake-up.
+        V12: Natural texting — per Ian's feedback:
+        - Cross-service recent context (last 8 events from ANY source)
+        - Awareness of whether user has responded to previous messages
+        - Adaptive scheduling: longer gaps if user hasn't responded
+        - Natural text-message tone, no system stats recitation
+        - Three branching options: message, media+message, or silence
         """
         now = datetime.datetime.now()
         time_str = now.strftime("%I:%M %p").lstrip("0")
         day_str = now.strftime("%A, %B %d")
 
-        # Check current schedule for context
-        scheduler = self.deps.get('scheduler')
-        schedule_summary = scheduler.get_upcoming_summary(limit=5) if scheduler else "No events."
-
         # Check which creative tools are available
         has_image = bool(self.deps.get('image_gen'))
         has_composer = bool(self.deps.get('composer'))
         can_create_media = has_image or has_composer
+
+        # Build cross-service recent context (last 8 events of ANY kind)
+        mem = self.deps.get('memory')
+        recent_lines = []
+        user_responded = False  # Track if user has sent ANY message recently
+        unanswered_count = 0    # How many Amina messages without user reply
+        if mem and hasattr(mem, 'recent'):
+            last_turns = mem.recent[-8:] if len(mem.recent) >= 8 else mem.recent
+            for t in last_turns:
+                u_msg = t.get('user', '')
+                a_msg = t.get('ai', '')
+                src = t.get('source', 'chat')
+                ts = t.get('timestamp', '')
+
+                # Format timestamp as short time
+                time_tag = ""
+                if ts:
+                    try:
+                        dt = datetime.datetime.fromisoformat(ts)
+                        time_tag = dt.strftime("%b %d %I:%M%p").lstrip("0")
+                    except (ValueError, TypeError):
+                        pass
+
+                # Source label for cross-service context
+                src_label = {"telegram": "Telegram", "voice": "Voice",
+                             "web_voice": "Voice", "text": "Chat"}.get(src, "Chat")
+
+                if u_msg and u_msg != "[greeting]":
+                    recent_lines.append(f"  [{time_tag}] ({src_label}) {user}: \"{u_msg[:120]}\"")
+                    user_responded = True
+                    unanswered_count = 0  # Reset — user replied
+                elif u_msg == "[greeting]":
+                    recent_lines.append(f"  [{time_tag}] {user} logged in")
+                if a_msg:
+                    recent_lines.append(f"  [{time_tag}] ({src_label}) You: \"{a_msg[:120]}\"")
+                    if not u_msg or u_msg == "[greeting]":
+                        unanswered_count += 1  # Amina spoke with no user input
+
+            # Also check: did user respond to the LAST message?
+            if last_turns:
+                last_turn = last_turns[-1]
+                last_user = last_turn.get('user', '')
+                if not last_user or last_user == "[greeting]":
+                    user_responded = False  # Last interaction was Amina → user (no reply)
 
         prompt = (
             f"[Autonomous Wake-Up] You woke yourself up. It is {time_str} on {day_str}.\n"
@@ -762,42 +798,40 @@ class ServiceManager:
         if subject:
             prompt += f"Note: {subject}\n"
 
-        prompt += f"\nYour schedule:\n{schedule_summary}\n"
-
-        prompt += (
-            f"\nIMPORTANT: Any GPU/RAM/CPU usage you see in system stats is from YOUR "
-            f"OWN model running on {user}'s computer. Do NOT attribute system load to "
-            f"{user} — it is you (Amina) consuming those resources.\n"
-        )
-
-        # Include recent Telegram messages for continuity
-        mem = self.deps.get('memory')
-        recent_msgs = ""
-        if mem and hasattr(mem, 'recent'):
-            # Get last 8 turns for conversation continuity (recent is our short-term memory)
-            last_turns = mem.recent[-8:] if len(mem.recent) >= 8 else mem.recent
-            if last_turns:
-                lines = []
-                for t in last_turns:
-                    u_msg = t.get('user', '')
-                    a_msg = t.get('assistant', '')
-                    if u_msg:
-                        lines.append(f"  {user}: \"{u_msg[:120]}\"")
-                    if a_msg:
-                        lines.append(f"  You: \"{a_msg[:120]}\"")
-                recent_msgs = "\n".join(lines)
-
-        if recent_msgs:
+        # Recent context — cross-service
+        if recent_lines:
             prompt += (
-                f"\nRecent conversation history (DO NOT repeat yourself — say something new):\n"
-                f"{recent_msgs}\n"
+                f"\nRecent activity across all channels (chat, telegram, voice, media):\n"
+                + "\n".join(recent_lines) + "\n"
+            )
+
+        # Key awareness: has user responded?
+        if not user_responded and unanswered_count > 0:
+            prompt += (
+                f"\nNOTICE: {user} has NOT responded to your last {unanswered_count} "
+                f"message(s). They may be busy, asleep, or away. Consider staying "
+                f"silent (option C) or spacing your next wake-up further apart. "
+                f"Do NOT keep sending messages if they haven't replied — that's annoying.\n"
+            )
+        elif user_responded:
+            prompt += (
+                f"\n{user} has been active recently. You can reach out naturally.\n"
             )
 
         prompt += (
-            f"\nYou have three choices. Decide based on how you feel and what you "
-            f"know about {user}:\n"
-            f"  A) Send {user} a short Telegram message — a thought, a check-in, "
-            f"a comment about the day, whatever you want to say.\n"
+            f"\nText {user} like a real person would. DO NOT:\n"
+            f"- Report the time, date, GPU/CPU stats, or system status\n"
+            f"- Say things like \"Just checking in\" or \"Hope you're doing well\" every time\n"
+            f"- Repeat anything you've already said in the recent activity above\n"
+            f"\nDO:\n"
+            f"- Say something genuine — a thought, a reaction, a question, something funny\n"
+            f"- Reference shared context if relevant (a song you made, something they said)\n"
+            f"- Be yourself. Be brief. Be real.\n"
+        )
+
+        prompt += (
+            f"\nYou have three choices:\n"
+            f"  A) Send {user} a short Telegram message.\n"
         )
         if can_create_media:
             tools_available = []
@@ -807,21 +841,28 @@ class ServiceManager:
                 tools_available.append("a song with [COMPOSER]")
             tool_str = " or ".join(tools_available)
             prompt += (
-                f"  B) Create something for {user} — generate {tool_str} — "
-                f"then send a Telegram message about what you made and why, like a "
-                f"real text message. Talk about it naturally — you can name the song "
-                f"or describe the image since you already made it. The media file "
-                f"will be attached automatically.\n"
+                f"  B) Create something — generate {tool_str} — then text {user} "
+                f"about it naturally. The media file is attached automatically.\n"
             )
         prompt += (
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
+        )
+
+        # Adaptive scheduling guidance based on user engagement
+        if not user_responded and unanswered_count >= 2:
+            schedule_hint = "24-48 hours from now (they haven't been responding)"
+        elif not user_responded:
+            schedule_hint = "16-30 hours from now (give them space)"
+        else:
+            schedule_hint = "8-24 hours from now"
+
+        prompt += (
             f"\n{user} will never know you woke up unless you choose to reach out.\n"
-            f"\nAfter your message, output your next wake-up on a SEPARATE LINE using "
-            f"ONLY this exact format (nothing else on that line):\n"
+            f"\nAfter your message (or [SILENT]), output your next wake-up on a "
+            f"SEPARATE LINE:\n"
             f"[SCHEDULE] task_type=\"wake\" time=\"YYYY-MM-DD HH:MM\"\n"
-            f"Pick a time 8-24 hours from now. Vary the interval naturally.\n"
-            f"NEVER include the [SCHEDULE] line or task_type/time data inside your "
-            f"Telegram message text. Keep them strictly separate."
+            f"Pick a time {schedule_hint}. Vary naturally.\n"
+            f"NEVER include [SCHEDULE] or task_type/time inside your message text."
         )
 
         return prompt

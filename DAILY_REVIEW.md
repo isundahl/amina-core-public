@@ -1,3 +1,186 @@
+# Review - 2026-04-18 Night (One Hundred and Thirty-Second Review)
+
+## Summary
+
+Addressed all 4 NOTES.md items from Ian. Primary work: sched001 V12 — complete rewrite of wake prompt for natural texting behavior, cross-service recent context with source tracking, user response awareness, and adaptive scheduling. Also researched Qwen 3.6 preserve_thinking flag and documented per-model config consolidation plan.
+
+## Changes Made
+
+### 1. sched001 V12 — Natural texting + cross-service context (`src/brain/service_manager.py`)
+
+**Problem (from Ian's NOTES.md):** "She messages me every hour and says what time it is and the condition of the rtx 5090. I just want her to text me like a person. She seems to have no knowledge that I haven't responded to any message."
+
+**Fix — Complete `_build_wake_prompt()` rewrite:**
+- Removed all system stats reporting (GPU/CPU/RAM attribution block gone)
+- Removed scheduler dependency (no longer shows schedule summary)
+- Added explicit "DO NOT" list: no stats, no "just checking in", no repeats
+- Added "DO" list: genuine thoughts, shared context references
+
+**Cross-service recent context:** Ian: "The memory should be across telegram, media, and chat."
+- `add_turn()` in `memory_manager.py` now accepts `source` parameter (telegram/voice/text/web_voice)
+- `execute_brain_cycle()` passes `source` to `add_turn()`
+- Wake prompt shows source labels: `[Apr 18 2:00PM] (Telegram) Ian: "..."` / `[Apr 18 3:00PM] (Chat) You: "..."`
+
+**User response tracking:**
+- Iterates recent context to detect if user has responded
+- Counts consecutive unanswered Amina messages
+- Adds explicit "NOTICE: Ian has NOT responded" when user is unresponsive
+
+**Adaptive scheduling:**
+- Active user (has responded): 8-24 hours
+- No response to last message: 16-30 hours
+- 2+ unanswered messages: 24-48 hours
+
+### 2. Cross-service source tracking (`src/memory/memory_manager.py`, `src/main_service.py`)
+
+- `add_turn()` signature changed from 3 to 4 params with default: `add_turn(self, user_id, user_text, ai_text, source="chat")`
+- Turn dict now includes `"source": source` field
+- `execute_brain_cycle()` passes the `source` parameter (from INPUT_QUEUE 3-tuple) to `add_turn()`
+
+### 3. Tests
+
+7 new tests across 2 files:
+
+**tests/test_workspace_v2.py (4 new):**
+- `test_wake_prompt_cross_service_context` — verifies source labels appear
+- `test_wake_prompt_tracks_unanswered` — verifies unanswered detection
+- `test_wake_prompt_no_stats_reporting` — verifies "GPU" in DO NOT list
+- `test_add_turn_stores_source` — verifies source field storage
+
+**tests/test_scheduler.py (3 new):**
+- `test_build_wake_prompt_adaptive_scheduling_no_response` — verifies 24-48h with 3 unanswered
+- `test_build_wake_prompt_cross_service_source_labels` — verifies (Telegram)/(Chat) labels
+- `test_build_wake_prompt_no_stats_reporting` — verifies stats forbidden
+
+Also updated 7 existing tests to match V12 prompt format (removed scheduler dep, added memory mocks).
+
+### 4. NOTES.md responses
+
+- **Item 1 (Telegram bot unnatural):** DONE — V12 wake prompt rewrite
+- **Item 2 (Cross-service context):** DONE — source field + source labels
+- **Item 3 (Qwen 3.6 preserve_thinking):** RESEARCHED — not applicable to our architecture (we use registered chat formats, not Jinja templates; KV cache already preserves think blocks)
+- **Item 4 (Per-model config file):** NOTED — documented current 5-registry pattern-based system, planned as future consolidation ticket
+
+## Issues Found (Not Fixed)
+
+None new.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V12 — natural texting, cross-service context, adaptive scheduling. Status: in-progress.
+
+## Test Results
+
+```
+1397 passed, 2 deselected in 34.72s
+```
+
+7 new tests, 7 updated tests, all passing, zero regressions.
+
+## Watch Items
+
+- Per-model config consolidation (NOTES.md item 4) — 5 registries scattered across server.py and vision.py should become a single data/model_config.json. Low priority but would improve maintainability.
+- Monitor if Qwen 3.6 workspace agent "forgets" reasoning between turns — if so, investigate whether think-block stripping in strip_llm_thinking() affects context fed back to model.
+
+---
+
+# Review - 2026-04-18 Evening (One Hundred and Thirty-First Review)
+
+## Summary
+
+Addressed all remaining NOTES.md feedback: TTS NoneType crash fix, sched001 V11 wake prompt improvements, workspace append_file tool. All 4 NOTES.md items now marked (DONE).
+
+## Changes Made
+
+### 1. TTS NoneType crash fix (`src/main_service.py`)
+
+**Bug:** When running Gemma 4 in vision mode with web_voice, TTS synthesis crashed with `'NoneType' object has no attribute 'generate_audio_bytes'`. Ian's logs showed vision worked but voice did not.
+
+**Root cause:** TTS (`deps['router'].tts`) can be None when the user has `tts_enabled=False` in settings, or when a service (like PersonaPlex) unloads TTS to free VRAM. Three voice synthesis paths in `execute_brain_cycle()` accessed `tts` without null checks:
+- Line 519: web_voice consumer (`generate_audio_bytes`)
+- Line 625: voice source streaming (`speak_stream`)
+- Line 658: remainder flush (`speak_stream`)
+
+**Fix:** Added None guards at all 3 access points. Web voice consumer logs a warning and skips; voice paths skip silently (matching existing pattern at line 1733).
+
+### 2. sched001 V11 wake prompt (`src/brain/service_manager.py`)
+
+Per Ian's NOTES.md feedback on V10:
+
+**Change 1 — Recent context window:** Bumped from last 4 to last 8 turns. Ian: "The memory should build for the last 8 messages of any kind."
+
+**Change 2 — Include user messages:** Previous version only showed `You said: "..."` (assistant messages). Now shows both:
+```
+  Ian: "Hey can you make me a song?"
+  You: "Sure! I'll compose something special for you."
+```
+
+**Change 3 — Natural media naming:** Removed restrictive `"Do NOT name specific songs or files — just say you are making something."` Ian wanted natural text-message tone where Amina can name songs/images she made. New text: `"Talk about it naturally — you can name the song or describe the image since you already made it."`
+
+### 3. Workspace V5 — append_file tool (`src/tools/sandbox_manager.py`, `src/interface/server.py`)
+
+**Problem:** Ian confirmed workspace fails on large codegen — model hits max_tokens mid-output, producing truncated JS. Agent then enters a debugging death spiral trying to fix "bugs" in the half-written file.
+
+**Fix:**
+- New `append_file(filename, content)` method in SandboxManager — appends to existing file or creates new one. Same path safety checks as `write_file`.
+- Tool dispatch handler in workspace agent (`--- TOOL: append_file <filename> ---`) — extracts content between tool marker and next `---` boundary, strips markdown fences, updates `project_files` tracking.
+- Agent prompt updated: documents the tool and adds output rule #7 recommending chunked writes for files >200 lines.
+
+### 4. Tests
+
+10 new tests:
+- `test_append_file_creates_and_appends` — basic append behavior
+- `test_append_file_blocks_traversal` — path safety
+- `test_append_file_creates_subdirs` — parent dir creation
+- `test_workspace_prompt_has_append_file_docs` — prompt documentation
+- `test_workspace_agent_handles_append_file_tool` — tool dispatch
+- `test_tts_guard_in_web_voice_consumer` — TTS None check
+- `test_tts_guard_in_voice_streaming` — TTS None check
+- `test_wake_prompt_uses_8_turns` — recent window size
+- `test_wake_prompt_includes_user_messages` — both user+assistant
+- `test_wake_prompt_allows_naming_media` — restrictive language removed
+
+## Issues Found (Not Fixed)
+
+### Opus header error
+Ian's logs show `ERROR:libav.opus:Error parsing Opus packet header.` This comes from the PyAV/ffmpeg library and is likely a transient codec error during CosyVoice audio processing. It's not the root cause of the TTS failure (that was the NoneType issue). Monitoring.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): Updated to V11 with wake prompt improvements per Ian's feedback. Status: in-progress.
+- **70e54a14** (Workspace improvements): append_file tool addresses the core truncation death spiral. Status: in-progress.
+
+## Test Results
+
+```
+1390 passed, 2 deselected in 33.33s
+```
+
+10 new tests, all passing, zero regressions.
+
+## Watch Items
+
+- **Workspace append_file validation:** The agent needs to actually USE the new tool when generating large files. The prompt hints at it (rule #7: "For LARGE files >200 lines, use append_file"), but the model may still default to massive `--- FILE:` blocks. May need stronger prompting or detection of max_tokens truncation.
+- **TTS enabled state on vision mode:** The TTS NoneType fix prevents crashes, but the underlying question is whether TTS *should* be active during vision mode. Ian may want to enable TTS in his user settings if he wants voice responses while using vision.
+- **Telegram Opus error:** The `libav.opus` error is benign but noisy. Could suppress to DEBUG level.
+
+## Suggested Next Steps
+
+1. **Test Telegram** — verify V11 wake messages use natural tone and include recent conversation context
+2. **Test workspace** with a complex prompt — verify append_file prevents truncation spiral
+3. **Enable TTS** in user settings if voice responses are desired during vision mode
+4. **Multi-persona mode** (ticket 1705ee92) — significant feature, ready for planning phase
+
+---
+
 # Review - 2026-04-18 (One Hundred and Thirtieth Review)
 
 ## Summary

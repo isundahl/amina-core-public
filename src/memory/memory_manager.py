@@ -733,12 +733,13 @@ class AsyncMemoryManager:
             logger.error(f"Error loading profile: {e}")
             return "(Error loading profile)"
 
-    async def add_turn(self, user_id: str, user_text: str, ai_text: str):
+    async def add_turn(self, user_id: str, user_text: str, ai_text: str, source: str = "chat"):
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         turn = {
             "timestamp": now,
             "user": user_text,
-            "ai": ai_text
+            "ai": ai_text,
+            "source": source,
         }
         self.recent.append(turn)
 

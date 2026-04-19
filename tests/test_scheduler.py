@@ -733,32 +733,34 @@ async def test_telegram_receive_loop_adaptive_poll():
 # --- V7.1: Autonomous wake-up tests ---
 
 def test_build_wake_prompt_contains_context():
-    """_build_wake_prompt should include time, day, schedule, and user name."""
+    """_build_wake_prompt should include time, day, and user name."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
-    sched = MagicMock()
-    sched.get_upcoming_summary = MagicMock(return_value="- [WAKE] 2026-04-16T12:00:00Z: test")
-    deps = {'scheduler': sched}
+    # Provide memory with a recent user message so it's not "unanswered"
+    mem = MagicMock()
+    mem.recent = [
+        {"timestamp": "2026-04-18T10:00:00", "user": "Hey Amina",
+         "ai": "Hey there!", "source": "chat"},
+    ]
+    deps = {'memory': mem}
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
     prompt = sm._build_wake_prompt("Ian", "Regular autonomous wake-up")
     assert "[Autonomous Wake-Up]" in prompt
     assert "Ian" in prompt
-    assert "WAKE" in prompt  # schedule summary
     assert "[SCHEDULE]" in prompt  # must schedule next wake-up
     assert "[SILENT]" in prompt  # option to stay silent
-    assert "8-24 hours" in prompt  # recommended interval
+    # Default interval when user has been active
+    assert "8-24" in prompt
 
 
 def test_build_wake_prompt_offers_three_choices():
-    """V8 prompt: A) Telegram, B) Create media (if tools available), C) Stay silent."""
+    """V12 prompt: A) Telegram, B) Create media (if tools available), C) Stay silent."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
-    sched = MagicMock()
-    sched.get_upcoming_summary = MagicMock(return_value="No events.")
     # With image_gen available, all 3 choices should be offered
-    deps = {'scheduler': sched, 'image_gen': True}
+    deps = {'image_gen': True}
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
@@ -773,18 +775,16 @@ def test_build_wake_prompt_offers_three_choices():
 
 
 def test_build_wake_prompt_personality_driven():
-    """V8: No 'be spontaneous' directive — relies on personality and memories."""
+    """V12: No 'be spontaneous' or 'no pressure' — natural texting approach."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
-    sched = MagicMock()
-    sched.get_upcoming_summary = MagicMock(return_value="No events.")
-    deps = {'scheduler': sched}
+    deps = {}
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
     prompt = sm._build_wake_prompt("Ian", "")
 
-    # Should NOT contain "be spontaneous" or "no pressure" — personality-driven instead
+    # Should NOT contain old programmatic directives
     assert "spontaneous" not in prompt.lower()
     assert "no pressure" not in prompt.lower()
     # Should still allow doing nothing
@@ -797,9 +797,7 @@ def test_build_wake_prompt_no_subject():
     """_build_wake_prompt should work without a subject."""
     from src.brain.service_manager import ServiceManager
     router = AsyncMock()
-    sched = MagicMock()
-    sched.get_upcoming_summary = MagicMock(return_value="No upcoming events.")
-    deps = {'scheduler': sched, 'composer': True}  # composer available
+    deps = {'composer': True}  # composer available
     flags = {"services": True}
     sm = ServiceManager(deps, router, flags)
 
@@ -808,6 +806,67 @@ def test_build_wake_prompt_no_subject():
     assert "Maia" in prompt
     assert "Note:" not in prompt  # no subject → no note line
     assert "[COMPOSER]" in prompt  # composer available → media option mentions it
+
+
+def test_build_wake_prompt_adaptive_scheduling_no_response():
+    """V12: When user hasn't responded, wake prompt should suggest longer intervals."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mem = MagicMock()
+    # Simulate 3 unanswered messages (all from Amina, no user replies)
+    mem.recent = [
+        {"timestamp": "2026-04-18T08:00:00", "user": "[greeting]",
+         "ai": "Good morning!", "source": "telegram"},
+        {"timestamp": "2026-04-18T12:00:00", "user": "[greeting]",
+         "ai": "Hey there!", "source": "telegram"},
+        {"timestamp": "2026-04-18T16:00:00", "user": "[greeting]",
+         "ai": "Just thinking of you", "source": "telegram"},
+    ]
+    deps = {'memory': mem}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Ian", "")
+    # Should suggest 24-48 hours since multiple unanswered messages
+    assert "24-48" in prompt
+    assert "NOT responded" in prompt
+
+
+def test_build_wake_prompt_cross_service_source_labels():
+    """V12: Wake prompt should show source labels (Telegram, Chat, Voice)."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mem = MagicMock()
+    mem.recent = [
+        {"timestamp": "2026-04-18T10:00:00", "user": "Hey Amina",
+         "ai": "Hey there!", "source": "telegram"},
+        {"timestamp": "2026-04-18T11:00:00", "user": "Make me a song",
+         "ai": "Sure!", "source": "text"},
+    ]
+    deps = {'memory': mem}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Ian", "")
+    # Should show source labels
+    assert "(Telegram)" in prompt
+    assert "(Chat)" in prompt
+    # Should show both user and assistant
+    assert "Hey Amina" in prompt
+    assert "Hey there!" in prompt
+
+
+def test_build_wake_prompt_no_stats_reporting():
+    """V12: Wake prompt should tell Amina NOT to report system stats or time."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    deps = {}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Ian", "")
+    assert "GPU" in prompt  # mentioned in DO NOT list
+    assert "system status" in prompt.lower()
 
 
 def test_get_recent_media_summary_empty():

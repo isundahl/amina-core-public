@@ -795,7 +795,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # system instruction — prevents the LLM from seeing "System: ..." in the user role
     # on the next turn, which causes greeting loops and confused message attribution.
     mem_user_text = "[greeting]" if is_system_message else input_text
-    mem_task = asyncio.create_task(deps['memory'].add_turn(user, mem_user_text, clean_reply))
+    mem_task = asyncio.create_task(deps['memory'].add_turn(user, mem_user_text, clean_reply, source=source))
     _background_tasks.add(mem_task)
     mem_task.add_done_callback(_background_tasks.discard)
 

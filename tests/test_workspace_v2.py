@@ -1445,7 +1445,7 @@ def test_wake_prompt_includes_user_messages():
     source = inspect.getsource(ServiceManager._build_wake_prompt)
     assert "u_msg" in source or "user" in source
     # Should show user's messages too, not just assistant
-    assert 'f"  {user}:' in source or '{user}:' in source
+    assert '{user}:' in source
 
 
 def test_wake_prompt_allows_naming_media():
@@ -1456,3 +1456,56 @@ def test_wake_prompt_allows_naming_media():
     # The old restrictive language should be gone
     assert "Do NOT name specific songs" not in source
     assert "just say you are making" not in source
+
+
+def test_wake_prompt_cross_service_context():
+    """V12: Wake prompt should show source labels (Telegram, Chat, Voice) in recent context."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._build_wake_prompt)
+    assert "src_label" in source or "source" in source
+    assert "Telegram" in source
+    assert "Chat" in source
+    assert "Voice" in source
+
+
+def test_wake_prompt_tracks_unanswered():
+    """V12: Wake prompt should detect when user hasn't responded to recent messages."""
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock, MagicMock
+    router = AsyncMock()
+    deps = {}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    # Simulate memory with unanswered messages (Amina sent, no user reply)
+    mem = MagicMock()
+    mem.recent = [
+        {"timestamp": "2026-04-18T10:00:00", "user": "[greeting]",
+         "ai": "Good morning!", "source": "telegram"},
+        {"timestamp": "2026-04-18T14:00:00", "user": "[greeting]",
+         "ai": "Hey, how's it going?", "source": "telegram"},
+    ]
+    deps['memory'] = mem
+
+    prompt = sm._build_wake_prompt("Ian", "")
+    assert "has NOT responded" in prompt
+    # Should suggest longer spacing
+    assert "space" in prompt.lower() or "48" in prompt or "busy" in prompt.lower()
+
+
+def test_wake_prompt_no_stats_reporting():
+    """V12: Wake prompt should explicitly tell Amina NOT to report system stats."""
+    import inspect
+    from src.brain.service_manager import ServiceManager
+    source = inspect.getsource(ServiceManager._build_wake_prompt)
+    assert "GPU" in source  # Should mention NOT to report GPU
+    assert "DO NOT" in source or "Do NOT" in source
+
+
+def test_add_turn_stores_source():
+    """add_turn should store the source field (telegram, chat, voice, etc.)."""
+    import inspect
+    from src.memory.memory_manager import AsyncMemoryManager
+    source = inspect.getsource(AsyncMemoryManager.add_turn)
+    assert "source" in source
