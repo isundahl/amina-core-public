@@ -2620,6 +2620,17 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
   Append content to an existing file (content follows on next lines until next --- marker or end).
   Use this for large files — write the file in chunks instead of one massive write_file.
 
+  --- TOOL: edit_file <filename> ---
+  Make a targeted edit to an existing file using search-and-replace. Format:
+  --- TOOL: edit_file <filename> ---
+  <<<OLD
+  exact text to find (must appear exactly once)
+  >>>
+  <<<NEW
+  replacement text
+  >>>
+  Use this for small fixes (closing brackets, typos, adding a few lines) instead of rewriting entire files.
+
   --- TOOL: run <filename.py> ---
   Execute a Python script and get stdout/stderr output. Use this to test your code.
   You can also run inline code: --- TOOL: run python -c "print('hello')" ---
@@ -2656,7 +2667,9 @@ OUTPUT RULES:
 4. {"This is step 1 — create the initial project files." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
-7. MODULARITY: Keep individual files under 300 lines. If a file is getting too large, break it apart and use export/import or multiple <script> tags.
+7. MODULARITY: Keep individual files under 300 lines. If a file is getting too large, break it apart into separate files.
+8. TARGETED EDITS: For small changes to existing files (fix a typo, close a bracket, add a few lines), use edit_file instead of rewriting the entire file. Only use --- FILE: --- markers when creating new files or making extensive changes.
+9. STEP DISCIPLINE: Only implement what THIS step describes. Do NOT try to implement the entire project in one step.
 """}]
 
         try:
@@ -2670,7 +2683,7 @@ OUTPUT RULES:
                 result_tokens = []
                 in_think_block = False
                 await broadcast_event({"type": "agent_thinking", "token": "", "clear": True}, user)
-                async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
+                async for token in brain.stream_chat(exec_prompt, inject_persona=False, max_tokens=32768, temperature=0.6):
                     result_tokens.append(token)
                     token_lower = token.lower()
                     if '<think' in token_lower:
@@ -2733,6 +2746,28 @@ OUTPUT RULES:
                             project_files[args] = (project_files.get(args, "") + append_content + "\n")
                         else:
                             tool_results.append(f"--- RESULT: append_file {args} ---\nNo content to append.")
+                    elif cmd == "edit_file":
+                        # Parse <<<OLD ... >>> <<<NEW ... >>> block
+                        tool_end = m.end()
+                        next_marker_pos = raw_result.find("\n--- TOOL:", tool_end)
+                        next_file_pos = raw_result.find("\n--- FILE:", tool_end)
+                        # Find the end boundary (next tool, next file, or end of output)
+                        boundaries = [p for p in [next_marker_pos, next_file_pos] if p > tool_end]
+                        edit_block = raw_result[tool_end:min(boundaries)] if boundaries else raw_result[tool_end:]
+                        old_match = re.search(r'<<<OLD\s*\n(.*?)>>>', edit_block, re.DOTALL)
+                        new_match = re.search(r'<<<NEW\s*\n(.*?)>>>', edit_block, re.DOTALL)
+                        if old_match and new_match:
+                            old_text = old_match.group(1).rstrip('\n')
+                            new_text = new_match.group(1).rstrip('\n')
+                            ok, msg = sandbox.edit_file(args, old_text, new_text)
+                            tool_results.append(f"--- RESULT: edit_file {args} ---\n{msg}")
+                            if ok:
+                                # Update tracked content
+                                updated = sandbox.read_file(args)
+                                if updated is not None:
+                                    project_files[args] = updated
+                        else:
+                            tool_results.append(f"--- RESULT: edit_file {args} ---\nInvalid format. Use <<<OLD ... >>> <<<NEW ... >>> blocks.")
                     elif cmd == "delete_file":
                         ok = sandbox.delete_file(args)
                         tool_results.append(f"--- RESULT: delete_file {args} ---\n{'Deleted.' if ok else 'File not found.'}")
@@ -2855,10 +2890,10 @@ OUTPUT RULES:
                         fix_prompt = exec_prompt.copy()
                         fix_prompt.append({"role": "assistant", "content": result})
                         error_text = "\n".join(step_errors[:10])
-                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nIf the error is 'Unexpected end of input' or similar, your previous output was truncated. DO NOT start from the beginning. Use the --- TOOL: append_file --- command to output the rest of the missing code."})
+                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nDIAGNOSIS: If the error is 'Unexpected end of input', 'SyntaxError', or missing closing brackets/braces, your previous output was likely truncated mid-file. To fix this:\n1. Use --- TOOL: read_file <filename> --- to see the truncated file\n2. Use --- TOOL: edit_file <filename> --- to fix the specific issue (e.g., add missing closing brackets)\nDo NOT rewrite the entire file from scratch."})
 
                         fix_tokens = []
-                        async for token in brain.stream_chat(fix_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
+                        async for token in brain.stream_chat(fix_prompt, inject_persona=False, max_tokens=32768, temperature=0.6):
                             fix_tokens.append(token)
                         fix_result = "".join(fix_tokens).strip()
                         fix_result = re.sub(r'<think(?:ing)?>.*?</think(?:ing)?>', '', fix_result, flags=re.DOTALL | re.IGNORECASE)

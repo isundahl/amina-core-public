@@ -1,3 +1,106 @@
+# Review - 2026-04-19 (One Hundred and Thirty-Third Review)
+
+## Summary
+
+Addressed all items from Ian's NOTES.md: Workspace V6.0 overhaul with edit_file tool, max_tokens increase (8k→32k), WebSocket reconnection fix, and UX improvements (no more tab yanking).
+
+## Changes Made
+
+### 1. Workspace edit_file tool (`src/tools/sandbox_manager.py`, `src/interface/server.py`)
+
+**Problem:** Agent had to regenerate entire 600-line files to fix a single typo or close a bracket. This was the core reason the agent would "collapse" after step 1 — it couldn't make targeted repairs to truncated files.
+
+**Fix:**
+- New `SandboxManager.edit_file(filename, old_text, new_text)` method — search-and-replace with uniqueness validation. If `old_text` appears 0 times: error + suggest `read_file`. If >1 times: error + suggest more context. Returns `(bool, str)` tuple.
+- New tool syntax in agent prompt: `--- TOOL: edit_file <filename> ---` with `<<<OLD ... >>> <<<NEW ... >>>` block format.
+- Tool dispatch handler parses the OLD/NEW blocks, calls `sandbox.edit_file()`, and updates `project_files` tracking.
+
+### 2. Workspace max_tokens increase (`src/interface/server.py`)
+
+**Problem:** Agent was limited to 8192 output tokens. A complex JS file easily exceeds this, causing truncation mid-output. The agent then couldn't recover because it didn't have enough room to output replacement files.
+
+**Fix:** Increased `max_tokens` from 8192 to 32768 at both call sites:
+- Main agent execution loop (stream_chat)
+- Error fix step (stream_chat)
+
+### 3. WebSocket reconnection fix (`src/interface/static/workspace.html`)
+
+**Problem:** `ws.onclose` created a new WebSocket but didn't re-attach event listeners (`onmessage`, `onclose`). After any server disconnect (model swap, VRAM reclaim), the UI would silently freeze — new WebSocket connected but no handlers listened.
+
+**Fix:** Wrapped all WebSocket setup in a `connectWS()` function. `ws.onclose` now calls `setTimeout(connectWS, 3000)` which re-creates the socket AND re-attaches all event handlers. This matches the pattern already used by story_studio.html, vision.html, image_studio.html, and other pages.
+
+### 4. Auto-switchTab UX fix (`src/interface/static/workspace.html`)
+
+**Problem:** `agent_thinking` handler called `switchTab('thinking')` on every `data.clear` (start of each step). `agent_vision` handler called `switchTab('vision')` on every screenshot. Both yanked focus away from the tab the user was watching.
+
+**Fix:** Removed both auto-switch calls. The user stays on whichever tab they chose. `switchTab('plan')` and `switchTab('render')` are kept since those are meaningful content updates.
+
+### 5. Improved prompt rules (`src/interface/server.py`)
+
+- **Rule 8 (TARGETED EDITS):** "For small changes to existing files, use edit_file instead of rewriting the entire file."
+- **Rule 9 (STEP DISCIPLINE):** "Only implement what THIS step describes. Do NOT try to implement the entire project in one step."
+- Updated error recovery prompt to guide agent toward `read_file` + `edit_file` for truncation issues instead of rewriting from scratch.
+
+### 6. Obsolete test fix (`tests/test_workspace_v2.py`)
+
+Pre-existing failure: `test_workspace_prompt_has_subdirectory_guidance` was checking for "subdirector" in source, but the prompt now says "directory structure" and "Parent directories". Updated assertion to match current prompt wording.
+
+### 7. Tests
+
+13 new tests across 2 files:
+
+**tests/test_sandbox.py (5 new):**
+- `test_edit_file_replaces_text` — basic replacement
+- `test_edit_file_rejects_missing_text` — text not found
+- `test_edit_file_rejects_ambiguous_match` — multiple matches
+- `test_edit_file_rejects_missing_file` — file doesn't exist
+- `test_edit_file_blocks_traversal` — path security
+
+**tests/test_workspace_v2.py (8 new):**
+- `test_workspace_prompt_has_edit_file_docs` — prompt documents the tool
+- `test_workspace_agent_handles_edit_file_tool` — dispatch handler exists
+- `test_sandbox_edit_file_exists` — SandboxManager has the method
+- `test_workspace_max_tokens_increased` — confirms 32768
+- `test_workspace_ws_reconnect_pattern` — connectWS() wrapper exists
+- `test_workspace_no_auto_switch_thinking_tab` — no auto-tab-switch
+- `test_workspace_prompt_has_step_discipline` — step discipline rule
+- `test_workspace_prompt_has_targeted_edits_rule` — targeted edits rule
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **70e54a14** (Workspace improvements): V6.0 — edit_file tool, max_tokens 32k, WS reconnect fix, UX fixes. Status: in-progress.
+
+## Test Results
+
+```
+1410 passed, 2 deselected in 33.66s
+```
+
+13 new tests, 1 obsolete test fixed. All passing, zero regressions.
+
+## Watch Items
+
+- **Workspace real-world testing:** The edit_file tool and max_tokens increase should dramatically improve agent recovery from truncation. The core limitation is still model capability — whether the agent can reliably use edit_file vs rewriting. Monitor next workspace session.
+- **Max tokens tradeoff:** 32k tokens means slower generation per step. If generation time is too long, could reduce to 16k. But Ian specifically asked for 32k-64k.
+- **WebSocket reconnection:** The fix applies to workspace.html only. All other pages already had the correct pattern.
+
+## Suggested Next Steps
+
+1. **Test workspace with the new edit_file** — try a complex multi-step project and verify the agent recovers from truncation
+2. **Multiple character mode** (ticket 1705ee92) — significant feature, planning notes ready
+3. **Story mode V2** (ticket 196e6813) — async pipelining, chapter streaming
+4. **Public fork** (ticket pub00001) — ComfyUI path config, session token extraction
+
+---
+
 # Review - 2026-04-18 Night (One Hundred and Thirty-Second Review)
 
 ## Summary

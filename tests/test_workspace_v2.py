@@ -1190,11 +1190,11 @@ def test_workspace_agent_note_dispatch():
 
 
 def test_workspace_prompt_has_subdirectory_guidance():
-    """Workspace agent prompt should tell agent it can create subdirectories."""
+    """Workspace agent prompt should tell agent about directory structure."""
     import inspect
     import src.interface.server as server_mod
     source = inspect.getsource(server_mod._run_workspace_agent)
-    assert "subdirector" in source.lower() or "src/utils" in source
+    assert "directory structure" in source.lower() or "parent directories" in source.lower()
 
 
 def test_workspace_prompt_has_library_info():
@@ -1509,3 +1509,70 @@ def test_add_turn_stores_source():
     from src.memory.memory_manager import AsyncMemoryManager
     source = inspect.getsource(AsyncMemoryManager.add_turn)
     assert "source" in source
+
+
+def test_workspace_prompt_has_edit_file_docs():
+    """Workspace agent prompt should document the edit_file tool."""
+    import inspect
+    from src.interface.server import _run_workspace_agent
+    source = inspect.getsource(_run_workspace_agent)
+    assert "edit_file" in source
+    assert "<<<OLD" in source
+    assert "<<<NEW" in source
+
+
+def test_workspace_agent_handles_edit_file_tool():
+    """Workspace agent tool dispatch should handle edit_file commands."""
+    import inspect
+    from src.interface.server import _run_workspace_agent
+    source = inspect.getsource(_run_workspace_agent)
+    assert 'cmd == "edit_file"' in source
+    assert "sandbox.edit_file" in source
+
+
+def test_sandbox_edit_file_exists():
+    """SandboxManager should have an edit_file method."""
+    from src.tools.sandbox_manager import SandboxManager
+    assert hasattr(SandboxManager, 'edit_file')
+
+
+def test_workspace_max_tokens_increased():
+    """Workspace agent should use at least 32k max_tokens."""
+    import inspect
+    from src.interface.server import _run_workspace_agent
+    source = inspect.getsource(_run_workspace_agent)
+    assert "max_tokens=32768" in source
+
+
+def test_workspace_ws_reconnect_pattern():
+    """workspace.html should use connectWS() wrapper for WebSocket reconnection."""
+    from pathlib import Path
+    html = Path("src/interface/static/workspace.html").read_text(encoding="utf-8")
+    assert "function connectWS()" in html
+    assert "setTimeout(connectWS, 3000)" in html
+    # Should NOT have the broken pattern of creating new WS without reattaching handlers
+    assert "ws = new WebSocket(wsUrl);\n    }, 3000)" not in html
+
+
+def test_workspace_no_auto_switch_thinking_tab():
+    """workspace.html should NOT auto-switch to thinking tab on every step."""
+    from pathlib import Path
+    html = Path("src/interface/static/workspace.html").read_text(encoding="utf-8")
+    # The agent_thinking handler should NOT call switchTab('thinking')
+    assert "switchTab('thinking')" not in html
+
+
+def test_workspace_prompt_has_step_discipline():
+    """Workspace agent prompt should have step discipline rule."""
+    import inspect
+    from src.interface.server import _run_workspace_agent
+    source = inspect.getsource(_run_workspace_agent)
+    assert "STEP DISCIPLINE" in source
+
+
+def test_workspace_prompt_has_targeted_edits_rule():
+    """Workspace agent prompt should recommend edit_file for small changes."""
+    import inspect
+    from src.interface.server import _run_workspace_agent
+    source = inspect.getsource(_run_workspace_agent)
+    assert "TARGETED EDITS" in source

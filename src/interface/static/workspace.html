@@ -349,64 +349,64 @@
   // --- WEBSOCKET ---
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsUrl = `${protocol}//${location.host}/ws?session_token=${sessionToken}`;
-  let ws = new WebSocket(wsUrl);
+  let ws;
 
-  ws.onmessage = (evt) => {
-    try {
-      const data = JSON.parse(evt.data);
+  function connectWS() {
+    ws = new WebSocket(wsUrl);
 
-      if (data.type === "chat") {
-        appendLog(data.text, "bot");
-      }
-      else if (data.type === "agent_state") {
-        updateAgentState(data.state, data.message);
-        if (data.state === "complete") {
-          onExecutionComplete();
-        }
-      }
-      else if (data.type === "agent_plan") {
-        document.getElementById("planOutput").textContent = data.plan_text;
-        switchTab('plan');
-      }
-      else if (data.type === "render_subpage") {
-        const frame = document.getElementById("sandboxFrame");
-        const popout = document.getElementById("popoutLink");
-        if (data.url) {
-          // Use src URL so relative CSS/JS paths resolve correctly
-          frame.src = data.url;
-          popout.href = data.url;
-          popout.style.display = "inline-block";
-        } else {
-          frame.srcdoc = data.html_content;
-        }
-        switchTab('render');
-      }
-      else if (data.type === "agent_vision") {
-        // Add to screenshot gallery
-        screenshots.push(data.image_url);
-        screenshotIndex = screenshots.length - 1;
-        updateVisionDisplay();
-        switchTab('vision');
-      }
-      else if (data.type === "agent_thinking") {
-        const el = document.getElementById("thinkingStream");
-        if (data.clear) {
-          el.textContent = "";
-        } else {
-          el.textContent += data.token;
-          el.scrollTop = el.scrollHeight;
-        }
-        // Auto-switch to thinking tab on first token of a new step
-        if (data.clear) switchTab('thinking');
-      }
-    } catch (e) {}
-  };
+    ws.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
 
-  ws.onclose = () => {
-    setTimeout(() => {
-      ws = new WebSocket(wsUrl);
-    }, 3000);
-  };
+        if (data.type === "chat") {
+          appendLog(data.text, "bot");
+        }
+        else if (data.type === "agent_state") {
+          updateAgentState(data.state, data.message);
+          if (data.state === "complete") {
+            onExecutionComplete();
+          }
+        }
+        else if (data.type === "agent_plan") {
+          document.getElementById("planOutput").textContent = data.plan_text;
+          switchTab('plan');
+        }
+        else if (data.type === "render_subpage") {
+          const frame = document.getElementById("sandboxFrame");
+          const popout = document.getElementById("popoutLink");
+          if (data.url) {
+            // Use src URL so relative CSS/JS paths resolve correctly
+            frame.src = data.url;
+            popout.href = data.url;
+            popout.style.display = "inline-block";
+          } else {
+            frame.srcdoc = data.html_content;
+          }
+          switchTab('render');
+        }
+        else if (data.type === "agent_vision") {
+          // Add to screenshot gallery
+          screenshots.push(data.image_url);
+          screenshotIndex = screenshots.length - 1;
+          updateVisionDisplay();
+        }
+        else if (data.type === "agent_thinking") {
+          const el = document.getElementById("thinkingStream");
+          if (data.clear) {
+            el.textContent = "";
+          } else {
+            el.textContent += data.token;
+            el.scrollTop = el.scrollHeight;
+          }
+        }
+      } catch (e) {}
+    };
+
+    ws.onclose = () => {
+      setTimeout(connectWS, 3000);
+    };
+  }
+  connectWS();
 
   // --- UI HELPERS ---
   function appendLog(text, sender) {

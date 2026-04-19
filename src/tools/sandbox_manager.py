@@ -45,6 +45,28 @@ class SandboxManager:
             f.write(content)
         return True
 
+    def edit_file(self, filename: str, old_text: str, new_text: str) -> tuple[bool, str]:
+        """Replace a specific string in a file. Returns (success, message).
+        The old_text must appear exactly once in the file for a precise edit."""
+        if not self._is_safe_path(filename):
+            return False, "Security blocked: path violation."
+
+        file_path = self.base_dir / filename
+        if not file_path.exists():
+            return False, f"File not found: {filename}"
+
+        content = file_path.read_text(encoding="utf-8")
+        count = content.count(old_text)
+        if count == 0:
+            return False, f"old_text not found in {filename}. Use read_file to check the current contents."
+        if count > 1:
+            return False, f"old_text appears {count} times in {filename}. Provide more surrounding context to make it unique."
+
+        new_content = content.replace(old_text, new_text, 1)
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(new_content)
+        return True, f"Replaced {len(old_text)} chars with {len(new_text)} chars in {filename}."
+
     def read_file(self, filename: str) -> str | None:
         """Read a file from the sandbox. Returns None if not found or blocked."""
         if not self._is_safe_path(filename):

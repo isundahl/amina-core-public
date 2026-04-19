@@ -106,6 +106,46 @@ def test_append_file_creates_subdirs(sandbox):
     assert (sandbox.base_dir / "sub" / "dir" / "output.txt").exists()
 
 
+def test_edit_file_replaces_text(sandbox):
+    """edit_file replaces exact text in a file."""
+    sandbox.write_file("app.js", "function init() {\n  console.log('hello')\n}\n")
+    ok, msg = sandbox.edit_file("app.js", "console.log('hello')", "console.log('world')")
+    assert ok is True
+    content = (sandbox.base_dir / "app.js").read_text(encoding="utf-8")
+    assert "console.log('world')" in content
+    assert "console.log('hello')" not in content
+
+
+def test_edit_file_rejects_missing_text(sandbox):
+    """edit_file fails when old_text is not found."""
+    sandbox.write_file("app.js", "const x = 1;")
+    ok, msg = sandbox.edit_file("app.js", "const y = 2;", "const y = 3;")
+    assert ok is False
+    assert "not found" in msg
+
+
+def test_edit_file_rejects_ambiguous_match(sandbox):
+    """edit_file fails when old_text appears more than once."""
+    sandbox.write_file("app.js", "const x = 1;\nconst x = 1;\n")
+    ok, msg = sandbox.edit_file("app.js", "const x = 1;", "const x = 2;")
+    assert ok is False
+    assert "2 times" in msg
+
+
+def test_edit_file_rejects_missing_file(sandbox):
+    """edit_file fails for nonexistent file."""
+    ok, msg = sandbox.edit_file("nope.js", "old", "new")
+    assert ok is False
+    assert "not found" in msg.lower()
+
+
+def test_edit_file_blocks_traversal(sandbox):
+    """edit_file rejects path traversal."""
+    ok, msg = sandbox.edit_file("../../etc/passwd", "old", "new")
+    assert ok is False
+    assert "Security" in msg or "path" in msg.lower()
+
+
 def test_workspace_page_route():
     """Workspace page is served at /workspace."""
     import sys
