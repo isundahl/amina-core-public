@@ -577,14 +577,20 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
             inputs = workflow[lora_id].get("inputs", {})
             src_model = inputs.get("model")
             src_clip = inputs.get("clip")
-            if src_model and src_clip:
+            
+            # As long as there is a model path, we can bypass the node
+            if src_model: 
                 for nid, node in workflow.items():
                     if nid == lora_id: continue
                     n_inputs = node.get("inputs", {})
                     for key, val in n_inputs.items():
                         if isinstance(val, list) and len(val) == 2 and val[0] == lora_id:
-                            if val[1] == 0: n_inputs[key] = src_model
-                            elif val[1] == 1: n_inputs[key] = src_clip
+                            # Re-route model
+                            if val[1] == 0: 
+                                n_inputs[key] = src_model
+                            # Re-route clip (only if the LoRA actually had a clip input)
+                            elif val[1] == 1 and src_clip: 
+                                n_inputs[key] = src_clip
                 del workflow[lora_id]
 
     # 2. Populate Nodes
@@ -611,6 +617,16 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
         if "EmptyAceStep" in class_type and "seconds" in inputs:
              inputs["seconds"] = duration
 
+        # --- NEW CONDITIONAL ROUTING & DENOISE LOGIC ---
+        if class_type == "ImpactConditionalBranchSelMode":
+            # True = Reference Audio Remix, False = Clean Generation
+            inputs["cond"] = bool(real_ref_path)
+            
+        if class_type == "KSampler":
+            # Remixes need lower denoise; clean generation needs 1.0
+            inputs["denoise"] = 0.55 if real_ref_path else 1.0
+        # -----------------------------------------------
+
         if real_ref_path and not ref_injected:
             if any(x in class_type.lower() for x in ["load", "read", "input"]):
                 if "audio" in inputs or "file" in inputs or "path" in inputs:
@@ -620,9 +636,10 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
         if lora_filename:
             if "LoraLoader" in class_type:
                 inputs["lora_name"] = lora_filename
-                inputs["strength_model"] = lora_strength
-                inputs["strength_clip"] = lora_strength
-
+                if "strength_model" in inputs:
+                    inputs["strength_model"] = lora_strength
+                if "strength_clip" in inputs:
+                    inputs["strength_clip"] = lora_strength
     try:
         ws = create_connection(f"ws://{COMFY_SERVER}/ws?clientId={CLIENT_ID}")
         p = {"prompt": workflow, "client_id": CLIENT_ID}

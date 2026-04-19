@@ -2626,12 +2626,14 @@ TOOLS — you can call tools BEFORE writing files by outputting tool commands:
 
 After tool commands, STOP output. You will receive the tool results and can then continue with more tools or file output.
 
-SANDBOX — you have full control over file names and directory structure. Create any files you need:
+SANDBOX & ARCHITECTURE — You have full control over directory structure.
+DO NOT put all your logic into a single monolithic file (like one giant app.js). Separate concerns into distinct, focused files.
+Example of a good modular structure:
   --- FILE: index.html ---
-  --- FILE: styles.css ---
-  --- FILE: app.js ---
-  --- FILE: src/utils/helpers.js ---
-  --- FILE: data/config.json ---
+  --- FILE: style.css ---
+  --- FILE: src/core/engine.js ---
+  --- FILE: src/entities/guestAI.js ---
+  --- FILE: src/systems/weather.js ---
 Parent directories are created automatically.
 {_get_available_libraries()}
 
@@ -2651,10 +2653,10 @@ OUTPUT RULES:
    --- FILE: styles.css ---
    (file content here)
 3. You can create ANY file type: .html, .css, .js, .json, .py, .lua, .glsl, .csv, .txt, .md, config files, data files, etc.
-4. {"This is step 1 — create the initial project files. Write CODE, not a plan." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
+4. {"This is step 1 — create the initial project files." if not project_files else "IMPORTANT: You are modifying EXISTING files. Include the FULL content of each file you output (with existing code PLUS your changes). Only output files that need changes for this step — unchanged files will be kept as-is."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
-7. For LARGE files (>200 lines), use append_file to write in chunks instead of one massive --- FILE: block. First write the initial part with --- FILE:, then use --- TOOL: append_file <filename> --- to add the rest in sections. This prevents output truncation.
+7. MODULARITY: Keep individual files under 300 lines. If a file is getting too large, break it apart and use export/import or multiple <script> tags.
 """}]
 
         try:
@@ -2853,7 +2855,7 @@ OUTPUT RULES:
                         fix_prompt = exec_prompt.copy()
                         fix_prompt.append({"role": "assistant", "content": result})
                         error_text = "\n".join(step_errors[:10])
-                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nFix these errors. Output the corrected files using --- FILE: markers."})
+                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nIf the error is 'Unexpected end of input' or similar, your previous output was truncated. DO NOT start from the beginning. Use the --- TOOL: append_file --- command to output the rest of the missing code."})
 
                         fix_tokens = []
                         async for token in brain.stream_chat(fix_prompt, inject_persona=False, max_tokens=8192, temperature=0.6):
