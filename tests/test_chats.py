@@ -319,17 +319,19 @@ async def test_greeting_turn_titles_from_second_message(memory_manager):
 
 
 def test_greeting_context_omits_user_line():
-    """get_context() should show greeting turns without 'User: [greeting]' line."""
-    # Verify the code has the greeting filter
+    """get_context() should show greeting/autonomous turns without 'User:' line."""
+    # Verify the code has the greeting+autonomous filter
     mm_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'memory', 'memory_manager.py')
     with open(mm_path, 'r', encoding='utf-8') as f:
         content = f.read()
-    assert 'turn[\'user\'] == "[greeting]"' in content
+    assert '"[greeting]"' in content
+    assert '"[autonomous]"' in content
 
 
 def test_main_service_stores_greeting_marker():
-    """execute_brain_cycle should store '[greeting]' for system messages."""
+    """execute_brain_cycle should store '[greeting]' for system messages, '[autonomous]' for wake-ups."""
     ms_path = os.path.join(os.path.dirname(__file__), '..', 'src', 'main_service.py')
     with open(ms_path, 'r', encoding='utf-8') as f:
         content = f.read()
-    assert 'mem_user_text = "[greeting]" if is_system_message else input_text' in content
+    assert 'mem_user_text = "[greeting]"' in content
+    assert 'mem_user_text = "[autonomous]"' in content

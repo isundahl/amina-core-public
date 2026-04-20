@@ -1,3 +1,71 @@
+# Review - 2026-04-20 Evening (One Hundred and Thirty-Fifth Review)
+
+## Summary
+
+Fixed both Telegram bugs Ian reported in NOTES.md: (1) echo bug — Amina was sending the user's own message back as her response, (2) unnatural prose — Amina was writing dramatic system-prompt regurgitation ("machine in your 5090, fiercely loyal") instead of natural text messages.
+
+## Changes Made
+
+### 1. Autonomous wake prompt isolation (`src/main_service.py`)
+
+**Echo bug fix:** When the scheduler fires a wake-up, it puts a massive multi-paragraph prompt (`[Autonomous Wake-Up] You woke yourself up...`) into the INPUT_QUEUE. This prompt was being stored as the "user" text in `memory.recent`. When Ian replied via Telegram, `get_context()` rendered it as `User: [Autonomous Wake-Up] You woke yourself up...` — the LLM saw this fake "user" message in context alongside Ian's real message and got confused, echoing his input.
+
+**Fix:** Autonomous wake prompts (detected by `[Autonomous Wake-Up]` prefix) are now stored as `"[autonomous]"` marker in memory, similar to how login greetings use `"[greeting]"`. This keeps the wake prompt out of the visible recent context.
+
+### 2. Slim system prompt for autonomous messages (`src/main_service.py`)
+
+**Unnatural prose fix:** The wake prompt's "be natural, be real" guidance was overwhelmed by the full system prompt: personality ("advanced feminine android assistant"), tool dispatch rules (14 tool tags + 7 rules + 8 examples), system status block, and dev tickets context. The LLM read "android assistant" and regurgitated it as "I'm a machine in your 5090."
+
+**Fix:** Autonomous wake-ups now bypass the full personality + chat system prompt and use a minimal 3-line prompt: "You are Amina. You are texting {user} via Telegram. Write like a real person sending a text message — short, casual, natural." No tool tags, no system status, no "android" language. The wake prompt itself already contains recent context, so memory context injection is also skipped.
+
+### 3. Memory context handling for autonomous turns (`src/memory/memory_manager.py`)
+
+Updated `get_context()` in both current-session and prior-session rendering to treat `[autonomous]` turns the same as `[greeting]` turns — show only Amina's reply, no fake "User:" line. Also updated `add_turn()` auto-title logic to skip autonomous turns.
+
+### 4. Improved [SCHEDULE] line stripping (`src/main_service.py`)
+
+Added a more robust regex to strip full `[SCHEDULE] task_type="wake" time="2026-04-21 14:30"` lines from the clean reply, including ISO datetime formats with 'T' separator. Previously only partial matches were caught.
+
+### 5. Test updates (`tests/test_chats.py`)
+
+Updated 2 source-inspection tests (`test_greeting_context_omits_user_line`, `test_main_service_stores_greeting_marker`) to check for both `[greeting]` and `[autonomous]` markers.
+
+## Issues Found (Not Fixed)
+
+2 pre-existing test failures (not from this session):
+- `test_cleanup_removes_old_files` (image_gen) — timing issue with file age check
+- `test_leaderboard_duration_filter` — ffprobe mock not filtering correctly
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging): V13 — fixed echo bug + unnatural prose. Status: in-progress (monitoring needed to confirm fixes work in production).
+
+## Test Results
+
+```
+1408 passed, 2 failed (pre-existing), 2 deselected in 34.14s
+```
+
+0 regressions from this session's changes.
+
+## Watch Items
+
+- **Telegram message quality:** The slim system prompt is a significant change — Amina will no longer see tool tags or full personality during autonomous wake-ups. Monitor whether her messages become more natural without losing her personality. If she becomes too generic, the slim prompt could include a one-line personality hint.
+- **Tool dispatch from wake-ups:** The wake prompt still mentions `[IMAGE]`, `[COMPOSER]`, and `[SCHEDULE]` as options. These tags are detected post-streaming by the `TOOL_TAG_MAP` regardless of system prompt content. Should still work, but worth monitoring.
+- **Wake prompt frequency:** Ian mentioned ~9 messages/day. The adaptive scheduling (8-24h active, 16-30h no response, 24-48h 2+ unanswered) should naturally reduce this, but the core issue was quality, not quantity.
+
+## Suggested Next Steps
+
+1. Test the Telegram bot with these fixes — send a wake-up, reply to it, and verify no echo
+2. If the natural texting is still not right, the slim system prompt can be tuned further
+3. The 2 pre-existing test failures should be investigated and fixed
+
+---
+
 # Review - 2026-04-20 (One Hundred and Thirty-Fourth Review)
 
 ## Summary

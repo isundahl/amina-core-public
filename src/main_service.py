@@ -402,11 +402,17 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         logger.info(f"🔄 Switching memory context: {deps['memory'].current_user} → {user}")
         await deps['memory'].switch_user(user)
 
+    # Detect autonomous wake-up messages (from scheduler)
+    # These need special handling: slim system prompt (no tool tags, no "android" language),
+    # and the wake prompt already contains its own recent context — don't double-inject.
+    is_autonomous = input_text.strip().startswith("[Autonomous Wake-Up]")
+
     # 3. RETRIEVE MEMORY CONTEXT
     # Skip memory for system/welcome messages (login greetings) — no prior context needed,
     # and including empty context causes the brain to echo the raw context block.
+    # Also skip for autonomous messages — the wake prompt already builds its own context.
     is_system_message = input_text.strip().startswith("System:")
-    if is_system_message:
+    if is_system_message or is_autonomous:
         context_str = ""
     else:
         mem_start = time.time()
@@ -425,51 +431,65 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         mem_elapsed = time.time() - mem_start
         if mem_elapsed > 0.1:
             logger.info(f"⏱️ Memory retrieval: {mem_elapsed:.3f}s")
-    
-    # --- DYNAMIC SYSTEM STATUS ---
-    active_systems = []
-    if 'vision' in deps: active_systems.append("Vision (Camera Available — not watching)")
-    if 'tasks' in deps and 'scheduler' in deps['tasks']: active_systems.append("Scheduler (Background Monitoring)")
-    if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
-    if 'music' in deps: active_systems.append("Music Player (Ready)")
-    if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
-    if deps.get('image_gen'): active_systems.append("Image Generator (Ready)")
-    if deps.get('video_gen'): active_systems.append("Video Generator (Ready)")
-    watcher = deps.get('vision_watcher')
-    if watcher and watcher.running: active_systems.append(f"Vision Watcher ({watcher.mode.capitalize()}, {watcher.source})")
 
-    system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
-    # -----------------------------
+    # --- AUTONOMOUS WAKE-UP: Slim system prompt ---
+    # For scheduled autonomous messages, use a minimal system prompt that focuses on
+    # natural texting. The full personality ("advanced android assistant") + tool tags
+    # overwhelms the wake prompt's "be natural" guidance, causing the LLM to regurgitate
+    # system prompt language ("I'm a machine in your 5090, fiercely loyal...").
+    if is_autonomous:
+        system_prompt = (
+            f"You are Amina. You are texting {user} via Telegram. "
+            f"Write like a real person sending a text message — short, casual, natural. "
+            f"No emojis unless it feels right. No formal language. No self-description."
+        )
+        # The wake prompt IS the user block — no need to wrap in status/context
+        user_block = input_text
+    else:
+        # --- DYNAMIC SYSTEM STATUS ---
+        active_systems = []
+        if 'vision' in deps: active_systems.append("Vision (Camera Available — not watching)")
+        if 'tasks' in deps and 'scheduler' in deps['tasks']: active_systems.append("Scheduler (Background Monitoring)")
+        if 'tasks' in deps and 'email' in deps['tasks']: active_systems.append("Email (Fetch Active)")
+        if 'music' in deps: active_systems.append("Music Player (Ready)")
+        if deps.get('tunnel_active'): active_systems.append("Cloudflare Tunnel (External Access)")
+        if deps.get('image_gen'): active_systems.append("Image Generator (Ready)")
+        if deps.get('video_gen'): active_systems.append("Video Generator (Ready)")
+        watcher = deps.get('vision_watcher')
+        if watcher and watcher.running: active_systems.append(f"Vision Watcher ({watcher.mode.capitalize()}, {watcher.source})")
 
-    # --- DEV CONTEXT (tickets + recent review) ---
-    dev_context = ""
-    try:
-        tickets_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'tickets.json')
-        if os.path.exists(tickets_path):
-            with open(tickets_path, 'r', encoding='utf-8') as f:
-                tickets = json.load(f)
-            open_tickets = [t for t in tickets if t.get('status') in ('open', 'in-progress')]
-            if open_tickets:
-                dev_context = "Dev Tickets: " + "; ".join(
-                    f"{t['title']} ({t['status']})" for t in open_tickets[:3]
-                )
-    except Exception:
-        pass
-    # -----------------------------
+        system_status_block = f"ACTIVE SYSTEMS: {', '.join(active_systems) if active_systems else 'None (Minimal Mode)'}"
+        # -----------------------------
 
-    # Update context string to include status
-    user_block = f"System Status: [{system_status_block}]"
-    if dev_context:
-        user_block += f"\n{dev_context}"
-    user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
+        # --- DEV CONTEXT (tickets + recent review) ---
+        dev_context = ""
+        try:
+            tickets_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'tickets.json')
+            if os.path.exists(tickets_path):
+                with open(tickets_path, 'r', encoding='utf-8') as f:
+                    tickets = json.load(f)
+                open_tickets = [t for t in tickets if t.get('status') in ('open', 'in-progress')]
+                if open_tickets:
+                    dev_context = "Dev Tickets: " + "; ".join(
+                        f"{t['title']} ({t['status']})" for t in open_tickets[:3]
+                    )
+        except Exception:
+            pass
+        # -----------------------------
 
-    # Load per-user personality and prepend to dynamic system prompt
-    from src.interface.server import _load_personality
-    personality = _load_personality(user)
-    if user.lower() not in personality.lower():
-        personality = f"Your current user is {user}.\n\n{personality}"
-    chat_system_prompt = _build_chat_system_prompt(deps, user=user)
-    system_prompt = f"{personality}\n\n{chat_system_prompt}"
+        # Update context string to include status
+        user_block = f"System Status: [{system_status_block}]"
+        if dev_context:
+            user_block += f"\n{dev_context}"
+        user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
+
+        # Load per-user personality and prepend to dynamic system prompt
+        from src.interface.server import _load_personality
+        personality = _load_personality(user)
+        if user.lower() not in personality.lower():
+            personality = f"Your current user is {user}.\n\n{personality}"
+        chat_system_prompt = _build_chat_system_prompt(deps, user=user)
+        system_prompt = f"{personality}\n\n{chat_system_prompt}"
 
     # Detect repetition loops and inject override instruction
     repetition_override = ""
@@ -764,7 +784,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
     clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()
     # Strip schedule metadata that leaks into message text (task_type/time params)
-    clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: ]+["\']?', '', clean_reply).strip()
+    # Matches full [SCHEDULE] lines like: [SCHEDULE] task_type="wake" time="2026-04-21 14:30"
+    clean_reply = re.sub(r'\[SCHEDULE\]\s*task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply, flags=re.IGNORECASE).strip()
+    clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply).strip()
     clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?', '', clean_reply).strip()
 
     # Handle proactive vision [SILENT] — brain chose not to speak
@@ -794,7 +816,14 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # For system messages (login greetings), store a neutral marker instead of the raw
     # system instruction — prevents the LLM from seeing "System: ..." in the user role
     # on the next turn, which causes greeting loops and confused message attribution.
-    mem_user_text = "[greeting]" if is_system_message else input_text
+    # For autonomous wake-ups, store "[autonomous]" — prevents the massive wake prompt
+    # from appearing in recent context as a fake "User:" message, which caused echo bugs.
+    if is_system_message:
+        mem_user_text = "[greeting]"
+    elif is_autonomous:
+        mem_user_text = "[autonomous]"
+    else:
+        mem_user_text = input_text
     mem_task = asyncio.create_task(deps['memory'].add_turn(user, mem_user_text, clean_reply, source=source))
     _background_tasks.add(mem_task)
     mem_task.add_done_callback(_background_tasks.discard)

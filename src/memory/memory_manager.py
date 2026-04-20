@@ -663,7 +663,7 @@ class AsyncMemoryManager:
                         time_tag = ts.astimezone().strftime("%H:%M")
                     except (ValueError, TypeError):
                         time_tag = "?"
-                    if turn['user'] == "[greeting]":
+                    if turn['user'] in ("[greeting]", "[autonomous]"):
                         recent_text += f"[{time_tag}] Amina: {turn['ai']}\n"
                     else:
                         recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
@@ -675,8 +675,9 @@ class AsyncMemoryManager:
                     time_tag = ts.astimezone().strftime("%H:%M")
                 except (ValueError, TypeError):
                     time_tag = "?"
-                # Greeting turns (login) have no real user input — show only Amina's reply
-                if turn['user'] == "[greeting]":
+                # Greeting turns (login) and autonomous wake-ups have no real user input
+                # — show only Amina's reply to prevent fake "User:" messages in context
+                if turn['user'] in ("[greeting]", "[autonomous]"):
                     recent_text += f"[{time_tag}] Amina: {turn['ai']}\n"
                 else:
                     recent_text += f"[{time_tag}] User: {turn['user']}\n[{time_tag}] Amina: {turn['ai']}\n"
@@ -749,8 +750,8 @@ class AsyncMemoryManager:
                 chat["updated"] = now
                 break
         # Auto-title: if this is the first real user turn and chat has generic title
-        # Skip greeting turns — title should come from the first real user message
-        if len(self.recent) <= 2 and user_text != "[greeting]":
+        # Skip greeting/autonomous turns — title should come from the first real user message
+        if len(self.recent) <= 2 and user_text not in ("[greeting]", "[autonomous]"):
             for chat in self.chats_index:
                 if chat["id"] == self.current_chat_id and chat["title"] == "New Chat":
                     chat["title"] = user_text[:40].strip()
