@@ -36,14 +36,19 @@ def memory_client(tmp_path):
 
     from src.interface.server import app, data_dir as server_data_dir
     import src.interface.server as server_mod
+    import src.interface.routes.memory as memory_mod
 
-    # Patch data_dir to use temp
+    # Patch data_dir to use temp — both server (re-export) and memory module (actual)
     original_data_dir = server_mod.data_dir
+    original_mem_data_dir = memory_mod.data_dir
     server_mod.data_dir = data_dir
+    memory_mod.data_dir = data_dir
 
     # Create a session token for TestUser (protected user for full access)
     original_protected = server_mod.PROTECTED_USERS.copy()
+    original_mem_protected = memory_mod.PROTECTED_USERS.copy()
     server_mod.PROTECTED_USERS.add("TestUser")
+    memory_mod.PROTECTED_USERS.add("TestUser")
     token = server_mod.create_session("TestUser")
 
     from fastapi.testclient import TestClient
@@ -53,7 +58,9 @@ def memory_client(tmp_path):
 
     # Restore
     server_mod.data_dir = original_data_dir
+    memory_mod.data_dir = original_mem_data_dir
     server_mod.PROTECTED_USERS = original_protected
+    memory_mod.PROTECTED_USERS = original_mem_protected
 
 
 def _h(token):
@@ -336,13 +343,16 @@ def test_default_user_cannot_access_protected_personality():
 def test_default_user_can_access_own_memory(tmp_path):
     """Default user CAN access their own memory."""
     import src.interface.server as server_mod
+    import src.interface.routes.memory as memory_mod
     from fastapi.testclient import TestClient
     from src.interface.server import app
 
     original_data_dir = server_mod.data_dir
+    original_mem_data_dir = memory_mod.data_dir
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     server_mod.data_dir = data_dir
+    memory_mod.data_dir = data_dir
 
     token = server_mod.create_session("Default")
     client = TestClient(app)
@@ -357,18 +367,22 @@ def test_default_user_can_access_own_memory(tmp_path):
     assert res.json()["ok"] is True
 
     server_mod.data_dir = original_data_dir
+    memory_mod.data_dir = original_mem_data_dir
 
 
 def test_default_user_gets_generic_personality(tmp_path):
     """Default user gets the generic personality, not the full Amina one."""
     import src.interface.server as server_mod
+    import src.interface.routes.memory as memory_mod
     from fastapi.testclient import TestClient
     from src.interface.server import app
 
     original_data_dir = server_mod.data_dir
+    original_mem_data_dir = memory_mod.data_dir
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     server_mod.data_dir = data_dir
+    memory_mod.data_dir = data_dir
 
     token = server_mod.create_session("Default")
     client = TestClient(app)
@@ -381,15 +395,18 @@ def test_default_user_gets_generic_personality(tmp_path):
     assert "Filipino" not in data["personality"]
 
     server_mod.data_dir = original_data_dir
+    memory_mod.data_dir = original_mem_data_dir
 
 
 def test_default_user_only_sees_own_in_user_list(tmp_path):
     """Default user can only see themselves in the user list."""
     import src.interface.server as server_mod
+    import src.interface.routes.memory as memory_mod
     from fastapi.testclient import TestClient
     from src.interface.server import app
 
     original_data_dir = server_mod.data_dir
+    original_mem_data_dir = memory_mod.data_dir
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     # Create profiles for both
@@ -399,6 +416,7 @@ def test_default_user_only_sees_own_in_user_list(tmp_path):
         json.dump({}, f)
 
     server_mod.data_dir = data_dir
+    memory_mod.data_dir = data_dir
 
     token = server_mod.create_session("Default")
     client = TestClient(app)
@@ -409,6 +427,7 @@ def test_default_user_only_sees_own_in_user_list(tmp_path):
     assert "Ian" not in users
 
     server_mod.data_dir = original_data_dir
+    memory_mod.data_dir = original_mem_data_dir
 
 
 # --- USER SETTINGS API TESTS ---
@@ -1161,7 +1180,7 @@ def test_vram_check_endpoint_exists():
 
 def test_share_media_endpoint_exists():
     """The /api/media/share endpoint should be registered."""
-    source = open("src/interface/server.py", encoding="utf-8", errors="replace").read()
+    source = open("src/interface/routes/image_studio.py", encoding="utf-8", errors="replace").read()
     assert '"/api/media/share"' in source
     assert "PROTECTED_USERS" in source.split("/api/media/share")[1][:500]
 

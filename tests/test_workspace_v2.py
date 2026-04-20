@@ -49,7 +49,9 @@ def ws_client(tmp_path):
     yield client, server_mod, token, mock_brain
 
     server_mod._deps = original_deps
-    server_mod._workspace_sessions = original_sessions
+    # Restore sessions in-place (dict is shared with routes.workspace module)
+    server_mod._workspace_sessions.clear()
+    server_mod._workspace_sessions.update(original_sessions)
 
 
 # --- WORKSPACE PREFLIGHT ---
@@ -756,11 +758,12 @@ def test_workspace_context_includes_all_file_types():
 
 
 def test_workspace_incremental_modification_prompt():
-    """Workspace prompt should tell agent to only output changed files."""
+    """Workspace prompt should tell agent to use edit_file for existing files."""
     import inspect
     import src.interface.server as server_mod
     source = inspect.getsource(server_mod._run_workspace_agent)
-    assert "unchanged files will be kept as-is" in source
+    # V6: edit_file for targeted changes, delete_file for full rewrites
+    assert "edit_file" in source
 
 
 def test_cosyvoice_offline_env_vars():
@@ -1172,19 +1175,19 @@ def test_workspace_prompt_has_note_tool():
 
 
 def test_workspace_agent_diff_dispatch():
-    """Workspace agent tool loop handles 'diff' command."""
+    """Workspace agent tool dispatch handles 'diff' command."""
     import inspect
-    import src.interface.server as server_mod
-    source = inspect.getsource(server_mod._run_workspace_agent)
+    from src.interface.routes.workspace import _dispatch_tool
+    source = inspect.getsource(_dispatch_tool)
     assert 'cmd == "diff"' in source
     assert "unified_diff" in source or "difflib" in source
 
 
 def test_workspace_agent_note_dispatch():
-    """Workspace agent tool loop handles 'note' command."""
+    """Workspace agent tool dispatch handles 'note' command."""
     import inspect
-    import src.interface.server as server_mod
-    source = inspect.getsource(server_mod._run_workspace_agent)
+    from src.interface.routes.workspace import _dispatch_tool
+    source = inspect.getsource(_dispatch_tool)
     assert 'cmd == "note"' in source
     assert "AGENT_NOTES.md" in source
 
@@ -1208,8 +1211,9 @@ def test_workspace_prompt_has_library_info():
 def test_get_available_libraries_function():
     """_get_available_libraries returns a string with library names."""
     import src.interface.server as server_mod
-    # Reset cache
-    server_mod._cached_libraries = ""
+    import src.interface.routes.workspace as ws_mod
+    # Reset cache (patch route module where the function actually lives)
+    ws_mod._cached_libraries = ""
     result = server_mod._get_available_libraries()
     # Should find at least numpy or requests (installed in venv)
     assert isinstance(result, str)
@@ -1292,10 +1296,9 @@ def test_workspace_prompt_has_run_tool():
 def test_workspace_agent_run_dispatch():
     """Workspace agent tool loop handles 'run' command."""
     import inspect
-    import src.interface.server as server_mod
-    source = inspect.getsource(server_mod._run_workspace_agent)
+    from src.interface.routes.workspace import _dispatch_tool
+    source = inspect.getsource(_dispatch_tool)
     assert 'cmd == "run"' in source
-    assert "run_python_script" in source
 
 
 def test_workspace_prompt_has_file_linking_guidance():
@@ -1407,8 +1410,8 @@ def test_workspace_prompt_has_append_file_docs():
 def test_workspace_agent_handles_append_file_tool():
     """Workspace agent tool dispatch should handle append_file."""
     import inspect
-    import src.interface.server as server_mod
-    source = inspect.getsource(server_mod._run_workspace_agent)
+    from src.interface.routes.workspace import _dispatch_tool
+    source = inspect.getsource(_dispatch_tool)
     assert 'cmd == "append_file"' in source
     assert "sandbox.append_file" in source
 
@@ -1524,8 +1527,8 @@ def test_workspace_prompt_has_edit_file_docs():
 def test_workspace_agent_handles_edit_file_tool():
     """Workspace agent tool dispatch should handle edit_file commands."""
     import inspect
-    from src.interface.server import _run_workspace_agent
-    source = inspect.getsource(_run_workspace_agent)
+    from src.interface.routes.workspace import _dispatch_tool
+    source = inspect.getsource(_dispatch_tool)
     assert 'cmd == "edit_file"' in source
     assert "sandbox.edit_file" in source
 

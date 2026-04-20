@@ -1,0 +1,571 @@
+"""Image Studio, video gallery, media serving & streaming routes — extracted from server.py."""
+
+import os
+import time
+import uuid
+import json as _json
+import logging
+import shutil
+
+from pathlib import Path
+from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse
+
+import src.interface.server as _srv
+from src.utils.user_paths import (
+    get_user_images_dir, get_user_videos_dir, resolve_media_path,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# --- Reference image temp storage for Image Studio ---
+_REFERENCE_IMAGE_DIR = Path(__file__).parent.parent.parent.parent / "data" / "temp_references"
+_REFERENCE_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+_REFERENCE_MAX_AGE_HOURS = 24
+
+
+def _cleanup_old_references():
+    """Remove reference images older than _REFERENCE_MAX_AGE_HOURS."""
+    try:
+        cutoff = time.time() - (_REFERENCE_MAX_AGE_HOURS * 3600)
+        for f in _REFERENCE_IMAGE_DIR.iterdir():
+            if f.is_file() and f.stat().st_mtime < cutoff:
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass  # Non-critical cleanup
+
+
+@router.post("/api/image-studio/upload-reference")
+async def api_image_studio_upload_reference(request: Request):
+    """Upload a reference image for Image Studio generation.
+
+    Accepts raw image bytes with Content-Type header indicating the image type.
+    Also accepts multipart form-data with field name 'image'.
+    Returns: {"ref_path": "...", "ref_id": "..."}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    content_type = request.headers.get("content-type", "")
+    ref_id = uuid.uuid4().hex[:12]
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("image")
+        if not upload:
+            return {"error": "No image field in form data"}
+        image_data = await upload.read()
+        ext = Path(upload.filename).suffix if upload.filename else ".png"
+    else:
+        image_data = await request.body()
+        if not image_data:
+            return {"error": "No image data received"}
+        # Detect format from content-type or default to .png
+        if "jpeg" in content_type or "jpg" in content_type:
+            ext = ".jpg"
+        elif "webp" in content_type:
+            ext = ".webp"
+        else:
+            ext = ".png"
+
+    # Validate extension
+    if ext.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+        ext = ".png"
+
+    _cleanup_old_references()
+
+    filename = f"ref_{user}_{ref_id}{ext}"
+    ref_path = _REFERENCE_IMAGE_DIR / filename
+    ref_path.write_bytes(image_data)
+
+    return {"ref_path": str(ref_path), "ref_id": ref_id}
+
+
+@router.post("/api/image-studio/generate-video")
+async def api_image_studio_generate_video(request: Request):
+    """Generate a video from the Image Studio page.
+
+    Body: {"prompt": "...", "negative": "...", "workflow": "t2v"|"i2v",
+           "width": int, "height": int, "duration": int, "ref_path": "..."}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    ref_path = body.get("ref_path")
+    # Auto-select i2v workflow when reference image is provided
+    workflow = body.get("workflow", "t2v")
+    if ref_path and workflow == "t2v":
+        workflow = "i2v"
+
+    from src.tools.comfyui import comfy_ltx
+    result = await comfy_ltx.generate_video_studio(
+        prompt_text=prompt,
+        neg_prompt=body.get("negative", ""),
+        workflow_name=workflow,
+        input_image_path=ref_path,
+        width=body.get("width", 768),
+        height=body.get("height", 512),
+        duration_seconds=body.get("duration", 9),
+        user=user,
+    )
+    return result
+
+
+@router.get("/api/gallery/videos")
+async def api_gallery_videos(request: Request):
+    """List generated videos for the current user."""
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    results = []
+
+    data_dir = _srv.data_dir
+
+    # User-specific videos (new: data/users/{user}/generated_videos/)
+    user_vid_dir = get_user_videos_dir(user)
+    if user_vid_dir.is_dir():
+        for f in sorted(user_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{user}/{f.name}",
+                })
+
+    # Legacy fallback: data/generated_videos/{user}/
+    legacy_vid_dir = data_dir / "generated_videos" / user
+    if legacy_vid_dir.is_dir():
+        for f in sorted(legacy_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{user}/{f.name}",
+                })
+
+    # Root-level videos (legacy/default, accessible to all authenticated users)
+    legacy_root = data_dir / "generated_videos"
+    if legacy_root.is_dir():
+        for f in sorted(legacy_root.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
+            if f.is_file() and f.suffix.lower() == ".mp4":
+                results.append({
+                    "filename": f.name,
+                    "url": f"/api/videos/{f.name}",
+                })
+    return {"videos": results}
+
+
+@router.post("/api/image-studio/generate")
+async def api_image_studio_generate(request: Request):
+    """Generate an image from the Image Studio page.
+
+    Body: {"prompt": "...", "mode": "normal"|"manga", "negative": "...",
+           "width": int, "height": int, "style": "color"|"bw"|"watercolor"|"custom"}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    mode = body.get("mode", "normal")
+    if mode not in ("normal", "manga"):
+        mode = "normal"
+
+    negative = body.get("negative", "").strip() or None
+    width = body.get("width")
+    height = body.get("height")
+    style = body.get("style", "color")
+
+    # Auto-prepend manga style tags when not using compose (which bakes them in)
+    if mode == "manga" and style != "custom":
+        _style_tags = {
+            "color": {"positive": "anime coloring, vibrant colors, cel shading, detailed", "negative": "monochrome, greyscale, sketch, lineart only"},
+            "bw": {"positive": "monochrome, greyscale, manga, screentone, ink, traditional media, newspaper print", "negative": "color, vibrant, colorful, painting"},
+            "watercolor": {"positive": "watercolor (medium), soft colors, painted, fluid brushstrokes, artistic, anime watercolor", "negative": "digital art, cel shading, flat color, screentone, monochrome"},
+        }
+        stags = _style_tags.get(style, _style_tags["color"])
+        if stags["positive"]:
+            prompt = f"{stags['positive']}, {prompt}"
+        if stags["negative"]:
+            if negative:
+                negative = f"{stags['negative']}, {negative}"
+            else:
+                negative = stags["negative"]
+
+    ref_path = body.get("ref_path")
+
+    from src.tools.comfyui.comfy_image import generate_image_studio
+    result = await generate_image_studio(
+        prompt, workflow_name=mode,
+        negative_text=negative, width=width, height=height,
+        input_image_path=ref_path,
+        user=user,
+    )
+    return result
+
+
+@router.post("/api/image-studio/generate-manga-page")
+async def api_image_studio_generate_manga_page(request: Request):
+    """Generate a multi-panel manga page with character consistency.
+
+    Body: {
+        "storyboard": [{"prompt": "...", "negative": "...", "width": 832, "height": 1216,
+                         "ip_weight": 0.65}, ...],
+        "dialogues": ["Line 1", ...],
+        "shapes": ["bubble", "box", ...],
+        "ref_path": "...",
+        "filter": "greyscale"|"ink"|"binary"|"none",
+        "style": "color"|"bw"|"watercolor"|"custom"
+    }
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    body = await request.json()
+    storyboard = body.get("storyboard", [])
+    if not storyboard or len(storyboard) > 5:
+        return {"error": "Storyboard must have 1-5 panels"}
+
+    for i, panel in enumerate(storyboard):
+        if not panel.get("prompt", "").strip():
+            return {"error": f"Panel {i+1} is missing a prompt"}
+
+    dialogues = body.get("dialogues")
+    shapes = body.get("shapes")
+    ref_path = body.get("ref_path")
+    manga_filter = body.get("filter", "none")
+    style = body.get("style", "bw")
+    if style == "custom":
+        style = None
+
+    from src.tools.comfyui.comfy_image import generate_manga_page
+    result = await generate_manga_page(
+        storyboard=storyboard,
+        dialogues=dialogues,
+        shapes=shapes,
+        ref_image_path=ref_path,
+        manga_filter=manga_filter,
+        style=style,
+        user=user,
+    )
+    return result
+
+
+@router.post("/api/image-studio/compose-prompt")
+async def api_image_studio_compose_prompt(request: Request):
+    """Use the brain LLM to rewrite a user prompt into an optimized image generation prompt.
+
+    Body: {"prompt": "...", "mode": "normal"|"manga"}
+    Returns: {"composed_prompt": "...", "negative": "..."}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+
+    if not _srv._deps:
+        return {"error": "Services not ready"}
+    brain = _srv._deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    body = await request.json()
+    prompt = body.get("prompt", "").strip()
+    if not prompt:
+        return {"error": "Prompt is required"}
+
+    mode = body.get("mode", "normal")
+    style = body.get("style", "color")
+
+    # Manga style keyword maps
+    _manga_style_tags = {
+        "color": {
+            "positive": "anime coloring, vibrant colors, cel shading, detailed",
+            "negative": "monochrome, greyscale, sketch, lineart only",
+        },
+        "bw": {
+            "positive": "monochrome, greyscale, manga, screentone, ink, traditional media, newspaper print",
+            "negative": "color, vibrant, colorful, painting",
+        },
+        "watercolor": {
+            "positive": "watercolor (medium), soft colors, painted, fluid brushstrokes, artistic, anime watercolor",
+            "negative": "digital art, cel shading, flat color, screentone, monochrome",
+        },
+        "custom": {"positive": "", "negative": ""},
+    }
+
+    if mode == "manga":
+        style_info = _manga_style_tags.get(style, _manga_style_tags["color"])
+        style_instruction = ""
+        if style != "custom" and style_info["positive"]:
+            style_instruction = f" The target style is: {style_info['positive']}. Incorporate these style tags into your prompt."
+        system_msg = (
+            "You are an expert Stable Diffusion prompt engineer specializing in anime/manga art with Illustrious-XL. "
+            "Given a user's image request, rewrite it as an optimized prompt using danbooru-style tags and natural language. "
+            "Include quality tags (masterpiece, best quality, highly detailed), character details, pose, expression, setting, "
+            f"lighting, and art style tags.{style_instruction} Also provide a negative prompt to avoid common issues. "
+            "Respond with ONLY a JSON object: {\"prompt\": \"...\", \"negative\": \"...\"}"
+        )
+    else:
+        system_msg = (
+            "You are an expert image prompt engineer for text-to-image AI models. "
+            "Given a user's image request, rewrite it as a detailed, optimized prompt that will produce the best results. "
+            "Include details about composition, lighting, style, colors, mood, and technical quality terms. "
+            "Also provide a negative prompt listing things to avoid. "
+            "Respond with ONLY a JSON object: {\"prompt\": \"...\", \"negative\": \"...\"}"
+        )
+
+    messages = [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": f"Rewrite this into an optimized image generation prompt: {prompt}"},
+    ]
+
+    try:
+        text = await brain.chat_text(messages, inject_persona=False)
+        text = text.strip()
+        # Try to parse as JSON
+        # Strip markdown fences if present
+        if text.startswith("```"):
+            text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        parsed = _json.loads(text)
+        return {
+            "composed_prompt": parsed.get("prompt", prompt),
+            "negative": parsed.get("negative", ""),
+        }
+    except Exception as e:
+        logger.warning(f"Prompt compose failed: {e}")
+        return {"error": f"Failed to compose prompt: {e}"}
+
+
+# --- Gallery ---
+
+@router.get("/api/gallery")
+def api_gallery(request: Request):
+    """List generated playlists and images. Auth required; scoped by user."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    result = {"playlists": [], "images": []}
+
+    data_dir = _srv.data_dir
+
+    # --- Playlists ---
+    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+    if playlists_dir.is_dir():
+        for entry in sorted(playlists_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not entry.is_dir():
+                continue
+            track_files = [f for f in entry.iterdir() if f.suffix.lower() == ".mp3" and "(Full Mix)" not in f.name]
+            track_files.sort(key=lambda f: f.name)
+            tracks = []
+            for tf in track_files:
+                tracks.append({
+                    "name": tf.name,
+                    "download_url": f"/api/playlist_download/{entry.name}/{tf.name}",
+                })
+            full_mix = next((f for f in entry.iterdir() if "(Full Mix)" in f.name and f.suffix.lower() == ".mp3"), None)
+            playlist_info = {
+                "name": entry.name,
+                "track_count": len(tracks),
+                "tracks": tracks,
+            }
+            if full_mix:
+                playlist_info["download_url"] = f"/api/playlist_download/{entry.name}/{full_mix.name}"
+            result["playlists"].append(playlist_info)
+
+    # --- Images (per-user directories under data/users/{user}/generated_images/) ---
+    image_exts = {".png", ".jpg", ".jpeg", ".webp"}
+
+    def _collect_images(directory, url_prefix=""):
+        imgs = []
+        if directory.is_dir():
+            for img_file in sorted(directory.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if img_file.is_file() and img_file.suffix.lower() in image_exts:
+                    url_path = f"{url_prefix}/{img_file.name}" if url_prefix else img_file.name
+                    imgs.append({"filename": img_file.name, "url": f"/api/images/{url_path}"})
+        return imgs
+
+    # User's own images (new: data/users/{user}/generated_images/)
+    result["images"].extend(_collect_images(get_user_images_dir(caller), caller))
+
+    # Legacy fallback: data/generated_images/{user}/
+    legacy_user_dir = data_dir / "generated_images" / caller
+    if legacy_user_dir.is_dir():
+        result["images"].extend(_collect_images(legacy_user_dir, caller))
+
+    # Root-level images are legacy/default — visible to all authenticated users
+    legacy_root = data_dir / "generated_images"
+    result["images"].extend(_collect_images(legacy_root))
+
+    # Cap at 50 most recent
+    result["images"] = result["images"][:50]
+
+    return result
+
+
+# --- Media Serving ---
+
+@router.get("/api/images/{path:path}")
+def api_serve_image(path: str, request: Request):
+    """Serve generated images. Path is 'user/filename.png' or 'filename.png'."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+
+    data_dir = _srv.data_dir
+    parts = Path(path).parts
+
+    if len(parts) >= 2:
+        # path is "user/filename.png" — check ownership
+        owner = parts[0]
+        if caller not in _srv.PROTECTED_USERS and owner != caller:
+            return {"error": "Access denied"}
+        filename = parts[1]
+        # Try new per-user path first, then legacy
+        image_path = resolve_media_path(owner, "generated_images", filename)
+        if image_path is None:
+            image_path = data_dir / "generated_images" / filename  # will 404 below
+    else:
+        # Root-level image — legacy/default, accessible to all authenticated users
+        filename = parts[0] if parts else path
+        image_path = data_dir / "generated_images" / filename
+
+    image_path = image_path.resolve()
+    # Must be under data_dir
+    if not str(image_path).startswith(str(data_dir.resolve())):
+        return {"error": "Access denied"}
+    if not image_path.exists():
+        return {"error": "Image not found"}
+
+    return FileResponse(str(image_path), media_type="image/png", filename=image_path.name)
+
+
+@router.get("/api/videos/{path:path}")
+def api_serve_video(path: str, request: Request):
+    """Serve generated videos. Path is 'user/filename.mp4' or 'filename.mp4'."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+
+    data_dir = _srv.data_dir
+    parts = Path(path).parts
+
+    if len(parts) >= 2:
+        owner = parts[0]
+        if caller not in _srv.PROTECTED_USERS and owner != caller:
+            return {"error": "Access denied"}
+        filename = parts[1]
+        # Try new per-user path first, then legacy
+        video_path = resolve_media_path(owner, "generated_videos", filename)
+        if video_path is None:
+            video_path = data_dir / "generated_videos" / filename  # will 404 below
+    else:
+        filename = parts[0] if parts else path
+        video_path = data_dir / "generated_videos" / filename
+
+    video_path = video_path.resolve()
+    if not str(video_path).startswith(str(data_dir.resolve())):
+        return {"error": "Access denied"}
+    if not video_path.exists():
+        return {"error": "Video not found"}
+
+    return FileResponse(str(video_path), media_type="video/mp4", filename=video_path.name)
+
+
+@router.post("/api/media/share")
+async def api_share_media(request: Request):
+    """Share a user-owned media file so all users can access it.
+
+    Copies the file to the root-level legacy directory (data/generated_images/
+    or data/generated_videos/) which is accessible to all authenticated users.
+    Only PROTECTED_USERS can share media.
+
+    Body: {"type": "image"|"video", "filename": "file.png"}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if user not in _srv.PROTECTED_USERS:
+        return {"error": "Only admin users can share media"}
+
+    data_dir = _srv.data_dir
+    body = await request.json()
+    media_type = body.get("type", "")
+    filename = body.get("filename", "")
+    if media_type not in ("image", "video"):
+        return {"error": "type must be 'image' or 'video'"}
+    if not filename or "/" in filename or "\\" in filename:
+        return {"error": "Invalid filename"}
+
+    subdir = "generated_images" if media_type == "image" else "generated_videos"
+
+    # Find the source file (new per-user path, then legacy user path)
+    source = resolve_media_path(user, subdir, filename)
+    if source is None:
+        return {"error": f"File not found: {filename}"}
+
+    # Destination: root-level shared directory
+    shared_dir = data_dir / subdir
+    shared_dir.mkdir(parents=True, exist_ok=True)
+    dest = shared_dir / filename
+
+    if dest.exists():
+        return {"error": f"A shared file with name '{filename}' already exists"}
+
+    try:
+        shutil.copy2(str(source), str(dest))
+        logger.info(f"Media shared: {user} shared {media_type} '{filename}' to {shared_dir}")
+        return {"ok": True, "message": f"'{filename}' is now shared with all users",
+                "url": f"/api/{'images' if media_type == 'image' else 'videos'}/{filename}"}
+    except Exception as e:
+        logger.error(f"Failed to share media: {e}")
+        return {"error": f"Failed to share: {e}"}
+
+
+# --- Playlist download & music streaming ---
+
+@router.get("/api/playlist_download/{playlist_name}/{filename}")
+def api_playlist_download(playlist_name: str, filename: str):
+    """Serve generated playlist files (concatenated MP3) for download."""
+    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+    # Sanitize both components to prevent path traversal
+    safe_playlist = Path(playlist_name).name
+    safe_filename = Path(filename).name
+    file_path = (playlists_dir / safe_playlist / safe_filename).resolve()
+    if not str(file_path).startswith(str(playlists_dir.resolve())):
+        return {"error": "Access denied"}
+    if not file_path.exists():
+        return {"error": "File not found"}
+    return FileResponse(
+        str(file_path), media_type="audio/mpeg", filename=safe_filename,
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'}
+    )
+
+@router.get("/api/stream_music")
+async def stream_music(path: str, request: Request):
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Authentication required"}
+    # Validate path is within the music library to prevent path traversal
+    allowed_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")).resolve()
+    # Support both absolute and library-relative paths
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = allowed_dir / candidate
+    resolved = candidate.resolve()
+    if not str(resolved).startswith(str(allowed_dir)):
+        return {"error": "Access denied"}
+    if not resolved.exists():
+        return {"error": "File not found"}
+    return FileResponse(str(resolved), media_type="audio/mpeg", filename=resolved.name)
