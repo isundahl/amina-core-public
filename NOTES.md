@@ -9,8 +9,4 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Telegram bot is still very broken. Mostly the same problems. (DONE — V13 fixes below)
-
-I tried responding to one of her scheduled messages and she just sent my message back to me as a response. I'm not sure how that happened. (DONE — echo bug fixed: wake prompt was stored as fake "User:" text in memory, confusing LLM. Now stored as "[autonomous]" marker.)
-
-She doesn't text naturally at all. She writes this dramatic prose about being a machine in my 5090 and being fiercely loyal. Basically rewriting the system prompt. And sends that like 9 times a day. We need to make her more natural by simple prompting, not by overfitting negative prompts. Please don't add anymore negative prompts. (DONE — root cause: full personality "advanced android assistant" + tool tags were prepended to wake messages. Now uses slim system prompt: "You are Amina. You are texting {user} via Telegram. Write like a real person.")
+Can you keep working on the public fork ticket? I would really like if we could seperate out functionality better. So it's like containerized, we can remove and plug in different modules. The workspace tool we were just working on for example has a few hundred lines hidden in server.py, but I feel like it should have it's own modules, that way we keep it better organized and containerized. (DONE) — Extracted services.py (~480 lines) and playlist.py (~190 lines). server.py: 1937→1154 lines. 9 route modules total. Workspace was already extracted in review 134.

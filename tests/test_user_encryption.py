@@ -444,9 +444,10 @@ def test_user_paths_images_dir_creates_when_no_archive(tmp_path, monkeypatch):
 def test_tts_api_passes_voice_id_on_start():
     """TTS API endpoint should pass user's preferred voice when starting CosyVoice."""
     import inspect
-    # Read the server module source to find the TTS toggle endpoint
-    import src.interface.server as srv
-    source = inspect.getsource(srv)
+    # TTS toggle endpoint is now in routes/services.py (import server first to avoid circular import)
+    import src.interface.server  # noqa: F401 — ensures routes are loaded
+    import src.interface.routes.services as svc_mod
+    source = inspect.getsource(svc_mod)
     # Find the TTS toggle section — it should pass voice_id to start()
     tts_section_start = source.find("start\", \"launch\", \"enable\"")
     assert tts_section_start > 0

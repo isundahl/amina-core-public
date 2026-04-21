@@ -24,6 +24,7 @@ def _h(token):
 def lb_client(tmp_path):
     """Create a test client with temp dirs for leaderboard testing."""
     import src.interface.server as server_mod
+    import src.interface.routes.leaderboard as lb_mod
     from src.interface.server import app
 
     original_deps = server_mod._deps
@@ -33,8 +34,9 @@ def lb_client(tmp_path):
     server_mod.PROTECTED_USERS.add("TestUser")
     token = server_mod.create_session("TestUser")
 
-    # Point leaderboard file to temp dir
-    original_lb_path = server_mod._LEADERBOARD_PATH
+    # Point leaderboard file to temp dir (patch both modules)
+    original_lb_path = lb_mod._LEADERBOARD_PATH
+    lb_mod._LEADERBOARD_PATH = tmp_path / "leaderboard.json"
     server_mod._LEADERBOARD_PATH = tmp_path / "leaderboard.json"
 
     from fastapi.testclient import TestClient
@@ -44,6 +46,7 @@ def lb_client(tmp_path):
 
     server_mod._deps = original_deps
     server_mod.PROTECTED_USERS = original_protected
+    lb_mod._LEADERBOARD_PATH = original_lb_path
     server_mod._LEADERBOARD_PATH = original_lb_path
 
 
@@ -375,7 +378,7 @@ def test_leaderboard_duration_filter(lb_client, monkeypatch, tmp_path):
             return 300.0  # 5 minutes — over limit
         return 120.0  # 2 minutes — under limit
 
-    with patch("src.interface.server._get_mp3_duration", side_effect=mock_duration):
+    with patch("src.interface.routes.leaderboard._get_mp3_duration", side_effect=mock_duration):
         res = client.get("/api/leaderboard", headers=_h(token))
         names = [t["name"] for t in res.json()["singles"]]
         assert "Short - Track.mp3" in names
@@ -558,13 +561,14 @@ def test_retroactive_accolades(lb_client, populated_library, monkeypatch):
     monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
 
     import src.interface.server as server_mod
+    import src.interface.routes.leaderboard as lb_mod
     # Pre-populate leaderboard with a rated track that has no accolades
     res = client.get("/api/leaderboard", headers=_h(token))
     tid = res.json()["singles"][0]["id"]
     # Write directly to leaderboard file (simulating pre-V2 data)
     lb_data = {"tracks": {tid: {"ratings": {"TestUser": 5}, "rating": 5.0,
                                  "rated_by": "TestUser", "downloads": 0, "accolades": []}}}
-    server_mod._LEADERBOARD_PATH.write_text(json.dumps(lb_data), encoding="utf-8")
+    lb_mod._LEADERBOARD_PATH.write_text(json.dumps(lb_data), encoding="utf-8")
 
     # Fetch leaderboard — should retroactively assign accolades
     res2 = client.get("/api/leaderboard", headers=_h(token))
@@ -575,7 +579,8 @@ def test_retroactive_accolades(lb_client, populated_library, monkeypatch):
 def test_rate_track_programmatic():
     """rate_track_programmatic() rates a track without HTTP request."""
     import src.interface.server as server_mod
-    original_lb = server_mod._LEADERBOARD_PATH
+    import src.interface.routes.leaderboard as lb_mod
+    original_lb = lb_mod._LEADERBOARD_PATH
 
     import tempfile
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w") as f:
@@ -583,6 +588,7 @@ def test_rate_track_programmatic():
         temp_lb = Path(f.name)
 
     try:
+        lb_mod._LEADERBOARD_PATH = temp_lb
         server_mod._LEADERBOARD_PATH = temp_lb
         result = server_mod.rate_track_programmatic("test123", 4, "Amina")
         assert result["ok"] is True
@@ -596,6 +602,7 @@ def test_rate_track_programmatic():
         # Weighted: (4*1 + 5*3) / (1+3) = 19/4 = 4.75
         assert result2["rating"] == 4.75
     finally:
+        lb_mod._LEADERBOARD_PATH = original_lb
         server_mod._LEADERBOARD_PATH = original_lb
         temp_lb.unlink(missing_ok=True)
 

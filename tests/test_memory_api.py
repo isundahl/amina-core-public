@@ -1172,7 +1172,7 @@ def test_vram_check_suggestions_list_loaded_services():
 
 def test_vram_check_endpoint_exists():
     """The /api/service/vram endpoint should be registered."""
-    source = open("src/interface/server.py", encoding="utf-8", errors="replace").read()
+    source = open("src/interface/routes/services.py", encoding="utf-8", errors="replace").read()
     assert '"/api/service/vram"' in source
 
 

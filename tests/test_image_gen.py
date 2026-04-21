@@ -668,7 +668,7 @@ class TestReferenceCleanup:
         new_file = tmp_path / "ref_new.png"
         new_file.write_bytes(b"new data")
 
-        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+        with patch("src.interface.routes.image_studio._REFERENCE_IMAGE_DIR", tmp_path):
             _cleanup_old_references()
         assert not old_file.exists()
         assert new_file.exists()
@@ -677,12 +677,12 @@ class TestReferenceCleanup:
         recent_file = tmp_path / "ref_recent.png"
         recent_file.write_bytes(b"recent data")
 
-        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+        with patch("src.interface.routes.image_studio._REFERENCE_IMAGE_DIR", tmp_path):
             from src.interface.server import _cleanup_old_references
             _cleanup_old_references()
         assert recent_file.exists()
 
     def test_cleanup_handles_empty_dir(self, tmp_path):
-        with patch("src.interface.server._REFERENCE_IMAGE_DIR", tmp_path):
+        with patch("src.interface.routes.image_studio._REFERENCE_IMAGE_DIR", tmp_path):
             from src.interface.server import _cleanup_old_references
             _cleanup_old_references()
