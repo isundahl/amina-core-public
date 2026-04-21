@@ -1,3 +1,66 @@
+# Review - 2026-04-21 (One Hundred and Thirty-Seventh Review)
+
+## Summary
+
+Fixed the workspace agent multi-step failure reported in NOTES.md. The Alpine Tycoon project showed follow-up steps either "destroying the project or doing nothing" — this was caused by the overwrite blocking added in V6.
+
+## Changes Made
+
+### 1. Workspace V6.2 — Fix multi-step failure (`src/interface/routes/workspace.py`)
+
+**Root Cause:** The V6 overwrite protection was too aggressive. After Step 1 created files, Steps 2+ were blocked from modifying them:
+- `--- FILE: index.html ---` on an existing file was silently rejected with `files_rejected.append(fname)`
+- The prompt told the agent it "CANNOT overwrite existing files" and "MUST use edit_file"
+- The `edit_file` tool has complex `<<<OLD>>><<<NEW>>>` syntax that smaller models often get wrong
+- The agent would instead spend all 5 tool rounds calling `read_file` on various files without ever making changes
+
+**Fix:** Removed the overwrite blocking entirely. The agent can now update files naturally via `--- FILE:` markers. The `edit_file` tool remains available as an optimization for small changes, but it's no longer the only path for modifications.
+
+Specific changes:
+- **Prompt rule 4**: Changed from "CRITICAL: You CANNOT overwrite existing files" to "You MUST build on previous work. Include the COMPLETE updated contents of any file you modify"
+- **Prompt rule 8**: Changed from "TARGETED EDITS: you MUST use edit_file" to "For small fixes, prefer edit_file. For larger changes, output the full file with --- FILE: markers"
+- **Multi-file processing**: Removed `files_rejected` tracking and the overwrite block at line 717
+- **Fix-retry prompt**: Removed "system will reject overwrites" warning, added "or output corrected file with --- FILE:" option
+- **Single-file output**: Removed overwrite blocks for raw HTML and Python outputs (lines 847-850, 877-880)
+- **Large-file context fallback**: Now lists file names with sizes instead of just a generic "too large" message
+
+### 2. Test update (`tests/test_workspace_v2.py`)
+
+- Renamed `test_workspace_prompt_has_targeted_edits_rule` to `test_workspace_prompt_mentions_edit_file` — the old test asserted the exact string "TARGETED EDITS" which was removed from the prompt. New test verifies `edit_file` is still mentioned.
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **70e54a14** (Workspace improvements): V6.2 — fixed the multi-step failure reported in NOTES.md. The overwrite blocking from V6 was preventing the agent from making progress on steps 2+. Removed the block while keeping edit_file available as an option.
+
+## Test Results
+
+```
+1410 passed, 0 failed, 2 deselected in 47.85s
+```
+
+0 regressions.
+
+## Watch Items
+
+- **Workspace needs live testing:** The structural fix is in place — the agent can now update files in follow-up steps. But the real proof will be Ian testing the Alpine Tycoon prompt again. If the model (Qwen 3.5 27B) still struggles with multi-file projects, the issue may be model capability rather than workspace infrastructure.
+- **edit_file still available:** If the model is smart enough to use `edit_file` for small targeted changes, it will work better than rewriting entire files. But we no longer force it — the agent can choose whichever approach it's more reliable with.
+
+## Suggested Next Steps
+
+1. **Test workspace with Alpine Tycoon prompt** — re-run the same project to verify multi-step builds now work
+2. Continue **pub00001** route extraction if desired (workspace routes could be next)
+3. **Multiple character mode** (ticket 1705ee92) is the next unstarted user ticket
+
+---
+
 # Review - 2026-04-20 Night (One Hundred and Thirty-Sixth Review)
 
 ## Summary

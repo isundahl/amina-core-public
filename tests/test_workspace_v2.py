@@ -1573,9 +1573,9 @@ def test_workspace_prompt_has_step_discipline():
     assert "STEP DISCIPLINE" in source
 
 
-def test_workspace_prompt_has_targeted_edits_rule():
-    """Workspace agent prompt should recommend edit_file for small changes."""
+def test_workspace_prompt_mentions_edit_file():
+    """Workspace agent prompt should mention edit_file as an option for small changes."""
     import inspect
     from src.interface.server import _run_workspace_agent
     source = inspect.getsource(_run_workspace_agent)
-    assert "TARGETED EDITS" in source
+    assert "edit_file" in source

@@ -497,15 +497,19 @@ async def _run_workspace_agent(user: str, session: dict):
                 all_files_text = "\n\n".join(file_sections)
                 html_context = f"""
 
-CURRENT PROJECT FILES (you MUST keep all existing code and ADD to it):
+CURRENT PROJECT FILES (build on these — do NOT remove existing functionality):
 {all_files_text}
 
-CRITICAL: When outputting files, include the ENTIRE contents of each file you modify (with your additions). Do NOT start from scratch. Do NOT remove any existing functionality. If a file does not need changes for this step, you do NOT need to output it."""
+When outputting a file with --- FILE: markers, include the COMPLETE updated contents. Only output files that need changes for this step."""
             else:
+                file_list = "\n".join(f"  - {fname} ({len(fc)} chars)" for fname, fc in project_files.items())
                 html_context = f"""
 
-The current project has {len(project_files)} files totaling {total_chars} characters. It contains all previous steps' work.
-You MUST build on the existing code. Do NOT start from scratch. Only output files that need changes."""
+The current project has {len(project_files)} files totaling {total_chars} characters (too large to include inline).
+Files:
+{file_list}
+Use --- TOOL: read_file <filename> --- to inspect any file before modifying it.
+Build on the existing code. Only output files that need changes for this step."""
 
         # Build error context from previous steps
         error_context = ""
@@ -587,11 +591,11 @@ OUTPUT RULES:
    --- FILE: styles.css ---
    (file content here)
 3. You can create ANY file type: .html, .css, .js, .json, .py, .lua, .glsl, .csv, .txt, .md, config files, data files, etc.
-4. {"This is step 1 — create the initial project files." if not project_files else "CRITICAL: You CANNOT overwrite existing files with --- FILE: markers. The system will REJECT any --- FILE: for a file that already exists. To modify existing files, use edit_file (for targeted changes) or delete_file then --- FILE: (for full rewrites). Prefer edit_file — it is faster and preserves working code."}
+4. {"This is step 1 — create the initial project files." if not project_files else "This is step " + str(step_num) + ". You MUST build on previous work. Include the COMPLETE updated contents of any file you modify."}
 5. Write substantial, functional code — not placeholders or comments saying 'add later'.
 6. Your job is to WRITE CODE for this step. Do NOT re-plan or list what you will do — just do it.
 7. MODULARITY: Keep individual files under 300 lines. If a file is getting too large, break it apart into separate files.
-8. TARGETED EDITS: For changes to existing files, you MUST use edit_file. The --- FILE: marker only works for NEW files. This prevents accidental loss of working code.
+8. For small fixes to existing files, prefer edit_file (search-and-replace). For larger changes, output the full file with --- FILE: markers.
 9. STEP DISCIPLINE: Only implement what THIS step describes. Do NOT try to implement the entire project in one step.
 """}]
 
@@ -705,7 +709,6 @@ OUTPUT RULES:
                 # Multi-file output: file_blocks = [preamble, name1, content1, name2, content2, ...]
                 files_written = []
                 html_file = None
-                files_rejected = []
                 for i in range(1, len(file_blocks), 2):
                     fname = file_blocks[i].strip()
                     fcontent = file_blocks[i + 1].strip() if i + 1 < len(file_blocks) else ""
@@ -713,11 +716,6 @@ OUTPUT RULES:
                     fence_match = re.search(r'```(?:\w+)?\s*\n(.*?)```', fcontent, re.DOTALL)
                     if fence_match:
                         fcontent = fence_match.group(1).strip()
-                    # Block overwrites of existing project files — agent must use edit_file or delete_file first
-                    if fname in project_files and fname != "PROJECT.md" and fname != "AGENT_NOTES.md":
-                        logger.warning(f"Workspace: blocked overwrite of existing file '{fname}' — use edit_file or delete_file + write_file")
-                        files_rejected.append(fname)
-                        continue
                     sandbox.write_file(fname, fcontent)
                     files_written.append(fname)
                     # Track ALL files for cumulative context
@@ -726,10 +724,6 @@ OUTPUT RULES:
                     if fname.endswith(('.html', '.htm')):
                         html_file = fname
                         project_html = fcontent
-
-                if files_rejected:
-                    reject_msg = f"BLOCKED: Tried to overwrite {', '.join(files_rejected)}. Use edit_file for modifications or delete_file before rewriting."
-                    await _srv.broadcast_event({"type": "chat", "text": reject_msg}, user)
 
                 # Render the HTML file if one was written
                 if html_file:
@@ -756,7 +750,7 @@ OUTPUT RULES:
                         fix_prompt = exec_prompt.copy()
                         fix_prompt.append({"role": "assistant", "content": result})
                         error_text = "\n".join(step_errors[:10])
-                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nDIAGNOSIS: If the error is 'Unexpected end of input', 'SyntaxError', or missing closing brackets/braces, your previous output was likely truncated mid-file. To fix this:\n1. Use --- TOOL: read_file <filename> --- to see the truncated file\n2. Use --- TOOL: edit_file <filename> --- to fix the specific issue (e.g., add missing closing brackets)\nIMPORTANT: You CANNOT use --- FILE: markers for files that already exist. The system will reject overwrites. You MUST use edit_file for all modifications."})
+                        fix_prompt.append({"role": "user", "content": f"CONSOLE ERRORS after rendering:\n{error_text}\n\nDIAGNOSIS: If the error is 'Unexpected end of input', 'SyntaxError', or missing closing brackets/braces, your previous output was likely truncated mid-file. To fix this:\n1. Use --- TOOL: read_file <filename> --- to see the current file\n2. Use --- TOOL: edit_file <filename> --- to fix the specific issue (e.g., add missing closing brackets)\n3. Or output the corrected file with --- FILE: <filename> --- if a full rewrite is needed."})
 
                         # Fix retry also supports tool calls (edit_file, read_file, etc.)
                         fix_tool_rounds = 0
@@ -802,9 +796,6 @@ OUTPUT RULES:
                                 fence_m = re.search(r'```(?:\w+)?\s*\n(.*?)```', fcontent, re.DOTALL)
                                 if fence_m:
                                     fcontent = fence_m.group(1).strip()
-                                if fname in project_files and fname != "PROJECT.md" and fname != "AGENT_NOTES.md":
-                                    logger.warning(f"Workspace fix: blocked overwrite of '{fname}'")
-                                    continue
                                 sandbox.write_file(fname, fcontent)
                                 if fname != "PROJECT.md" and fname != "AGENT_NOTES.md":
                                     project_files[fname] = fcontent
@@ -844,12 +835,6 @@ OUTPUT RULES:
                 if is_html:
                     # Write to a single project file
                     filename = "project.html"
-                    if filename in project_files:
-                        logger.warning(f"Workspace: blocked overwrite of '{filename}' via raw HTML output — agent should use edit_file")
-                        await _srv.broadcast_event({"type": "chat", "text": f"BLOCKED: Cannot overwrite {filename}. Use edit_file for modifications."}, user)
-                        completed_work.append(f"Step {step_num}: {step_desc} (BLOCKED — tried to overwrite {filename})")
-                        step_data["status"] = "completed"
-                        continue
                     sandbox.write_file(filename, result)
                     project_html = result  # Update cumulative state
                     project_files[filename] = result  # Track for context
@@ -874,12 +859,6 @@ OUTPUT RULES:
 
                 elif is_python:
                     filename = "main.py"
-                    if filename in project_files:
-                        logger.warning(f"Workspace: blocked overwrite of '{filename}' via raw Python output — agent should use edit_file")
-                        await _srv.broadcast_event({"type": "chat", "text": f"BLOCKED: Cannot overwrite {filename}. Use edit_file for modifications."}, user)
-                        completed_work.append(f"Step {step_num}: {step_desc} (BLOCKED — tried to overwrite {filename})")
-                        step_data["status"] = "completed"
-                        continue
                     sandbox.write_file(filename, result)
                     project_files[filename] = result
                     # Execute the script
