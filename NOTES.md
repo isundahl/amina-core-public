@@ -25,3 +25,20 @@ I also want to resurrect the vision skill and the live render ability from the o
 The vision skill will allow the model to look at the graphical interface if there is one to add to the information / debugging of the GUI. So if it is developing something that has a GUI, it will allow it to iterate the appearance. 
 
 The live render will allow a demo of the the script or page live from the workspace after agent steps so I can manually test the code while in workspace mode. (V3 TODO — deferred)
+
+I asked Gemini about the --instructions CLI flag:
+
+The pi agent does not support an --instructions CLI flag. It relies entirely on a strict, file-based hierarchy to maintain its minimal footprint.
+
+Here is exactly how you should pass your session notes for Amina:
+
+1. The Context Files (AGENTS.md or CLAUDE.md)
+pi automatically detects and concatenates AGENTS.md or CLAUDE.md files, starting from your current directory up to your global ~/.pi/agent/ folder. Just drop the notes directly into your existing amina-core\CLAUDE.md.
+
+2. System Prompt Overrides
+If the notes are structural directives (e.g., specific rules for Qwen 3.6), you can append them to the agent's core system prompt. Create a .pi/APPEND_SYSTEM.md or .pi/SYSTEM.md file in your project root.
+
+3. In-Session Context Shaping
+If you need to pass instructions mid-session on how the agent should summarize its memory when approaching token limits, use the TUI command /compact [your custom instructions].
+
+It seemed like the agent was using the CLAUDE.md file you use when I tried it the first time. For sandbox mode, we probably don't want it using that one. That should be for like amina-core mode. (DONE — _resolve_scope now seeds AGENTS.md in data/sandbox/ on first use so sandbox sessions have their own context. The api/workspace/agent-md endpoint also writes to AGENTS.md now instead of AGENT.md. pi still concatenates files up the tree so root CLAUDE.md is also appended — this is an inherent pi limitation; sandbox AGENTS.md acts as the primary context.)

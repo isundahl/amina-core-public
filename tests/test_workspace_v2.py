@@ -608,6 +608,31 @@ def test_workspace_resolve_scope_sandbox(tmp_path):
     assert (tmp_path / "data" / "sandbox").exists()
 
 
+def test_workspace_resolve_scope_sandbox_seeds_agents_md(tmp_path):
+    """_resolve_scope('sandbox') should seed AGENTS.md so pi has sandbox context."""
+    import src.interface.routes.workspace as ws_mod
+    from unittest.mock import patch
+    with patch("src.interface.routes.workspace.os.getcwd", return_value=str(tmp_path)):
+        ws_mod._resolve_scope("sandbox")
+    agents_md = tmp_path / "data" / "sandbox" / "AGENTS.md"
+    assert agents_md.exists()
+    content = agents_md.read_text(encoding="utf-8")
+    assert "sandbox" in content.lower()
+
+
+def test_workspace_resolve_scope_sandbox_preserves_existing_agents_md(tmp_path):
+    """_resolve_scope('sandbox') should NOT overwrite a user-edited AGENTS.md."""
+    import src.interface.routes.workspace as ws_mod
+    from unittest.mock import patch
+    sandbox = tmp_path / "data" / "sandbox"
+    sandbox.mkdir(parents=True)
+    custom = "# My custom instructions\nDo not touch the auth module."
+    (sandbox / "AGENTS.md").write_text(custom, encoding="utf-8")
+    with patch("src.interface.routes.workspace.os.getcwd", return_value=str(tmp_path)):
+        ws_mod._resolve_scope("sandbox")
+    assert (sandbox / "AGENTS.md").read_text(encoding="utf-8") == custom
+
+
 def test_workspace_resolve_scope_amina_core(tmp_path):
     """_resolve_scope('amina-core') should return the project root."""
     import src.interface.routes.workspace as ws_mod

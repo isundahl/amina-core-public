@@ -113,12 +113,32 @@ async def _is_server_ready() -> bool:
         return False
 
 
+_SANDBOX_AGENTS_MD = """\
+# Sandbox Workspace
+
+This is a clean coding sandbox. You are a general-purpose coding assistant.
+
+## Working directory
+All files you create or modify live in this sandbox directory.
+Do not reference or import files from the parent project unless explicitly asked.
+
+## Style
+- Write clean, minimal, self-contained code.
+- Prefer small, focused files over large monoliths.
+- Test your code before declaring it done.
+"""
+
+
 def _resolve_scope(scope: str) -> str:
     """Map a scope name to an absolute working-directory path."""
     project_root = os.getcwd()
     if scope == "sandbox":
         sandbox = Path(project_root) / "data" / "sandbox"
         sandbox.mkdir(parents=True, exist_ok=True)
+        # Seed AGENTS.md with sandbox context so pi doesn't inherit root CLAUDE.md context
+        agents_md = sandbox / "AGENTS.md"
+        if not agents_md.exists():
+            agents_md.write_text(_SANDBOX_AGENTS_MD, encoding="utf-8")
         return str(sandbox)
     if scope == "amina-core":
         return project_root
@@ -246,13 +266,13 @@ async def api_workspace_write_agent_md(request: Request):
     if not content:
         return {"ok": True, "skipped": True}
     cwd = _resolve_scope(scope)
-    agent_md = Path(cwd) / "AGENT.md"
+    agents_md = Path(cwd) / "AGENTS.md"
     try:
-        agent_md.write_text(content, encoding="utf-8")
-        logger.info("workspace: wrote AGENT.md to %s (%d chars)", cwd, len(content))
+        agents_md.write_text(content, encoding="utf-8")
+        logger.info("workspace: wrote AGENTS.md to %s (%d chars)", cwd, len(content))
     except Exception as exc:
-        return JSONResponse({"error": f"Failed to write AGENT.md: {exc}"}, status_code=500)
-    return {"ok": True, "path": str(agent_md)}
+        return JSONResponse({"error": f"Failed to write AGENTS.md: {exc}"}, status_code=500)
+    return {"ok": True, "path": str(agents_md)}
 
 
 @router.post("/api/workspace/stop-server")

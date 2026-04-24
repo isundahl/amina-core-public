@@ -168,7 +168,7 @@
 
       <!-- Extra instructions -->
       <div class="field">
-        <label>Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENT.md in working dir)</span></label>
+        <label>Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENTS.md in working dir, read by pi)</span></label>
         <textarea id="extra-notes" placeholder="e.g. Focus on the TTS pipeline. Do not touch server.py."></textarea>
       </div>
 
@@ -348,7 +348,7 @@
     btnLaunch.disabled = true;
     _currentScope = scope;
 
-    // 1. Write AGENT.md if notes provided
+    // 1. Write AGENTS.md if notes provided (pi reads AGENTS.md)
     if (notes) {
       try {
         await fetch('/api/workspace/agent-md', {

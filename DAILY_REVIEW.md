@@ -1,3 +1,63 @@
+# Review - 2026-04-24 (One Hundred and Fortieth Review)
+
+## Summary
+
+Fixed two pi workspace bugs from NOTES.md guidance: (1) session notes were being written to `AGENT.md` but pi only reads `AGENTS.md` (with an S) — so user-entered session notes were silently ignored by the agent. (2) Sandbox scope had no context file of its own, so pi would walk up the directory tree and find the root `CLAUDE.md` (Amina's system instructions) even in sandbox sessions. Now sandbox creates its own `AGENTS.md` on first use with general coding context. Added 2 new tests covering both behaviors.
+
+## Changes Made
+
+### 1. Fixed AGENT.md → AGENTS.md filename (`src/interface/routes/workspace.py`, `src/interface/static/workspace.html`)
+
+- `api_workspace_write_agent_md` now writes to `AGENTS.md` (the filename pi actually reads), not `AGENT.md`
+- HTML label updated: "written to AGENT.md" → "written to AGENTS.md in working dir, read by pi"
+- HTML comment updated: "Write AGENT.md" → "Write AGENTS.md (pi reads AGENTS.md)"
+
+### 2. Sandbox scope seeding (`src/interface/routes/workspace.py`)
+
+- `_resolve_scope("sandbox")` now creates `data/sandbox/AGENTS.md` with sandbox-specific context on first use if the file doesn't already exist
+- The seeded `AGENTS.md` describes a clean coding sandbox context (general coding assistant, no Amina personality)
+- Existing user-edited `AGENTS.md` files are never overwritten — preserves custom sandbox context
+- `_SANDBOX_AGENTS_MD` template constant added at module level
+
+### 3. Tests (`tests/test_workspace_v2.py`)
+
+- `test_workspace_resolve_scope_sandbox_seeds_agents_md`: verifies AGENTS.md is created with sandbox content
+- `test_workspace_resolve_scope_sandbox_preserves_existing_agents_md`: verifies existing AGENTS.md is not overwritten
+
+## Issues Found (Not Fixed)
+
+- **pi still concatenates up the tree**: pi reads all AGENTS.md/CLAUDE.md files from cwd upward and concatenates them. The sandbox AGENTS.md gives sandbox sessions their own primary context, but the root CLAUDE.md is still appended by pi — this is an inherent pi behavior, not something we can fix without a pi PR or using `.pi/SYSTEM.md` override. For now the sandbox context is dominant (it appears first) and the Amina system instructions are appended as secondary context.
+- **`amina-core` scope uses root CLAUDE.md**: This is intentional — amina-core workspace sessions should have Amina's system instructions.
+
+## Dependency Status
+
+Same as last review. Safe upgrades available (accelerate, aiohttp, certifi, cryptography) but none are urgent.
+
+## Tickets Addressed
+
+None — this was a NOTES.md follow-up from Workspace V8.
+
+## Test Results
+
+```
+1360 passed, 0 failed, 2 deselected in 45.57s
+```
+
+2 new tests. Net delta: 1358 → 1360 (+2).
+
+## Watch Items
+
+- **Workspace V3 (deferred)**: Vision skill for workspace (agent sees GUI), live render of scripts during agent steps.
+- **sched001**: Still in-progress/high priority — next review item if no new tickets.
+
+## Suggested Next Steps
+
+1. **`sched001`** (high priority, in-progress) — autonomous scheduling + Telegram
+2. **`1705ee92`** (Multiple character mode) — highest unstarted user ticket
+3. **`992ddd54`** (Memory upgrades Phase 6) — semantic search via embeddings
+
+---
+
 # Review - 2026-04-24 (One Hundred and Thirty-Ninth Review)
 
 ## Summary
