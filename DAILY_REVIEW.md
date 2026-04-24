@@ -1,3 +1,74 @@
+# Review - 2026-04-24 (One Hundred and Thirty-Ninth Review)
+
+## Summary
+
+Implemented Workspace V8 (pi.dev V2) per Ian's NOTES.md guidance. The workspace page now has a proper launch/config splash page before opening the terminal. Users pick a model, scope, and optional session notes; the backend auto-starts llama-server with the chosen model; once the server is ready the xterm.js terminal opens. Added a Reconnect button that reappears on session disconnect. All 1358 tests pass.
+
+## Changes Made
+
+### 1. Workspace config splash page (`src/interface/static/workspace.html`)
+
+Replaced the immediate-connect terminal with a two-view layout:
+- **Config view** (shown on load): model picker dropdown (populated from `/api/workspace/models`), scope selector (Amina Core / Sandbox / Desktop), extra session notes textarea (written to `AGENT.md` in working dir), Launch button
+- **Terminal view** (shown after launch): xterm.js terminal with status bar, scope label, Stop Server button, and Reconnect button
+- **Reconnect button**: appears when the WebSocket closes with a non-auth code; re-connects to pi without restarting llama-server
+- Saves/restores last model and scope from localStorage
+
+### 2. Workspace llama-server management (`src/interface/routes/workspace.py`)
+
+Five new API endpoints:
+- `GET  /api/workspace/models`     — lists brain GGUF models ≥ 4 GB (size filter) with agentic flag
+- `GET  /api/workspace/status`     — checks if llama-server on :8080 is running + current model
+- `POST /api/workspace/launch`     — starts llama-server via the unsloth binary (`~/.unsloth/llama.cpp/build/bin/Release/llama-server.exe`) with the selected model; returns immediately (client polls status)
+- `POST /api/workspace/stop-server` — terminates the managed llama-server process
+- `POST /api/workspace/agent-md`   — writes session notes to `AGENT.md` in the scope directory
+
+Updated `/ws/pi` to accept a `scope` query param → `_resolve_scope()` maps "sandbox" / "amina-core" / "desktop" to absolute cwd paths. Sandbox dir auto-created at `data/sandbox/`.
+
+### 3. Tests (`tests/test_workspace_v2.py`)
+
+- Fixed `test_workspace_html_has_connectws`: `connectWS` now takes a `scope` param
+- Added 10 new tests: auth checks on 3 new endpoints, launch validation (missing/nonexistent model), scope resolution, HTML structure verification
+
+## Issues Found (Not Fixed)
+
+- **`data/sandbox/` not git-tracked**: The sandbox working directory (`data/sandbox/`) is in `.gitignore`. pi can write files there freely, but they won't be committed. This is intentional for isolation but worth noting.
+- **llama-server launch time**: Large models (35B) can take 30–120s to load. The browser polls every 2s for up to 120s (60 polls). If Ian's GPU is VRAM-constrained (brain model loaded), the launch will fail. Users should unload the brain first.
+- **Context size per model**: Currently auto-selected per model family (Qwen3.6→32768, Gemma4→16384, etc.) but not user-adjustable in the UI. Could be a future config option.
+
+## Dependency Status
+
+- **numpy 2.3.0** (latest: 2.4.4) — DO NOT upgrade (must be < 2.4 for numba compatibility)
+- **transformers 5.6.0.dev0** (latest: 5.6.2) — DO NOT upgrade freely (qwen-tts/nemo dep chain)
+- **torch/torchaudio** at nightly cu130 — already correct for RTX 5090
+- Safe upgrades available: accelerate 1.12→1.13, aiohttp 3.13.3→3.13.5, certifi 2026.2→2026.4, cryptography 46.0.6→46.0.7
+
+## Tickets Addressed
+
+- **70e54a14** (Workspace improvements): Marked **done** — V8 config splash + llama-server manager complete.
+
+## Test Results
+
+```
+1358 passed, 0 failed, 2 deselected in 33.52s
+```
+
+10 new workspace V2 tests. Net delta: 1348 → 1358 (+10).
+
+## Watch Items
+
+- **NOTES.md V3 items** (deferred): Vision skill for workspace (agent sees GUI during dev), live render of scripts/pages during agent steps. These are noted for V3.
+- **pi `--instructions` flag**: If pi supports a `--instructions` CLI flag, session notes could be passed directly instead of via AGENT.md. Not confirmed yet.
+
+## Suggested Next Steps
+
+1. **Test workspace in browser** — navigate to `/workspace`, pick Qwen3.6-35B, launch, confirm llama-server starts and pi connects
+2. **`sched001`** (in-progress, high priority) — next item after workspace
+3. **`1705ee92`** (Multiple character mode) — highest unstarted user ticket
+4. **`992ddd54`** (Memory upgrades Phase 6) — semantic search via embeddings
+
+---
+
 # Review - 2026-04-23 (One Hundred and Thirty-Eighth Review)
 
 ## Summary
