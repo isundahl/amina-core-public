@@ -122,7 +122,7 @@
   function connectWS() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const token = _sessionToken();
-    const url = `${proto}://${location.host}/ws/pi?session_token=${encodeURIComponent(token)}`;
+	const url = `${proto}://${location.host}/ws/pi`;
     ws = new WebSocket(url);
 
     ws.onopen = () => {

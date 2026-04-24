@@ -19,7 +19,7 @@ import logging
 import os
 import shutil
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ def _find_pi() -> list[str]:
 
 
 @router.websocket("/ws/pi")
-async def ws_pi_terminal(websocket: WebSocket, session_token: str = ""):
+async def ws_pi_terminal(websocket: WebSocket, session_token: str | None = Cookie(default=None)):
     """PTY bridge: spawn pi in a ConPTY and relay I/O over the WebSocket.
 
     Message protocol (browser → server):
@@ -88,17 +88,19 @@ async def ws_pi_terminal(websocket: WebSocket, session_token: str = ""):
     """
     import src.interface.server as _srv
     from winpty import PtyProcess
+    
+    # 1. Accept the protocol upgrade immediately
+    await websocket.accept()
 
     user = _srv.get_session_user(session_token)
     if not user:
         await websocket.close(code=4001, reason="Not authenticated")
         return
 
-    await websocket.accept()
-
+    # 3. Spawn the pi agent
     pi_argv = _find_pi() + [
-        "--provider", "llama-cpp",
-        "--model", "Qwen3.6-35B-A3B",
+        "--provider", "openai", 
+        "--model", "qwen-35b"
     ]
 
     cwd = os.getcwd()
