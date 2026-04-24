@@ -149,12 +149,12 @@ def test_gallery_requires_auth():
 
 
 def test_workspace_page_exists():
-    """Workspace page exists and handles WebSocket events."""
+    """Workspace page exists and embeds xterm.js pi terminal."""
     html_path = Path(__file__).parent.parent / "src" / "interface" / "static" / "workspace.html"
     content = html_path.read_text(encoding="utf-8")
-    assert "agent_state" in content
-    assert "render_subpage" in content
-    assert "sandboxFrame" in content
+    assert "xterm" in content
+    assert "Terminal(" in content
+    assert "/ws/pi" in content
 
 
 def test_workshop_has_past_playlists():

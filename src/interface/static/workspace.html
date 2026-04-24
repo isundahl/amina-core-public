@@ -3,831 +3,181 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Amina | Workspace</title>
+  <title>Amina | Workspace (pi)</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <!-- xterm.js -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5/css/xterm.css">
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5/lib/xterm.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8/lib/xterm-addon-fit.js"></script>
   <style>
     :root {
-      --bg-color: #0f0f13;
+      --bg: #0f0f13;
       --surface: #1a1a24;
-      --surface-hover: #22222f;
-      --text-main: #e4e4ed;
       --text-dim: #8888a0;
       --accent: #6c5ce7;
-      --accent-hover: #5a4bd6;
-      --success: #00cec9;
-      --warning: #feca57;
-      --danger: #e74c3c;
       --border: rgba(255,255,255,0.06);
-      --radius: 12px;
     }
-
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: #e4e4ed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background-color: var(--bg-color);
-      color: var(--text-main);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    /* --- NAV HEADER --- */
+    /* nav */
     .nav {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 24px; border-bottom: 1px solid var(--border);
-      background: rgba(26, 26, 36, 0.95); flex-shrink: 0;
+      padding: 10px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(26,26,36,0.95); flex-shrink: 0; height: 44px;
     }
-    .nav-title { font-size: 15px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px;}
+    .nav-title { font-size: 14px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
     .nav-title span { color: var(--accent); }
-    .nav-link { color: var(--text-dim); text-decoration: none; font-size: 13px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
-    .nav-link:hover { background: var(--surface-hover); color: var(--text-main); }
+    .nav-links { display: flex; gap: 8px; }
+    .nav-link { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
+    .nav-link:hover { background: rgba(255,255,255,0.06); color: #e4e4ed; }
 
-    /* --- SPLIT LAYOUT --- */
-    .workspace {
-      display: flex;
+    /* status bar */
+    .statusbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 5px 20px; font-size: 12px; color: var(--text-dim);
+      border-bottom: 1px solid var(--border); background: var(--surface);
+      flex-shrink: 0;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #636e72; }
+    .dot.connected { background: #00cec9; }
+    .dot.error { background: #e74c3c; }
+
+    /* terminal */
+    #terminal-container {
       flex: 1;
-      height: calc(100vh - 50px);
+      padding: 8px;
+      overflow: hidden;
     }
+    .layout { display: flex; flex-direction: column; height: 100vh; }
 
-    /* --- LEFT PANEL: COMMAND --- */
-    .command-panel {
-      width: 420px;
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid var(--border);
-      background: var(--bg-color);
-      padding: 16px;
-      transition: width 0.3s ease;
-    }
-    .command-panel.expanded {
-      width: 100%;
-      border-right: none;
-    }
-
-    /* Agent Status Tracker */
-    .agent-status {
-      display: flex; align-items: center; gap: 12px;
-      padding: 12px; background: var(--surface);
-      border: 1px solid var(--border); border-radius: var(--radius);
-      margin-bottom: 16px; flex-shrink: 0;
-    }
-    .badge {
-      font-size: 11px; font-weight: bold; text-transform: uppercase;
-      padding: 4px 8px; border-radius: 4px; letter-spacing: 0.5px; white-space: nowrap;
-    }
-    .badge.idle { background: rgba(136, 136, 160, 0.2); color: var(--text-dim); }
-    .badge.preflight { background: rgba(108, 92, 231, 0.2); color: var(--accent); }
-    .badge.planning { background: rgba(108, 92, 231, 0.2); color: var(--accent); animation: pulse 2s infinite; }
-    .badge.active { background: rgba(108, 92, 231, 0.2); color: var(--accent); animation: pulse 2s infinite; }
-    .badge.testing { background: rgba(254, 202, 87, 0.2); color: var(--warning); animation: pulse 2s infinite; }
-    .badge.complete { background: rgba(0, 206, 201, 0.2); color: var(--success); }
-
-    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
-
-    .status-text { font-size: 13px; color: var(--text-main); font-family: monospace; flex: 1; }
-
-    #chatHistory {
-      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding-right: 4px;
-    }
-    .msg { padding: 10px 14px; border-radius: var(--radius); font-size: 13px; line-height: 1.5; max-width: 95%; }
-    .msg.user { align-self: flex-end; background: var(--accent); color: white; border-bottom-right-radius: 3px; }
-    .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
-    .msg.system { align-self: center; background: none; color: var(--text-dim); font-size: 12px; font-style: italic; padding: 4px 8px; }
-
-    .input-row { display: flex; gap: 8px; flex-shrink: 0; }
-    input[type="text"], textarea { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-main); outline: none; font-family: inherit; font-size: 13px; resize: none; }
-    input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
-    .btn { border: none; color: white; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
-    .btn-primary { background: var(--accent); }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-secondary { background: var(--surface); border: 1px solid var(--border); color: var(--text-main); }
-    .btn-secondary:hover { background: var(--surface-hover); }
-    .btn-danger { background: var(--danger); }
-    .btn-danger:hover { background: #c0392b; }
-    .btn-sm { padding: 5px 10px; font-size: 12px; }
-
-    /* --- PREFLIGHT PANEL --- */
-    .preflight-panel {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 16px; margin-bottom: 12px;
-    }
-    .preflight-panel h3 { font-size: 14px; margin-bottom: 12px; color: var(--accent); }
-    .preflight-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
-    .preflight-row:last-child { border-bottom: none; }
-    .preflight-label { font-size: 13px; color: var(--text-dim); }
-    .preflight-value { font-size: 13px; font-weight: 600; }
-    .preflight-value.ok { color: var(--success); }
-    .preflight-value.warn { color: var(--warning); }
-    .svc-chip { display: inline-block; background: rgba(254, 202, 87, 0.15); color: var(--warning); font-size: 11px; padding: 2px 8px; border-radius: 4px; margin: 2px; }
-    select { background: var(--surface); color: var(--text-main); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
-
-    /* --- RIGHT PANEL: SANDBOX --- */
-    .sandbox-panel {
-      flex: 1; display: flex; flex-direction: column; background: var(--bg-color);
-      transition: opacity 0.3s ease;
-    }
-    .sandbox-panel.hidden { display: none; }
-
-    .sandbox-tabs {
-      display: flex; border-bottom: 1px solid var(--border); background: var(--surface);
-    }
-    .tab-btn {
-      background: none; border: none; color: var(--text-dim); padding: 12px 20px;
-      font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.2s;
-      border-bottom: 2px solid transparent;
-    }
-    .tab-btn:hover { color: var(--text-main); }
-    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
-
-    .tab-content {
-      display: none; flex: 1; padding: 16px; flex-direction: column; overflow: auto;
-    }
-    .tab-content.active { display: flex; }
-
-    .sandbox-frame { flex: 1; background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius); width: 100%; min-height: 300px; }
-    .sandbox-code { flex: 1; background: #000; border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; color: #a5d6ff; font-family: monospace; font-size: 13px; overflow-y: auto; white-space: pre-wrap; }
-    .sandbox-image { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius); border: 1px solid var(--border); }
-
-    /* --- VISION GALLERY --- */
-    .vision-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-    .vision-nav button { background: var(--surface); border: 1px solid var(--border); color: var(--text-main); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
-    .vision-nav button:hover { background: var(--surface-hover); }
-    .vision-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .vision-counter { font-size: 12px; color: var(--text-dim); }
-
-    /* --- THINKING STREAM --- */
-    .thinking-stream { flex: 1; background: #0a0a10; border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; color: #c8c8d8; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 12px; overflow-y: auto; white-space: pre-wrap; line-height: 1.6; }
-    .thinking-stream .think-label { color: var(--accent); font-weight: 600; margin-bottom: 8px; display: block; }
-
-    /* --- REWORK BAR --- */
-    .rework-bar {
-      display: none; flex-shrink: 0; padding: 8px 0; gap: 8px;
-    }
-    .rework-bar.visible { display: flex; }
-
-    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 6px; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* --- EDITABLE PLAN STEPS --- */
-    .plan-step {
-      display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-      margin-bottom: 6px;
-    }
-    .plan-step .step-num { font-size: 13px; font-weight: 700; color: var(--accent); min-width: 24px; padding-top: 2px; }
-    .plan-step .step-text { flex: 1; font-size: 13px; color: var(--text-main); line-height: 1.5; background: transparent; border: none; outline: none; font-family: inherit; resize: none; overflow: hidden; min-height: 24px; }
-    .plan-step .step-text:focus { border-bottom: 1px solid var(--accent); }
-    .plan-step .step-actions { display: flex; gap: 4px; }
-    .plan-step .step-actions button { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 4px; }
-    .plan-step .step-actions button:hover { color: var(--text-main); background: var(--surface-hover); }
-    .plan-step.completed { opacity: 0.6; }
-    .plan-step.completed .step-num { color: var(--success); }
-    .plan-step.in_progress { border-color: var(--accent); }
-    .add-step-btn { width: 100%; padding: 8px; margin-top: 4px; background: transparent; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-dim); cursor: pointer; font-size: 13px; }
-    .add-step-btn:hover { border-color: var(--accent); color: var(--accent); }
+    #terminal-container .xterm { height: 100%; }
+    #terminal-container .xterm-viewport { overflow-y: hidden !important; }
   </style>
 </head>
 <body>
-
-  <div class="nav">
-    <div class="nav-title"><span>Amina</span> Workspace</div>
-    <div class="nav-right" style="display:flex;gap:8px;align-items:center;">
-      <button id="stopBtn" class="btn btn-danger btn-sm" onclick="stopAgent()" style="display:none;">Stop Agent</button>
-      <a href="/" class="nav-link">Menu</a>
+<div class="layout">
+  <nav class="nav">
+    <div class="nav-title">Amina | <span>Workspace</span> <span style="font-size:10px;opacity:.5;margin-left:8px;">pi.dev</span></div>
+    <div class="nav-links">
+      <a class="nav-link" href="/">Chat</a>
+      <a class="nav-link" href="/memory">Memory</a>
+      <a class="nav-link" href="/image-studio">Image Studio</a>
     </div>
+  </nav>
+
+  <div class="statusbar">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">Connecting…</span>
+    <span style="margin-left:auto;opacity:.5;">Model: Qwen3.6-35B-A3B · llama-server :8080</span>
   </div>
 
-  <div class="workspace">
-    <div class="command-panel">
-
-      <div class="agent-status">
-        <div id="statusBadge" class="badge preflight">Preflight</div>
-        <div id="statusText" class="status-text">Checking environment...</div>
-      </div>
-
-      <!-- PREFLIGHT PANEL -->
-      <div id="preflightPanel" class="preflight-panel">
-        <h3>Pre-flight Check</h3>
-        <div class="preflight-row">
-          <span class="preflight-label">Brain Model</span>
-          <span id="pfModel" class="preflight-value">Loading...</span>
-        </div>
-        <div class="preflight-row">
-          <span class="preflight-label">Agentic Capable</span>
-          <span id="pfAgentic" class="preflight-value">...</span>
-        </div>
-        <div class="preflight-row" id="pfSwapRow" style="display:none;">
-          <span class="preflight-label">Switch to</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <select id="pfModelSelect"></select>
-            <button class="btn btn-primary btn-sm" onclick="swapBrain()">Swap</button>
-          </div>
-        </div>
-        <div class="preflight-row" id="pfServicesRow" style="display:none;">
-          <span class="preflight-label">Active Services</span>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span id="pfServiceList"></span>
-            <button class="btn btn-secondary btn-sm" onclick="deloadServices()">Deload All</button>
-          </div>
-        </div>
-        <div class="preflight-row" id="pfDeloadVoiceRow">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-dim);">
-            <input type="checkbox" id="pfDeloadVoice" checked>
-            Deload voice &amp; mic on start (frees VRAM for agent)
-          </label>
-        </div>
-        <div style="margin-top:12px;text-align:right;">
-          <button id="pfContinueBtn" class="btn btn-primary" onclick="startPlanning()">Continue to Planning</button>
-        </div>
-      </div>
-
-      <!-- CHAT / PLANNING -->
-      <div id="chatHistory" style="display:none;">
-      </div>
-
-      <!-- TASK INPUT -->
-      <div id="taskInputSection" style="display:none;flex-shrink:0;">
-        <textarea id="taskInput" rows="5" placeholder="Describe what you want to build or accomplish..." style="width:100%;min-height:100px;"></textarea>
-        <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;">
-          <button id="planBtn" class="btn btn-primary" onclick="generatePlan()">Generate Plan</button>
-        </div>
-      </div>
-
-      <!-- EDITABLE PLAN STEPS -->
-      <div id="planStepsSection" style="display:none;flex:1;overflow-y:auto;padding:4px 0;">
-        <div id="planStepsList"></div>
-        <button class="add-step-btn" onclick="addPlanStep()">+ Add Step</button>
-      </div>
-
-      <!-- PLAN APPROVAL -->
-      <div id="approvalSection" style="display:none;flex-shrink:0;padding:8px 0;">
-        <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button class="btn btn-secondary" onclick="replan()">Replan</button>
-          <button id="approveBtn" class="btn btn-primary" onclick="approvePlan()">Approve &amp; Execute</button>
-        </div>
-      </div>
-
-      <!-- REWORK INPUT -->
-      <div id="reworkSection" class="rework-bar">
-        <input id="reworkInput" type="text" placeholder="What should change?" onkeydown="if(event.key==='Enter') submitRework()">
-        <button class="btn btn-primary btn-sm" onclick="submitRework()">Rework</button>
-      </div>
-    </div>
-
-    <div class="sandbox-panel">
-      <div style="display: flex; justify-content: flex-end; background: var(--surface); padding: 8px 16px; border-bottom: 1px solid var(--border);">
-        <a id="popoutLink" href="#" target="_blank" class="nav-link" style="display: none; font-size: 11px;">Open Full Page &#8599;</a>
-      </div>
-      <div class="sandbox-tabs">
-        <button class="tab-btn active" onclick="switchTab('render', event)">Live Render</button>
-        <button class="tab-btn" onclick="switchTab('plan', event)">Execution Plan</button>
-        <button class="tab-btn" onclick="switchTab('vision', event)">Vision Feedback</button>
-        <button class="tab-btn" onclick="switchTab('thinking', event)">Agent Thinking</button>
-      </div>
-
-      <div id="tab-render" class="tab-content active">
-        <iframe id="sandboxFrame" class="sandbox-frame" srcdoc="<html><body style='color:#333; font-family:sans-serif; padding:20px;'>Awaiting output...</body></html>" sandbox="allow-scripts allow-same-origin"></iframe>
-      </div>
-
-      <div id="tab-plan" class="tab-content">
-        <div id="planOutput" class="sandbox-code">// No active execution plan.</div>
-      </div>
-
-      <div id="tab-vision" class="tab-content">
-        <div class="vision-nav">
-          <button id="visionPrev" onclick="cycleScreenshot(-1)" disabled>&larr; Prev</button>
-          <span id="visionCounter" class="vision-counter"></span>
-          <button id="visionNext" onclick="cycleScreenshot(1)" disabled>Next &rarr;</button>
-        </div>
-        <img id="visionImage" class="sandbox-image" src="" alt="Awaiting screenshot capture..." style="display: none;">
-        <p id="visionPlaceholder" style="color: var(--text-dim); text-align: center; margin-top: 40px;">No screenshots captured yet.</p>
-      </div>
-
-      <div id="tab-thinking" class="tab-content">
-        <div id="thinkingStream" class="thinking-stream">Waiting for agent execution...</div>
-      </div>
-    </div>
-  </div>
+  <div id="terminal-container"></div>
+</div>
 
 <script>
-  // --- AUTH ---
-  function getStoredSession() {
-    try {
-      const raw = localStorage.getItem("amina_session");
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch (e) { return null; }
+(function () {
+  // ── helpers ──────────────────────────────────────────────────────────────
+  function _authHeaders() {
+    const token = localStorage.getItem('session_token');
+    return token ? { 'x-session-token': token } : {};
+  }
+  function _sessionToken() {
+    return localStorage.getItem('session_token') || '';
   }
 
-  const session = getStoredSession();
-  if (!session || !session.token) { window.location.href = "/"; }
-  const sessionToken = session ? session.token : null;
-  // Redirect to login if brain is in background
-  (async function checkBrainState() {
-    try {
-      const r = await fetch("/api/service/state");
-      const s = await r.json();
-      if (s.state === "BACKGROUND") { window.location.href = "/"; }
-    } catch (e) { /* server unreachable, stay on page */ }
-  })();
+  // ── xterm setup ──────────────────────────────────────────────────────────
+  const term = new Terminal({
+    fontFamily: '"Cascadia Code", "Fira Code", "Consolas", monospace',
+    fontSize: 14,
+    lineHeight: 1.2,
+    theme: {
+      background: '#0f0f13',
+      foreground: '#e4e4ed',
+      cursor: '#6c5ce7',
+      selectionBackground: 'rgba(108,92,231,0.3)',
+    },
+    cursorBlink: true,
+    scrollback: 5000,
+    allowTransparency: false,
+  });
 
-  function _authHeaders(extra) {
-    const h = {"x-session-token": sessionToken};
-    if (extra) Object.assign(h, extra);
-    return h;
+  const fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.open(document.getElementById('terminal-container'));
+  fitAddon.fit();
+
+  // ── UI helpers ────────────────────────────────────────────────────────────
+  const dot = document.getElementById('status-dot');
+  const statusText = document.getElementById('status-text');
+
+  function setStatus(state, msg) {
+    dot.className = 'dot' + (state === 'connected' ? ' connected' : state === 'error' ? ' error' : '');
+    statusText.textContent = msg;
   }
 
-  // --- STATE ---
-  let workspacePhase = "preflight"; // preflight, planning, approved, executing, complete
-  let currentPlan = null;
-  let screenshots = [];  // Array of screenshot URLs for cycling
-  let screenshotIndex = -1;
-
-  // --- WEBSOCKET ---
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${location.host}/ws?session_token=${sessionToken}`;
-  let ws;
+  // ── WebSocket connection ──────────────────────────────────────────────────
+  let ws = null;
 
   function connectWS() {
-    ws = new WebSocket(wsUrl);
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const token = _sessionToken();
+    const url = `${proto}://${location.host}/ws/pi?session_token=${encodeURIComponent(token)}`;
+    ws = new WebSocket(url);
 
-    ws.onmessage = (evt) => {
-      try {
-        const data = JSON.parse(evt.data);
-
-        if (data.type === "chat") {
-          appendLog(data.text, "bot");
-        }
-        else if (data.type === "agent_state") {
-          updateAgentState(data.state, data.message);
-          if (data.state === "complete") {
-            onExecutionComplete();
-          }
-        }
-        else if (data.type === "agent_plan") {
-          document.getElementById("planOutput").textContent = data.plan_text;
-          switchTab('plan');
-        }
-        else if (data.type === "render_subpage") {
-          const frame = document.getElementById("sandboxFrame");
-          const popout = document.getElementById("popoutLink");
-          if (data.url) {
-            // Use src URL so relative CSS/JS paths resolve correctly
-            frame.src = data.url;
-            popout.href = data.url;
-            popout.style.display = "inline-block";
-          } else {
-            frame.srcdoc = data.html_content;
-          }
-          switchTab('render');
-        }
-        else if (data.type === "agent_vision") {
-          // Add to screenshot gallery
-          screenshots.push(data.image_url);
-          screenshotIndex = screenshots.length - 1;
-          updateVisionDisplay();
-        }
-        else if (data.type === "agent_thinking") {
-          const el = document.getElementById("thinkingStream");
-          if (data.clear) {
-            el.textContent = "";
-          } else {
-            el.textContent += data.token;
-            el.scrollTop = el.scrollHeight;
-          }
-        }
-      } catch (e) {}
+    ws.onopen = () => {
+      setStatus('connected', 'pi agent running');
+      // send initial terminal size
+      sendResize();
     };
 
-    ws.onclose = () => {
-      setTimeout(connectWS, 3000);
+    ws.onmessage = (e) => {
+      term.write(e.data);
+    };
+
+    ws.onerror = () => {
+      setStatus('error', 'WebSocket error');
+    };
+
+    ws.onclose = (e) => {
+      if (e.code === 4001) {
+        setStatus('error', 'Not authenticated — please log in first');
+        term.writeln('\r\n\x1b[31mNot authenticated. Please log in at / first.\x1b[0m');
+      } else {
+        setStatus('', 'Disconnected (code ' + e.code + ')');
+        term.writeln('\r\n\x1b[33m[session ended]\x1b[0m');
+      }
     };
   }
+
+  function sendResize() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols }));
+    }
+  }
+
+  // ── terminal input → WebSocket ────────────────────────────────────────────
+  term.onData((data) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'input', data }));
+    }
+  });
+
+  // ── resize handling ───────────────────────────────────────────────────────
+  const ro = new ResizeObserver(() => {
+    fitAddon.fit();
+    sendResize();
+  });
+  ro.observe(document.getElementById('terminal-container'));
+
+  window.addEventListener('resize', () => {
+    fitAddon.fit();
+    sendResize();
+  });
+
+  // ── start ─────────────────────────────────────────────────────────────────
   connectWS();
-
-  // --- UI HELPERS ---
-  function appendLog(text, sender) {
-    const box = document.getElementById("chatHistory");
-    const div = document.createElement("div");
-    div.className = `msg ${sender}`;
-    div.textContent = text;
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function updateAgentState(state, message) {
-    const badge = document.getElementById("statusBadge");
-    const text = document.getElementById("statusText");
-    badge.className = `badge ${state}`;
-    badge.textContent = state;
-    text.textContent = message;
-
-    // Show/hide stop button
-    const stopBtn = document.getElementById("stopBtn");
-    stopBtn.style.display = (state === "active" || state === "testing") ? "inline-block" : "none";
-  }
-
-  function switchTab(tabId, evt) {
-    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-    document.getElementById(`tab-${tabId}`).classList.add('active');
-    if (evt && evt.currentTarget) {
-      evt.currentTarget.classList.add('active');
-    } else {
-      const tabMap = { render: 0, plan: 1, vision: 2, thinking: 3 };
-      const btns = document.querySelectorAll('.tab-btn');
-      if (btns[tabMap[tabId]]) btns[tabMap[tabId]].classList.add('active');
-    }
-  }
-
-  // --- VISION SCREENSHOT CYCLING ---
-  function updateVisionDisplay() {
-    const img = document.getElementById("visionImage");
-    const placeholder = document.getElementById("visionPlaceholder");
-    const counter = document.getElementById("visionCounter");
-    const prevBtn = document.getElementById("visionPrev");
-    const nextBtn = document.getElementById("visionNext");
-
-    if (screenshots.length === 0) {
-      img.style.display = "none";
-      placeholder.style.display = "block";
-      counter.textContent = "";
-      prevBtn.disabled = true;
-      nextBtn.disabled = true;
-      return;
-    }
-
-    img.src = screenshots[screenshotIndex];
-    img.style.display = "block";
-    placeholder.style.display = "none";
-    counter.textContent = `Step ${screenshotIndex + 1} of ${screenshots.length}`;
-    prevBtn.disabled = screenshotIndex <= 0;
-    nextBtn.disabled = screenshotIndex >= screenshots.length - 1;
-  }
-
-  function cycleScreenshot(direction) {
-    const newIndex = screenshotIndex + direction;
-    if (newIndex >= 0 && newIndex < screenshots.length) {
-      screenshotIndex = newIndex;
-      updateVisionDisplay();
-    }
-  }
-
-  // --- PREFLIGHT ---
-  async function loadPreflight() {
-    try {
-      const resp = await fetch("/api/workspace/preflight", { headers: _authHeaders() });
-      const data = await resp.json();
-      if (data.error) {
-        appendLog("Preflight error: " + data.error, "system");
-        return;
-      }
-
-      // Current model
-      document.getElementById("pfModel").textContent = data.current_model;
-
-      // Agentic check
-      const agEl = document.getElementById("pfAgentic");
-      if (data.current_is_agentic) {
-        agEl.textContent = "Yes";
-        agEl.className = "preflight-value ok";
-      } else {
-        agEl.textContent = "No (recommended: swap to an agentic model)";
-        agEl.className = "preflight-value warn";
-      }
-
-      // Swap options
-      if (data.agentic_models && data.agentic_models.length > 0) {
-        const select = document.getElementById("pfModelSelect");
-        select.innerHTML = "";
-        data.agentic_models.forEach(m => {
-          const opt = document.createElement("option");
-          opt.value = m.filename;
-          opt.textContent = `${m.filename} (${m.size_gb}GB)`;
-          if (m.filename === data.current_model) opt.selected = true;
-          select.appendChild(opt);
-        });
-        if (!data.current_is_agentic) {
-          document.getElementById("pfSwapRow").style.display = "flex";
-        }
-      }
-
-      // Active services
-      if (data.active_services && data.active_services.length > 0) {
-        document.getElementById("pfServicesRow").style.display = "flex";
-        document.getElementById("pfServiceList").innerHTML = data.active_services.map(
-          s => `<span class="svc-chip">${s}</span>`
-        ).join("");
-      }
-
-    } catch (e) {
-      appendLog("Failed to load preflight data.", "system");
-    }
-  }
-
-  async function swapBrain() {
-    const model = document.getElementById("pfModelSelect").value;
-    if (!model) return;
-    updateAgentState("preflight", "Swapping brain model...");
-    try {
-      const resp = await fetch("/api/brain/swap", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ model: model })
-      });
-      const data = await resp.json();
-      if (data.error) {
-        appendLog("Swap failed: " + data.error, "system");
-      } else {
-        appendLog("Brain swapped to " + model, "system");
-        await loadPreflight(); // Refresh
-      }
-    } catch (e) {
-      appendLog("Swap error: " + e, "system");
-    }
-    updateAgentState("preflight", "Pre-flight check complete.");
-  }
-
-  async function deloadServices() {
-    const chips = document.querySelectorAll(".svc-chip");
-    const services = Array.from(chips).map(c => c.textContent.trim());
-    if (services.length === 0) return;
-
-    updateAgentState("preflight", "Deloading services...");
-    try {
-      const resp = await fetch("/api/workspace/deload", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ services: services })
-      });
-      const data = await resp.json();
-      if (data.deloaded && data.deloaded.length > 0) {
-        appendLog("Deloaded: " + data.deloaded.join(", "), "system");
-      }
-      await loadPreflight(); // Refresh
-    } catch (e) {
-      appendLog("Deload error: " + e, "system");
-    }
-    updateAgentState("preflight", "Pre-flight check complete.");
-  }
-
-  // --- PANEL EXPAND / COLLAPSE ---
-  function expandCommandPanel() {
-    document.querySelector(".command-panel").classList.add("expanded");
-    document.querySelector(".sandbox-panel").classList.add("hidden");
-  }
-  function collapseCommandPanel() {
-    document.querySelector(".command-panel").classList.remove("expanded");
-    document.querySelector(".sandbox-panel").classList.remove("hidden");
-  }
-
-  // --- PLANNING ---
-  async function startPlanning() {
-    // Deload voice & mic if checkbox is checked (frees VRAM for workspace agent)
-    if (document.getElementById("pfDeloadVoice").checked) {
-      updateAgentState("preflight", "Deloading voice & mic for workspace...");
-      try {
-        await fetch("/api/workspace/deload", {
-          method: "POST",
-          headers: _authHeaders({"Content-Type": "application/json"}),
-          body: JSON.stringify({ services: ["voice", "mic"] })
-        });
-        appendLog("Voice & mic deloaded to free VRAM.", "system");
-      } catch (e) {
-        appendLog("Warning: failed to deload voice/mic.", "system");
-      }
-    }
-
-    workspacePhase = "planning";
-    document.getElementById("preflightPanel").style.display = "none";
-    document.getElementById("chatHistory").style.display = "flex";
-    document.getElementById("taskInputSection").style.display = "block";
-    expandCommandPanel();
-    updateAgentState("planning", "Describe your task.");
-    appendLog("Workspace ready. Describe what you'd like to build or accomplish.", "bot");
-    document.getElementById("taskInput").focus();
-  }
-
-  async function generatePlan() {
-    const taskInput = document.getElementById("taskInput");
-    const task = taskInput.value.trim();
-    if (!task) return;
-
-    appendLog(task, "user");
-    const btn = document.getElementById("planBtn");
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>Planning...';
-    updateAgentState("planning", "Generating execution plan...");
-
-    try {
-      const resp = await fetch("/api/workspace/plan", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ task: task })
-      });
-      const data = await resp.json();
-      if (data.error) {
-        appendLog("Plan error: " + data.error, "bot");
-        updateAgentState("planning", "Plan generation failed.");
-        return;
-      }
-
-      currentPlan = data;
-
-      // Render editable plan steps
-      renderEditablePlan(data.plan);
-
-      // Also display in the execution plan tab
-      const planText = data.plan.map(s =>
-        `[ ] ${s.step}. ${s.description}`
-      ).join("\n");
-      document.getElementById("planOutput").textContent = planText;
-
-      // Show plan summary in chat
-      appendLog(`Plan generated: ${data.plan.length} steps. Edit the steps below, then approve.`, "bot");
-
-      // Show editable steps + approval buttons, hide task input
-      document.getElementById("taskInputSection").style.display = "none";
-      document.getElementById("planStepsSection").style.display = "block";
-      document.getElementById("approvalSection").style.display = "block";
-      updateAgentState("planning", "Plan ready. Edit steps or approve.");
-
-    } catch (e) {
-      appendLog("Connection error.", "bot");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Generate Plan";
-    }
-  }
-
-  // --- EDITABLE PLAN ---
-  function renderEditablePlan(plan) {
-    const list = document.getElementById("planStepsList");
-    list.innerHTML = "";
-    plan.forEach((s, i) => {
-      const div = document.createElement("div");
-      div.className = `plan-step ${s.status || 'pending'}`;
-      div.dataset.index = i;
-      div.innerHTML = `
-        <span class="step-num">${s.step}</span>
-        <textarea class="step-text" rows="2" oninput="autoResizeStep(this); syncStepEdit(${i}, this.value)">${s.description}</textarea>
-        <div class="step-actions">
-          <button title="Move up" onclick="moveStep(${i}, -1)">&uarr;</button>
-          <button title="Move down" onclick="moveStep(${i}, 1)">&darr;</button>
-          <button title="Remove" onclick="removeStep(${i})">&times;</button>
-        </div>
-      `;
-      list.appendChild(div);
-    });
-    // Auto-resize after DOM render (requestAnimationFrame ensures layout is computed)
-    requestAnimationFrame(() => {
-      list.querySelectorAll(".step-text").forEach(ta => {
-        ta.style.height = "auto";
-        ta.style.height = Math.max(ta.scrollHeight, 36) + "px";
-      });
-    });
-  }
-
-  function autoResizeStep(el) {
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + "px";
-  }
-
-  function syncStepEdit(index, value) {
-    if (currentPlan && currentPlan.plan[index]) {
-      currentPlan.plan[index].description = value;
-    }
-  }
-
-  function addPlanStep() {
-    if (!currentPlan) return;
-    const nextNum = currentPlan.plan.length + 1;
-    currentPlan.plan.push({ step: nextNum, description: "", status: "pending" });
-    renderEditablePlan(currentPlan.plan);
-    // Focus the new step
-    const steps = document.querySelectorAll(".step-text");
-    if (steps.length > 0) steps[steps.length - 1].focus();
-  }
-
-  function removeStep(index) {
-    if (!currentPlan) return;
-    currentPlan.plan.splice(index, 1);
-    // Renumber
-    currentPlan.plan.forEach((s, i) => s.step = i + 1);
-    renderEditablePlan(currentPlan.plan);
-  }
-
-  function moveStep(index, direction) {
-    if (!currentPlan) return;
-    const newIndex = index + direction;
-    if (newIndex < 0 || newIndex >= currentPlan.plan.length) return;
-    const plan = currentPlan.plan;
-    [plan[index], plan[newIndex]] = [plan[newIndex], plan[index]];
-    plan.forEach((s, i) => s.step = i + 1);
-    renderEditablePlan(plan);
-  }
-
-  function replan() {
-    document.getElementById("approvalSection").style.display = "none";
-    document.getElementById("planStepsSection").style.display = "none";
-    document.getElementById("taskInputSection").style.display = "block";
-    updateAgentState("planning", "Edit your task and replan.");
-    appendLog("Replanning. Modify the task description and generate a new plan.", "bot");
-  }
-
-  // --- EXECUTION ---
-  async function approvePlan() {
-    if (!currentPlan) return;
-    // Reset screenshot gallery for new execution
-    screenshots = [];
-    screenshotIndex = -1;
-    updateVisionDisplay();
-    document.getElementById("thinkingStream").textContent = "Waiting for agent execution...";
-    // Filter out empty steps
-    currentPlan.plan = currentPlan.plan.filter(s => s.description.trim());
-    currentPlan.plan.forEach((s, i) => s.step = i + 1);
-    if (currentPlan.plan.length === 0) {
-      appendLog("No steps in the plan. Add at least one step.", "bot");
-      return;
-    }
-
-    workspacePhase = "executing";
-    document.getElementById("approvalSection").style.display = "none";
-    document.getElementById("planStepsSection").style.display = "none";
-    collapseCommandPanel();
-    updateAgentState("active", "Executing plan...");
-    appendLog("Plan approved. Agent is executing...", "system");
-
-    try {
-      const resp = await fetch("/api/workspace/approve", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ plan: currentPlan.plan })
-      });
-      const data = await resp.json();
-      if (data.error) {
-        appendLog("Execution error: " + data.error, "bot");
-        updateAgentState("idle", "Execution failed to start.");
-      }
-    } catch (e) {
-      appendLog("Connection error.", "bot");
-      updateAgentState("idle", "Connection error.");
-    }
-  }
-
-  async function stopAgent() {
-    try {
-      await fetch("/api/workspace/stop", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({})
-      });
-      appendLog("Agent stop requested.", "system");
-    } catch (e) {
-      appendLog("Failed to stop agent.", "bot");
-    }
-  }
-
-  function onExecutionComplete() {
-    workspacePhase = "complete";
-    document.getElementById("reworkSection").classList.add("visible");
-    appendLog("Execution complete. Review the results above, or request a rework below.", "bot");
-  }
-
-  // --- REWORK ---
-  async function submitRework() {
-    const input = document.getElementById("reworkInput");
-    const feedback = input.value.trim();
-    if (!feedback) return;
-
-    appendLog("Rework: " + feedback, "user");
-    input.value = "";
-    updateAgentState("active", "Reworking...");
-
-    try {
-      const resp = await fetch("/api/workspace/rework", {
-        method: "POST",
-        headers: _authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify({ feedback: feedback })
-      });
-      const data = await resp.json();
-      if (data.error) {
-        appendLog("Rework error: " + data.error, "bot");
-        updateAgentState("idle", "Rework failed.");
-      } else {
-        appendLog("Rework step added. Agent resuming...", "system");
-        document.getElementById("reworkSection").classList.remove("visible");
-      }
-    } catch (e) {
-      appendLog("Connection error.", "bot");
-    }
-  }
-
-  // --- INIT ---
-  loadPreflight();
+})();
 </script>
 </body>
 </html>

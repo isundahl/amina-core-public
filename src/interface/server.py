@@ -1099,12 +1099,7 @@ from src.interface.routes.chat import (
 )
 from src.interface.routes.memory import router as _memory_router
 from src.interface.routes.workspace import router as _workspace_router
-from src.interface.routes.workspace import (
-    _workspace_sessions, _run_workspace_agent,
-    api_workspace_plan, api_workspace_preflight, api_workspace_approve,
-    api_workspace_stop, api_workspace_rework, api_workspace_deload,
-    _get_available_libraries,
-)
+from src.interface.routes.workspace import _workspace_sessions  # compat stub
 from src.interface.routes.story import router as _story_router
 from src.interface.routes.image_studio import router as _image_studio_router
 from src.interface.routes.image_studio import (

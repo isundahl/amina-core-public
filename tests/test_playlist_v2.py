@@ -913,7 +913,7 @@ def test_dj_intro_loop_has_summary_log():
 
 def test_brain_state_check_in_subpages():
     """All sub-pages should check /api/service/state and redirect if BACKGROUND."""
-    pages = ['index.html', 'vision.html', 'workspace.html', 'image_studio.html',
+    pages = ['index.html', 'vision.html', 'image_studio.html',
              'settings.html', 'playlist_workshop.html']
     static_dir = os.path.join(os.path.dirname(__file__), '..', 'src', 'interface', 'static')
     for page in pages:
