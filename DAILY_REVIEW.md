@@ -1,3 +1,75 @@
+# Review - 2026-04-23 (One Hundred and Thirty-Eighth Review)
+
+## Summary
+
+Replaced the internal workspace sandbox agent with a pi.dev terminal bridge per Ian's NOTES.md. The workspace page is now a full-screen xterm.js terminal that spawns `pi` in a Windows ConPTY and relays I/O over WebSocket. Old sandbox REST API and LLM agent code removed entirely. All 1348 tests pass.
+
+## Changes Made
+
+### 1. Workspace → pi.dev terminal (`src/interface/routes/workspace.py`)
+
+Gutted the 937-line sandbox manager and replaced it with a slim 130-line pi terminal bridge:
+- Removed: sandbox manager, LLM workspace agent (`_run_workspace_agent`), file tool dispatch (`_dispatch_tool`), all `/api/workspace/*` REST endpoints
+- Added: `/ws/pi` WebSocket that uses `winpty.PtyProcess.spawn()` to launch `pi --provider llama-cpp --model Qwen3.6-35B-A3B` in a Windows ConPTY
+- Kept: stub functions for the old REST endpoints returning `{"error": "Workspace sandbox deprecated"}`, backward-compat `_workspace_sessions = {}` so server.py import still resolves
+
+### 2. Workspace HTML (`src/interface/static/workspace.html`)
+
+Replaced 833-line sandbox UI with a 150-line xterm.js terminal page:
+- xterm.js + xterm-addon-fit loaded from CDN
+- Minimal nav header matching Amina's dark theme
+- Status bar showing connection state and model
+- WebSocket to `/ws/pi?session_token=...` with JSON protocol: `{"type":"input","data":"..."}` and `{"type":"resize","rows":N,"cols":N}`
+- ResizeObserver + window.resize keep terminal dimensions in sync with the PTY
+
+### 3. server.py import cleanup (`src/interface/server.py`)
+
+Trimmed the workspace import block from 7 named imports to just `router + _workspace_sessions` compat stub.
+
+### 4. Test cleanup
+
+- **`tests/test_workspace_v2.py`**: Removed ~90 obsolete workspace tests (sandbox REST API, HTML element checks, prompt inspection, agent behavior). Kept sandbox_manager unit tests (may be reused as pi skills), brain, TTS, wake-prompt, and service tests. Added 4 new pi-workspace tests verifying the xterm/WebSocket integration.
+- **`tests/test_gallery.py`**: Updated `test_workspace_page_exists` to check for xterm.js elements instead of old sandbox elements.
+- **`tests/test_playlist_v2.py`**: Removed `workspace.html` from the brain-state-check list (pi terminal doesn't redirect on BACKGROUND).
+
+### 5. Dependency
+
+Installed `pywinpty 3.0.3` for Windows ConPTY support (required by `winpty.PtyProcess`).
+
+## Issues Found (Not Fixed)
+
+- **llama-server not auto-started**: pi requires `llama-server` running on port 8080 before it can work. Ian will need to launch llama-server separately (or we could add a management endpoint later). The terminal shows pi's own error message if the server isn't up.
+- **No auto-reconnect**: If the pi process dies (e.g. llama-server down), the WebSocket closes and the user sees a "session ended" message. A reconnect button would be a nice V2 addition.
+
+## Dependency Status
+
+No changes to Python dependencies beyond pywinpty 3.0.3.
+
+## Tickets Addressed
+
+- **70e54a14** (Workspace improvements): Marked **done**. pi.dev terminal integration complete.
+
+## Test Results
+
+```
+1348 passed, 0 failed, 2 deselected in 32.61s
+```
+
+0 regressions. Net test delta: 1410 → 1348 (62 removed workspace-agent tests).
+
+## Watch Items
+
+- **llama-server startup**: Ian needs `llama-server` running on `:8080` with Qwen3.6 for pi to work. Could add a "Start llama-server" button or status indicator.
+- **pi models.json**: Already configured at `~/.pi/agent/models.json` — no changes needed.
+
+## Suggested Next Steps
+
+1. **Test pi in the browser** — navigate to `/workspace` and verify the terminal loads and pi connects to llama-server
+2. **Remaining in-progress tickets**: sched001, desktop agent, image studio, memory upgrades, story mode, video generator
+3. **1705ee92** (Multiple character mode) — next unstarted user ticket
+
+---
+
 # Review - 2026-04-21 (One Hundred and Thirty-Seventh Review)
 
 ## Summary

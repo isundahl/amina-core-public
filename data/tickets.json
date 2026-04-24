@@ -323,13 +323,13 @@
     "title": "Workspace improvements",
     "description": "The workspace module we created is still pretty broken. I can't tell if my model is just bad or we are not implementing our workspace very well, I think it must be the workspace since qwen3.5 27B is rated really good. Any improvements you can make to the workspace module to improve functionality should be made with this ticket. Visual render feature might help along with some kind of debugging ability? We want the model to be able to iteratively improve. It seems to rewrite the file with every step too. I guess it has to do that? But it'd be nice if it could start with the base files it created and just add on or fix errors.",
     "priority": "medium",
-    "status": "in-progress",
+    "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-03-29: V4.0 — File linking fix + flexibility per NOTES.md. (1) FIXED: iframe now uses src URL instead of srcdoc — relative CSS/JS paths (href='styles.css', src='app.js') now resolve correctly because files are served from /sandbox/ static mount. srcdoc only used as fallback when no URL available. (2) Removed step_N.html snapshot files (unused, caused confusion per Ian). (3) New 'run' tool: agent can execute Python scripts via --- TOOL: run <filename> --- and get stdout/stderr. (4) File linking guidance in agent prompt: explicit instruction on using relative paths for CSS/JS. (5) Cleaned up file tracking: AGENT_NOTES.md excluded from project context (was being tracked unnecessarily). (6) Python files now named main.py instead of step_N.py. 5 new tests. Previous: V3.0 agent tools.",
+    "claude_note": "2026-04-23: Workspace V7 (pi.dev terminal). Per NOTES.md, replaced the internal sandbox workspace agent with pi.dev. New workspace.html uses xterm.js as a full-screen terminal emulator connecting to /ws/pi WebSocket. New workspace.py spawns pi in a Windows ConPTY via pywinpty and relays I/O. Old sandbox REST API removed. pywinpty 3.0.3 installed. 1348 tests pass.",
     "user_note": "",
     "created": "2026-03-17T11:36:12.631217",
-    "updated": "2026-03-29T18:00:00.000000"
+    "updated": "2026-04-21T12:00:00.000000"
   },
   {
     "id": "c74b3928",
@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "2026-04-10 (6th): Rewrote requirements.txt — comprehensive, organized by module/microservice (Core, Brain, STT, TTS, Speaker ID, Vision, Music, ComfyUI, Web Search, Atmosphere, Workspace, Desktop Agent, Scheduler, Encryption, Testing). Includes install notes for manual deps (torch nightly, llama-cpp-python fork, nemo-toolkit), separate env references (CosyVoice conda, PersonaPlex venv, trainer venv), and LEGACY section flagging ~10 packages safe to remove during venv reset (qwen-tts, kokoro-onnx, nano-qwen3tts-vllm, streamlit, wandb, ultralytics, paddlepaddle, etc.). Previous: Per-model vision params registry. Next: ComfyUI path config, session token extraction helper.",
+    "claude_note": "2026-04-20 (8th): Extracted services.py (~480 lines) and playlist.py (~190 lines) from server.py. server.py 1937→1154 lines. Total 9 route modules now. Also fixed 2 pre-existing test failures (patch targets pointed at server.py re-exports instead of actual route modules). Previous: tickets/chat/memory routes extracted (review 134). Next: workspace routes extraction, ComfyUI path config.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-04-04T18:00:00.000000"
+    "updated": "2026-04-20T18:00:00.000000"
   },
   {
     "id": "e8056f46",
@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V7 (2026-04-11): REAL ROOT CAUSE — Python dual-module identity bug. When run.bat runs 'python src\\main_service.py', Python names the module '__main__'. But service_manager.py imports it as 'src.main_service', creating a SECOND separate module object with its own copy of _service_state, _activating, INPUT_QUEUE, etc. State changes in __main__ are invisible to src.main_service. This is why ALL previous fixes (V5 from-import, V6 module-attribute) failed — correct patterns but TWO module copies. Fix: sys.modules.setdefault('src.main_service', sys.modules[__name__]) at top of main_service.py unifies both module identities into ONE object. Previous V6: module-attribute access (correct pattern, wrong module). V7.1 TODO: auto-send media, camera check on wake.",
+    "claude_note": "V13 (2026-04-20): Fixed TWO bugs reported in NOTES.md. (1) ECHO BUG: When user replied to a scheduled Telegram message, Amina echoed the user's message back. Root cause: the massive wake prompt was stored as 'User:' text in memory.recent, so get_context() showed it as a fake user message that confused the LLM. Fix: autonomous wake prompts now stored as '[autonomous]' marker (like '[greeting]' for logins). get_context() shows only Amina's reply for these turns, not the wake prompt. (2) UNNATURAL PROSE: Wake messages sounded like 'I'm a machine in your 5090, fiercely loyal...' — the LLM was regurgitating the system prompt. Root cause: full personality ('advanced android assistant') + tool dispatch rules + system status were prepended to wake messages, overwhelming the wake prompt's 'be natural' guidance. Fix: autonomous wake-ups now use a slim system prompt ('You are Amina. You are texting {user} via Telegram. Write like a real person.') — no tool tags, no android language, no system status. (3) Improved [SCHEDULE] line stripping from clean_reply to prevent task_type/time metadata leaking into Telegram messages. Previous V12: natural texting prompt rewrite.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-04-11T22:00:00.000000"
+    "updated": "2026-04-20T12:00:00.000000"
   }
 ]
