@@ -1,13 +1,17 @@
-"""Workspace routes — pi.dev terminal bridge.
+"""Workspace routes — pi.dev terminal bridge + llama-server manager.
 
 The old sandbox/workspace-agent code has been deprecated in favour of the pi
 coding agent (https://pi.dev), which is already installed and configured in
 ~/.pi/agent/models.json to connect to Amina's local llama-server.
 
 This module now exposes:
-  GET  /workspace        — served by the page-route factory in server.py
-  WS   /ws/pi            — PTY bridge: spawns `pi` in a Windows ConPTY and
-                           relays I/O to the browser xterm.js terminal
+  GET  /workspace              — served by the page-route factory in server.py
+  GET  /api/workspace/models   — list brain models available for llama-server
+  GET  /api/workspace/status   — llama-server running state + current model
+  POST /api/workspace/launch   — start llama-server with a selected model
+  POST /api/workspace/stop     — stop the managed llama-server process
+  WS   /ws/pi                  — PTY bridge: spawns `pi` in a Windows ConPTY and
+                                 relays I/O to the browser xterm.js terminal
 
 Old REST endpoints (/api/workspace/*) are stubbed out with a deprecation
 message so existing client code fails gracefully.
@@ -18,8 +22,11 @@ import json
 import logging
 import os
 import shutil
+import subprocess
+from pathlib import Path
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie, Request
+from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +66,215 @@ async def api_workspace_rework(request=None):
     return {"error": "Workspace sandbox deprecated."}
 
 
+# ── llama-server management ──────────────────────────────────────────────────
+
+_LLAMA_SERVER_BINS = [
+    r"C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\llama-server.exe",
+    r"C:\Users\Ian\.docker\bin\inference\llama-server.exe",
+]
+
+# Default context sizes per model family
+_CTX_DEFAULTS = [
+    ("qwen3.6", 32768),
+    ("qwen3.5", 16384),
+    ("gemma-4", 16384),
+    ("gemma4", 16384),
+    ("openai-20b", 32768),
+]
+
+_lserver_proc: subprocess.Popen | None = None
+_lserver_model: str = ""
+
+
+def _find_llama_server() -> str | None:
+    """Locate the llama-server binary."""
+    for p in _LLAMA_SERVER_BINS:
+        if os.path.exists(p):
+            return p
+    return shutil.which("llama-server")
+
+
+def _default_ctx(model_name: str) -> int:
+    name_lower = model_name.lower()
+    for pattern, ctx in _CTX_DEFAULTS:
+        if pattern in name_lower:
+            return ctx
+    return 16384
+
+
+async def _is_server_ready() -> bool:
+    """Return True if llama-server on :8080 is accepting requests."""
+    try:
+        import httpx
+        async with httpx.AsyncClient() as client:
+            r = await client.get("http://127.0.0.1:8080/health", timeout=1.0)
+            return r.status_code == 200
+    except Exception:
+        return False
+
+
+def _resolve_scope(scope: str) -> str:
+    """Map a scope name to an absolute working-directory path."""
+    project_root = os.getcwd()
+    if scope == "sandbox":
+        sandbox = Path(project_root) / "data" / "sandbox"
+        sandbox.mkdir(parents=True, exist_ok=True)
+        return str(sandbox)
+    if scope == "amina-core":
+        return project_root
+    if scope == "desktop":
+        desktop = r"C:\Users\Ian\Desktop"
+        return desktop if os.path.isdir(desktop) else project_root
+    # Custom path: accept if it exists
+    if os.path.isdir(scope):
+        return scope
+    return project_root
+
+
+# ── workspace API endpoints ──────────────────────────────────────────────────
+
+@router.get("/api/workspace/models")
+async def api_workspace_list_models(request: Request):
+    """List brain models available for llama-server (size ≥ 4 GB)."""
+    import src.interface.server as _srv
+    token = (request.headers.get("x-session-token")
+             or request.cookies.get("session_token"))
+    if not _srv.get_session_user(token):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+    models = _srv.list_brain_models()
+    return {"models": [m for m in models if m["size_gb"] >= 4.0]}
+
+
+@router.get("/api/workspace/status")
+async def api_workspace_server_status(request: Request):
+    """Return llama-server running state and current model name."""
+    import src.interface.server as _srv
+    token = (request.headers.get("x-session-token")
+             or request.cookies.get("session_token"))
+    if not _srv.get_session_user(token):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+    running = await _is_server_ready()
+    binary = _find_llama_server()
+    return {
+        "running": running,
+        "model": _lserver_model if running else "",
+        "binary_found": binary is not None,
+    }
+
+
+@router.post("/api/workspace/launch")
+async def api_workspace_launch_server(request: Request):
+    """Start llama-server with the requested model.
+
+    Body: {"model": "<filename.gguf>", "ctx_size": 16384}
+    Returns immediately; caller should poll /api/workspace/status until running=true.
+    """
+    global _lserver_proc, _lserver_model
+    import src.interface.server as _srv
+    token = (request.headers.get("x-session-token")
+             or request.cookies.get("session_token"))
+    if not _srv.get_session_user(token):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+
+    body = await request.json()
+    model_name = body.get("model", "").strip()
+    if not model_name:
+        return JSONResponse({"error": "model is required"}, status_code=400)
+
+    models_dir = Path(os.getcwd()) / "models"
+    model_path = models_dir / model_name
+    if not model_path.exists():
+        return JSONResponse({"error": f"Model file not found: {model_name}"}, status_code=400)
+
+    binary = _find_llama_server()
+    if not binary:
+        return JSONResponse({"error": "llama-server binary not found on this host"}, status_code=500)
+
+    # If already running with the same model, nothing to do
+    if await _is_server_ready() and _lserver_model == model_name:
+        return {"ok": True, "status": "already_running", "model": model_name}
+
+    # Stop any existing managed instance
+    if _lserver_proc and _lserver_proc.poll() is None:
+        _lserver_proc.terminate()
+        try:
+            _lserver_proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            _lserver_proc.kill()
+    _lserver_proc = None
+    _lserver_model = ""
+
+    ctx_size = int(body.get("ctx_size", _default_ctx(model_name)))
+    argv = [
+        binary,
+        "--model", str(model_path),
+        "--port", "8080",
+        "--n-gpu-layers", "99",
+        "--ctx-size", str(ctx_size),
+        "--parallel", "1",
+        "--flash-attn",
+        "--host", "127.0.0.1",
+    ]
+
+    logger.info("workspace: launching llama-server model=%s ctx=%d", model_name, ctx_size)
+    try:
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        _lserver_proc = subprocess.Popen(
+            argv,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+        _lserver_model = model_name
+    except Exception as exc:
+        return JSONResponse({"error": f"Failed to start llama-server: {exc}"}, status_code=500)
+
+    return {"ok": True, "status": "launched", "model": model_name, "pid": _lserver_proc.pid}
+
+
+@router.post("/api/workspace/agent-md")
+async def api_workspace_write_agent_md(request: Request):
+    """Write session notes to AGENT.md in the scope working directory."""
+    import src.interface.server as _srv
+    token = (request.headers.get("x-session-token")
+             or request.cookies.get("session_token"))
+    if not _srv.get_session_user(token):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+    body = await request.json()
+    scope = body.get("scope", "amina-core")
+    content = body.get("content", "").strip()
+    if not content:
+        return {"ok": True, "skipped": True}
+    cwd = _resolve_scope(scope)
+    agent_md = Path(cwd) / "AGENT.md"
+    try:
+        agent_md.write_text(content, encoding="utf-8")
+        logger.info("workspace: wrote AGENT.md to %s (%d chars)", cwd, len(content))
+    except Exception as exc:
+        return JSONResponse({"error": f"Failed to write AGENT.md: {exc}"}, status_code=500)
+    return {"ok": True, "path": str(agent_md)}
+
+
+@router.post("/api/workspace/stop-server")
+async def api_workspace_stop_server(request: Request):
+    """Terminate the managed llama-server process."""
+    global _lserver_proc, _lserver_model
+    import src.interface.server as _srv
+    token = (request.headers.get("x-session-token")
+             or request.cookies.get("session_token"))
+    if not _srv.get_session_user(token):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+    if _lserver_proc and _lserver_proc.poll() is None:
+        _lserver_proc.terminate()
+        try:
+            _lserver_proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            _lserver_proc.kill()
+    _lserver_proc = None
+    _lserver_model = ""
+    return {"ok": True}
+
+
 # ── pi terminal WebSocket ────────────────────────────────────────────────────
 
 def _find_pi() -> list[str]:
@@ -76,7 +292,11 @@ def _find_pi() -> list[str]:
 
 
 @router.websocket("/ws/pi")
-async def ws_pi_terminal(websocket: WebSocket, session_token: str | None = Cookie(default=None)):
+async def ws_pi_terminal(
+    websocket: WebSocket,
+    session_token: str | None = Cookie(default=None),
+    scope: str = "amina-core",
+):
     """PTY bridge: spawn pi in a ConPTY and relay I/O over the WebSocket.
 
     Message protocol (browser → server):
@@ -88,8 +308,8 @@ async def ws_pi_terminal(websocket: WebSocket, session_token: str | None = Cooki
     """
     import src.interface.server as _srv
     from winpty import PtyProcess
-    
-    # 1. Accept the protocol upgrade immediately
+
+    # Accept the WebSocket upgrade immediately (required before auth check)
     await websocket.accept()
 
     user = _srv.get_session_user(session_token)
@@ -97,14 +317,11 @@ async def ws_pi_terminal(websocket: WebSocket, session_token: str | None = Cooki
         await websocket.close(code=4001, reason="Not authenticated")
         return
 
-    # 3. Spawn the pi agent
-    pi_argv = _find_pi() + [
-        "--provider", "openai", 
-        "--model", "qwen-35b"
-    ]
+    cwd = _resolve_scope(scope)
+    pi_argv = _find_pi() + ["--provider", "openai", "--model", "qwen-35b"]
 
-    cwd = os.getcwd()
-    logger.info("pi terminal: spawning %s (cwd=%s) for user=%s", pi_argv, cwd, user)
+    logger.info("pi terminal: spawning %s (scope=%s cwd=%s) for user=%s",
+                pi_argv, scope, cwd, user)
 
     try:
         pty = PtyProcess.spawn(pi_argv, cwd=cwd, dimensions=(24, 200))

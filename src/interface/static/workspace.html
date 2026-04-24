@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Amina | Workspace (pi)</title>
+  <title>Amina | Workspace</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <!-- xterm.js -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5/css/xterm.css">
@@ -13,14 +13,20 @@
     :root {
       --bg: #0f0f13;
       --surface: #1a1a24;
+      --surface2: #22222f;
+      --text: #e4e4ed;
       --text-dim: #8888a0;
       --accent: #6c5ce7;
+      --accent2: #a29bfe;
+      --green: #00cec9;
+      --red: #e74c3c;
       --border: rgba(255,255,255,0.06);
+      --border2: rgba(255,255,255,0.12);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; background: var(--bg); color: #e4e4ed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 
-    /* nav */
+    /* ── nav ──────────────────────────────────────────────────────── */
     .nav {
       display: flex; align-items: center; justify-content: space-between;
       padding: 10px 20px; border-bottom: 1px solid var(--border);
@@ -29,10 +35,68 @@
     .nav-title { font-size: 14px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
     .nav-title span { color: var(--accent); }
     .nav-links { display: flex; gap: 8px; }
-    .nav-link { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
-    .nav-link:hover { background: rgba(255,255,255,0.06); color: #e4e4ed; }
+    .nav-link { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; background: none; }
+    .nav-link:hover { background: rgba(255,255,255,0.06); color: var(--text); }
 
-    /* status bar */
+    /* ── layout ───────────────────────────────────────────────────── */
+    .layout { display: flex; flex-direction: column; height: 100vh; }
+
+    /* ── config / splash ─────────────────────────────────────────── */
+    #config-view {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 24px; overflow-y: auto;
+    }
+    .config-card {
+      width: 100%; max-width: 560px;
+      background: var(--surface); border: 1px solid var(--border2);
+      border-radius: 14px; padding: 32px;
+    }
+    .config-card h2 {
+      font-size: 18px; font-weight: 700; margin-bottom: 4px; color: var(--text);
+    }
+    .config-card .subtitle {
+      font-size: 13px; color: var(--text-dim); margin-bottom: 28px;
+    }
+
+    .field { margin-bottom: 18px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: .7px; margin-bottom: 7px; }
+
+    .field select, .field textarea {
+      width: 100%; background: var(--surface2); border: 1px solid var(--border2);
+      border-radius: 8px; padding: 10px 12px; color: var(--text); font-size: 14px;
+      outline: none; font-family: inherit; resize: vertical;
+    }
+    .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .field textarea { min-height: 80px; line-height: 1.5; }
+
+    .model-meta { font-size: 11px; color: var(--text-dim); margin-top: 5px; }
+
+    /* server status row */
+    .server-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: 8px; margin-bottom: 18px;
+    }
+    .sdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #636e72; }
+    .sdot.ok { background: var(--green); }
+    .sdot.err { background: var(--red); }
+    .server-row .slabel { font-size: 13px; flex: 1; }
+    .server-row .stag { font-size: 11px; color: var(--text-dim); }
+
+    /* launch button */
+    .btn-launch {
+      width: 100%; padding: 13px; border-radius: 9px; border: none; cursor: pointer;
+      font-size: 15px; font-weight: 700; letter-spacing: .3px;
+      background: var(--accent); color: #fff; transition: background .15s, opacity .15s;
+    }
+    .btn-launch:hover { background: #7d6ff0; }
+    .btn-launch:disabled { opacity: .5; cursor: not-allowed; }
+
+    .launch-status { font-size: 13px; color: var(--text-dim); text-align: center; margin-top: 12px; min-height: 20px; }
+
+    /* ── terminal ─────────────────────────────────────────────────── */
+    #terminal-view { flex: 1; display: none; flex-direction: column; }
+
     .statusbar {
       display: flex; align-items: center; gap: 10px;
       padding: 5px 20px; font-size: 12px; color: var(--text-dim);
@@ -40,17 +104,21 @@
       flex-shrink: 0;
     }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #636e72; }
-    .dot.connected { background: #00cec9; }
-    .dot.error { background: #e74c3c; }
-
-    /* terminal */
-    #terminal-container {
-      flex: 1;
-      padding: 8px;
-      overflow: hidden;
+    .dot.connected { background: var(--green); }
+    .dot.error { background: var(--red); }
+    .statusbar-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+    .btn-small {
+      font-size: 11px; padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border2);
+      background: none; color: var(--text-dim); cursor: pointer;
     }
-    .layout { display: flex; flex-direction: column; height: 100vh; }
+    .btn-small:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+    .btn-reconnect {
+      font-size: 11px; padding: 4px 12px; border-radius: 5px; border: 1px solid var(--accent);
+      background: none; color: var(--accent2); cursor: pointer; display: none;
+    }
+    .btn-reconnect:hover { background: rgba(108,92,231,0.15); }
 
+    #terminal-container { flex: 1; padding: 8px; overflow: hidden; }
     #terminal-container .xterm { height: 100%; }
     #terminal-container .xterm-viewport { overflow-y: hidden !important; }
   </style>
@@ -60,30 +128,83 @@
   <nav class="nav">
     <div class="nav-title">Amina | <span>Workspace</span> <span style="font-size:10px;opacity:.5;margin-left:8px;">pi.dev</span></div>
     <div class="nav-links">
-      <a class="nav-link" href="/">Chat</a>
-      <a class="nav-link" href="/memory">Memory</a>
-      <a class="nav-link" href="/image-studio">Image Studio</a>
+      <a class="nav-link" href="/">Menu</a>
+      <a class="nav-link" href="/chat">Chat</a>
+      <a class="nav-link" href="/settings">Settings</a>
     </div>
   </nav>
 
-  <div class="statusbar">
-    <div class="dot" id="status-dot"></div>
-    <span id="status-text">Connecting…</span>
-    <span style="margin-left:auto;opacity:.5;">Model: Qwen3.6-35B-A3B · llama-server :8080</span>
+  <!-- ── Config / Splash ── -->
+  <div id="config-view">
+    <div class="config-card">
+      <h2>Launch Workspace</h2>
+      <p class="subtitle">Configure the pi agent session before connecting.</p>
+
+      <!-- llama-server status -->
+      <div class="server-row">
+        <div class="sdot" id="srv-dot"></div>
+        <span class="slabel" id="srv-label">Checking llama-server…</span>
+        <span class="stag" id="srv-tag">:8080</span>
+      </div>
+
+      <!-- Model selector -->
+      <div class="field">
+        <label>Model</label>
+        <select id="model-select">
+          <option value="">Loading models…</option>
+        </select>
+        <div class="model-meta" id="model-meta"></div>
+      </div>
+
+      <!-- Scope selector -->
+      <div class="field">
+        <label>Working Scope</label>
+        <select id="scope-select">
+          <option value="amina-core">Amina Core (full project)</option>
+          <option value="sandbox">Sandbox (isolated scratch space)</option>
+          <option value="desktop">Desktop</option>
+        </select>
+      </div>
+
+      <!-- Extra instructions -->
+      <div class="field">
+        <label>Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENT.md in working dir)</span></label>
+        <textarea id="extra-notes" placeholder="e.g. Focus on the TTS pipeline. Do not touch server.py."></textarea>
+      </div>
+
+      <button class="btn-launch" id="btn-launch" onclick="launchSession()">Launch pi Workspace</button>
+      <div class="launch-status" id="launch-status"></div>
+    </div>
   </div>
 
-  <div id="terminal-container"></div>
+  <!-- ── Terminal ── -->
+  <div id="terminal-view">
+    <div class="statusbar">
+      <div class="dot" id="status-dot"></div>
+      <span id="status-text">Connecting…</span>
+      <div class="statusbar-right">
+        <span id="status-scope" style="opacity:.5;font-size:11px"></span>
+        <button class="btn-reconnect" id="btn-reconnect" onclick="reconnectSession()">Reconnect</button>
+        <button class="btn-small" onclick="showConfig()">⚙ Config</button>
+        <button class="btn-small" onclick="stopServer()">Stop Server</button>
+      </div>
+    </div>
+    <div id="terminal-container"></div>
+  </div>
 </div>
 
 <script>
 (function () {
-  // ── helpers ──────────────────────────────────────────────────────────────
-  function _authHeaders() {
-    const token = localStorage.getItem('session_token');
-    return token ? { 'x-session-token': token } : {};
+  // ── auth ────────────────────────────────────────────────────────────────
+  function _token() { return localStorage.getItem('session_token') || ''; }
+  function _headers() {
+    const t = _token();
+    return t ? { 'x-session-token': t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
   }
-  function _sessionToken() {
-    return localStorage.getItem('session_token') || '';
+
+  if (!_token()) {
+    window.location.href = '/';
+    return;
   }
 
   // ── xterm setup ──────────────────────────────────────────────────────────
@@ -101,33 +222,228 @@
     scrollback: 5000,
     allowTransparency: false,
   });
-
   const fitAddon = new FitAddon.FitAddon();
   term.loadAddon(fitAddon);
   term.open(document.getElementById('terminal-container'));
   fitAddon.fit();
 
-  // ── UI helpers ────────────────────────────────────────────────────────────
-  const dot = document.getElementById('status-dot');
-  const statusText = document.getElementById('status-text');
+  // ── state ────────────────────────────────────────────────────────────────
+  let ws = null;
+  let _currentScope = 'amina-core';
+  let _pollTimer = null;
+  let _models = [];
 
-  function setStatus(state, msg) {
+  // ── UI refs ──────────────────────────────────────────────────────────────
+  const configView  = document.getElementById('config-view');
+  const termView    = document.getElementById('terminal-view');
+  const btnLaunch   = document.getElementById('btn-launch');
+  const launchStat  = document.getElementById('launch-status');
+  const dot         = document.getElementById('status-dot');
+  const statusText  = document.getElementById('status-text');
+  const btnRecon    = document.getElementById('btn-reconnect');
+  const srvDot      = document.getElementById('srv-dot');
+  const srvLabel    = document.getElementById('srv-label');
+  const modelSelect = document.getElementById('model-select');
+  const modelMeta   = document.getElementById('model-meta');
+  const scopeSelect = document.getElementById('scope-select');
+
+  // ── helpers ──────────────────────────────────────────────────────────────
+  function setTermStatus(state, msg) {
     dot.className = 'dot' + (state === 'connected' ? ' connected' : state === 'error' ? ' error' : '');
     statusText.textContent = msg;
+    btnRecon.style.display = (state === 'disconnected') ? '' : 'none';
   }
 
-  // ── WebSocket connection ──────────────────────────────────────────────────
-  let ws = null;
+  function showConfig() {
+    configView.style.display = 'flex';
+    termView.style.display = 'none';
+    checkServerStatus();
+  }
 
-  function connectWS() {
+  function showTerminal() {
+    configView.style.display = 'none';
+    termView.style.display = 'flex';
+    fitAddon.fit();
+    sendResize();
+  }
+
+  // ── model list ────────────────────────────────────────────────────────────
+  async function loadModels() {
+    try {
+      const r = await fetch('/api/workspace/models', { headers: _headers() });
+      if (!r.ok) return;
+      const data = await r.json();
+      _models = data.models || [];
+      modelSelect.innerHTML = '';
+      if (_models.length === 0) {
+        modelSelect.innerHTML = '<option value="">No models found</option>';
+        return;
+      }
+      _models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.filename;
+        const tag = m.agentic ? ' ★ agentic' : '';
+        opt.textContent = `${m.filename}  (${m.size_gb} GB${tag})`;
+        modelSelect.appendChild(opt);
+      });
+      // Restore last selection
+      const saved = localStorage.getItem('ws_model');
+      if (saved && _models.find(m => m.filename === saved)) {
+        modelSelect.value = saved;
+      }
+      updateModelMeta();
+    } catch (e) {
+      modelSelect.innerHTML = '<option value="">Failed to load models</option>';
+    }
+  }
+
+  function updateModelMeta() {
+    const m = _models.find(m => m.filename === modelSelect.value);
+    if (m) {
+      const aTag = m.agentic ? ' · recommended for agentic tasks' : '';
+      modelMeta.textContent = `${m.chat_format} format · ${m.size_gb} GB${aTag}`;
+    } else {
+      modelMeta.textContent = '';
+    }
+  }
+  modelSelect.addEventListener('change', updateModelMeta);
+
+  // ── server status check ───────────────────────────────────────────────────
+  async function checkServerStatus() {
+    try {
+      const r = await fetch('/api/workspace/status', { headers: _headers() });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (data.running) {
+        srvDot.className = 'sdot ok';
+        srvLabel.textContent = `llama-server running · ${data.model}`;
+        // Pre-select the running model in the dropdown
+        if (data.model && _models.find(m => m.filename === data.model)) {
+          modelSelect.value = data.model;
+          updateModelMeta();
+        }
+      } else {
+        srvDot.className = 'sdot' + (data.binary_found ? '' : ' err');
+        srvLabel.textContent = data.binary_found
+          ? 'llama-server stopped — will be started on launch'
+          : 'llama-server binary not found on host';
+      }
+    } catch (e) {
+      srvDot.className = 'sdot err';
+      srvLabel.textContent = 'Could not reach Amina server';
+    }
+  }
+
+  // ── launch session ────────────────────────────────────────────────────────
+  window.launchSession = async function () {
+    const model = modelSelect.value;
+    const scope = scopeSelect.value;
+    const notes = document.getElementById('extra-notes').value.trim();
+
+    if (!model) { launchStat.textContent = 'Select a model first.'; return; }
+
+    localStorage.setItem('ws_model', model);
+    localStorage.setItem('ws_scope', scope);
+
+    btnLaunch.disabled = true;
+    _currentScope = scope;
+
+    // 1. Write AGENT.md if notes provided
+    if (notes) {
+      try {
+        await fetch('/api/workspace/agent-md', {
+          method: 'POST',
+          headers: _headers(),
+          body: JSON.stringify({ scope, content: notes }),
+        });
+      } catch (e) { /* non-fatal */ }
+    }
+
+    // 2. Check if server already running with this model
+    launchStat.textContent = 'Checking llama-server…';
+    let alreadyRunning = false;
+    try {
+      const r = await fetch('/api/workspace/status', { headers: _headers() });
+      const s = await r.json();
+      if (s.running && s.model === model) {
+        alreadyRunning = true;
+      }
+    } catch (e) {}
+
+    if (!alreadyRunning) {
+      // 3. Launch llama-server
+      launchStat.textContent = 'Starting llama-server…';
+      try {
+        const r = await fetch('/api/workspace/launch', {
+          method: 'POST',
+          headers: _headers(),
+          body: JSON.stringify({ model }),
+        });
+        const d = await r.json();
+        if (!r.ok || d.error) {
+          launchStat.textContent = '✗ ' + (d.error || 'Launch failed');
+          btnLaunch.disabled = false;
+          return;
+        }
+      } catch (e) {
+        launchStat.textContent = '✗ Network error: ' + e.message;
+        btnLaunch.disabled = false;
+        return;
+      }
+
+      // 4. Poll until ready (max 120s)
+      launchStat.textContent = 'Loading model… this may take a minute';
+      const ready = await waitForServer(60);
+      if (!ready) {
+        launchStat.textContent = '✗ llama-server timed out — check logs';
+        btnLaunch.disabled = false;
+        return;
+      }
+    }
+
+    launchStat.textContent = 'Connecting to pi agent…';
+    showTerminal();
+    document.getElementById('status-scope').textContent = scopeLabel(scope);
+    connectWS(scope);
+    btnLaunch.disabled = false;
+    launchStat.textContent = '';
+  };
+
+  async function waitForServer(maxTries) {
+    for (let i = 0; i < maxTries; i++) {
+      await sleep(2000);
+      try {
+        const r = await fetch('/api/workspace/status', { headers: _headers() });
+        const d = await r.json();
+        if (d.running) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function scopeLabel(scope) {
+    return { 'amina-core': 'amina-core', 'sandbox': 'sandbox', 'desktop': 'desktop' }[scope] || scope;
+  }
+
+  // ── stop server ──────────────────────────────────────────────────────────
+  window.stopServer = async function () {
+    await fetch('/api/workspace/stop-server', { method: 'POST', headers: _headers() });
+    setTermStatus('error', 'Server stopped');
+    if (ws) ws.close();
+    showConfig();
+    checkServerStatus();
+  };
+
+  // ── WebSocket ─────────────────────────────────────────────────────────────
+  function connectWS(scope) {
+    if (ws) { try { ws.close(); } catch (e) {} }
+
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const token = _sessionToken();
-	const url = `${proto}://${location.host}/ws/pi`;
+    const url = `${proto}://${location.host}/ws/pi?scope=${encodeURIComponent(scope)}`;
     ws = new WebSocket(url);
 
     ws.onopen = () => {
-      setStatus('connected', 'pi agent running');
-      // send initial terminal size
+      setTermStatus('connected', 'pi agent running');
       sendResize();
     };
 
@@ -136,16 +452,16 @@
     };
 
     ws.onerror = () => {
-      setStatus('error', 'WebSocket error');
+      setTermStatus('error', 'WebSocket error');
     };
 
     ws.onclose = (e) => {
       if (e.code === 4001) {
-        setStatus('error', 'Not authenticated — please log in first');
+        setTermStatus('error', 'Not authenticated — please log in first');
         term.writeln('\r\n\x1b[31mNot authenticated. Please log in at / first.\x1b[0m');
       } else {
-        setStatus('', 'Disconnected (code ' + e.code + ')');
-        term.writeln('\r\n\x1b[33m[session ended]\x1b[0m');
+        setTermStatus('disconnected', 'Session ended (code ' + e.code + ')');
+        term.writeln('\r\n\x1b[33m[session ended — click Reconnect to restart]\x1b[0m');
       }
     };
   }
@@ -156,27 +472,41 @@
     }
   }
 
-  // ── terminal input → WebSocket ────────────────────────────────────────────
+  // ── reconnect ─────────────────────────────────────────────────────────────
+  window.reconnectSession = function () {
+    term.clear();
+    setTermStatus('', 'Reconnecting…');
+    btnRecon.style.display = 'none';
+    connectWS(_currentScope);
+  };
+
+  // ── terminal input ─────────────────────────────────────────────────────────
   term.onData((data) => {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'input', data }));
     }
   });
 
-  // ── resize handling ───────────────────────────────────────────────────────
+  // ── resize ─────────────────────────────────────────────────────────────────
   const ro = new ResizeObserver(() => {
     fitAddon.fit();
     sendResize();
   });
   ro.observe(document.getElementById('terminal-container'));
+  window.addEventListener('resize', () => { fitAddon.fit(); sendResize(); });
 
-  window.addEventListener('resize', () => {
-    fitAddon.fit();
-    sendResize();
-  });
+  // ── utilities ──────────────────────────────────────────────────────────────
+  function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
-  // ── start ─────────────────────────────────────────────────────────────────
-  connectWS();
+  // ── init ───────────────────────────────────────────────────────────────────
+  (async function init() {
+    await loadModels();
+    await checkServerStatus();
+
+    // Restore last scope
+    const savedScope = localStorage.getItem('ws_scope');
+    if (savedScope) scopeSelect.value = savedScope;
+  })();
 })();
 </script>
 </body>

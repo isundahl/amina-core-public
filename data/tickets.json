@@ -326,7 +326,7 @@
     "status": "done",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-04-23: Workspace V7 (pi.dev terminal). Per NOTES.md, replaced the internal sandbox workspace agent with pi.dev. New workspace.html uses xterm.js as a full-screen terminal emulator connecting to /ws/pi WebSocket. New workspace.py spawns pi in a Windows ConPTY via pywinpty and relays I/O. Old sandbox REST API removed. pywinpty 3.0.3 installed. 1348 tests pass.",
+    "claude_note": "2026-04-24 (Workspace V8 / pi.dev V2): Added splash/config page with model picker, scope selector (sandbox/amina-core/desktop), extra session notes (written to AGENT.md). Added llama-server management: GET /api/workspace/status, POST /api/workspace/launch (auto-starts llama-server with selected model), POST /api/workspace/stop-server, GET /api/workspace/models. Added reconnect button shown on session disconnect. Reconnect re-joins existing pi session without restarting llama-server. Previous: 2026-04-23 V7 pi.dev terminal bridge.",
     "user_note": "",
     "created": "2026-03-17T11:36:12.631217",
     "updated": "2026-04-21T12:00:00.000000"

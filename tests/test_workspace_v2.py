@@ -525,6 +525,111 @@ def test_settings_html_has_vision_mode():
     assert "Caption Model" in content
 
 
+# --- WORKSPACE V2 ENDPOINTS ---
+
+def test_workspace_models_endpoint_requires_auth(ws_client):
+    """GET /api/workspace/models should return 401 without auth."""
+    client, _, _, _ = ws_client
+    res = client.get("/api/workspace/models", headers=_h("bad-token"))
+    assert res.status_code == 401
+
+
+def test_workspace_models_endpoint_returns_models(ws_client):
+    """GET /api/workspace/models should return a list of models when authed."""
+    client, _, token, _ = ws_client
+    res = client.get("/api/workspace/models", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "models" in data
+    assert isinstance(data["models"], list)
+
+
+def test_workspace_status_endpoint_requires_auth(ws_client):
+    """GET /api/workspace/status should return 401 without auth."""
+    client, _, _, _ = ws_client
+    res = client.get("/api/workspace/status", headers=_h("bad-token"))
+    assert res.status_code == 401
+
+
+def test_workspace_status_endpoint_returns_status(ws_client):
+    """GET /api/workspace/status should return running state."""
+    client, _, token, _ = ws_client
+    res = client.get("/api/workspace/status", headers=_h(token))
+    assert res.status_code == 200
+    data = res.json()
+    assert "running" in data
+    assert "binary_found" in data
+    assert isinstance(data["running"], bool)
+
+
+def test_workspace_launch_requires_auth(ws_client):
+    """POST /api/workspace/launch should return 401 without auth."""
+    client, _, _, _ = ws_client
+    res = client.post(
+        "/api/workspace/launch",
+        headers={**_h("bad-token"), "Content-Type": "application/json"},
+        content=json.dumps({"model": "SomeModel.gguf"})
+    )
+    assert res.status_code == 401
+
+
+def test_workspace_launch_rejects_missing_model(ws_client):
+    """POST /api/workspace/launch should return 400 when model is missing."""
+    client, _, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/launch",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({})
+    )
+    assert res.status_code == 400
+    assert "error" in res.json()
+
+
+def test_workspace_launch_rejects_nonexistent_model(ws_client):
+    """POST /api/workspace/launch should return 400 for a model file that doesn't exist."""
+    client, _, token, _ = ws_client
+    res = client.post(
+        "/api/workspace/launch",
+        headers={**_h(token), "Content-Type": "application/json"},
+        content=json.dumps({"model": "NonExistentModel_xyz.gguf"})
+    )
+    assert res.status_code == 400
+    data = res.json()
+    assert "error" in data
+
+
+def test_workspace_resolve_scope_sandbox(tmp_path):
+    """_resolve_scope('sandbox') should create and return the sandbox path."""
+    import src.interface.routes.workspace as ws_mod
+    from unittest.mock import patch
+    with patch("src.interface.routes.workspace.os.getcwd", return_value=str(tmp_path)):
+        result = ws_mod._resolve_scope("sandbox")
+    assert "sandbox" in result
+    assert (tmp_path / "data" / "sandbox").exists()
+
+
+def test_workspace_resolve_scope_amina_core(tmp_path):
+    """_resolve_scope('amina-core') should return the project root."""
+    import src.interface.routes.workspace as ws_mod
+    from unittest.mock import patch
+    with patch("src.interface.routes.workspace.os.getcwd", return_value=str(tmp_path)):
+        result = ws_mod._resolve_scope("amina-core")
+    assert result == str(tmp_path)
+
+
+def test_workspace_html_has_config_view():
+    """workspace.html should have the new config/splash view."""
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "..", "src", "interface", "static", "workspace.html")
+    with open(html_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    assert "config-view" in content
+    assert "model-select" in content
+    assert "scope-select" in content
+    assert "btn-reconnect" in content
+    assert "launchSession" in content
+
+
 def test_vision_html_has_vision_mode_selector():
     """Vision page should have a vision model mode selector."""
     import os
@@ -891,10 +996,10 @@ def test_workspace_html_has_xterm():
 
 
 def test_workspace_html_has_connectws():
-    """workspace.html should wrap WebSocket setup in connectWS() for clean session handling."""
+    """workspace.html should have a connectWS function for WebSocket lifecycle management."""
     from pathlib import Path
     html = Path("src/interface/static/workspace.html").read_text(encoding="utf-8")
-    assert "function connectWS()" in html
+    assert "function connectWS(" in html
 
 
 def test_workspace_ws_pi_route_exists():
