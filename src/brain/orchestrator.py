@@ -275,6 +275,44 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     if user is None:
         user = deps.get("current_user_id", "System")
 
+    # Fast path: if this is a [SCHEDULE] wake trigger, extract the time directly from
+    # the main LLM output instead of running a second LLM call. Models (especially Gemma)
+    # frequently output unquoted-key JSON that fails to parse, causing the wake schedule to
+    # fall through to the 10h fallback. Parsing directly from the [SCHEDULE] line is far
+    # more reliable and cheaper (no second LLM call).
+    if tool_hint == "schedule":
+        schedule_match = re.search(
+            r'\[SCHEDULE\]\s*task_type\s*=\s*["\']?wake["\']?\s*time\s*=\s*["\']([^"\']+)["\']',
+            raw_reply, re.IGNORECASE
+        )
+        if schedule_match:
+            import datetime as _dt
+            from dateutil import parser as _dp
+            time_str = schedule_match.group(1).strip()
+            try:
+                parsed = _dp.parse(time_str)
+                if parsed.tzinfo is None:
+                    parsed = parsed.astimezone()
+                now_utc = _dt.datetime.now(_dt.timezone.utc)
+                parsed_utc = parsed.astimezone(_dt.timezone.utc)
+                # Accept only future times within 72 hours
+                if now_utc < parsed_utc < now_utc + _dt.timedelta(hours=72):
+                    scheduler = deps.get('scheduler')
+                    if scheduler:
+                        await scheduler.add_task(
+                            subject="Regular autonomous wake-up",
+                            time_str=parsed_utc.isoformat().replace("+00:00", "Z"),
+                            task_type="wake",
+                            payload={"user": user},
+                            repeat="once",
+                        )
+                        logger.info(f"[SCHEDULE] fast-path: wake scheduled at {parsed_utc}")
+                        return
+                else:
+                    logger.warning(f"[SCHEDULE] fast-path: parsed time out of range ({parsed_utc}), falling back")
+            except Exception as e:
+                logger.warning(f"[SCHEDULE] fast-path parse failed for '{time_str}': {e}")
+
     # 1. GENERATE DYNAMIC PROMPT
     # We build the prompt fresh every time to catch hot-reloaded services
     dynamic_system_prompt = build_dynamic_prompt(deps)

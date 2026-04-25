@@ -787,10 +787,10 @@ def test_build_wake_prompt_personality_driven():
     # Should NOT contain old programmatic directives
     assert "spontaneous" not in prompt.lower()
     assert "no pressure" not in prompt.lower()
-    # Should still allow doing nothing
+    # Should always contain all three options (B is always shown now)
     assert "[SILENT]" in prompt
-    # When no creative tools available, media option should be omitted
-    assert "B)" not in prompt  # No image_gen or composer in deps
+    assert "B)" in prompt  # Always shown — Amina can always try to create media
+    assert "C)" in prompt
 
 
 def test_build_wake_prompt_no_subject():

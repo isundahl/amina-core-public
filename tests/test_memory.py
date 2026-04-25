@@ -287,13 +287,12 @@ async def test_journal_search_recency_decay(mock_brain, temp_data_dir):
 
 @pytest.mark.asyncio
 async def test_archive_threshold_lowered(mock_brain, temp_data_dir):
-    """Journal archiving should trigger at the new lower threshold (10 turns)."""
+    """Journal archiving should trigger at threshold of 15 turns (raised from 10 to reduce frequency)."""
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
 
         mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
-        assert mgr.archive_threshold == 10, "Archive threshold should be 10"
-        assert mgr.archive_threshold < 15, "Archive threshold should be lower than old value of 15"
+        assert mgr.archive_threshold == 15, "Archive threshold should be 15"
 
 
 @pytest.mark.asyncio

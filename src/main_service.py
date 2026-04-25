@@ -788,6 +788,16 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     clean_reply = re.sub(r'\[SCHEDULE\]\s*task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply, flags=re.IGNORECASE).strip()
     clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply).strip()
     clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?', '', clean_reply).strip()
+    # Strip Gemma/model EOS tokens that leak as literal text
+    clean_reply = re.sub(r'<end_of_turn>', '', clean_reply, flags=re.IGNORECASE).strip()
+    clean_reply = re.sub(r'<\|eot_id\|>', '', clean_reply).strip()
+    # Strip "Amina's choice is A)" preambles — model thinking leaked into response
+    clean_reply = re.sub(
+        r"(?i)^(amina'?s?\s+choice\s+is\s+[*_]*[ABC]\)?[*_]*\.?\s*|"
+        r"my\s+choice(?:\s+is)?\s*[:;]?\s*[*_]*[ABC]\)?[*_]*\.?\s*|"
+        r"i\s+choose\s+[*_]*[ABC]\)?[*_]*\.?\s*)",
+        '', clean_reply
+    ).strip()
 
     # Handle proactive vision [SILENT] — brain chose not to speak
     if "[SILENT]" in clean_reply or clean_reply.strip().upper() == "SILENT":

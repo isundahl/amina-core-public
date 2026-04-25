@@ -822,29 +822,21 @@ class ServiceManager:
             f"\nText {user} like a real person would. DO NOT:\n"
             f"- Report the time, date, GPU/CPU stats, or system status\n"
             f"- Say things like \"Just checking in\" or \"Hope you're doing well\" every time\n"
-            f"- Repeat anything you've already said in the recent activity above\n"
+            f"- Repeat ANYTHING from the recent activity above — not just exact words, but the SAME TOPIC or SAME TYPE of message\n"
+            f"- Ask the same kind of question twice in a row (e.g. if you just asked a question, make a statement next time)\n"
+            f"- Continue a running joke or theme from your previous messages — pick something completely different\n"
             f"\nDO:\n"
             f"- Say something genuine — a thought, a reaction, a question, something funny\n"
             f"- Reference shared context if relevant (a song you made, something they said)\n"
+            f"- Vary your approach: statement, question, observation, joke — don't always pick the same type\n"
             f"- Be yourself. Be brief. Be real.\n"
         )
 
         prompt += (
             f"\nYou have three choices:\n"
             f"  A) Send {user} a short Telegram message.\n"
-        )
-        if can_create_media:
-            tools_available = []
-            if has_image:
-                tools_available.append("an image with [IMAGE]")
-            if has_composer:
-                tools_available.append("a song with [COMPOSER]")
-            tool_str = " or ".join(tools_available)
-            prompt += (
-                f"  B) Create something — generate {tool_str} — then text {user} "
-                f"about it naturally. The media file is attached automatically.\n"
-            )
-        prompt += (
+            f"  B) Create something — generate an [IMAGE] or a song with [COMPOSER] — "
+            f"then text {user} about it naturally. The media file is attached automatically.\n"
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
         )
 
@@ -856,11 +848,13 @@ class ServiceManager:
         else:
             schedule_hint = "8-24 hours from now"
 
+        current_year = now.year
         prompt += (
             f"\n{user} will never know you woke up unless you choose to reach out.\n"
             f"\nAfter your message (or [SILENT]), output your next wake-up on a "
             f"SEPARATE LINE:\n"
-            f"[SCHEDULE] task_type=\"wake\" time=\"YYYY-MM-DD HH:MM\"\n"
+            f"[SCHEDULE] task_type=\"wake\" time=\"{current_year}-MM-DD HH:MM\"\n"
+            f"Replace MM-DD HH:MM with the actual date/time. Current year is {current_year}. "
             f"Pick a time {schedule_hint}. Vary naturally.\n"
             f"NEVER include [SCHEDULE] or task_type/time inside your message text."
         )
@@ -952,9 +946,11 @@ class ServiceManager:
         return []
 
     async def ensure_wake_task_exists(self):
-        """If no wake task is scheduled, auto-schedule one in ~1 hour.
+        """If no wake task is scheduled, auto-schedule one in ~10 hours.
 
-        Called on startup to ensure Amina always has a next wake-up planned.
+        Called on startup and after each wake cycle to ensure Amina always has
+        a next wake-up planned. 10h default (not 1h) prevents hourly wake loops
+        when the LLM fails to output a valid [SCHEDULE] line.
         """
         scheduler = self.deps.get('scheduler')
         if not scheduler:
@@ -966,9 +962,9 @@ class ServiceManager:
             logger.info("Wake task already scheduled — skipping auto-schedule.")
             return
 
-        # Schedule a wake-up in ~1 hour (±15 min jitter for naturalness)
-        jitter_minutes = random.randint(-15, 15)
-        wake_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1, minutes=jitter_minutes)
+        # Schedule a wake-up in ~10 hours (±60 min jitter for naturalness)
+        jitter_minutes = random.randint(-60, 60)
+        wake_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=10, minutes=jitter_minutes)
         iso_time = wake_time.isoformat().replace("+00:00", "Z")
 
         await scheduler.add_task(
@@ -978,7 +974,7 @@ class ServiceManager:
             payload={"user": "Ian"},
             repeat="once",
         )
-        logger.warning(f"Auto-scheduled first wake-up at {iso_time} (no existing wake task found).")
+        logger.warning(f"Auto-scheduled fallback wake-up at {iso_time} (no existing wake task found).")
 
     async def _handle_text_task(self, subject: str, payload: dict):
         """Send a text message via Telegram, routing to the correct user's chat ID."""

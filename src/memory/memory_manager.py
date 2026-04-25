@@ -221,7 +221,7 @@ class AsyncMemoryManager:
         # --- CONFIGURATION ---
         self.max_recent_turns = 8
         self.archive_batch_size = 5
-        self.archive_threshold = 10  # Archive when recent exceeds this many turns
+        self.archive_threshold = 15  # Archive when recent exceeds this many turns
         self.fact_review_interval = 10  # Full fact synthesis every N turns
         self.retrieval_limit = 3
         self.relevance_threshold = 0.5
@@ -825,10 +825,13 @@ class AsyncMemoryManager:
                 ai_text = t.get("ai", "")
                 ts = t.get("timestamp", "")
                 time_prefix = f"[{ts}] " if ts else ""
-                if user_text and user_text != "[greeting]":
-                    lines.append(f"{time_prefix}{self.current_user}: {user_text}")
-                elif user_text == "[greeting]":
+                if user_text == "[greeting]":
                     lines.append(f"{time_prefix}{self.current_user} logged in")
+                elif user_text == "[autonomous]":
+                    # Autonomous wake-up — only record Amina's outgoing message, not the marker
+                    pass
+                elif user_text:
+                    lines.append(f"{time_prefix}{self.current_user}: {user_text}")
                 if ai_text:
                     lines.append(f"{time_prefix}Amina: {ai_text}")
             transcript = "\n".join(lines)
