@@ -1,3 +1,58 @@
+# Review - 2026-04-25 (One Hundred and Forty-Second Review)
+
+## Summary
+
+Fixed a V14 regression: `[autonomous]` wake-up markers were passing the `u_msg != "[greeting]"` check in `_build_wake_prompt`, causing `user_responded = True` even when Ian had never actually replied. This suppressed the "Ian has NOT responded — consider staying silent" notice and made the prompt say "Ian has been active recently" regardless. The model was therefore unaware it was being annoying with repeated hourly messages. Also added an explicit "DO NOT repeat these topics" block listing the last 3 actual Amina autonomous messages verbatim, giving the model concrete examples rather than a generic instruction.
+
+## Changes Made
+
+### 1. `[autonomous]` excluded from user-response tracking (`src/brain/service_manager.py`)
+- `u_msg not in ("[greeting]", "[autonomous]")` — autonomous markers no longer trigger `user_responded = True`
+- `u_msg in ("[greeting]", "[autonomous]")` — autonomous turns now correctly increment `unanswered_count`
+- Last-turn check also updated: `[autonomous]` now sets `user_responded = False` (same as `[greeting]`)
+- `[autonomous]` is no longer added to `recent_lines` as `Ian: "[autonomous]"` — the marker was being shown as if Ian wrote it
+
+### 2. Explicit DO NOT repeat list (`src/brain/service_manager.py`)
+- New `amina_auto_msgs` list collects Amina's autonomous messages during the turn loop
+- If 1+ entries exist, the last 3 are shown in the prompt as `"Your last autonomous messages — DO NOT repeat these topics or themes"`
+- Gives the model specific text to avoid instead of relying on pattern inference from the activity feed
+
+### 3. New test (`tests/test_scheduler.py`)
+- `test_build_wake_prompt_autonomous_not_counted_as_user_response` — 3 `[autonomous]` turns, asserts "NOT responded" appears and `[autonomous]` is not shown as Ian's text
+
+## Issues Found (Not Fixed)
+
+- **Model still schedules 2024 dates**: Gemma-4-E4B outputs `time="2024-05-18 07:30"`. V14 fast-path validation correctly rejects this and falls back to `ensure_wake_task_exists` (10h). No fix needed — but the model is wasting the fast-path every cycle.
+- **Scheduling still needs production verification**: V14 + V14.1 changes need a service restart to take effect. The NOTES.md log was recorded with pre-V14 code.
+
+## Dependency Status
+
+No new safe upgrades since last review. Pinned packages (transformers, torch, numpy) unchanged.
+
+## Tickets Addressed
+
+- **`sched001`** (in-progress, high priority) — V14.1 applied. Still in-progress pending production verification.
+
+## Test Results
+
+```
+1361 passed, 0 failed, 2 deselected in 44.93s
+```
+
+(+1 new test vs previous 1360)
+
+## Watch Items
+
+- **sched001**: After service restart with V14.1, watch for: (1) "Ian has NOT responded" notice appearing in wake prompt logs, (2) Amina picking option C when Ian hasn't replied in a while, (3) next wake scheduled 8-24h out not 1h
+
+## Suggested Next Steps
+
+1. **Restart Amina** to pick up V14 + V14.1 changes — the running service is on pre-V14 code
+2. **`1705ee92`** (Multiple character mode) — next unstarted high-priority user ticket
+3. **`992ddd54`** (Memory upgrades Phase 6) — semantic search via embeddings
+
+---
+
 # Review - 2026-04-24 (One Hundred and Forty-First Review)
 
 ## Summary

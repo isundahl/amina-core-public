@@ -14,6 +14,7 @@ A few issues from our autonomus scheduling. 1. Amina is still messaging basicall
 3. She is still saving journal entries where she hallucinates memories that didn't happen and we save a journal entry seemingly every turn. Let's save something like up to a maximum of the last 15 turns in recent memory, and then pop the end when it is being used to write a journal entry.
 4. Our Option B) seems to not be available according to the prompt. To make and attach a media. 
 (DONE — all 4 fixed in sched001 V14, commit f91a41f)
+(DONE — V14.1 also fixed: [autonomous] markers incorrectly treated as Ian replies, commit 1b12647. ACTION NEEDED: restart Amina to pick up V14 + V14.1 — the running service was on pre-V14 code when the log above was recorded)
 
 
 INFO:Amina.Brain:Brain Loaded Successfully: Gemma-4-E4B-Uncensored-Q5_K_M.gguf (format=gemma)
