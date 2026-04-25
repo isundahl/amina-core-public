@@ -1,3 +1,72 @@
+# Review - 2026-04-24 (One Hundred and Forty-First Review)
+
+## Summary
+
+Fixed all 4 autonomous scheduling issues from NOTES.md (sched001 V14). Root cause chain for hourly wakes: Gemma outputs JSON with unquoted keys → orchestrator JSON parse fails → no schedule registered → 1-hour fallback fires → repeat. Fixes: (1) fallback raised to 10h, (2) new direct `[SCHEDULE]` line extraction bypasses the orchestrator entirely for wake scheduling, (3) stronger anti-repetition prompt and always-shown option B, (4) journal hallucination reduced by skipping `[autonomous]` markers in transcript and raising archive threshold from 10→15 turns, (5) `<end_of_turn>` and "Amina's choice is..." preambles stripped from replies.
+
+## Changes Made
+
+### 1. Hourly wakeup fix (`src/brain/service_manager.py`)
+- `ensure_wake_task_exists` fallback changed from `hours=1, jitter=±15min` → `hours=10, jitter=±60min`
+- This is the safety net that fires when the LLM fails to schedule its own next wake
+
+### 2. [SCHEDULE] fast-path extraction (`src/brain/orchestrator.py`)
+- Added direct regex extraction of `[SCHEDULE] task_type="wake" time="..."` from main LLM output at the top of `background_tool_processor`
+- Validates parsed time is in future and within 72 hours before accepting
+- Returns immediately on success — no second LLM call, immune to JSON parse failures
+- Falls through to normal orchestrator path if extraction fails or time is invalid
+
+### 3. Wake prompt improvements (`src/brain/service_manager.py:_build_wake_prompt`)
+- Stronger anti-repetition: "same TOPIC or same TYPE of message", "if you asked a question last time, make a statement next time", "vary your approach: statement, question, observation, joke"
+- Option B (media creation) always shown unconditionally — was gated on `image_gen`/`composer` services being loaded, which they never are during autonomous wake-ups
+- Added current year to [SCHEDULE] format hint: `"YYYY-MM-DD HH:MM"` → `"{current_year}-MM-DD HH:MM"` with note "Current year is {year}" — stops Gemma from outputting 2024 dates
+
+### 4. Journal hallucination fix (`src/memory/memory_manager.py`)
+- `archive_threshold` raised from 10 → 15 turns (less frequent journal writes)
+- `[autonomous]` markers now skipped in `_archive_chunk` transcript builder (like `[greeting]`) — LLM was seeing `Ian: [autonomous]` and hallucinating conversation content
+
+### 5. Leaked internal thoughts (`src/main_service.py`)
+- Strip `<end_of_turn>` and `<|eot_id|>` EOS tokens that Gemma occasionally emits as literal text
+- Strip "Amina's choice is A)" preambles — model was prefixing its reply with the option it chose
+
+### 6. Tests (`tests/test_memory.py`, `tests/test_scheduler.py`)
+- Updated `test_archive_threshold_lowered` to assert threshold == 15 (was 10)
+- Updated `test_build_wake_prompt_personality_driven` to assert B) always present (was asserting B) absent when no services)
+
+## Issues Found (Not Fixed)
+
+- **Thematic repetition is still possible**: The prompt now says not to repeat the same topic/type but the model's temperature/sampling might still favor similar outputs over many wake cycles. If still an issue after this, could try adding the last 2 Amina messages verbatim to the DO NOT list.
+- **Option B execution**: When Amina picks B and outputs `[IMAGE]`, if image_gen isn't running, the orchestrator will see it as offline and do nothing. The image/song won't generate. Not a regression — same as before.
+
+## Dependency Status
+
+No new upgrades. Previously noted safe upgrades (accelerate, aiohttp, certifi, cryptography) still available but not urgent.
+
+## Tickets Addressed
+
+- **`sched001`** (in-progress, high priority) — all 4 NOTES.md issues addressed. Leaving in-progress since Ian should verify in production.
+
+## Test Results
+
+```
+1360 passed, 0 failed, 2 deselected in 35.42s
+```
+
+Same count as previous review (fixes were behavioral, not test additions).
+
+## Watch Items
+
+- **sched001**: Watch for whether Amina's next wakeup properly fires 8-24h out now that the fallback is 10h and the fast-path extraction is in place
+- **Thematic repetition**: The sheep theme was persistent over 7 messages — if the new prompt guidance isn't enough, may need to feed last 2-3 Amina message texts directly into the DO NOT list
+
+## Suggested Next Steps
+
+1. **Verify sched001 in production** — restart Amina, check that next wake is scheduled 8-24h out, and that Amina's message is varied
+2. **`1705ee92`** (Multiple character mode) — next unstarted high-priority user ticket
+3. **`992ddd54`** (Memory upgrades Phase 6) — semantic search via embeddings
+
+---
+
 # Review - 2026-04-24 (One Hundred and Fortieth Review)
 
 ## Summary
