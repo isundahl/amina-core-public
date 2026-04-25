@@ -1,3 +1,70 @@
+# Review - 2026-04-25 (One Hundred and Forty-Third Review)
+
+## Summary
+
+Addressed both NOTES.md items: (1) removed "consider staying silent" directive from wake prompt per Ian's feedback, (2) implemented Memory Phase 6 — semantic journal search via sentence-transformers. Also installed `sentence-transformers 3.4.1` and `s3transfer` (fixes a broken `accelerate → boto3 → s3transfer` dep chain that had been silently present in the venv).
+
+## Changes Made
+
+### 1. Wake prompt — removed "consider staying silent" nudge (`src/brain/service_manager.py:815`)
+- Removed: `"Consider staying silent (option C) or spacing your next wake-up further apart."`
+- Kept: the factual notice that Ian hasn't responded + "Do NOT keep sending messages"
+- Per Ian: don't push the model too hard in one direction
+
+### 2. Memory Phase 6 — semantic journal search (`src/memory/memory_manager.py`)
+- Installed `sentence-transformers 3.4.1` (transformers downgraded to 4.57.6, which is the CLAUDE.md pinned version — this also fixed a broken `accelerate → boto3 → s3transfer` chain; installed `s3transfer` to resolve)
+- Replaced stub `_get_embedding(text) → None` with real implementation using `all-MiniLM-L6-v2` (384-dim, CPU-only, ~22M params)
+- Model lazy-loads on first `_search_journal` call — no startup overhead or VRAM usage
+- Embeddings cached per-user as `data/users/{user}/journal_embeddings.npy` + `journal_embeddings_idx.json`
+- New journal entries get their embedding computed in `_archive_chunk` (background, async)
+- Cache auto-rebuilds when stale (entry count mismatch); graceful fallback to keyword search if model unavailable or similarity too low
+- Removed legacy `"embedding": None` placeholder field from journal entries (vectors now stored separately)
+- 4 new tests covering cache append/reload, keyword fallback, model-unavailable failure, and no-embedding-field check
+
+## Future Memory Improvement Ideas (per Ian's request)
+1. **Embedding-based profile fact retrieval** — semantic search over profile facts, not just journal
+2. **Memory importance scoring** — weight high-signal entries (e.g., birthdays, significant events) higher in retrieval
+3. **Cross-session topic clustering** — group related journal entries for richer context summaries
+4. **Proactive memory recall** — when Amina autonomously messages, search for related memories to make messages more personal
+5. **Memory decay + pruning** — summarize or archive very old / low-signal journal entries
+
+## Issues Found (Not Fixed)
+
+- **transformers at 4.57.6 but accelerate chain was broken**: `boto3` was installed but `s3transfer` was missing — fixed by installing `s3transfer`. This was a pre-existing silent failure (didn't affect tests since tests don't import the full transformers generation stack).
+- **sched001 still pending production verification**: V14.1 changes need a service restart to take effect.
+
+## Dependency Status
+
+- `sentence-transformers 3.4.1` — newly installed (CPU semantic search)
+- `s3transfer 0.16.1` — newly installed (fixes accelerate dep chain)
+- `transformers 4.57.6` — restored to CLAUDE.md pinned version (was at 5.6.0.dev0)
+- Pinned packages (torch, numpy) unchanged
+
+## Tickets Addressed
+
+- **`992ddd54`** (Upgrades to memory system) — Phase 6 complete. Status: **done**
+
+## Test Results
+
+```
+1365 passed, 0 failed, 2 deselected in 38.05s
+```
+
+(+4 new tests vs previous 1361)
+
+## Watch Items
+
+- **Semantic search quality**: The 0.2 cosine similarity threshold may need tuning in production. If too many irrelevant memories surface, raise it to 0.3. If relevant memories are missed, lower it.
+- **First-search latency**: all-MiniLM-L6-v2 loads on first `_search_journal` call (~1-2s). Subsequent calls are fast (<50ms).
+
+## Suggested Next Steps
+
+1. **Restart Amina** to pick up V14.1 + Phase 6 changes
+2. **`1705ee92`** (Multiple character mode) — next unstarted medium-priority user ticket
+3. **`ad1ccc87`** (User-specific settings subfolder) — another in-progress medium ticket
+
+---
+
 # Review - 2026-04-25 (One Hundred and Forty-Second Review)
 
 ## Summary
