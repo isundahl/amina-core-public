@@ -8,7 +8,7 @@ import asyncio
 import pytest
 import os
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 
 
 @pytest.mark.asyncio
@@ -1021,3 +1021,100 @@ async def test_extract_facts_brain_failure_logs_warning(mock_brain, temp_data_di
             await mgr._extract_facts("Ian", "Tell me something interesting")
             mock_logger.warning.assert_called_once()
             assert "brain call failed" in mock_logger.warning.call_args[0][0].lower()
+
+
+# --- Phase 6: Semantic Search Tests ---
+
+@pytest.mark.asyncio
+async def test_get_embedding_returns_none_when_model_unavailable(mock_brain, temp_data_dir):
+    """If sentence-transformers fails to load, _get_embedding returns None gracefully."""
+    import importlib
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        # Reset class-level state so the load attempt fires fresh
+        AsyncMemoryManager._embedding_model = None
+        AsyncMemoryManager._embedding_model_loaded = False
+
+        with patch.dict("sys.modules", {"sentence_transformers": None}):
+            result = await mgr._get_embedding("hello world")
+        # After a failed import, returns None without raising
+        assert result is None
+
+
+@pytest.mark.asyncio
+async def test_search_journal_keyword_fallback(mock_brain, temp_data_dir):
+    """_search_journal falls back to keyword search when embeddings are unavailable."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+
+    journal_path = os.path.join(temp_data_dir, "journal.json")
+    with open(journal_path, "w", encoding="utf-8") as f:
+        f.write('{"date": "2024-01-01T10:00:00+00:00", "summary": "Ian mentioned his favorite band is Radiohead.", "tags": ["music", "radiohead"]}\n')
+        f.write('{"date": "2024-01-02T10:00:00+00:00", "summary": "Discussed the weather and Ian went for a walk.", "tags": ["weather", "walk"]}\n')
+
+    mgr.journal_file = journal_path
+    mgr.current_user = "Ian"
+
+    # Patch _get_embedding to return None (simulate missing model)
+    with patch.object(mgr, "_get_embedding", return_value=None):
+        result = await mgr._search_journal("radiohead music band")
+
+    assert "Radiohead" in result
+    assert "weather" not in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_embedding_cache_append_and_reload(mock_brain, temp_data_dir):
+    """_append_to_embedding_cache writes to disk; _load_embedding_cache reads it back."""
+    import numpy as np
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+
+    npy_path = os.path.join(temp_data_dir, "journal_embeddings.npy")
+    idx_path = os.path.join(temp_data_dir, "journal_embeddings_idx.json")
+
+    vec = np.random.rand(384).astype(np.float32)
+    mgr._append_to_embedding_cache(npy_path, idx_path, vec, "2024-01-01T10:00:00")
+
+    vectors, idx = mgr._load_embedding_cache(npy_path, idx_path)
+    assert vectors is not None
+    assert vectors.shape == (1, 384)
+    assert idx == ["2024-01-01T10:00:00"]
+    assert np.allclose(vectors[0], vec)
+
+    # Append a second entry
+    vec2 = np.random.rand(384).astype(np.float32)
+    mgr._append_to_embedding_cache(npy_path, idx_path, vec2, "2024-01-02T10:00:00")
+    vectors2, idx2 = mgr._load_embedding_cache(npy_path, idx_path)
+    assert vectors2.shape == (2, 384)
+    assert len(idx2) == 2
+
+
+@pytest.mark.asyncio
+async def test_archive_chunk_no_embedding_field(mock_brain, temp_data_dir):
+    """New journal entries should NOT have an 'embedding' field (vectors are stored separately)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+    mock_brain.chat_text = AsyncMock(return_value='{"narrative": "Ian talked about cats today.", "tags": ["cats", "conversation"]}')
+
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.current_user = "Ian"
+        mgr._session_turn_count = 1
+        # Skip embedding compute in this unit test
+        with patch.object(mgr, "_get_embedding", return_value=None):
+            await mgr._archive_chunk([{
+                "user": "I love cats",
+                "ai": "Cats are wonderful!",
+                "timestamp": "2024-01-01T10:00:00"
+            }])
+
+    with open(mgr.journal_file, "r", encoding="utf-8") as f:
+        entry = json.loads(f.readline())
+    assert "embedding" not in entry
+    assert entry["summary"] == "Ian talked about cats today."

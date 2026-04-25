@@ -813,8 +813,7 @@ class ServiceManager:
         if not user_responded and unanswered_count > 0:
             prompt += (
                 f"\nNOTICE: {user} has NOT responded to your last {unanswered_count} "
-                f"message(s). They may be busy, asleep, or away. Consider staying "
-                f"silent (option C) or spacing your next wake-up further apart. "
+                f"message(s). They may be busy, asleep, or away. "
                 f"Do NOT keep sending messages if they haven't replied — that's annoying.\n"
             )
         elif user_responded:

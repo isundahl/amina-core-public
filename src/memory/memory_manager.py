@@ -212,6 +212,10 @@ class AsyncMemoryManager:
     # GC protection for fire-and-forget asyncio tasks (prevents silent cancellation)
     _background_tasks = set()
 
+    # Lazy-loaded sentence-transformer model (shared across all instances)
+    _embedding_model = None
+    _embedding_model_loaded = False  # True once a load attempt has been made
+
     def __init__(self, brain_client, data_dir: str | None = None):
         self.brain = brain_client
         self.data_dir = data_dir or os.path.join(os.path.dirname(__file__), '../../data')
@@ -874,9 +878,21 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                     "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     "summary": narrative,
                     "tags": tags,
-                    "embedding": None
                 }
                 await self._append_to_journal(entry)
+
+                # Compute and cache the embedding for this new journal entry
+                embed_text = narrative + " " + " ".join(tags)
+                embedding = await self._get_embedding(embed_text)
+                if embedding is not None:
+                    npy_path, idx_path = self._get_embeddings_cache_paths()
+                    loop = asyncio.get_running_loop()
+                    await loop.run_in_executor(
+                        None,
+                        self._append_to_embedding_cache,
+                        npy_path, idx_path, embedding, entry["date"],
+                    )
+
                 logger.info(f"New Memory Archived: {entry['summary']}")
             else:
                 logger.debug(f"Journal archive returned empty narrative for {len(turns)} turns")
@@ -884,61 +900,90 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
             logger.warning(f"Archive failed: {e}")
 
     async def _search_journal(self, query: str, override_user=None) -> str:
-        # Determine which file to search
         target_file = self.journal_file
         if override_user:
             target_file = os.path.join(user_data_dir(self.data_dir, override_user), "journal.json")
 
-        if not os.path.exists(target_file): return ""
-        
+        if not os.path.exists(target_file):
+            return ""
+
         loop = asyncio.get_running_loop()
-        
+
+        # Compute query embedding outside the executor (it's already async-safe)
+        query_embedding = await self._get_embedding(query)
+
         def search_task():
-            hits = []
+            import numpy as np
+
             try:
                 with open(target_file, "r", encoding="utf-8") as f:
                     entries = [json.loads(line) for line in f if line.strip()]
-
-                q_words = set(query.lower().split())
-                # Filter out very common words that cause false matches
-                stop_words = {"i", "a", "the", "is", "it", "to", "and", "in", "on", "of",
-                              "for", "my", "me", "do", "just", "how", "what", "you", "am",
-                              "are", "was", "that", "this", "with"}
-                q_words = q_words - stop_words
-                if not q_words: return ""
-
-                now = datetime.datetime.now(datetime.timezone.utc)
-                scored = []
-                for entry in entries:
-                    content = (entry.get("summary", "") + " " + " ".join(entry.get("tags", []))).lower()
-                    matches = sum(1 for w in q_words if w in content)
-                    relevance = matches / len(q_words)
-
-                    if relevance <= self.relevance_threshold:
-                        continue
-
-                    # Apply recency decay: -5% per day old
-                    try:
-                        entry_date = datetime.datetime.fromisoformat(entry['date'])
-                        days_old = (now - entry_date).total_seconds() / 86400
-                        recency_factor = max(0.3, 1.0 - (days_old * 0.05))
-                    except (ValueError, TypeError, KeyError):
-                        recency_factor = 0.5
-
-                    score = relevance * recency_factor
-                    scored.append((score, entry))
-
-                scored.sort(key=lambda x: x[0], reverse=True)
-
-                # Tag results with the user name if we are in Admin mode
-                prefix = f"[{override_user}] " if override_user else ""
-
-                for score, entry in scored[:self.retrieval_limit]:
-                    hits.append(f"- {prefix}[{entry['date'][:10]}] {entry['summary']}")
-
             except Exception as e:
-                logger.error(f"Search Error: {e}")
-            return "\n".join(hits)
+                logger.error(f"Journal read error: {e}")
+                return ""
+
+            if not entries:
+                return ""
+
+            now = datetime.datetime.now(datetime.timezone.utc)
+            prefix = f"[{override_user}] " if override_user else ""
+
+            def recency(entry):
+                try:
+                    entry_date = datetime.datetime.fromisoformat(entry["date"])
+                    days_old = (now - entry_date).total_seconds() / 86400
+                    return max(0.3, 1.0 - (days_old * 0.05))
+                except (ValueError, TypeError, KeyError):
+                    return 0.5
+
+            # --- Semantic search path ---
+            if query_embedding is not None:
+                npy_path, idx_path = self._get_embeddings_cache_paths(override_user)
+                vectors, idx = self._load_embedding_cache(npy_path, idx_path)
+
+                if vectors is None or len(idx) != len(entries):
+                    # Cache missing or stale — rebuild synchronously (CPU-only, fast)
+                    vectors, idx = self._rebuild_embedding_cache(entries, npy_path, idx_path)
+
+                if vectors is not None:
+                    q_norm = query_embedding / (np.linalg.norm(query_embedding) or 1.0)
+                    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+                    norms = np.where(norms == 0, 1.0, norms)
+                    sims = (vectors / norms) @ q_norm  # cosine similarity
+
+                    scored = [
+                        (float(sims[i]) * recency(entries[i]), entries[i])
+                        for i in range(len(entries))
+                        if float(sims[i]) >= 0.2  # semantic relevance threshold
+                    ]
+                    if scored:
+                        scored.sort(key=lambda x: x[0], reverse=True)
+                        return "\n".join(
+                            f"- {prefix}[{e['date'][:10]}] {e['summary']}"
+                            for _, e in scored[:self.retrieval_limit]
+                        )
+
+            # --- Keyword fallback ---
+            stop_words = {"i", "a", "the", "is", "it", "to", "and", "in", "on", "of",
+                          "for", "my", "me", "do", "just", "how", "what", "you", "am",
+                          "are", "was", "that", "this", "with"}
+            q_words = set(query.lower().split()) - stop_words
+            if not q_words:
+                return ""
+
+            scored = []
+            for entry in entries:
+                content = (entry.get("summary", "") + " " + " ".join(entry.get("tags", []))).lower()
+                relevance = sum(1 for w in q_words if w in content) / len(q_words)
+                if relevance <= self.relevance_threshold:
+                    continue
+                scored.append((relevance * recency(entry), entry))
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+            return "\n".join(
+                f"- {prefix}[{e['date'][:10]}] {e['summary']}"
+                for _, e in scored[:self.retrieval_limit]
+            )
 
         return await loop.run_in_executor(None, search_task)
 
@@ -1125,4 +1170,111 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         except Exception as e:
             logger.warning(f"Session consolidation failed: {e}")
 
-    async def _get_embedding(self, text): return None
+    # --- SEMANTIC SEARCH (Phase 6) ---
+
+    def _load_embedding_model(self):
+        """Lazy-load all-MiniLM-L6-v2 for semantic journal search. Returns model or None."""
+        if AsyncMemoryManager._embedding_model_loaded:
+            return AsyncMemoryManager._embedding_model
+        AsyncMemoryManager._embedding_model_loaded = True
+        try:
+            from sentence_transformers import SentenceTransformer
+            AsyncMemoryManager._embedding_model = SentenceTransformer(
+                "all-MiniLM-L6-v2", device="cpu"
+            )
+            logger.info("Semantic embedding model loaded (all-MiniLM-L6-v2)")
+            return AsyncMemoryManager._embedding_model
+        except ImportError:
+            logger.info("sentence-transformers not installed — journal search uses keyword fallback")
+            return None
+        except Exception as e:
+            logger.warning(f"Embedding model load failed: {e}")
+            return None
+
+    async def _get_embedding(self, text):
+        """Encode text into a 384-dim float32 vector. Returns np.ndarray or None."""
+        loop = asyncio.get_running_loop()
+
+        def embed():
+            model = self._load_embedding_model()
+            if model is None:
+                return None
+            try:
+                import numpy as np
+                vec = model.encode(text, convert_to_numpy=True, show_progress_bar=False)
+                return vec.astype(np.float32)
+            except Exception as e:
+                logger.debug(f"Embedding encode failed: {e}")
+                return None
+
+        return await loop.run_in_executor(None, embed)
+
+    def _get_embeddings_cache_paths(self, override_user=None):
+        """Return (npy_path, idx_path) for the user's embedding cache files."""
+        user = override_user or self.current_user
+        udir = user_data_dir(self.data_dir, user)
+        return (
+            os.path.join(udir, "journal_embeddings.npy"),
+            os.path.join(udir, "journal_embeddings_idx.json"),
+        )
+
+    def _load_embedding_cache(self, npy_path, idx_path):
+        """Load cached embeddings. Returns (vectors, idx_list) or (None, None)."""
+        import numpy as np
+        if not os.path.exists(npy_path) or not os.path.exists(idx_path):
+            return None, None
+        try:
+            vectors = np.load(npy_path)
+            with open(idx_path, "r", encoding="utf-8") as f:
+                idx = json.load(f)
+            if len(vectors) != len(idx):
+                return None, None  # Stale / corrupt cache
+            return vectors, idx
+        except Exception as e:
+            logger.debug(f"Embedding cache load failed: {e}")
+            return None, None
+
+    def _rebuild_embedding_cache(self, entries, npy_path, idx_path):
+        """Rebuild the full embedding cache from a list of journal entries.
+
+        Called when the cache is missing or the entry count has changed.
+        Returns the newly built (vectors, idx) or (None, None) on failure.
+        """
+        import numpy as np
+        model = self._load_embedding_model()
+        if model is None:
+            return None, None
+        try:
+            texts = [
+                e.get("summary", "") + " " + " ".join(e.get("tags", []))
+                for e in entries
+            ]
+            vectors = model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
+            vectors = vectors.astype(np.float32)
+            idx = [e.get("date", str(i)) for i, e in enumerate(entries)]
+            np.save(npy_path, vectors)
+            with open(idx_path, "w", encoding="utf-8") as f:
+                json.dump(idx, f)
+            logger.info(f"Rebuilt embedding cache: {len(entries)} entries")
+            return vectors, idx
+        except Exception as e:
+            logger.warning(f"Embedding cache rebuild failed: {e}")
+            return None, None
+
+    def _append_to_embedding_cache(self, npy_path, idx_path, embedding, entry_date):
+        """Append a single new embedding to the cache. Fast path for new entries."""
+        import numpy as np
+        vectors, idx = self._load_embedding_cache(npy_path, idx_path)
+        new_vec = embedding.reshape(1, -1)
+        if vectors is not None:
+            vectors = np.vstack([vectors, new_vec])
+            idx = idx + [entry_date]
+        else:
+            vectors = new_vec
+            idx = [entry_date]
+        try:
+            np.save(npy_path, vectors)
+            with open(idx_path, "w", encoding="utf-8") as f:
+                json.dump(idx, f)
+        except Exception as e:
+            logger.warning(f"Embedding cache append failed: {e}")
