@@ -751,6 +751,7 @@ class ServiceManager:
         # Build cross-service recent context (last 8 events of ANY kind)
         mem = self.deps.get('memory')
         recent_lines = []
+        amina_auto_msgs = []   # Amina's autonomous messages — for explicit DO NOT repeat
         user_responded = False  # Track if user has sent ANY message recently
         unanswered_count = 0    # How many Amina messages without user reply
         if mem and hasattr(mem, 'recent'):
@@ -774,22 +775,25 @@ class ServiceManager:
                 src_label = {"telegram": "Telegram", "voice": "Voice",
                              "web_voice": "Voice", "text": "Chat"}.get(src, "Chat")
 
-                if u_msg and u_msg != "[greeting]":
+                if u_msg and u_msg not in ("[greeting]", "[autonomous]"):
                     recent_lines.append(f"  [{time_tag}] ({src_label}) {user}: \"{u_msg[:120]}\"")
                     user_responded = True
                     unanswered_count = 0  # Reset — user replied
                 elif u_msg == "[greeting]":
                     recent_lines.append(f"  [{time_tag}] {user} logged in")
+                # [autonomous] turns: don't display marker, don't count as user response
                 if a_msg:
                     recent_lines.append(f"  [{time_tag}] ({src_label}) You: \"{a_msg[:120]}\"")
-                    if not u_msg or u_msg == "[greeting]":
+                    if not u_msg or u_msg in ("[greeting]", "[autonomous]"):
                         unanswered_count += 1  # Amina spoke with no user input
+                        if u_msg == "[autonomous]":
+                            amina_auto_msgs.append(a_msg[:120])
 
             # Also check: did user respond to the LAST message?
             if last_turns:
                 last_turn = last_turns[-1]
                 last_user = last_turn.get('user', '')
-                if not last_user or last_user == "[greeting]":
+                if not last_user or last_user in ("[greeting]", "[autonomous]"):
                     user_responded = False  # Last interaction was Amina → user (no reply)
 
         prompt = (
@@ -831,6 +835,14 @@ class ServiceManager:
             f"- Vary your approach: statement, question, observation, joke — don't always pick the same type\n"
             f"- Be yourself. Be brief. Be real.\n"
         )
+
+        if amina_auto_msgs:
+            last_msgs = amina_auto_msgs[-3:]
+            prompt += (
+                f"\nYour last autonomous messages — DO NOT repeat these topics or themes:\n"
+                + "\n".join(f"  - \"{m}\"" for m in last_msgs)
+                + "\nWrite something completely unrelated to any of the above.\n"
+            )
 
         prompt += (
             f"\nYou have three choices:\n"

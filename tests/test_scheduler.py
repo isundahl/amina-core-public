@@ -832,6 +832,38 @@ def test_build_wake_prompt_adaptive_scheduling_no_response():
     assert "NOT responded" in prompt
 
 
+def test_build_wake_prompt_autonomous_not_counted_as_user_response():
+    """[autonomous] wake markers must NOT be treated as user replies.
+
+    Before this fix, [autonomous] turns set user_responded=True and hid the
+    'Ian has NOT responded' notice, even when Ian hadn't actually written anything.
+    """
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mem = MagicMock()
+    # 3 autonomous wake-ups where Amina messaged Ian — no real user reply
+    mem.recent = [
+        {"timestamp": "2026-04-24T14:24:00", "user": "[autonomous]",
+         "ai": "Did those sheep convince you?", "source": "telegram"},
+        {"timestamp": "2026-04-24T15:33:00", "user": "[autonomous]",
+         "ai": "Still nothing from you.", "source": "telegram"},
+        {"timestamp": "2026-04-24T16:34:00", "user": "[autonomous]",
+         "ai": "Are those sheep still bleating?", "source": "telegram"},
+    ]
+    deps = {'memory': mem}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    prompt = sm._build_wake_prompt("Ian", "")
+    # Should recognize Ian has NOT responded (not "has been active recently")
+    assert "NOT responded" in prompt
+    # Should NOT show [autonomous] marker as Ian's text
+    assert '"[autonomous]"' not in prompt
+    # Should include the explicit DO NOT repeat list with last messages
+    assert "DO NOT repeat" in prompt or "DO NOT" in prompt
+    assert "sheep" in prompt.lower()  # listed in the DO NOT repeat section
+
+
 def test_build_wake_prompt_cross_service_source_labels():
     """V12: Wake prompt should show source labels (Telegram, Chat, Voice)."""
     from src.brain.service_manager import ServiceManager
