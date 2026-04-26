@@ -73,8 +73,8 @@ async def test_normalize_legacy_string_facts(mock_brain, temp_data_dir):
         mgr.profile = {"Color": "Blue", "Name": "Ian"}
         mgr._normalize_profile()
 
-        assert mgr.profile["Color"] == {"value": "Blue", "pinned": False}
-        assert mgr.profile["Name"] == {"value": "Ian", "pinned": False}
+        assert mgr.profile["Color"] == {"value": "Blue", "pinned": False, "importance": 3}
+        assert mgr.profile["Name"] == {"value": "Ian", "pinned": False, "importance": 3}
         assert mgr.get_fact_value("Color") == "Blue"
 
 
@@ -141,8 +141,8 @@ async def test_load_normalizes_legacy_file(mock_brain, temp_data_dir):
         mgr._refresh_paths()
         mgr._load_all_sync()
 
-        assert mgr.profile["Color"] == {"value": "Blue", "pinned": False}
-        assert mgr.profile["Pet"] == {"value": "Cat", "pinned": False}
+        assert mgr.profile["Color"] == {"value": "Blue", "pinned": False, "importance": 3}
+        assert mgr.profile["Pet"] == {"value": "Cat", "pinned": False, "importance": 3}
 
 
 @pytest.mark.asyncio

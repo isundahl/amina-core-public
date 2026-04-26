@@ -222,6 +222,16 @@
       word-break: break-word;
     }
 
+    .importance-stars { display: flex; gap: 2px; align-items: center; margin-top: 6px; }
+    .star {
+      cursor: pointer; font-size: 14px; line-height: 1;
+      color: #444; transition: color .1s;
+      background: none; border: none; padding: 0;
+    }
+    .star.on { color: #feca57; }
+    .star:hover { color: #feca57; opacity: 0.7; }
+    .importance-label { font-size: 10px; color: var(--text-dim); margin-left: 4px; }
+
     .fact-actions {
       display: flex;
       gap: 6px;
@@ -584,6 +594,11 @@
           Pin
         </label>
       </div>
+      <div class="form-row" style="align-items:center; gap:10px;">
+        <span style="font-size:11px;color:var(--text-dim);white-space:nowrap;">Importance:</span>
+        <span id="newImportanceStars" style="display:flex;gap:2px;"></span>
+        <input type="hidden" id="newImportance" value="3">
+      </div>
       <div class="form-row">
         <input type="text" id="newValue" placeholder="Value (e.g. Blue)" style="flex:1;">
         <button class="btn btn-primary" onclick="addFact()">Add Fact</button>
@@ -908,15 +923,34 @@
     }
   }
 
+  function _importanceLabel(n) {
+    const labels = ['', 'Trivial', 'Low', 'Normal', 'High', 'Critical'];
+    return labels[n] || '';
+  }
+
+  function _starsHtml(key, importance, inline) {
+    let html = '';
+    for (let i = 1; i <= 5; i++) {
+      const on = i <= importance ? ' on' : '';
+      const clickAttr = inline
+        ? 'onclick="setImportance(\'' + escAttr(key) + '\',' + i + ')"'
+        : 'onclick="setNewImportance(' + i + ')"';
+      html += '<button class="star' + on + '" ' + clickAttr + ' title="' + _importanceLabel(i) + '">&#9733;</button>';
+    }
+    return html;
+  }
+
   function renderFacts() {
     const list = document.getElementById('factList');
     document.getElementById('factCount').textContent = facts.length + ' fact' + (facts.length !== 1 ? 's' : '');
 
-    // Pinned first
+    // Pinned first, then by importance desc, then alphabetical
     const sorted = [...facts].sort((a, b) => {
       if (a.pinned && !b.pinned) return -1;
       if (!a.pinned && b.pinned) return 1;
-      return 0;
+      const ia = a.importance || 3, ib = b.importance || 3;
+      if (ia !== ib) return ib - ia;
+      return a.key.localeCompare(b.key);
     });
 
     if (sorted.length === 0) {
@@ -925,6 +959,7 @@
     }
 
     list.innerHTML = sorted.map(f => {
+      const imp = f.importance || 3;
       const pinnedClass = f.pinned ? ' pinned' : '';
       const pinnedBadge = f.pinned ? '<span class="badge-pinned">&#128204; pinned</span>' : '';
       return '<div class="fact' + pinnedClass + '" id="fact-' + esc(f.key) + '">' +
@@ -933,6 +968,9 @@
           '<div class="fact-badges">' + pinnedBadge + '</div>' +
         '</div>' +
         '<div class="fact-value">' + esc(f.value) + '</div>' +
+        '<div class="importance-stars">' + _starsHtml(f.key, imp, true) +
+          '<span class="importance-label">' + _importanceLabel(imp) + '</span>' +
+        '</div>' +
         '<div class="fact-actions">' +
           '<button class="btn btn-sm btn-ghost" onclick="togglePin(\'' + escAttr(f.key) + '\', ' + !f.pinned + ')">' +
             (f.pinned ? '&#128275; Unpin' : '&#128204; Pin') +
@@ -942,12 +980,37 @@
         '</div>' +
       '</div>';
     }).join('');
+
+    // Render "new fact" importance stars
+    renderNewImportanceStars();
+  }
+
+  function renderNewImportanceStars() {
+    const container = document.getElementById('newImportanceStars');
+    if (!container) return;
+    const cur = parseInt(document.getElementById('newImportance').value) || 3;
+    container.innerHTML = _starsHtml('__new__', cur, false);
+  }
+
+  function setNewImportance(val) {
+    document.getElementById('newImportance').value = val;
+    renderNewImportanceStars();
+  }
+
+  async function setImportance(key, val) {
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'PATCH',
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ importance: val })
+    });
+    loadFacts();
   }
 
   async function addFact() {
     const key = document.getElementById('newKey').value.trim();
     const value = document.getElementById('newValue').value.trim();
     const pinned = document.getElementById('newPinned').checked;
+    const importance = parseInt(document.getElementById('newImportance').value) || 3;
 
     if (!key || !value) {
       document.getElementById('newKey').style.borderColor = 'var(--danger)';
@@ -958,7 +1021,7 @@
     const res = await fetch('/api/memory/' + encodeURIComponent(currentUser), {
       method: 'POST',
       headers: _authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ key, value, pinned })
+      body: JSON.stringify({ key, value, pinned, importance })
     });
     const data = await res.json();
     if (data.error) {
@@ -969,6 +1032,7 @@
     document.getElementById('newKey').value = '';
     document.getElementById('newValue').value = '';
     document.getElementById('newPinned').checked = false;
+    document.getElementById('newImportance').value = '3';
     showToast('Fact added');
     loadFacts();
   }
@@ -990,6 +1054,13 @@
     const el = document.getElementById('fact-' + esc(key));
     if (!el) return;
 
+    const imp = f.importance || 3;
+    let starsHtml = '';
+    for (let i = 1; i <= 5; i++) {
+      const on = i <= imp ? ' on' : '';
+      starsHtml += '<button class="star' + on + '" onclick="document.getElementById(\'edit-imp-' + escAttr(key) + '\').value=' + i + ';this.parentNode.querySelectorAll(\'.star\').forEach((s,idx)=>{s.classList.toggle(\'on\',idx<' + i + ')})" title="' + _importanceLabel(i) + '">&#9733;</button>';
+    }
+
     el.innerHTML =
       '<div style="display:flex; flex-direction:column; gap:10px;">' +
         '<div style="display:flex; gap:10px;">' +
@@ -1000,6 +1071,11 @@
           '</label>' +
         '</div>' +
         '<input type="text" id="edit-val-' + escAttr(key) + '" value="' + escAttr(f.value) + '" style="width:100%;" placeholder="Value">' +
+        '<div style="display:flex; align-items:center; gap:8px;">' +
+          '<span style="font-size:11px;color:var(--text-dim);">Importance:</span>' +
+          '<div style="display:flex;gap:2px;">' + starsHtml + '</div>' +
+          '<input type="hidden" id="edit-imp-' + escAttr(key) + '" value="' + imp + '">' +
+        '</div>' +
         '<div style="display:flex; justify-content:flex-end; gap:8px;">' +
           '<button class="btn btn-sm btn-ghost" onclick="loadFacts()">Cancel</button>' +
           '<button class="btn btn-sm btn-primary" onclick="saveFact(\'' + escAttr(key) + '\')">Save</button>' +
@@ -1013,9 +1089,10 @@
     const newKey = document.getElementById('edit-key-' + origKey).value.trim();
     const newVal = document.getElementById('edit-val-' + origKey).value.trim();
     const pinned = document.getElementById('edit-pin-' + origKey).checked;
+    const importance = parseInt(document.getElementById('edit-imp-' + origKey).value) || 3;
     if (!newKey || !newVal) return;
 
-    const body = { value: newVal, pinned };
+    const body = { value: newVal, pinned, importance };
     if (newKey !== origKey) body.new_key = newKey;
 
     await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(origKey), {

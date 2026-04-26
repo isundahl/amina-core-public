@@ -102,7 +102,7 @@ def test_add_fact(memory_client):
     # Verify in file
     with open(data_dir / "users" / "TestUser" / "profile.json", encoding="utf-8") as f:
         profile = json.load(f)
-    assert profile["Pet"] == {"value": "Dog", "pinned": False}
+    assert profile["Pet"] == {"value": "Dog", "pinned": False, "importance": 3}
 
 
 def test_add_duplicate_fact_rejected(memory_client):

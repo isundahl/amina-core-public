@@ -196,7 +196,11 @@
 <script>
 (function () {
   // ── auth ────────────────────────────────────────────────────────────────
-  function _token() { return localStorage.getItem('session_token') || ''; }
+  function _token() {
+    const raw = localStorage.getItem('amina_session');
+    if (!raw) return '';
+    try { return JSON.parse(raw).token || ''; } catch { return ''; }
+  }
   function _headers() {
     const t = _token();
     return t ? { 'x-session-token': t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
@@ -439,7 +443,7 @@
     if (ws) { try { ws.close(); } catch (e) {} }
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${proto}://${location.host}/ws/pi?scope=${encodeURIComponent(scope)}`;
+    const url = `${proto}://${location.host}/ws/pi?scope=${encodeURIComponent(scope)}&session_token=${encodeURIComponent(_token())}`;
     ws = new WebSocket(url);
 
     ws.onopen = () => {

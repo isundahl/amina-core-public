@@ -255,8 +255,11 @@ class AsyncMemoryManager:
     def _normalize_fact(value):
         """Convert legacy string facts to dict format."""
         if isinstance(value, dict) and "value" in value:
+            if "importance" not in value:
+                value = dict(value)
+                value["importance"] = 3
             return value
-        return {"value": str(value), "pinned": False}
+        return {"value": str(value), "pinned": False, "importance": 3}
 
     def _normalize_profile(self):
         """Ensure all profile facts use the new dict format."""
@@ -272,7 +275,7 @@ class AsyncMemoryManager:
         changed = False
         for key, default_val in _PROFILE_SLOTS.items():
             if key not in self.profile:
-                self.profile[key] = {"value": default_val, "pinned": False}
+                self.profile[key] = {"value": default_val, "pinned": False, "importance": 3}
                 changed = True
         return changed
 
@@ -602,21 +605,23 @@ class AsyncMemoryManager:
             facts += "\n[Maia's Known Facts]\n"
             facts += await self._load_profile_text("Maia")
         else:
-            # Standard User — structured display: pinned first, then filled slots, then custom facts
+            # Standard User — pinned first, then sorted by importance (desc), skip empty
             pinned_lines = []
-            slot_lines = []
-            custom_lines = []
+            other_facts = []
             for k, entry in self.profile.items():
-                val = entry.get("value", entry) if isinstance(entry, dict) else entry
-                is_slot = k in _PROFILE_SLOTS
+                entry = self._normalize_fact(entry)
+                val = entry.get("value", "")
+                if not val:
+                    continue
+                importance = entry.get("importance", 3)
                 if self.is_fact_pinned(k):
-                    pinned_lines.append(f"- [PINNED] {k}: {val}")
-                elif is_slot and val:
-                    slot_lines.append(f"- {k}: {val}")
-                elif not is_slot and val:
-                    custom_lines.append(f"- {k}: {val}")
-                # Skip empty slots from context (reduces noise)
-            facts = "\n".join(pinned_lines + slot_lines + custom_lines)
+                    pinned_lines.append((importance, f"- [PINNED] {k}: {val}"))
+                else:
+                    other_facts.append((importance, f"- {k}: {val}"))
+            pinned_lines.sort(key=lambda x: x[0], reverse=True)
+            other_facts.sort(key=lambda x: x[0], reverse=True)
+            all_lines = [line for _, line in pinned_lines] + [line for _, line in other_facts]
+            facts = "\n".join(all_lines)
         
         # --- 2. VISION HUD ---
         vision_block = ""
@@ -731,9 +736,11 @@ class AsyncMemoryManager:
                 if not val:
                     continue  # Skip empty slots
                 pinned = v.get("pinned", False) if isinstance(v, dict) else False
+                importance = v.get("importance", 3) if isinstance(v, dict) else 3
                 prefix = "[PINNED] " if pinned else ""
-                lines.append(f"- {prefix}{k}: {val}")
-            return "\n".join(lines) if lines else "(No facts recorded)"
+                lines.append((importance, f"- {prefix}{k}: {val}"))
+            lines.sort(key=lambda x: x[0], reverse=True)
+            return "\n".join(line for _, line in lines) if lines else "(No facts recorded)"
         except Exception as e:
             logger.error(f"Error loading profile: {e}")
             return "(Error loading profile)"
@@ -1060,7 +1067,10 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                 if self.is_fact_pinned(k):
                     logger.debug(f"Skipping pinned fact: {k}")
                     continue
-                valid[k] = {"value": str(v), "pinned": False}
+                # Preserve existing importance when updating a fact
+                existing = self.profile.get(k)
+                importance = existing.get("importance", 3) if isinstance(existing, dict) else 3
+                valid[k] = {"value": str(v), "pinned": False, "importance": importance}
 
             if valid:
                 self.profile.update(valid)
@@ -1140,7 +1150,9 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                 # Skip if the value is identical to what we already have
                 if self.get_fact_value(k) == str(v):
                     continue
-                valid[k] = {"value": str(v), "pinned": False}
+                existing = self.profile.get(k)
+                importance = existing.get("importance", 3) if isinstance(existing, dict) else 3
+                valid[k] = {"value": str(v), "pinned": False, "importance": importance}
 
             if valid:
                 self.profile.update(valid)

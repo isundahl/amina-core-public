@@ -25,7 +25,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie, Request
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
@@ -314,7 +314,7 @@ def _find_pi() -> list[str]:
 @router.websocket("/ws/pi")
 async def ws_pi_terminal(
     websocket: WebSocket,
-    session_token: str | None = Cookie(default=None),
+    session_token: str | None = Query(default=None),
     scope: str = "amina-core",
 ):
     """PTY bridge: spawn pi in a ConPTY and relay I/O over the WebSocket.

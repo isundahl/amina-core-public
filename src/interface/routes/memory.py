@@ -48,8 +48,11 @@ def _save_profile(user: str, profile: dict):
 
 def _normalize_fact(value):
     if isinstance(value, dict) and "value" in value:
+        if "importance" not in value:
+            value = dict(value)
+            value["importance"] = 3
         return value
-    return {"value": str(value), "pinned": False}
+    return {"value": str(value), "pinned": False, "importance": 3}
 
 
 # --- Memory routes ---
@@ -89,7 +92,12 @@ def api_get_memory(user: str, request: Request):
     facts = []
     for k, v in profile.items():
         entry = _normalize_fact(v)
-        facts.append({"key": k, "value": entry["value"], "pinned": entry.get("pinned", False)})
+        facts.append({
+            "key": k,
+            "value": entry["value"],
+            "pinned": entry.get("pinned", False),
+            "importance": entry.get("importance", 3),
+        })
     return facts
 
 
@@ -104,6 +112,7 @@ async def api_add_fact(user: str, request: Request):
     key = data.get("key", "").strip()
     value = data.get("value", "").strip()
     pinned = bool(data.get("pinned", False))
+    importance = max(1, min(5, int(data.get("importance", 3))))
     if not key or not value:
         return {"error": "Key and value are required"}
 
@@ -111,11 +120,11 @@ async def api_add_fact(user: str, request: Request):
     if key in profile:
         return {"error": "Fact already exists. Use PATCH to update."}
 
-    profile[key] = {"value": value, "pinned": pinned}
+    profile[key] = {"value": value, "pinned": pinned, "importance": importance}
     _save_profile(user, profile)
 
     if _srv._memory_manager and _srv._memory_manager.current_user == user:
-        _srv._memory_manager.profile[key] = {"value": value, "pinned": pinned}
+        _srv._memory_manager.profile[key] = {"value": value, "pinned": pinned, "importance": importance}
 
     return {"ok": True, "key": key}
 
@@ -137,6 +146,8 @@ async def api_update_fact(user: str, key: str, request: Request):
         entry["value"] = str(data["value"]).strip()
     if "pinned" in data:
         entry["pinned"] = bool(data["pinned"])
+    if "importance" in data:
+        entry["importance"] = max(1, min(5, int(data["importance"])))
     if "new_key" in data:
         new_key = data["new_key"].strip()
         if new_key and new_key != key:
