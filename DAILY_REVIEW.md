@@ -1,3 +1,47 @@
+# Review - 2026-04-26 (One Hundred and Forty-Sixth Review)
+
+## Summary
+
+Fixed workspace nav (removed "Chat" and "Settings" tabs, leaving only "Menu") and added brain reload on workspace exit. When the user clicks Menu to leave the workspace, `POST /api/brain/reload` fires in the background so Amina's main llama-cpp-python brain re-initializes after llama-server has been using VRAM.
+
+## Changes Made
+
+### 1. Workspace nav cleanup (`src/interface/static/workspace.html`)
+- Removed "Chat" and "Settings" nav links — workspace now shows only "Menu"
+- "Menu" link changed from `<a href="/">` to a button calling `exitWorkspace()`
+- `exitWorkspace()` fires `POST /api/brain/reload` (fire-and-forget, no await since brain load takes 30+ s) then navigates to `/`
+
+### 2. Brain reload endpoint (`src/interface/server.py`)
+- New `POST /api/brain/reload` — calls `swap_brain_model(caller)` as an asyncio background task and returns immediately
+- Returns `{ok: true, message: "Brain reload queued"}` so the client can navigate away without waiting
+
+## Issues Found (Not Fixed)
+
+- Memory Phase improvements (profile semantic search, proactive recall, memory decay/pruning) — still deferred; require careful design
+- Journal date clarity: already fine in current `memory.html` (shows weekday + date + time via `formatDate`)
+
+## Dependency Status
+
+- No dependency changes this session
+
+## Tickets Addressed
+
+- None directly — both items were NOTES.md items from Ian
+
+## Test Results
+
+```
+1365 passed, 2 deselected, 0 failed in 41.10s
+```
+
+## Suggested Next Steps
+
+1. **Memory Phase 7** — profile fact semantic search: surface top-N high-importance facts via embedding similarity (similar to journal search already in place)
+2. **Proactive memory recall** — when sched001 fires autonomous messages, pull top semantic matches from both profile facts and journal
+3. **Memory decay** — conservative summarize-and-archive for very old low-signal journal entries (be careful not to lose important content)
+
+---
+
 # Review - 2026-04-26 (One Hundred and Forty-Fifth Review)
 
 ## Summary

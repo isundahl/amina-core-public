@@ -1080,6 +1080,27 @@ async def api_brain_swap(request: Request):
         return {"error": f"Brain swap failed: {e}"}
 
 
+@app.post("/api/brain/reload")
+async def api_brain_reload(request: Request):
+    """Reload the current user's brain model (re-swap to the same configured model).
+
+    Called by workspace.html when the user exits the workspace, so that Amina's
+    main llama-cpp-python brain is reloaded after llama-server has been in use.
+    Returns immediately — the reload runs as a background task.
+    """
+    caller = _get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    try:
+        from src.main_service import swap_brain_model
+        import asyncio
+        asyncio.create_task(swap_brain_model(caller))
+        return {"ok": True, "message": "Brain reload queued"}
+    except Exception as e:
+        logger.error(f"Brain reload failed: {e}")
+        return {"error": f"Brain reload failed: {e}"}
+
+
 # Workspace routes extracted to src/interface/routes/workspace.py
 
 # Playlist workshop routes extracted to routes/playlist.py

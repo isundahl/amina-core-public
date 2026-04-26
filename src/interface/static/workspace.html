@@ -128,9 +128,7 @@
   <nav class="nav">
     <div class="nav-title">Amina | <span>Workspace</span> <span style="font-size:10px;opacity:.5;margin-left:8px;">pi.dev</span></div>
     <div class="nav-links">
-      <a class="nav-link" href="/">Menu</a>
-      <a class="nav-link" href="/chat">Chat</a>
-      <a class="nav-link" href="/settings">Settings</a>
+      <button class="nav-link" onclick="exitWorkspace()">Menu</button>
     </div>
   </nav>
 
@@ -256,6 +254,15 @@
     dot.className = 'dot' + (state === 'connected' ? ' connected' : state === 'error' ? ' error' : '');
     statusText.textContent = msg;
     btnRecon.style.display = (state === 'disconnected') ? '' : 'none';
+  }
+
+  async function exitWorkspace() {
+    // Fire brain reload so Amina's main model re-initializes after workspace use.
+    // Don't await — brain loading takes 30+ seconds; navigate away immediately.
+    try {
+      fetch('/api/brain/reload', { method: 'POST', headers: _headers() });
+    } catch (_) {}
+    window.location.href = '/';
   }
 
   function showConfig() {
