@@ -9,15 +9,23 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I tried to use the workspace, but I'm no longer able to open the workspace html page via my computer. I press on workspace from the main menu and it appears to flash for a 1/10 of a second then immiedately goes back to the main menu: (DONE — fixed localStorage key mismatch + WebSocket cookie→query param bug)
+I left the memory notes from last session so you can continue where you left off. But first, the workspace didn't work again... This time I was able to get to the splash page, so success there. But once I tried to launch pi, it failed with this error on the webpage:
 
-INFO:     127.0.0.1:55675 - "GET / HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET /api/auth/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET /api/service/state HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET /workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET / HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET /api/auth/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55675 - "GET /api/service/state HTTP/1.1" 200 OK
+✗ llama-server timed out — check logs
+
+The logs are unclear though, it looks like it never even attempted to launch the llama-server because I don't see any errors:
+
+(DONE — llama-server now logs to data/llama-server.log instead of DEVNULL. Status endpoint now reports proc_dead + exit_code if the process dies early. UI shows crash message immediately rather than waiting out the full timeout. Timeout extended from 120s → 180s for large model loads. Load progress (elapsed seconds) shown during wait.)
+
+INFO:     127.0.0.1:49280 - "GET /api/workspace/status HTTP/1.1" 200 OK
+INFO:src.interface.routes.workspace:workspace: launching llama-server model=Qwen_Qwen3.6-35B-A3B-Q5_K_M.gguf ctx=32768
+...
+INFO:     127.0.0.1:49280 - "GET /api/workspace/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49280 - "GET /api/workspace/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49280 - "GET /api/workspace/status HTTP/1.1" 200 OK
+INFO:Amina.Main:⏰ Idle timeout reached (1837s). Transitioning to background.
+INFO:Amina.Router:Output Dispatch (text): No activity detected. Going to background mode....
+
 
 For memory you had these notes:
 
@@ -40,3 +48,8 @@ Sounds good, the semantic search should bring the high importance messages forwa
 5. **Memory decay + pruning** — summarize or archive very old / low-signal journal entries
 
 Yes, old and low signal, but let's be very careful with this. When it is summarizing to make it more concise and then archiving we need to not lose any important content. 
+
+
+- **Memory page UI** (DONE — new /memory page with Profile Facts tab + Journal tab. Menu has a Memory card. Settings nav has a Memory link. Journal API added at /api/journal/{user}.)
+
+Can we add a new subpage for the memory UI, the profile and journal on a seperate "Memory" subpage. 

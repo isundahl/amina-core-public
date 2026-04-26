@@ -1,4 +1,4 @@
-"""Memory (profile facts) & personality routes — extracted from server.py."""
+"""Memory (profile facts), journal, & personality routes — extracted from server.py."""
 
 import json
 import os
@@ -182,6 +182,37 @@ def api_delete_fact(user: str, key: str, request: Request):
         _srv._memory_manager.profile.pop(key, None)
 
     return {"ok": True}
+
+
+# --- Journal API ---
+
+@router.get("/api/journal/{user}")
+def api_get_journal(user: str, request: Request):
+    """Return journal entries for user in reverse-chronological order."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    journal_path = _user_path(user, "journal.json")
+    if not journal_path.exists():
+        return []
+    entries = []
+    try:
+        with open(journal_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    except Exception as exc:
+        logger.warning("Failed to read journal for %s: %s", user, exc)
+        return {"error": "Failed to read journal"}
+    entries.reverse()
+    return entries
 
 
 # --- Personality API ---

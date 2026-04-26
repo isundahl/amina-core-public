@@ -84,6 +84,7 @@ _CTX_DEFAULTS = [
 
 _lserver_proc: subprocess.Popen | None = None
 _lserver_model: str = ""
+_lserver_log_path: str = ""
 
 
 def _find_llama_server() -> str | None:
@@ -175,10 +176,21 @@ async def api_workspace_server_status(request: Request):
         return JSONResponse({"error": "Not authenticated"}, status_code=401)
     running = await _is_server_ready()
     binary = _find_llama_server()
+    # Detect early process death (crashed before /health was ready)
+    proc_dead = False
+    exit_code = None
+    if _lserver_proc is not None and not running:
+        rc = _lserver_proc.poll()
+        if rc is not None:
+            proc_dead = True
+            exit_code = rc
     return {
         "running": running,
         "model": _lserver_model if running else "",
         "binary_found": binary is not None,
+        "proc_dead": proc_dead,
+        "exit_code": exit_code,
+        "log_path": _lserver_log_path if proc_dead else "",
     }
 
 
@@ -189,7 +201,7 @@ async def api_workspace_launch_server(request: Request):
     Body: {"model": "<filename.gguf>", "ctx_size": 16384}
     Returns immediately; caller should poll /api/workspace/status until running=true.
     """
-    global _lserver_proc, _lserver_model
+    global _lserver_proc, _lserver_model, _lserver_log_path
     import src.interface.server as _srv
     token = (request.headers.get("x-session-token")
              or request.cookies.get("session_token"))
@@ -236,16 +248,19 @@ async def api_workspace_launch_server(request: Request):
         "--host", "127.0.0.1",
     ]
 
-    logger.info("workspace: launching llama-server model=%s ctx=%d", model_name, ctx_size)
+    log_path = str(Path(os.getcwd()) / "data" / "llama-server.log")
+    logger.info("workspace: launching llama-server model=%s ctx=%d log=%s", model_name, ctx_size, log_path)
     try:
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        log_fh = open(log_path, "w", encoding="utf-8", buffering=1)
         _lserver_proc = subprocess.Popen(
             argv,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=log_fh,
             creationflags=flags,
         )
         _lserver_model = model_name
+        _lserver_log_path = log_path
     except Exception as exc:
         return JSONResponse({"error": f"Failed to start llama-server: {exc}"}, status_code=500)
 

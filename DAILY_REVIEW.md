@@ -1,3 +1,60 @@
+# Review - 2026-04-26 (One Hundred and Forty-Fifth Review)
+
+## Summary
+
+Fixed workspace llama-server silent-failure bug (logs now go to `data/llama-server.log`, crash detected early with exit code shown in UI). Added dedicated `/memory` page with Profile Facts + Journal tabs, including a new journal read API. Timeout extended from 120s → 180s for large model loads.
+
+## Changes Made
+
+### 1. Workspace llama-server debug improvements (`src/interface/routes/workspace.py`, `src/interface/static/workspace.html`)
+- **Root cause**: `stdout=DEVNULL, stderr=DEVNULL` meant all llama-server crashes were invisible. Additionally, the status endpoint never checked if the process had exited, so a crash during model load just silently polled until the 120s client timeout.
+- **Fix 1**: llama-server stdout+stderr now written to `data/llama-server.log` (text mode, line-buffered). Ian can inspect why the server failed.
+- **Fix 2**: `api_workspace_server_status` now checks `_lserver_proc.poll()` and returns `proc_dead: true, exit_code: N` if the process has exited before `/health` was ready.
+- **Fix 3**: `waitForServer()` in workspace.html now exits immediately when `proc_dead=true`, showing `"✗ llama-server crashed (exit N) — see data/llama-server.log"` instead of waiting out the full timeout.
+- **Fix 4**: Poll timeout extended from 120s (60 × 2s) to 180s (90 × 2s) for large-model loads.
+- **Fix 5**: UI now shows elapsed seconds ("Loading model… 42s elapsed") during the wait.
+- Added `_lserver_log_path` module variable to track the active log file path.
+
+### 2. Dedicated Memory page (`src/interface/static/memory.html`, `src/interface/routes/memory.py`, `src/interface/server.py`, `src/interface/static/menu.html`, `src/interface/static/settings.html`)
+- **New page**: `/memory` now serves `memory.html` (previously both `/memory` and `/settings` served `settings.html`).
+- **memory.html**: Two-tab layout — "Profile Facts" (full add/edit/delete/pin/importance UI) + "Journal" (read-only reverse-chronological list with date, summary, tags, client-side search).
+- **New API**: `GET /api/journal/{user}` — reads `data/users/{user}/journal.json` (NDJSON), returns entries in reverse-chronological order. Protected: same PROTECTED_USERS guard as profile facts.
+- **Menu**: Added "Memory" card (brain emoji) alongside Settings on the main menu page.
+- **Settings nav**: Added "Memory" link so users can jump from Settings to Memory easily.
+
+## Issues Found (Not Fixed)
+
+- Workspace: the real cause of Ian's timeout is likely a VRAM conflict (brain + llama-server both needing 25+ GB) or a llama-server binary build incompatibility with sm_120 Blackwell. The log file will tell us which on next attempt.
+- NOTES.md items 1 (profile semantic search), 3 (topic clustering), 4 (proactive recall), 5 (memory decay/pruning) — still deferred.
+
+## Dependency Status
+
+- No dependency changes this session.
+
+## Tickets Addressed
+
+- No tickets directly — both items were from NOTES.md.
+
+## Test Results
+
+```
+1365 passed, 2 deselected, 0 failed in 47.94s
+```
+
+## Watch Items
+
+- Check `data/llama-server.log` on next workspace launch — will show the actual llama-server error (likely VRAM OOM or binary mismatch for sm_120).
+- If llama-server crashes with CUDA error, Ian may need a sm_120-compatible llama-server build.
+
+## Suggested Next Steps
+
+1. **Try the workspace again** — check `data/llama-server.log` after the next failed launch to diagnose the real cause.
+2. **Memory page** — go to `/memory` and check profile facts + journal tab. Stars should be editable, journal entries should show with dates.
+3. **NOTES.md item 1** — profile fact semantic search (surface high-importance facts even when not query-matched).
+4. **NOTES.md item 4** — proactive memory recall for autonomous messages.
+
+---
+
 # Review - 2026-04-25 (One Hundred and Forty-Fourth Review)
 
 ## Summary

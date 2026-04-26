@@ -395,11 +395,11 @@
         return;
       }
 
-      // 4. Poll until ready (max 120s)
+      // 4. Poll until ready (max 180s)
       launchStat.textContent = 'Loading model… this may take a minute';
-      const ready = await waitForServer(60);
-      if (!ready) {
-        launchStat.textContent = '✗ llama-server timed out — check logs';
+      const result = await waitForServer(90);
+      if (!result.ready) {
+        launchStat.textContent = result.msg;
         btnLaunch.disabled = false;
         return;
       }
@@ -419,10 +419,16 @@
       try {
         const r = await fetch('/api/workspace/status', { headers: _headers() });
         const d = await r.json();
-        if (d.running) return true;
+        if (d.running) return { ready: true };
+        if (d.proc_dead) {
+          const logNote = d.log_path ? ` — see data/llama-server.log` : '';
+          return { ready: false, msg: `✗ llama-server crashed (exit ${d.exit_code})${logNote}` };
+        }
+        const elapsed = Math.round((i + 1) * 2);
+        launchStat.textContent = `Loading model… ${elapsed}s elapsed`;
       } catch (e) {}
     }
-    return false;
+    return { ready: false, msg: '✗ llama-server timed out (180s) — check data/llama-server.log' };
   }
 
   function scopeLabel(scope) {

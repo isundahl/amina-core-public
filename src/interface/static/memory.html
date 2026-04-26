@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amina | Memory</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <style>
+    :root {
+      --bg: #0f0f13;
+      --surface: #1a1a22;
+      --surface2: #22222e;
+      --border: rgba(255,255,255,0.07);
+      --border2: rgba(255,255,255,0.13);
+      --text: #e0e0eb;
+      --text-dim: #888898;
+      --accent: #7c6cf0;
+      --accent2: #a89cff;
+      --pinned: #f0b950;
+      --danger: #e55;
+      --green: #4caf82;
+      --tag-bg: rgba(124,108,240,0.15);
+      --tag-color: #a89cff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; }
+
+    /* nav */
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 24px; border-bottom: 1px solid var(--border);
+      background: rgba(26,26,34,0.97); height: 46px; flex-shrink: 0;
+    }
+    .nav-title { font-size: 14px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-dim); }
+    .nav-title span { color: var(--accent2); }
+    .nav-links { display: flex; gap: 8px; }
+    .nav-link { color: var(--text-dim); text-decoration: none; font-size: 12px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); }
+    .nav-link:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+
+    /* layout */
+    .page { display: flex; flex-direction: column; height: 100vh; }
+    .content { flex: 1; overflow-y: auto; padding: 24px; }
+
+    /* user bar */
+    .user-bar {
+      display: flex; align-items: center; gap: 12px; margin-bottom: 24px;
+      padding: 10px 14px; background: var(--surface); border: 1px solid var(--border2);
+      border-radius: 10px;
+    }
+    .user-bar label { font-size: 12px; color: var(--text-dim); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+    .user-bar select {
+      background: var(--surface2); border: 1px solid var(--border2); color: var(--text);
+      padding: 5px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; outline: none;
+    }
+
+    /* tabs */
+    .tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+    .tab {
+      padding: 8px 18px; font-size: 13px; font-weight: 600; color: var(--text-dim);
+      border: none; background: none; cursor: pointer; border-bottom: 2px solid transparent;
+      margin-bottom: -1px; transition: color .15s;
+    }
+    .tab.active { color: var(--accent2); border-bottom-color: var(--accent2); }
+    .tab:hover:not(.active) { color: var(--text); }
+
+    /* panels */
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* section header */
+    .section-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .section-title { font-size: 15px; font-weight: 700; }
+    .count-badge { font-size: 11px; color: var(--text-dim); background: var(--surface2); padding: 2px 8px; border-radius: 10px; }
+
+    /* fact cards */
+    .fact-list { display: flex; flex-direction: column; gap: 8px; }
+    .fact {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .fact:hover { border-color: var(--border2); }
+    .fact.pinned { border-left: 3px solid var(--pinned); }
+    .fact-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .fact-key { font-weight: 600; font-size: 13px; }
+    .badge-pinned { font-size: 10px; color: var(--pinned); border: 1px solid var(--pinned); border-radius: 4px; padding: 1px 5px; }
+    .fact-value { color: var(--text-dim); font-size: 13px; margin-bottom: 8px; }
+    .importance-stars { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+    .star { background: none; border: none; cursor: pointer; font-size: 14px; color: #444; padding: 0 1px; line-height: 1; }
+    .star.on { color: var(--pinned); }
+    .importance-label { font-size: 10px; color: var(--text-dim); margin-left: 4px; }
+    .fact-actions { display: flex; gap: 6px; }
+
+    /* add fact form */
+    .add-fact {
+      background: var(--surface); border: 1px solid var(--border2); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 16px;
+    }
+    .add-fact-title { font-size: 12px; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 12px; }
+    .form-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .form-row input[type="text"] { flex: 1; min-width: 120px; }
+    input[type="text"], textarea {
+      background: var(--surface2); border: 1px solid var(--border2); color: var(--text);
+      padding: 7px 10px; border-radius: 7px; font-size: 13px; outline: none; font-family: inherit;
+    }
+    input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+    textarea { width: 100%; resize: vertical; min-height: 60px; }
+    .pin-toggle { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; color: var(--text-dim); white-space: nowrap; user-select: none; }
+    .pin-toggle input[type="checkbox"] { cursor: pointer; }
+    .importance-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .importance-row label { font-size: 11px; color: var(--text-dim); }
+
+    /* journal entries */
+    .journal-entry {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 10px;
+    }
+    .journal-entry:hover { border-color: var(--border2); }
+    .entry-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .entry-date { font-size: 11px; color: var(--accent2); font-weight: 600; }
+    .entry-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+    .entry-tag { font-size: 10px; background: var(--tag-bg); color: var(--tag-color); border-radius: 4px; padding: 2px 6px; }
+    .entry-summary { font-size: 13px; color: var(--text); line-height: 1.6; }
+    .empty-state { text-align: center; padding: 40px 20px; color: var(--text-dim); }
+    .empty-state .icon { font-size: 2rem; margin-bottom: 8px; }
+
+    /* journal search */
+    .journal-search { display: flex; gap: 10px; margin-bottom: 16px; }
+    .journal-search input { flex: 1; }
+
+    /* buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 14px; border-radius: 7px; border: 1px solid transparent; cursor: pointer; font-size: 13px; font-weight: 600; transition: background .15s, opacity .15s; }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { background: #6a5ae0; }
+    .btn-ghost { background: none; color: var(--text-dim); border-color: var(--border2); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+    .btn-danger { background: none; color: var(--danger); border-color: var(--danger); }
+    .btn-danger:hover { background: rgba(238,85,85,0.1); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+    /* toast */
+    #toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(10px);
+      background: var(--surface2); color: var(--text); border: 1px solid var(--border2);
+      padding: 8px 18px; border-radius: 8px; font-size: 13px; opacity: 0;
+      transition: opacity .2s, transform .2s; pointer-events: none; z-index: 9999;
+    }
+    #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 600px) {
+      .content { padding: 12px; }
+      .form-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <nav class="nav">
+    <div class="nav-title">Amina | <span>Memory</span></div>
+    <div class="nav-links">
+      <a href="/" class="nav-link">Menu</a>
+      <a href="/chat" class="nav-link">Chat</a>
+      <a href="/settings" class="nav-link">Settings</a>
+    </div>
+  </nav>
+
+  <div class="content">
+    <!-- User selector -->
+    <div class="user-bar">
+      <label for="userSelect">Profile:</label>
+      <select id="userSelect" onchange="switchUser()"></select>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab active" id="tab-facts" onclick="switchTab('facts')">Profile Facts</button>
+      <button class="tab" id="tab-journal" onclick="switchTab('journal')">Journal</button>
+    </div>
+
+    <!-- Facts panel -->
+    <div class="panel active" id="panel-facts">
+      <div class="section-header">
+        <div class="section-title">Profile Facts</div>
+        <span class="count-badge" id="factCount">0 facts</span>
+      </div>
+
+      <div class="add-fact">
+        <div class="add-fact-title">Add Fact</div>
+        <div class="form-row">
+          <input type="text" id="newKey" placeholder="Fact name (e.g. Favorite Color)">
+          <input type="text" id="newValue" placeholder="Value">
+        </div>
+        <div class="importance-row">
+          <label>Importance:</label>
+          <div id="newImportanceStars"></div>
+          <input type="hidden" id="newImportance" value="3">
+          <span class="importance-label" id="newImpLabel">Normal</span>
+          <label class="pin-toggle" style="margin-left:12px;">
+            <input type="checkbox" id="newPinned">
+            <span>&#128204; Pin</span>
+          </label>
+        </div>
+        <button class="btn btn-primary" onclick="addFact()">Add Fact</button>
+      </div>
+
+      <div class="fact-list" id="factList"></div>
+    </div>
+
+    <!-- Journal panel -->
+    <div class="panel" id="panel-journal">
+      <div class="section-header">
+        <div class="section-title">Journal</div>
+        <span class="count-badge" id="journalCount">0 entries</span>
+      </div>
+      <div class="journal-search">
+        <input type="text" id="journalSearch" placeholder="Search journal entries…" oninput="filterJournal()">
+      </div>
+      <div id="journalList"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  // ── auth ────────────────────────────────────────────────────────────────────
+  function _token() {
+    const raw = localStorage.getItem('amina_session');
+    if (!raw) return '';
+    try { return JSON.parse(raw).token || ''; } catch { return ''; }
+  }
+  function _authHeaders(extra) {
+    const t = _token();
+    const h = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
+    if (t) h['x-session-token'] = t;
+    return h;
+  }
+  if (!_token()) { window.location.href = '/'; return; }
+
+  // ── state ────────────────────────────────────────────────────────────────────
+  let currentUser = '';
+  let facts = [];
+  let journalEntries = [];
+
+  // ── init ────────────────────────────────────────────────────────────────────
+  async function init() {
+    await loadUsers();
+    renderNewImportanceStars();
+  }
+
+  async function loadUsers() {
+    try {
+      const r = await fetch('/api/memory/users', { headers: _authHeaders() });
+      const users = await r.json();
+      const sel = document.getElementById('userSelect');
+      sel.innerHTML = '';
+      if (!Array.isArray(users) || users.length === 0) {
+        sel.innerHTML = '<option value="">No profiles found</option>';
+        return;
+      }
+      users.forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u; opt.textContent = u;
+        sel.appendChild(opt);
+      });
+      // Restore last selection
+      const saved = localStorage.getItem('mm_user');
+      if (saved && users.includes(saved)) sel.value = saved;
+      currentUser = sel.value;
+      await Promise.all([loadFacts(), loadJournal()]);
+    } catch (e) {
+      showToast('Failed to load users');
+    }
+  }
+
+  async function switchUser() {
+    const sel = document.getElementById('userSelect');
+    currentUser = sel.value;
+    localStorage.setItem('mm_user', currentUser);
+    await Promise.all([loadFacts(), loadJournal()]);
+  }
+
+  // ── tabs ────────────────────────────────────────────────────────────────────
+  window.switchTab = function (name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('panel-' + name).classList.add('active');
+  };
+
+  // ── facts ────────────────────────────────────────────────────────────────────
+  async function loadFacts() {
+    if (!currentUser) return;
+    try {
+      const r = await fetch('/api/memory/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
+      facts = await r.json();
+      if (!Array.isArray(facts)) facts = [];
+      renderFacts();
+    } catch (e) {
+      showToast('Failed to load profile facts');
+    }
+  }
+
+  function renderFacts() {
+    const list = document.getElementById('factList');
+    document.getElementById('factCount').textContent = facts.length + ' fact' + (facts.length !== 1 ? 's' : '');
+
+    const sorted = [...facts].sort((a, b) => {
+      if (a.pinned && !b.pinned) return -1;
+      if (!a.pinned && b.pinned) return 1;
+      const ia = a.importance || 3, ib = b.importance || 3;
+      if (ia !== ib) return ib - ia;
+      return a.key.localeCompare(b.key);
+    });
+
+    if (sorted.length === 0) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">&#129504;</div><p>No facts yet. Add one above.</p></div>';
+      return;
+    }
+
+    list.innerHTML = sorted.map(f => {
+      const imp = f.importance || 3;
+      const pinnedClass = f.pinned ? ' pinned' : '';
+      const pinnedBadge = f.pinned ? '<span class="badge-pinned">&#128204; pinned</span>' : '';
+      return '<div class="fact' + pinnedClass + '" id="fact-' + esc(f.key) + '">' +
+        '<div class="fact-header">' +
+          '<div class="fact-key">' + esc(f.key) + '</div>' +
+          '<div>' + pinnedBadge + '</div>' +
+        '</div>' +
+        '<div class="fact-value">' + esc(f.value) + '</div>' +
+        '<div class="importance-stars">' + _starsHtml(f.key, imp, true) +
+          '<span class="importance-label">' + _impLabel(imp) + '</span>' +
+        '</div>' +
+        '<div class="fact-actions">' +
+          '<button class="btn btn-sm btn-ghost" onclick="togglePin(\'' + escA(f.key) + '\',' + !f.pinned + ')">' +
+            (f.pinned ? '&#128275; Unpin' : '&#128204; Pin') +
+          '</button>' +
+          '<button class="btn btn-sm btn-ghost" onclick="editFact(\'' + escA(f.key) + '\')">&#9998; Edit</button>' +
+          '<button class="btn btn-sm btn-danger" onclick="deleteFact(\'' + escA(f.key) + '\')">&#10006;</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function _impLabel(n) {
+    return ['', 'Trivial', 'Low', 'Normal', 'High', 'Critical'][n] || '';
+  }
+
+  function _starsHtml(key, importance, inline) {
+    let h = '';
+    for (let i = 1; i <= 5; i++) {
+      const on = i <= importance ? ' on' : '';
+      const click = inline
+        ? 'onclick="setImportance(\'' + escA(key) + '\',' + i + ')"'
+        : 'onclick="setNewImp(' + i + ')"';
+      h += '<button class="star' + on + '" ' + click + ' title="' + _impLabel(i) + '">&#9733;</button>';
+    }
+    return h;
+  }
+
+  function renderNewImportanceStars() {
+    const c = document.getElementById('newImportanceStars');
+    const cur = parseInt(document.getElementById('newImportance').value) || 3;
+    c.innerHTML = _starsHtml('__new__', cur, false);
+    document.getElementById('newImpLabel').textContent = _impLabel(cur);
+  }
+
+  window.setNewImp = function (val) {
+    document.getElementById('newImportance').value = val;
+    renderNewImportanceStars();
+  };
+
+  window.setImportance = async function (key, val) {
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'PATCH', headers: _authHeaders(),
+      body: JSON.stringify({ importance: val })
+    });
+    loadFacts();
+  };
+
+  window.addFact = async function () {
+    const key = document.getElementById('newKey').value.trim();
+    const value = document.getElementById('newValue').value.trim();
+    const pinned = document.getElementById('newPinned').checked;
+    const importance = parseInt(document.getElementById('newImportance').value) || 3;
+    if (!key || !value) {
+      document.getElementById('newKey').style.borderColor = 'var(--danger)';
+      setTimeout(() => document.getElementById('newKey').style.borderColor = '', 1500);
+      return;
+    }
+    const r = await fetch('/api/memory/' + encodeURIComponent(currentUser), {
+      method: 'POST', headers: _authHeaders(),
+      body: JSON.stringify({ key, value, pinned, importance })
+    });
+    const d = await r.json();
+    if (d.error) { showToast(d.error); return; }
+    document.getElementById('newKey').value = '';
+    document.getElementById('newValue').value = '';
+    document.getElementById('newPinned').checked = false;
+    document.getElementById('newImportance').value = '3';
+    renderNewImportanceStars();
+    showToast('Fact added');
+    loadFacts();
+  };
+
+  window.togglePin = async function (key, pinned) {
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'PATCH', headers: _authHeaders(), body: JSON.stringify({ pinned })
+    });
+    showToast(pinned ? 'Fact pinned' : 'Fact unpinned');
+    loadFacts();
+  };
+
+  window.editFact = function (key) {
+    const f = facts.find(x => x.key === key);
+    if (!f) return;
+    const el = document.getElementById('fact-' + esc(key));
+    if (!el) return;
+    const imp = f.importance || 3;
+    let starsHtml = '';
+    for (let i = 1; i <= 5; i++) {
+      const on = i <= imp ? ' on' : '';
+      starsHtml += '<button class="star' + on + '" onclick="(function(n,el){el.querySelectorAll(\'.star\').forEach((s,j)=>s.classList.toggle(\'on\',j<n));document.getElementById(\'eimp-' + escA(key) + '\').value=n})(' + i + ',this.closest(\'.importance-stars\'))" title="' + _impLabel(i) + '">&#9733;</button>';
+    }
+    el.innerHTML =
+      '<div style="display:flex;flex-direction:column;gap:10px;">' +
+        '<div class="form-row">' +
+          '<input type="text" id="ekey-' + escA(key) + '" value="' + escA(f.key) + '" placeholder="Fact name">' +
+          '<input type="text" id="eval-' + escA(key) + '" value="' + escA(f.value) + '" placeholder="Value">' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          '<span style="font-size:11px;color:var(--text-dim)">Importance:</span>' +
+          '<div class="importance-stars">' + starsHtml + '</div>' +
+          '<input type="hidden" id="eimp-' + escA(key) + '" value="' + imp + '">' +
+          '<label class="pin-toggle" style="margin-left:8px">' +
+            '<input type="checkbox" id="epin-' + escA(key) + '"' + (f.pinned ? ' checked' : '') + '> &#128204; Pin' +
+          '</label>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+          '<button class="btn btn-sm btn-ghost" onclick="loadFacts()">Cancel</button>' +
+          '<button class="btn btn-sm btn-primary" onclick="saveFact(\'' + escA(key) + '\')">Save</button>' +
+        '</div>' +
+      '</div>';
+    document.getElementById('ekey-' + escA(key)).focus();
+  };
+
+  window.saveFact = async function (origKey) {
+    const newKey = document.getElementById('ekey-' + origKey).value.trim();
+    const newVal = document.getElementById('eval-' + origKey).value.trim();
+    const pinned = document.getElementById('epin-' + origKey).checked;
+    const importance = parseInt(document.getElementById('eimp-' + origKey).value) || 3;
+    if (!newKey || !newVal) return;
+    const body = { value: newVal, pinned, importance };
+    if (newKey !== origKey) body.new_key = newKey;
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(origKey), {
+      method: 'PATCH', headers: _authHeaders(), body: JSON.stringify(body)
+    });
+    showToast('Fact updated');
+    loadFacts();
+  };
+
+  window.deleteFact = async function (key) {
+    if (!confirm('Delete "' + key + '"?')) return;
+    await fetch('/api/memory/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(key), {
+      method: 'DELETE', headers: _authHeaders()
+    });
+    showToast('Fact deleted');
+    loadFacts();
+  };
+
+  // ── journal ──────────────────────────────────────────────────────────────────
+  async function loadJournal() {
+    if (!currentUser) return;
+    try {
+      const r = await fetch('/api/journal/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
+      const data = await r.json();
+      journalEntries = Array.isArray(data) ? data : [];
+      renderJournal(journalEntries);
+    } catch (e) {
+      showToast('Failed to load journal');
+    }
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }) +
+        '  ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    } catch { return iso; }
+  }
+
+  function renderJournal(entries) {
+    const list = document.getElementById('journalList');
+    document.getElementById('journalCount').textContent = entries.length + ' entr' + (entries.length !== 1 ? 'ies' : 'y');
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">&#128214;</div><p>No journal entries yet.</p></div>';
+      return;
+    }
+    list.innerHTML = entries.map(e => {
+      const tags = (e.tags || []).map(t => '<span class="entry-tag">' + esc(t) + '</span>').join('');
+      return '<div class="journal-entry">' +
+        '<div class="entry-meta">' +
+          '<span class="entry-date">&#128197; ' + esc(formatDate(e.date)) + '</span>' +
+          (tags ? '<div class="entry-tags">' + tags + '</div>' : '') +
+        '</div>' +
+        '<div class="entry-summary">' + esc(e.summary || '') + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  window.filterJournal = function () {
+    const q = document.getElementById('journalSearch').value.toLowerCase().trim();
+    if (!q) { renderJournal(journalEntries); return; }
+    const filtered = journalEntries.filter(e => {
+      const text = ((e.summary || '') + ' ' + (e.tags || []).join(' ')).toLowerCase();
+      return text.includes(q);
+    });
+    renderJournal(filtered);
+  };
+
+  // ── helpers ──────────────────────────────────────────────────────────────────
+  function esc(str) {
+    const d = document.createElement('div');
+    d.textContent = String(str);
+    return d.innerHTML;
+  }
+  function escA(str) {
+    return String(str).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  }
+
+  let _toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('visible');
+    clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => el.classList.remove('visible'), 2500);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
