@@ -1,3 +1,58 @@
+# Review - 2026-04-25 (One Hundred and Forty-Fourth Review)
+
+## Summary
+
+Fixed the workspace redirect bug (Ian's NOTES item) and implemented memory importance scoring (NOTES item 2). The workspace was broken due to two bugs: wrong localStorage key and a WebSocket that checked for a cookie that was never set. The importance scores add 1-5 stars to every profile fact, visible and editable on the settings/memory page.
+
+## Changes Made
+
+### 1. Workspace redirect fix (`src/interface/static/workspace.html`, `src/interface/routes/workspace.py`)
+- **Root cause 1**: `workspace.html` called `localStorage.getItem('session_token')` but menu.html stores the token as `amina_session` (a JSON object `{token, user}`). Updated `_token()` to parse `amina_session` correctly — same pattern as index.html and settings.html.
+- **Root cause 2**: `/ws/pi` WebSocket read auth from `Cookie(default=None)` but the server never sets cookies — it uses the `x-session-token` header pattern. Changed to `Query(default=None)` and updated the WS URL to append `&session_token=...`.
+
+### 2. Memory importance scores (`src/memory/memory_manager.py`, `src/interface/routes/memory.py`, `src/interface/static/settings.html`)
+- Added `importance: int` (1-5, default 3) to profile fact dict alongside `value` and `pinned`
+- `_normalize_fact()` (both in memory_manager and routes/memory) now injects `importance: 3` on legacy facts that don't have it — no data loss
+- `get_context()` sorts facts by importance descending (pinned still shown first), so critical facts rise to the top of the LLM's context
+- `_extract_facts()` and `_synthesize_session_facts()` preserve existing importance when the LLM updates a fact
+- API: GET returns `importance`, POST/PATCH accept `importance` (clamped 1-5)
+- **Memory page UI**: every fact card shows clickable 5-star rating, clicking a star updates immediately via PATCH. Add-fact form has importance stars. Edit-fact form shows stars. Facts sorted pinned-first then importance-desc then alphabetical. Labels: Trivial / Low / Normal / High / Critical
+- Updated 3 tests that checked exact fact dict shape to include `"importance": 3`
+
+## Issues Found (Not Fixed)
+
+- NOTES.md items 1 (profile fact semantic search), 3 (topic clustering), 4 (proactive recall), 5 (decay/pruning) — deferred, all more complex
+- Item 1 ("at minimum half the high important profile facts") — now the `get_context()` sorts by importance, so facts with importance 4-5 appear first. Full semantic profile search would be a bigger addition.
+
+## Dependency Status
+
+- No changes to dependencies this session
+
+## Tickets Addressed
+
+- No ticket directly covers this, but **NOTES.md workspace bug** is resolved
+- **NOTES.md memory item 2** (importance scoring) is resolved
+
+## Test Results
+
+```
+1365 passed, 0 failed, 2 deselected in 37.10s
+```
+
+## Watch Items
+
+- Workspace reconnect: now that the token is passed correctly, `/ws/pi` should authenticate. Needs a live test to confirm the terminal works end-to-end.
+- Importance sort: existing facts all have `importance: 3` until Ian changes them — the sort order won't change until Ian goes in and rates facts.
+
+## Suggested Next Steps
+
+1. **Test the workspace** — open it after restarting Amina to verify the fix
+2. **Rate your facts** — go to Settings → Memory and click the stars to mark important facts (birthday, location, etc.) as 4-5 stars
+3. **NOTES.md item 1** — profile fact semantic search (surface high-importance facts even when not query-matched)
+4. **`1705ee92`** (Multiple character mode) — next unstarted medium-priority user ticket
+
+---
+
 # Review - 2026-04-25 (One Hundred and Forty-Third Review)
 
 ## Summary
