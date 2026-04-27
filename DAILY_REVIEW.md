@@ -1,3 +1,59 @@
+# Review - 2026-04-26 (One Hundred and Forty-Seventh Review)
+
+## Summary
+
+Fixed three workspace bugs from NOTES.md and merged the Memory page as a tab inside Settings.
+
+## Changes Made
+
+### 1. Workspace `--flash-attn` crash fix (`src/interface/routes/workspace.py`)
+- The newer llama-server binary parses `--flash-attn [on|off|auto]` as a key+value pair. Passing it as a bare flag caused it to misinterpret `--host` as the value: `error: unknown value for --flash-attn: '--host'`.
+- Fixed: changed `"--flash-attn"` to `"--flash-attn", "on"` in the subprocess argv list.
+
+### 2. Workspace Menu button fix (`src/interface/static/workspace.html`)
+- `exitWorkspace()` was defined inside the IIFE but not exported to `window`. The `onclick="exitWorkspace()"` HTML attribute couldn't find it in the global scope, so clicking did nothing.
+- Fixed: changed `async function exitWorkspace()` to `window.exitWorkspace = async function ()`.
+
+### 3. Memory merged as tab in Settings (`src/interface/static/settings.html`, `src/interface/static/menu.html`, `src/interface/server.py`)
+- Added "Settings | Memory" tab bar to settings.html.
+- Settings tab contains existing content (personality prompt, settings toggles, schedule).
+- Memory tab contains Profile Facts (add/edit/delete/pin/importance) + Journal (read-only, searchable, dates shown).
+- Journal JS is self-contained: `loadJournal()`, `renderJournal()`, `filterJournal()`, called lazily when Memory tab is first opened.
+- Removed Memory card from menu.html (memory is now accessed via Settings).
+- `/memory` route now serves settings.html (same as `/settings`), so old links still work.
+- Removed Memory nav link from settings.html nav bar (no longer needed since it's a tab). Task Board link retained.
+
+## Issues Found (Not Fixed)
+
+- NOTES.md items on memory improvements (profile semantic search, proactive recall, topic clustering, memory decay) — still deferred.
+
+## Dependency Status
+
+- No dependency changes.
+
+## Tickets Addressed
+
+- None directly — all three items were from NOTES.md.
+
+## Test Results
+
+```
+1365 passed, 2 deselected, 0 failed in 37.00s
+```
+
+## Watch Items
+
+- Try the workspace again — `--flash-attn on` and `exitWorkspace` button should now both work.
+- Open Settings and click the Memory tab to verify Profile Facts and Journal load correctly.
+
+## Suggested Next Steps
+
+1. **Try workspace** — launch with Qwen3.6 model, check `data/llama-server.log` if it fails. The `--flash-attn on` fix should address the crash Ian saw.
+2. **Memory Phase 7** — embedding-based profile fact retrieval: when building context for autonomous messages, surface top-N high-importance facts via semantic similarity alongside journal hits.
+3. **Proactive memory recall** — when sched001 fires, pull semantically relevant profile facts + journal entries to personalize autonomous messages.
+
+---
+
 # Review - 2026-04-26 (One Hundred and Forty-Sixth Review)
 
 ## Summary
