@@ -1,3 +1,69 @@
+# Review - 2026-04-27 (One Hundred and Forty-Eighth Review)
+
+## Summary
+
+Fixed workspace UX issues from Ian's NOTES.md feedback: terminal fullscreen rendering, Config button bug, sidebar cheatsheet, and context size controls.
+
+## Changes Made
+
+### 1. Config button bug fix (`src/interface/static/workspace.html`)
+- `showConfig` was defined inside the IIFE but never assigned to `window`. The `onclick="showConfig()"` HTML attribute couldn't find it in global scope, so clicking did nothing.
+- Fixed: `window.showConfig = function () { ... }` — now properly exported.
+
+### 2. Terminal fullscreen fix (`src/interface/static/workspace.html`)
+- `fitAddon.fit()` was called synchronously in `showTerminal()` immediately after setting `display: flex`, before the browser had laid out the element. The terminal was rendering at a tiny/wrong size.
+- Fixed: wrapped in `requestAnimationFrame(() => { fitAddon.fit(); sendResize(); })` so measurement happens after CSS layout pass.
+- Also added `width: 100%` to `.xterm` and `.xterm-screen` so the canvas fills the container.
+
+### 3. Collapsible "? Help" sidebar (`src/interface/static/workspace.html`)
+- Added a 300px collapsible right panel toggled by the "? Help" button in the terminal statusbar.
+- Sidebar contents: Active Session info (model, scope, ctx size), Pi Quick Reference (keybindings), Working Scopes descriptions, Context & VRAM Tips (with RTX 5090 estimates), Workflow Tips.
+- Sidebar shows "Reconfigure" button for quick access back to config splash.
+- Sidebar toggle re-fits the terminal after the CSS transition finishes.
+
+### 4. Context Size selector (`src/interface/static/workspace.html`)
+- Added a dropdown (8K / 16K / 32K) to the config card with estimated VRAM cost shown as metadata.
+- Model selection auto-suggests the recommended ctx size based on model name (qwen3.6/gemma4 → 16K).
+- Value persisted to localStorage and restored on page load.
+- `launchSession()` now passes `ctx_size` to the API.
+
+### 5. Reduce qwen3.6 default ctx (`src/interface/routes/workspace.py`)
+- `_CTX_DEFAULTS`: `qwen3.6` changed from `32768` → `16384`. 32K was causing VRAM exhaustion per Ian's report.
+
+## Issues Found (Not Fixed)
+
+- **Requirements.txt planning step** — Ian asked for a "planning or negotiation step" where a requirements.txt is generated and a custom venv is set up before the Pi session. Deferred — needs design work.
+- **Memory Phase 7** — Embedding-based profile fact retrieval, proactive recall, memory decay — still deferred from last session.
+
+## Dependency Status
+
+- No dependency changes.
+
+## Tickets Addressed
+
+- None directly — all changes were NOTES.md items.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 52.07s
+```
+
+## Watch Items
+
+- Try the workspace — terminal should now fill the browser window. Click "? Help" to open the cheatsheet sidebar.
+- Verify the Config button in the terminal statusbar now works (switches back to config splash).
+- Context size defaults to 16K for qwen3.6 — should prevent the VRAM exhaustion Ian saw at 32K.
+
+## Suggested Next Steps
+
+1. **Try workspace** — confirm terminal is fullscreen, Config button works, sidebar shows useful info.
+2. **Requirements.txt feature** — add a pre-session step where Pi reads a requirements.txt to know what libraries are available. Sandbox could auto-generate one based on venv pip list.
+3. **Memory Phase 7** — embedding-based profile fact retrieval: surface top-N high-importance facts alongside journal search hits when building context.
+4. **Proactive memory recall** — when sched001 fires autonomous messages, pull semantically relevant profile facts + journal entries to personalize messages.
+
+---
+
 # Review - 2026-04-26 (One Hundred and Forty-Seventh Review)
 
 ## Summary
