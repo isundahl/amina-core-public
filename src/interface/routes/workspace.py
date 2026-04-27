@@ -74,9 +74,9 @@ _LLAMA_SERVER_BINS = [
 ]
 
 # Default context sizes per model family.
-# Keep qwen3.6 at 16K — 32K causes VRAM exhaustion on this large MoE model.
+# 64K is available but may exceed RTX 5090 VRAM for large models — use deliberately.
 _CTX_DEFAULTS = [
-    ("qwen3.6", 16384),
+    ("qwen3.6", 32768),
     ("qwen3.5", 16384),
     ("gemma-4", 16384),
     ("gemma4", 16384),
@@ -244,6 +244,7 @@ async def api_workspace_launch_server(request: Request):
         "--port", "8080",
         "--n-gpu-layers", "99",
         "--ctx-size", str(ctx_size),
+        "--n-predict", "-1",
         "--parallel", "1",
         "--flash-attn", "on",
         "--host", "127.0.0.1",

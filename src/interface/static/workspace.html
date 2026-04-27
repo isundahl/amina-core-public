@@ -205,9 +205,9 @@
       <div class="field">
         <label>Context Size</label>
         <select id="ctx-select">
-          <option value="8192">8K — fastest, least VRAM</option>
           <option value="16384" selected>16K — balanced (recommended)</option>
-          <option value="32768">32K — large projects (needs more VRAM)</option>
+          <option value="32768">32K — large projects (~36 GB VRAM for Qwen3.6)</option>
+          <option value="65536">64K — maximum context (very high VRAM)</option>
         </select>
         <div class="model-meta" id="ctx-meta"></div>
       </div>
@@ -277,13 +277,14 @@
           <h3>Context &amp; VRAM Tips</h3>
           <p class="sb-note">
             <strong>If Pi runs out of memory or truncates:</strong><br>
-            • Stop &amp; relaunch with a smaller context (8K or 16K)<br>
+            • Stop &amp; relaunch with a smaller context (16K or 32K)<br>
             • Break your task into smaller steps<br>
             • Use a smaller model<br><br>
-            <strong>RTX 5090 estimates:</strong><br>
-            • Qwen3.6-35B at 16K ≈ 22 GB VRAM<br>
-            • Qwen3.6-35B at 32K ≈ 36 GB VRAM<br>
-            • 16K is the recommended default
+            <strong>RTX 5090 estimates (Qwen3.6-35B):</strong><br>
+            • 16K ≈ 22 GB VRAM<br>
+            • 32K ≈ 36 GB VRAM (default for Qwen3.6)<br>
+            • 64K ≈ 50+ GB VRAM (may exceed card capacity)<br>
+            Output tokens are unlimited — bounded only by ctx size
           </p>
         </div>
 
@@ -447,8 +448,11 @@
 
   function _recommendedCtx(filename) {
     const n = (filename || '').toLowerCase();
-    if (n.includes('qwen3.6') || n.includes('qwen3.5') || n.includes('gemma-4') || n.includes('gemma4')) {
-      return '16384';  // 32K causes VRAM issues on these large models
+    if (n.includes('qwen3.6')) {
+      return '32768';  // 64K available but needs ~50+ GB; 32K is the practical default
+    }
+    if (n.includes('qwen3.5') || n.includes('gemma-4') || n.includes('gemma4')) {
+      return '16384';
     }
     return '16384';  // safe default
   }
