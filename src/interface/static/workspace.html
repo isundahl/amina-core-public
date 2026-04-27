@@ -256,14 +256,14 @@
     btnRecon.style.display = (state === 'disconnected') ? '' : 'none';
   }
 
-  async function exitWorkspace() {
+  window.exitWorkspace = async function () {
     // Fire brain reload so Amina's main model re-initializes after workspace use.
     // Don't await — brain loading takes 30+ seconds; navigate away immediately.
     try {
       fetch('/api/brain/reload', { method: 'POST', headers: _headers() });
     } catch (_) {}
     window.location.href = '/';
-  }
+  };
 
   function showConfig() {
     configView.style.display = 'flex';

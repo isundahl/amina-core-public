@@ -244,7 +244,7 @@ async def api_workspace_launch_server(request: Request):
         "--n-gpu-layers", "99",
         "--ctx-size", str(ctx_size),
         "--parallel", "1",
-        "--flash-attn",
+        "--flash-attn", "on",
         "--host", "127.0.0.1",
     ]
 

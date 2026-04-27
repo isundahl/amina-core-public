@@ -384,6 +384,48 @@
     }
     .toast.visible { opacity: 1; }
 
+    /* ── page tabs ─────────────────────────────────────────────────── */
+    .page-tabs {
+      display: flex; gap: 4px; margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+    .page-tab {
+      padding: 8px 20px; font-size: 14px; font-weight: 600;
+      color: var(--text-dim); border: none; background: none; cursor: pointer;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s;
+    }
+    .page-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .page-tab:hover:not(.active) { color: var(--text-main); }
+
+    .page-panel { display: none; }
+    .page-panel.active { display: block; }
+
+    /* ── journal ───────────────────────────────────────────────────── */
+    .journal-search {
+      display: flex; gap: 10px; margin-bottom: 16px;
+    }
+    .journal-search input {
+      flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+      color: var(--text-main); border-radius: 8px; padding: 8px 12px;
+      font-size: 14px; font-family: inherit; outline: none;
+    }
+    .journal-search input:focus { border-color: var(--accent); }
+    .journal-entry {
+      background: var(--card-bg); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px; margin-bottom: 10px;
+    }
+    .journal-entry:hover { border-color: rgba(255,255,255,0.15); }
+    .entry-meta {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .entry-date { font-size: 11px; color: var(--accent); font-weight: 600; }
+    .entry-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+    .entry-tag {
+      font-size: 10px; background: rgba(108,92,231,0.15); color: var(--accent);
+      border-radius: 4px; padding: 2px 6px;
+    }
+    .entry-summary { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
+
     @media (max-width: 600px) {
       .form-row { flex-direction: column; }
       .fact-header { flex-direction: column; gap: 6px; }
@@ -396,7 +438,6 @@
   <div class="nav">
     <div class="nav-title"><span>Amina</span> Settings</div>
     <div class="nav-links">
-      <a href="/memory" class="nav-link">Memory</a>
       <a href="/tickets" class="nav-link">Task Board</a>
       <a href="/" class="nav-link">&larr; Menu</a>
     </div>
@@ -406,9 +447,17 @@
 
     <div class="user-bar">
       <label>Profile:</label>
-      <select id="userSelect" onchange="loadFacts()"></select>
+      <select id="userSelect" onchange="switchSettingsUser()"></select>
       <span class="fact-count" id="factCount"></span>
     </div>
+
+    <div class="page-tabs">
+      <button class="page-tab active" id="ptab-settings" onclick="switchPageTab('settings')">Settings</button>
+      <button class="page-tab" id="ptab-memory" onclick="switchPageTab('memory')">Memory</button>
+    </div>
+
+    <!-- == Settings panel == -->
+    <div class="page-panel active" id="ppanel-settings">
 
     <div class="personality-section" id="personalitySection">
       <div class="section-header">
@@ -586,27 +635,47 @@
       </div>
     </div>
 
-    <div class="new-fact">
-      <div class="form-row">
-        <input type="text" id="newKey" placeholder="Fact name (e.g. Favorite Color)">
-        <label class="pin-toggle" title="Pin this fact so Amina can't change it">
-          <input type="checkbox" id="newPinned">
-          <div class="pin-icon">&#128204;</div>
-          Pin
-        </label>
-      </div>
-      <div class="form-row" style="align-items:center; gap:10px;">
-        <span style="font-size:11px;color:var(--text-dim);white-space:nowrap;">Importance:</span>
-        <span id="newImportanceStars" style="display:flex;gap:2px;"></span>
-        <input type="hidden" id="newImportance" value="3">
-      </div>
-      <div class="form-row">
-        <input type="text" id="newValue" placeholder="Value (e.g. Blue)" style="flex:1;">
-        <button class="btn btn-primary" onclick="addFact()">Add Fact</button>
-      </div>
-    </div>
+    </div><!-- /ppanel-settings -->
 
-    <div class="fact-list" id="factList"></div>
+    <!-- == Memory panel == -->
+    <div class="page-panel" id="ppanel-memory">
+
+      <!-- Profile Facts -->
+      <div class="settings-section">
+        <div class="section-title">Profile Facts</div>
+        <div class="new-fact" style="background:none;border:none;padding:0;margin-bottom:16px;">
+          <div class="form-row">
+            <input type="text" id="newKey" placeholder="Fact name (e.g. Favorite Color)">
+            <label class="pin-toggle" title="Pin this fact so Amina can't change it">
+              <input type="checkbox" id="newPinned">
+              <div class="pin-icon">&#128204;</div>
+              Pin
+            </label>
+          </div>
+          <div class="form-row" style="align-items:center; gap:10px;">
+            <span style="font-size:11px;color:var(--text-dim);white-space:nowrap;">Importance:</span>
+            <span id="newImportanceStars" style="display:flex;gap:2px;"></span>
+            <input type="hidden" id="newImportance" value="3">
+          </div>
+          <div class="form-row">
+            <input type="text" id="newValue" placeholder="Value (e.g. Blue)" style="flex:1;">
+            <button class="btn btn-primary" onclick="addFact()">Add Fact</button>
+          </div>
+        </div>
+        <div class="fact-list" id="factList"></div>
+      </div>
+
+      <!-- Journal -->
+      <div class="settings-section">
+        <div class="section-title">Journal <span id="journalCount" style="font-size:0.8rem;color:#999;font-weight:400;margin-left:8px;"></span></div>
+        <div class="journal-search">
+          <input type="text" id="journalSearch" placeholder="Search journal entries…" oninput="filterJournal()">
+        </div>
+        <div id="journalList"></div>
+      </div>
+
+    </div><!-- /ppanel-memory -->
+
   </div>
 
   <div class="toast" id="toast"></div>
@@ -614,6 +683,19 @@
 <script>
   let currentUser = '';
   let facts = [];
+  let journalEntries = [];
+
+  function switchPageTab(name) {
+    document.querySelectorAll('.page-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.page-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('ptab-' + name).classList.add('active');
+    document.getElementById('ppanel-' + name).classList.add('active');
+    if (name === 'memory') loadJournal();
+  }
+
+  function switchSettingsUser() {
+    loadFacts();
+  }
 
   // Session helper — read token from shared localStorage key
   function _getSessionToken() {
@@ -1208,6 +1290,58 @@
     } catch (e) {
       showToast('Failed to cancel event');
     }
+  }
+
+  // --- JOURNAL ---
+  async function loadJournal() {
+    if (!currentUser) return;
+    try {
+      const r = await fetch('/api/journal/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
+      const data = await r.json();
+      journalEntries = Array.isArray(data) ? data : [];
+      renderJournal(journalEntries);
+    } catch (e) {
+      document.getElementById('journalList').innerHTML = '<div style="color:#e74c3c;font-size:0.85rem;padding:8px 0;">Failed to load journal.</div>';
+    }
+  }
+
+  function formatJournalDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }) +
+        '  ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    } catch { return iso; }
+  }
+
+  function renderJournal(entries) {
+    const list = document.getElementById('journalList');
+    const countEl = document.getElementById('journalCount');
+    if (countEl) countEl.textContent = entries.length + ' entr' + (entries.length !== 1 ? 'ies' : 'y');
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">&#128214;</div><p>No journal entries yet.</p></div>';
+      return;
+    }
+    list.innerHTML = entries.map(e => {
+      const tags = (e.tags || []).map(t => '<span class="entry-tag">' + esc(t) + '</span>').join('');
+      return '<div class="journal-entry">' +
+        '<div class="entry-meta">' +
+          '<span class="entry-date">&#128197; ' + esc(formatJournalDate(e.date)) + '</span>' +
+          (tags ? '<div class="entry-tags">' + tags + '</div>' : '') +
+        '</div>' +
+        '<div class="entry-summary">' + esc(e.summary || '') + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function filterJournal() {
+    const q = document.getElementById('journalSearch').value.toLowerCase().trim();
+    if (!q) { renderJournal(journalEntries); return; }
+    const filtered = journalEntries.filter(e => {
+      const text = ((e.summary || '') + ' ' + (e.tags || []).join(' ')).toLowerCase();
+      return text.includes(q);
+    });
+    renderJournal(filtered);
   }
 
   // --- INIT ---
