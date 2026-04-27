@@ -9,28 +9,15 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-I tried the workspace agent and it crashed. Here is the log:
+Okay, entering and exiting the workspace worked. And I tried a prompt and it generated working code. 
 
-ggml_cuda_init: found 1 CUDA devices (Total VRAM: 32606 MiB):
-  Device 0: NVIDIA GeForce RTX 5090, compute capability 12.0, VMM: yes, VRAM: 32606 MiB
-load_backend: loaded CUDA backend from C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\ggml-cuda.dll
-load_backend: loaded RPC backend from C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\ggml-rpc.dll
-load_backend: loaded CPU backend from C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\ggml-cpu-zen4.dll
-error while handling argument "--flash-attn": error: unknown value for --flash-attn: '--host'
+The UI for the workspace is small. I'd like it to make it centered and full screen if at all possible. Right now it's a window in the top left corner of my browser where the Pi input and output sits. (DONE — fixed CSS + requestAnimationFrame fit timing so terminal fills the screen properly)
 
+It would be great if you can add a controls cheatsheet as well, I see a cheat sheet when Pi pops up, but I don't really understand how to run pi yet, so maybe like a doc to explain. Either to the split screen with the Pi terminal or in it's own tab with config if Pi can go full screen from the previous note. If you go split screen, it'd also be nice if config could appear in that split screen. Pressing that "config" button does nothing currently. (DONE — added collapsible "? Help" sidebar with Pi Quick Reference, Working Scopes, Context Tips, Workflow Tips; Config button now works; sidebar has "Reconfigure" button)
 
-usage:
--fa,   --flash-attn [on|off|auto]       set Flash Attention use ('on', 'off', or 'auto', default: 'auto')
-                                        (env: LLAMA_ARG_FLASH_ATTN)
+The model kept running into memory issues at 32k so I assume I would have had to access the context to up that. Not sure if I should have or not though. (DONE — added Context Size selector in config card with 8K/16K/32K options; default for qwen3.6 reduced from 32K to 16K)
 
-
-to show complete usage, run with -h
-
-The "menu" tab on the workspace page also doesn't work. When I press it nothing happens in the console or in the UI. I want it to go to the same place the other menu buttons go along with reloading the original brain. 
-
-Also, I don't want the "memory page" to be a menu page. It's supposed to be a subpage of "settings" available as a tab. Can we also get rid of the "chat" tab on memory. I only want the <- menu one like the settings page has. 
-
-(DONE) -- --flash-attn fixed (now passes "on" as explicit value). Menu button fixed (was not exported to window scope). Memory merged as tab in Settings — Profile Facts + Journal tabs inside Settings page, Memory card removed from main menu.
+I would also like to add like a "requirements.txt" so Pi / agent knows what libraries it has access to. Maybe there should be like a planning or negotiation step where I generate a requirements.txt and set up a custom venv prior to running in the sandbox? For Amina-core we'd just add the requirements.txt in the context?
 
 For memory you had these notes:
 

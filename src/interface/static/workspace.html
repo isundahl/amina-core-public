@@ -95,7 +95,7 @@
     .launch-status { font-size: 13px; color: var(--text-dim); text-align: center; margin-top: 12px; min-height: 20px; }
 
     /* ── terminal ─────────────────────────────────────────────────── */
-    #terminal-view { flex: 1; display: none; flex-direction: column; }
+    #terminal-view { flex: 1; display: none; flex-direction: column; overflow: hidden; }
 
     .statusbar {
       display: flex; align-items: center; gap: 10px;
@@ -106,21 +106,58 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #636e72; }
     .dot.connected { background: var(--green); }
     .dot.error { background: var(--red); }
-    .statusbar-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+    .statusbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
     .btn-small {
       font-size: 11px; padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border2);
       background: none; color: var(--text-dim); cursor: pointer;
     }
     .btn-small:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+    .btn-small.active { border-color: var(--accent); color: var(--accent2); }
     .btn-reconnect {
       font-size: 11px; padding: 4px 12px; border-radius: 5px; border: 1px solid var(--accent);
       background: none; color: var(--accent2); cursor: pointer; display: none;
     }
     .btn-reconnect:hover { background: rgba(108,92,231,0.15); }
 
-    #terminal-container { flex: 1; padding: 8px; overflow: hidden; }
-    #terminal-container .xterm { height: 100%; }
+    /* ── terminal body (terminal + sidebar) ──────────────────────── */
+    .terminal-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+
+    #terminal-container { flex: 1; padding: 8px; overflow: hidden; min-width: 0; }
+    #terminal-container .xterm { height: 100%; width: 100%; }
     #terminal-container .xterm-viewport { overflow-y: hidden !important; }
+    #terminal-container .xterm-screen { width: 100% !important; }
+
+    /* ── sidebar ─────────────────────────────────────────────────── */
+    #sidebar {
+      width: 300px; flex-shrink: 0;
+      background: var(--surface); border-left: 1px solid var(--border);
+      overflow-y: auto; display: flex; flex-direction: column;
+      transition: width .18s ease, opacity .18s ease;
+    }
+    #sidebar.hidden { width: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+
+    .sb-section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .sb-section h3 {
+      font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .9px; color: var(--text-dim); margin-bottom: 10px;
+    }
+    .sb-row { display: flex; gap: 8px; align-items: baseline; margin-bottom: 7px; }
+    .sb-key {
+      background: var(--surface2); border: 1px solid var(--border2); border-radius: 3px;
+      padding: 1px 6px; font-family: "Cascadia Code", "Fira Code", monospace;
+      font-size: 10px; color: var(--accent2); white-space: nowrap; flex-shrink: 0;
+    }
+    .sb-val { color: var(--text-dim); font-size: 12px; line-height: 1.4; }
+    .sb-note { font-size: 11px; color: var(--text-dim); line-height: 1.65; margin-top: 6px; }
+    .sb-note code { color: var(--accent2); font-size: 10px; font-family: monospace; }
+    .sb-note strong { color: var(--text); font-weight: 600; }
+    .sb-divider { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+    .sb-reconfig {
+      width: 100%; margin-top: 10px; padding: 6px;
+      border-radius: 6px; border: 1px solid var(--border2);
+      background: none; color: var(--text-dim); cursor: pointer; font-size: 11px;
+    }
+    .sb-reconfig:hover { background: rgba(255,255,255,0.05); color: var(--text); }
   </style>
 </head>
 <body>
@@ -164,6 +201,17 @@
         </select>
       </div>
 
+      <!-- Context size selector -->
+      <div class="field">
+        <label>Context Size</label>
+        <select id="ctx-select">
+          <option value="8192">8K — fastest, least VRAM</option>
+          <option value="16384" selected>16K — balanced (recommended)</option>
+          <option value="32768">32K — large projects (needs more VRAM)</option>
+        </select>
+        <div class="model-meta" id="ctx-meta"></div>
+      </div>
+
       <!-- Extra instructions -->
       <div class="field">
         <label>Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENTS.md in working dir, read by pi)</span></label>
@@ -183,11 +231,74 @@
       <div class="statusbar-right">
         <span id="status-scope" style="opacity:.5;font-size:11px"></span>
         <button class="btn-reconnect" id="btn-reconnect" onclick="reconnectSession()">Reconnect</button>
+        <button class="btn-small" id="btn-help" onclick="toggleSidebar()">? Help</button>
         <button class="btn-small" onclick="showConfig()">⚙ Config</button>
-        <button class="btn-small" onclick="stopServer()">Stop Server</button>
+        <button class="btn-small" onclick="stopServer()">■ Stop</button>
       </div>
     </div>
-    <div id="terminal-container"></div>
+    <div class="terminal-body">
+      <div id="terminal-container"></div>
+      <!-- ── Sidebar ── -->
+      <div id="sidebar" class="hidden">
+        <!-- Active session info -->
+        <div class="sb-section">
+          <h3>Active Session</h3>
+          <div class="sb-row"><span class="sb-key">model</span><span class="sb-val" id="sb-model">—</span></div>
+          <div class="sb-row"><span class="sb-key">scope</span><span class="sb-val" id="sb-scope">—</span></div>
+          <div class="sb-row"><span class="sb-key">ctx</span><span class="sb-val" id="sb-ctx">—</span></div>
+          <button class="sb-reconfig" onclick="showConfig()">⚙ Reconfigure</button>
+        </div>
+
+        <!-- Pi quick reference -->
+        <div class="sb-section">
+          <h3>Pi — Quick Reference</h3>
+          <div class="sb-row"><span class="sb-key">Enter</span><span class="sb-val">Send prompt to Pi</span></div>
+          <div class="sb-row"><span class="sb-key">Ctrl+C</span><span class="sb-val">Interrupt current operation</span></div>
+          <div class="sb-row"><span class="sb-key">Ctrl+D</span><span class="sb-val">Exit Pi session</span></div>
+          <div class="sb-row"><span class="sb-key">↑ / ↓</span><span class="sb-val">Browse prompt history</span></div>
+          <hr class="sb-divider">
+          <p class="sb-note">
+            Type a task and press <strong>Enter</strong>. Pi will read, write, and run code
+            in your working scope. Pi reads <code>AGENTS.md</code> for standing instructions —
+            use <strong>Session Notes</strong> in Config to set them before launching.
+          </p>
+        </div>
+
+        <!-- Working scopes -->
+        <div class="sb-section">
+          <h3>Working Scopes</h3>
+          <div class="sb-row"><span class="sb-key">sandbox</span><span class="sb-val">Isolated scratch space — safe to experiment, no project impact</span></div>
+          <div class="sb-row"><span class="sb-key">amina-core</span><span class="sb-val">Full project — changes affect real code</span></div>
+          <div class="sb-row"><span class="sb-key">desktop</span><span class="sb-val">Your Windows desktop folder</span></div>
+        </div>
+
+        <!-- Context tips -->
+        <div class="sb-section">
+          <h3>Context &amp; VRAM Tips</h3>
+          <p class="sb-note">
+            <strong>If Pi runs out of memory or truncates:</strong><br>
+            • Stop &amp; relaunch with a smaller context (8K or 16K)<br>
+            • Break your task into smaller steps<br>
+            • Use a smaller model<br><br>
+            <strong>RTX 5090 estimates:</strong><br>
+            • Qwen3.6-35B at 16K ≈ 22 GB VRAM<br>
+            • Qwen3.6-35B at 32K ≈ 36 GB VRAM<br>
+            • 16K is the recommended default
+          </p>
+        </div>
+
+        <!-- Workflow tips -->
+        <div class="sb-section">
+          <h3>Workflow Tips</h3>
+          <p class="sb-note">
+            • Start with <strong>sandbox</strong> scope for new projects<br>
+            • Use <strong>Session Notes</strong> to tell Pi which files to avoid<br>
+            • For amina-core tasks, paste the relevant CLAUDE.md sections into Session Notes<br>
+            • After the session, click <strong>Menu</strong> — it automatically reloads Amina's brain model
+          </p>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -226,13 +337,15 @@
   });
   const fitAddon = new FitAddon.FitAddon();
   term.loadAddon(fitAddon);
+  // Open into terminal-container but don't fit yet — container is hidden until showTerminal()
   term.open(document.getElementById('terminal-container'));
-  fitAddon.fit();
 
   // ── state ────────────────────────────────────────────────────────────────
   let ws = null;
   let _currentScope = 'amina-core';
-  let _pollTimer = null;
+  let _currentCtx = 16384;
+  let _currentModel = '';
+  let _sidebarOpen = false;
   let _models = [];
 
   // ── UI refs ──────────────────────────────────────────────────────────────
@@ -243,11 +356,15 @@
   const dot         = document.getElementById('status-dot');
   const statusText  = document.getElementById('status-text');
   const btnRecon    = document.getElementById('btn-reconnect');
+  const btnHelp     = document.getElementById('btn-help');
+  const sidebar     = document.getElementById('sidebar');
   const srvDot      = document.getElementById('srv-dot');
   const srvLabel    = document.getElementById('srv-label');
   const modelSelect = document.getElementById('model-select');
   const modelMeta   = document.getElementById('model-meta');
   const scopeSelect = document.getElementById('scope-select');
+  const ctxSelect   = document.getElementById('ctx-select');
+  const ctxMeta     = document.getElementById('ctx-meta');
 
   // ── helpers ──────────────────────────────────────────────────────────────
   function setTermStatus(state, msg) {
@@ -265,17 +382,37 @@
     window.location.href = '/';
   };
 
-  function showConfig() {
+  window.showConfig = function () {
     configView.style.display = 'flex';
     termView.style.display = 'none';
     checkServerStatus();
-  }
+  };
 
   function showTerminal() {
     configView.style.display = 'none';
     termView.style.display = 'flex';
-    fitAddon.fit();
-    sendResize();
+    // Use rAF so the browser lays out the flex container before fitAddon measures it
+    requestAnimationFrame(() => {
+      fitAddon.fit();
+      sendResize();
+    });
+  }
+
+  window.toggleSidebar = function () {
+    _sidebarOpen = !_sidebarOpen;
+    sidebar.classList.toggle('hidden', !_sidebarOpen);
+    btnHelp.classList.toggle('active', _sidebarOpen);
+    // Re-fit terminal after sidebar transition (wait for CSS transition to finish)
+    setTimeout(() => { fitAddon.fit(); sendResize(); }, 200);
+  };
+
+  function updateSidebarInfo(model, scope, ctx) {
+    const sbModel = document.getElementById('sb-model');
+    const sbScope = document.getElementById('sb-scope');
+    const sbCtx   = document.getElementById('sb-ctx');
+    if (sbModel) sbModel.textContent = model || '—';
+    if (sbScope) sbScope.textContent = scope || '—';
+    if (sbCtx)   sbCtx.textContent   = ctx ? `${Math.round(ctx / 1024)}K tokens` : '—';
   }
 
   // ── model list ────────────────────────────────────────────────────────────
@@ -308,16 +445,36 @@
     }
   }
 
+  function _recommendedCtx(filename) {
+    const n = (filename || '').toLowerCase();
+    if (n.includes('qwen3.6') || n.includes('qwen3.5') || n.includes('gemma-4') || n.includes('gemma4')) {
+      return '16384';  // 32K causes VRAM issues on these large models
+    }
+    return '16384';  // safe default
+  }
+
   function updateModelMeta() {
     const m = _models.find(m => m.filename === modelSelect.value);
     if (m) {
       const aTag = m.agentic ? ' · recommended for agentic tasks' : '';
       modelMeta.textContent = `${m.chat_format} format · ${m.size_gb} GB${aTag}`;
+      // Auto-suggest context size for this model
+      const recCtx = _recommendedCtx(m.filename);
+      ctxSelect.value = recCtx;
+      updateCtxMeta();
     } else {
       modelMeta.textContent = '';
     }
   }
   modelSelect.addEventListener('change', updateModelMeta);
+
+  function updateCtxMeta() {
+    const val = parseInt(ctxSelect.value, 10);
+    if (!val) { ctxMeta.textContent = ''; return; }
+    const gb = Math.round(val / 1024 * 0.5 * 10) / 10;  // rough estimate
+    ctxMeta.textContent = `~${gb} GB additional VRAM for KV cache`;
+  }
+  ctxSelect.addEventListener('change', updateCtxMeta);
 
   // ── server status check ───────────────────────────────────────────────────
   async function checkServerStatus() {
@@ -347,17 +504,21 @@
 
   // ── launch session ────────────────────────────────────────────────────────
   window.launchSession = async function () {
-    const model = modelSelect.value;
-    const scope = scopeSelect.value;
-    const notes = document.getElementById('extra-notes').value.trim();
+    const model   = modelSelect.value;
+    const scope   = scopeSelect.value;
+    const ctx     = parseInt(ctxSelect.value, 10) || 16384;
+    const notes   = document.getElementById('extra-notes').value.trim();
 
     if (!model) { launchStat.textContent = 'Select a model first.'; return; }
 
     localStorage.setItem('ws_model', model);
     localStorage.setItem('ws_scope', scope);
+    localStorage.setItem('ws_ctx', String(ctx));
 
     btnLaunch.disabled = true;
     _currentScope = scope;
+    _currentCtx   = ctx;
+    _currentModel = model;
 
     // 1. Write AGENTS.md if notes provided (pi reads AGENTS.md)
     if (notes) {
@@ -370,7 +531,7 @@
       } catch (e) { /* non-fatal */ }
     }
 
-    // 2. Check if server already running with this model
+    // 2. Check if server already running with this model and ctx
     launchStat.textContent = 'Checking llama-server…';
     let alreadyRunning = false;
     try {
@@ -388,7 +549,7 @@
         const r = await fetch('/api/workspace/launch', {
           method: 'POST',
           headers: _headers(),
-          body: JSON.stringify({ model }),
+          body: JSON.stringify({ model, ctx_size: ctx }),
         });
         const d = await r.json();
         if (!r.ok || d.error) {
@@ -415,6 +576,7 @@
     launchStat.textContent = 'Connecting to pi agent…';
     showTerminal();
     document.getElementById('status-scope').textContent = scopeLabel(scope);
+    updateSidebarInfo(model, scope, ctx);
     connectWS(scope);
     btnLaunch.disabled = false;
     launchStat.textContent = '';
@@ -447,7 +609,7 @@
     await fetch('/api/workspace/stop-server', { method: 'POST', headers: _headers() });
     setTermStatus('error', 'Server stopped');
     if (ws) ws.close();
-    showConfig();
+    window.showConfig();
     checkServerStatus();
   };
 
@@ -520,9 +682,14 @@
     await loadModels();
     await checkServerStatus();
 
-    // Restore last scope
+    // Restore last scope and ctx
     const savedScope = localStorage.getItem('ws_scope');
     if (savedScope) scopeSelect.value = savedScope;
+    const savedCtx = localStorage.getItem('ws_ctx');
+    if (savedCtx && ctxSelect.querySelector(`option[value="${savedCtx}"]`)) {
+      ctxSelect.value = savedCtx;
+    }
+    updateCtxMeta();
   })();
 })();
 </script>
