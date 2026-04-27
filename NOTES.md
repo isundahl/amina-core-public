@@ -9,13 +9,16 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Okay, entering and exiting the workspace worked. And I tried a prompt and it generated working code. 
+### 4. Context Size selector (`src/interface/static/workspace.html`)
+- Added a dropdown (8K / 16K / 32K) to the config card with estimated VRAM cost shown as metadata.
+- Model selection auto-suggests the recommended ctx size based on model name (qwen3.6/gemma4 → 16K).
+- Value persisted to localStorage and restored on page load.
+- `launchSession()` now passes `ctx_size` to the API.
 
-The UI for the workspace is small. I'd like it to make it centered and full screen if at all possible. Right now it's a window in the top left corner of my browser where the Pi input and output sits. (DONE — fixed CSS + requestAnimationFrame fit timing so terminal fills the screen properly)
+### 5. Reduce qwen3.6 default ctx (`src/interface/routes/workspace.py`)
+- `_CTX_DEFAULTS`: `qwen3.6` changed from `32768` → `16384`. 32K was causing VRAM exhaustion per Ian's report.
 
-It would be great if you can add a controls cheatsheet as well, I see a cheat sheet when Pi pops up, but I don't really understand how to run pi yet, so maybe like a doc to explain. Either to the split screen with the Pi terminal or in it's own tab with config if Pi can go full screen from the previous note. If you go split screen, it'd also be nice if config could appear in that split screen. Pressing that "config" button does nothing currently. (DONE — added collapsible "? Help" sidebar with Pi Quick Reference, Working Scopes, Context Tips, Workflow Tips; Config button now works; sidebar has "Reconfigure" button)
-
-The model kept running into memory issues at 32k so I assume I would have had to access the context to up that. Not sure if I should have or not though. (DONE — added Context Size selector in config card with 8K/16K/32K options; default for qwen3.6 reduced from 32K to 16K)
+I confused you with my note. 32k actually wasn't enough, that was the problem. So we need 64k as an option. Get rid of the 8k option and up it to 64k. And make sure output tokens matches as well. But put the default for Qwen3.6 back to 32k. (DONE)
 
 I would also like to add like a "requirements.txt" so Pi / agent knows what libraries it has access to. Maybe there should be like a planning or negotiation step where I generate a requirements.txt and set up a custom venv prior to running in the sandbox? For Amina-core we'd just add the requirements.txt in the context?
 

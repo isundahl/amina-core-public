@@ -1,3 +1,63 @@
+# Review - 2026-04-27 (One Hundred and Forty-Ninth Review)
+
+## Summary
+
+Workspace context size fix: added 64K option, removed 8K, restored Qwen3.6 default to 32K, and set output tokens to unlimited via `--n-predict -1`.
+
+## Changes Made
+
+### 1. Context dropdown updated (`src/interface/static/workspace.html`)
+- Removed 8K option (too small for most tasks)
+- Added 64K option (value=65536, labeled "maximum context, very high VRAM")
+- 32K option now shows VRAM estimate inline ("~36 GB VRAM for Qwen3.6")
+
+### 2. Qwen3.6 default restored to 32K
+- `_recommendedCtx()` in workspace.html: qwen3.6 → `'32768'` (was `'16384'`)
+- `_CTX_DEFAULTS` in workspace.py: `("qwen3.6", 32768)` (was 16384)
+- Updated comment in workspace.py
+
+### 3. Output tokens set to unlimited (`src/interface/routes/workspace.py`)
+- Added `"--n-predict", "-1"` to llama-server argv
+- This explicitly allows output bounded only by the context window, regardless of server defaults
+
+### 4. Sidebar VRAM tips updated (`src/interface/static/workspace.html`)
+- Removed "8K" references
+- Added 64K VRAM estimate: "≈ 50+ GB (may exceed card capacity)"
+- Added note: "Output tokens are unlimited — bounded only by ctx size"
+
+## Issues Found (Not Fixed)
+
+- Memory improvements from Ian's NOTES.md (embedding profile facts, proactive recall, journal clustering, memory decay) — still deferred, all require careful design per Ian's guidance notes.
+- Requirements.txt planning step for workspace — deferred, needs design work.
+
+## Dependency Status
+
+- No dependency changes.
+
+## Tickets Addressed
+
+- None directly. All changes were NOTES.md items.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 41.66s
+```
+
+## Watch Items
+
+- Workspace 64K: try a Qwen3.6 session at 64K if VRAM allows. If llama-server OOMs, fall back to 32K.
+- `--n-predict -1` may not be supported on older llama-server builds — check logs if generation cuts off.
+
+## Suggested Next Steps
+
+1. **Memory Phase 7** — embedding-based profile fact retrieval: surface top-N high-importance facts (at least half of high-importance ones) alongside journal search hits.
+2. **Proactive memory recall** — when sched001 fires, pull semantically relevant profile facts + journal entries to personalize messages.
+3. **Journal clustering** — group related entries by topic with clear date labels per Ian's note.
+4. **Memory decay** — careful summarization/archiving of old, low-signal entries (do not lose high-importance content).
+
+---
+
 # Review - 2026-04-27 (One Hundred and Forty-Eighth Review)
 
 ## Summary
