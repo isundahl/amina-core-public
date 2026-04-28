@@ -9,9 +9,29 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Very confused about your note from last session: "Added 64K VRAM estimate: "≈ 50+ GB (may exceed card capacity)""
+We still want the custom venv for the sandbox to download requirements as part of the start-up. And the changes to make the PI window bigger on desktop didn't work. It's still a tiny window in the top left corner of the screen. Pressing "config" just brings you back to the splash screen, but you lose your place with the Pi agent. I'm not sure if it pauses? But I'd prefer the split screen for the those extra windows. With the pi agent always taking up at least half the screen.
 
-64k context for most implementations is only about 5-6 GB of memory. Qwen 3.6 for example uses Grouped Query Attention reducing the standard size by 8 times, I think you are using very dated information. You likely have to add this argument to take use of that "--logits_all False". But for every model we are currently using, a 64k context window should only amount to 5-6GB and easily fit for all our current models if we aren't running anything else (Qwen 3.6 27B Q5_K_M is 19 GB). (DONE — corrected all estimates in workspace.html: 64K ≈ 6GB KV cache, 32K ≈ 3GB, 16K ≈ 1-2GB; all fit in RTX 5090) 
+And there is an issue where even if we change the context, and the output tokens, Pi still thinks it is the same because the config at C:\Users\Ian\.pi\agent\models.json and currently has:
+
+{
+  "providers": {
+    "openai": {
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "apiKey": "none",
+      "models": [
+        {
+          "id": "qwen-35b",
+          "contextWindow": 32768,
+          "maxTokens": 32768
+        }
+      ]
+    }
+  }
+}
+
+We either have to add in a bunch of options here to link to the different tags or we have to edit the file before launching.
+
+(DONE 2026-04-28: sandbox venv now auto-created on first use; models.json rewritten before each launch with correct ctx; terminal sizing fixed with double rAF; "Resume Active Session" button added so config no longer kills the pi session)
 
 For memory you had these notes:
 

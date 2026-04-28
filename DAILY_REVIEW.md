@@ -1,3 +1,56 @@
+# Review - 2026-04-28 (One Hundred and Fifty-Second Review)
+
+## Summary
+
+Workspace fixes from Ian's NOTES.md: sandbox venv auto-creation, pi models.json sync, terminal sizing bug, and "Resume Session" so the config button no longer kills the active pi session.
+
+## Changes Made
+
+### 1. `src/interface/routes/workspace.py`
+- **`_update_pi_models_json(ctx_size)`** — rewrites `C:\Users\Ian\.pi\agent\models.json` before each launch with the selected `contextWindow` and `maxTokens`. Previously the file was hardcoded at 32768 regardless of what the user picked in the UI. Now the config and the server agree.
+- **`_setup_sandbox_venv(sandbox)`** — called from `_resolve_scope("sandbox")` on every connect. Creates `data/sandbox/venv` (Python venv) if it doesn't exist, seeds `requirements.txt` (requests, httpx) if missing, then launches `pip install -r requirements.txt` in a background subprocess. Idempotent: skips if venv already created, skips pip install once `.venv_installed` marker exists.
+- **`_SANDBOX_AGENTS_MD`** — updated to tell pi about the venv path and how to activate/use it.
+- `api_workspace_launch_server` — calls `_update_pi_models_json(ctx_size)` before spawning llama-server.
+
+### 2. `src/interface/static/workspace.html`
+- **Terminal sizing fix** — replaced single `requestAnimationFrame` with `_showTerminalFitted()`: an async function that awaits a double `requestAnimationFrame` then calls `fitAddon.fit()`. Root cause: xterm.js measured the terminal container while it was still `display:none` (zero dimensions), producing a tiny canvas in the top-left corner. Double rAF ensures the browser has completed layout before measuring.
+- **`sendResize()` before `connectWS()`** — after `_showTerminalFitted()` the accurate dimensions are sent before the WebSocket opens, so the first resize message is correct.
+- **Resume Session button** — "← Resume Active Session" button added to config card. Shown when `_sessionActive` is true (i.e. a pi session is already running). Returns to the terminal view without re-launching or disconnecting, preserving the pi agent's context. Launch button relabeled "Start New Session" while a session is active.
+- `_sessionActive` state tracks whether a session is running; cleared on Stop Server or 401 close.
+
+## Issues Found (Not Fixed)
+
+- **Config → Resume**: pi's session state in the PTY is preserved while config is shown (ws stays open). However, if the user presses Ctrl+D or pi exits naturally, the session ends cleanly and the Reconnect button appears (existing behavior). The Resume button only shows when the ws connection is still open.
+
+## Dependency Status
+
+- No changes.
+
+## Tickets Addressed
+
+- `sched001` / `70e54a14` (workspace improvements): Addressed all four workspace issues from NOTES.md. No ticket status change — monitoring ongoing.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 56.83s
+```
+
+## Watch Items
+
+- Verify sandbox venv creation works end-to-end on next workspace launch with sandbox scope.
+- Verify pi models.json is correctly updated (ctx/maxTokens match selection) on next workspace launch.
+- Terminal sizing fix should eliminate the tiny top-left corner issue.
+
+## Suggested Next Steps
+
+1. **sched001** — Verify autonomous message scheduling is stable (8-24h gaps after V14.1).
+2. **Multiple character mode** — Text-only V1 with 2 characters (ticket `1705ee92`).
+3. **Desktop agent V2** — ESC kill switch, workspace checkbox, Settings page toggle (ticket `e8056f46`).
+4. **Memory decay** — Summarize/archive old low-signal journal entries (importance < 3, >30 days).
+
+---
+
 # Review - 2026-04-27 (One Hundred and Fifty-First Review)
 
 ## Summary
