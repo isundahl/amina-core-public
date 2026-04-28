@@ -1,3 +1,55 @@
+# Review - 2026-04-27 (One Hundred and Fifty-First Review)
+
+## Summary
+
+Memory Phase 7: proactive recall for sched001 wake prompts and short-query journal fallback. Amina now has personal context (high-importance profile facts + recent journal entries) when she autonomously messages, and always gets at least a few recent memories even for short/empty queries.
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py`
+- Added `get_recent_journal_entries_sync(n, override_user)`: reads the journal file synchronously and returns the N most recent entries formatted as `[Apr 25, 2026] summary`. Safe if journal is missing or empty.
+- Added `get_high_importance_facts_text(min_importance=4)`: returns formatted profile facts at or above the threshold. Skips empty slots. Used for wake prompt personalization.
+- `get_context()` — journal recall fallback: when query is < 4 words (short greetings, "yes", "hi", etc.), now returns the 2 most recent journal entries instead of nothing. Previously the recalled memories block was always empty for short queries.
+
+### 2. `src/brain/service_manager.py` — `_build_wake_prompt()`
+- Added personal context block: shows high-importance (importance ≥ 4) profile facts under "What you know about {user}:", and 2 most recent journal entries under "Recent memories:".
+- Block only appears if memory is available and there are qualifying facts/entries.
+- Placed before the "Text {user} like a real person" guidance so the model sees context before the instructions.
+
+## Issues Found (Not Fixed)
+
+- **Memory decay / pruning**: Ian confirmed he wants this but it's risky. Needs: identify entries older than X days with low importance, LLM-summarize them into a condensed entry, archive the originals. Deferred — needs a dedicated session with careful guards on high-importance content.
+- **Cross-session topic clustering**: Related journal entries don't surface together. Date is already visible (`[Apr 25, 2026]` format added in this session). Full clustering (group by topic) deferred.
+
+## Dependency Status
+
+- No changes.
+
+## Tickets Addressed
+
+- `sched001` (in-progress, high): Addressed proactive memory recall. Wake prompt now includes personal context. Monitoring: unanswered-count logic + [SCHEDULE] output still under observation.
+- `992ddd54` (Memory upgrades, in-progress): Phase 7 partial. Embedding-based profile facts ✓, short-query fallback ✓, proactive wake recall ✓. Memory decay deferred.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 76.12s
+```
+
+## Watch Items
+
+- Verify Amina's autonomous messages reference known facts now that personal context is in wake prompt.
+- Memory decay still needed for long-running users with many low-signal journal entries.
+
+## Suggested Next Steps
+
+1. **Memory decay** — Summarize/archive old low-signal journal entries (importance < 3, older than 30 days). Careful guards: never summarize high-importance entries.
+2. **Cross-session topic clustering** — Group related journal entries for richer recall.
+3. **Desktop agent V2** — Workspace checkbox, ESC kill switch, Settings page toggle.
+4. **Multiple character mode** — Text-only V1 with 2 characters, turn controller.
+
+---
+
 # Review - 2026-04-27 (One Hundred and Fiftieth Review)
 
 ## Summary
