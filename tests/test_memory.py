@@ -1118,3 +1118,147 @@ async def test_archive_chunk_no_embedding_field(mock_brain, temp_data_dir):
         entry = json.loads(f.readline())
     assert "embedding" not in entry
     assert entry["summary"] == "Ian talked about cats today."
+
+
+# --- MEMORY PHASE 8: IMPORTANCE + DECAY ---
+
+@pytest.mark.asyncio
+async def test_archive_chunk_stores_importance(mock_brain, temp_data_dir):
+    """Journal entries written by _archive_chunk should include an importance field (1-5)."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+    mock_brain.chat_text = AsyncMock(
+        return_value='{"narrative": "Ian and I made a great playlist.", "tags": ["music"], "importance": 4}'
+    )
+
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.current_user = "Ian"
+        with patch.object(mgr, "_get_embedding", return_value=None):
+            await mgr._archive_chunk([{
+                "user": "Let's make a playlist",
+                "ai": "Absolutely! Let's go.",
+                "timestamp": "2024-01-01T10:00:00"
+            }])
+
+    with open(mgr.journal_file, "r", encoding="utf-8") as f:
+        entry = json.loads(f.readline())
+    assert entry.get("importance") == 4
+
+
+@pytest.mark.asyncio
+async def test_archive_chunk_importance_defaults_to_3(mock_brain, temp_data_dir):
+    """If LLM omits importance, _archive_chunk should default to 3."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+    mock_brain.chat_text = AsyncMock(
+        return_value='{"narrative": "Brief chat.", "tags": ["chat"]}'
+    )
+
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.current_user = "Ian"
+        with patch.object(mgr, "_get_embedding", return_value=None):
+            await mgr._archive_chunk([{
+                "user": "Hi",
+                "ai": "Hey!",
+                "timestamp": "2024-01-01T10:00:00"
+            }])
+
+    with open(mgr.journal_file, "r", encoding="utf-8") as f:
+        entry = json.loads(f.readline())
+    assert entry.get("importance") == 3
+
+
+@pytest.mark.asyncio
+async def test_search_journal_date_format(mock_brain, temp_data_dir):
+    """Journal search results should show dates as 'Apr 25, 2026', not raw ISO strings."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.current_user = "Ian"
+
+    journal_path = mgr.journal_file
+    with open(journal_path, "w", encoding="utf-8") as f:
+        f.write('{"date": "2026-04-25T10:00:00+00:00", "summary": "Ian asked about Radiohead.", "tags": ["music", "radiohead"]}\n')
+
+    with patch.object(mgr, "_get_embedding", return_value=None):
+        result = await mgr._search_journal("radiohead music")
+
+    assert "Apr 25, 2026" in result
+    assert "2026-04-25" not in result
+
+
+@pytest.mark.asyncio
+async def test_prune_low_signal_entries_archives_before_modifying(mock_brain, temp_data_dir):
+    """_prune_low_signal_entries must write archive before modifying the journal."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+    mock_brain.chat_text = AsyncMock(
+        return_value='{"narrative": "Condensed: greeted a few times.", "tags": ["greeting"]}'
+    )
+
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "users", "Ian", "journal.json")
+        mgr.current_user = "Ian"
+        os.makedirs(os.path.dirname(mgr.journal_file), exist_ok=True)
+
+    old_date = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=45)).isoformat()
+    entries = [
+        {"date": old_date, "summary": "Greeted Ian, no substantive conversation", "tags": ["greeting"], "importance": 1}
+        for _ in range(5)
+    ]
+    # Add enough entries to pass the 15-entry minimum
+    recent_date = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    for i in range(15):
+        entries.append({"date": recent_date, "summary": f"Had an interesting conversation #{i}", "tags": ["chat"], "importance": 3})
+
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        for entry in entries:
+            f.write(json.dumps(entry) + "\n")
+
+    with patch.object(mgr, "_get_embeddings_cache_paths", return_value=(
+        os.path.join(temp_data_dir, "emb.npy"),
+        os.path.join(temp_data_dir, "emb_idx.json"),
+    )):
+        await mgr._prune_low_signal_entries()
+
+    archive_path = os.path.join(os.path.dirname(mgr.journal_file), "journal_archive.json")
+    assert os.path.exists(archive_path), "Archive file must exist after prune"
+    with open(archive_path, "r", encoding="utf-8") as f:
+        archived = [json.loads(line) for line in f if line.strip()]
+    assert len(archived) >= 3, "Low-signal entries should be archived"
+    assert all("_pruned_at" in e for e in archived)
+
+
+@pytest.mark.asyncio
+async def test_prune_skips_small_journals(mock_brain, temp_data_dir):
+    """_prune_low_signal_entries should not run if journal has fewer than 15 entries."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal_small.json")
+        mgr.current_user = "Ian"
+
+    old_date = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=45)).isoformat()
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        for _ in range(5):
+            f.write(json.dumps({"date": old_date, "summary": "Greeted Ian, no substantive conversation", "tags": [], "importance": 1}) + "\n")
+
+    # Small journal — prune should return early without modifying anything
+    await mgr._prune_low_signal_entries()
+
+    # Journal should be unchanged (5 entries still present)
+    with open(mgr.journal_file, "r", encoding="utf-8") as f:
+        entries = [json.loads(line) for line in f if line.strip()]
+    assert len(entries) == 5, "Small journal should not be pruned"

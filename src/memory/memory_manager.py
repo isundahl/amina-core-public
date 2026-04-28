@@ -866,8 +866,9 @@ GUIDELINES:
 - ONLY describe events that appear in the transcript above — do NOT make up conversations or events
 - If the transcript is just a login with no real conversation, write "Greeted {self.current_user}, no substantive conversation"
 - Generate 2-4 keyword tags
+- Rate importance 1-5: 5=major event/strong emotion, 4=interesting conversation/creative work, 3=normal chat, 2=brief exchange/tool usage, 1=just a login/nothing happened
 
-Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
+Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}"""
 
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],
@@ -883,12 +884,14 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
 
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])
+            importance = max(1, min(5, int(data.get("importance", 3))))
 
             if narrative:
                 entry = {
                     "date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     "summary": narrative,
                     "tags": tags,
+                    "importance": importance,
                 }
                 await self._append_to_journal(entry)
 
@@ -947,6 +950,16 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                 except (ValueError, TypeError, KeyError):
                     return 0.5
 
+            def importance_boost(entry):
+                imp = max(1, min(5, int(entry.get("importance", 3))))
+                return 1.0 + (imp - 3) * 0.15  # 5→+30%, 4→+15%, 3→0%, 2→-15%, 1→-30%
+
+            def fmt_date(date_str):
+                try:
+                    return datetime.datetime.fromisoformat(date_str).strftime("%b %d, %Y")
+                except (ValueError, TypeError):
+                    return date_str[:10] if date_str else "?"
+
             # --- Semantic search path ---
             if query_embedding is not None:
                 npy_path, idx_path = self._get_embeddings_cache_paths(override_user)
@@ -963,14 +976,14 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                     sims = (vectors / norms) @ q_norm  # cosine similarity
 
                     scored = [
-                        (float(sims[i]) * recency(entries[i]), entries[i])
+                        (float(sims[i]) * recency(entries[i]) * importance_boost(entries[i]), entries[i])
                         for i in range(len(entries))
                         if float(sims[i]) >= 0.2  # semantic relevance threshold
                     ]
                     if scored:
                         scored.sort(key=lambda x: x[0], reverse=True)
                         return "\n".join(
-                            f"- {prefix}[{e['date'][:10]}] {e['summary']}"
+                            f"- {prefix}[{fmt_date(e['date'])}] {e['summary']}"
                             for _, e in scored[:self.retrieval_limit]
                         )
 
@@ -988,11 +1001,11 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"] }}"""
                 relevance = sum(1 for w in q_words if w in content) / len(q_words)
                 if relevance <= self.relevance_threshold:
                     continue
-                scored.append((relevance * recency(entry), entry))
+                scored.append((relevance * recency(entry) * importance_boost(entry), entry))
 
             scored.sort(key=lambda x: x[0], reverse=True)
             return "\n".join(
-                f"- {prefix}[{e['date'][:10]}] {e['summary']}"
+                f"- {prefix}[{fmt_date(e['date'])}] {e['summary']}"
                 for _, e in scored[:self.retrieval_limit]
             )
 
@@ -1186,6 +1199,11 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         except Exception as e:
             logger.warning(f"Session consolidation failed: {e}")
 
+        # Background decay: condense old low-signal entries (throttled, non-blocking)
+        t_decay = asyncio.create_task(self._prune_low_signal_entries())
+        self._background_tasks.add(t_decay)
+        t_decay.add_done_callback(self._background_tasks.discard)
+
     # --- SEMANTIC SEARCH (Phase 6) ---
 
     def _load_embedding_model(self):
@@ -1349,3 +1367,160 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                 json.dump(idx, f)
         except Exception as e:
             logger.warning(f"Embedding cache append failed: {e}")
+
+    # --- MEMORY DECAY (Phase 8) ---
+
+    _LOW_SIGNAL_RE = re.compile(r"greeted .+, no substantive conversation", re.IGNORECASE)
+
+    async def _prune_low_signal_entries(self):
+        """Condense old low-signal journal entries to keep the journal manageable.
+
+        Conservative rules (per Ian's guidance):
+        - Only entries older than 30 days
+        - Only entries with importance <= 2, OR heuristically empty (short + few tags)
+        - Archives originals to journal_archive.json BEFORE any modification
+        - Groups consecutive qualifying entries into batches of up to 5
+        - LLM-summarizes each batch into one condensed entry (preserves content)
+        - Caps at 20 entries per run; skips journals with fewer than 15 entries
+        - Throttled: runs at most once every 7 days per user
+        """
+        if self.guest_mode or not os.path.exists(self.journal_file):
+            return
+
+        # Throttle check
+        udir = os.path.dirname(self.journal_file)
+        marker_path = os.path.join(udir, ".journal_prune")
+        try:
+            if os.path.exists(marker_path):
+                with open(marker_path, "r", encoding="utf-8") as f:
+                    last_run = datetime.datetime.fromisoformat(f.read().strip())
+                    if last_run.tzinfo is None:
+                        last_run = last_run.replace(tzinfo=datetime.timezone.utc)
+                    if (datetime.datetime.now(datetime.timezone.utc) - last_run).days < 7:
+                        return
+        except Exception:
+            pass
+
+        try:
+            with open(self.journal_file, "r", encoding="utf-8") as f:
+                all_entries = [json.loads(line) for line in f if line.strip()]
+        except Exception as e:
+            logger.warning(f"Journal prune read error: {e}")
+            return
+
+        if len(all_entries) < 15:
+            return
+
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)
+
+        def is_low_signal(entry):
+            try:
+                entry_date = datetime.datetime.fromisoformat(entry["date"])
+                if entry_date.tzinfo is None:
+                    entry_date = entry_date.replace(tzinfo=datetime.timezone.utc)
+                if entry_date >= cutoff:
+                    return False
+            except (ValueError, TypeError, KeyError):
+                return False
+            # If importance field exists, use it (importance >= 3 → keep)
+            if "importance" in entry:
+                return int(entry["importance"]) <= 2
+            # Heuristic for older entries without importance field
+            summary = entry.get("summary", "")
+            tags = entry.get("tags", [])
+            if self._LOW_SIGNAL_RE.search(summary):
+                return True
+            # Very short summaries with minimal tags are likely low-value
+            return len(summary) < 60 and len(tags) <= 1
+
+        candidates = [(i, e) for i, e in enumerate(all_entries) if is_low_signal(e)]
+        if len(candidates) < 3:
+            return
+
+        # Cap at 20 entries
+        candidates = candidates[:20]
+        candidate_indices = {i for i, _ in candidates}
+        to_prune = [e for _, e in candidates]
+
+        # Archive originals FIRST — never modify without a safety copy
+        archive_path = os.path.join(udir, "journal_archive.json")
+        try:
+            pruned_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            with open(archive_path, "a", encoding="utf-8") as f:
+                for entry in to_prune:
+                    f.write(json.dumps({**entry, "_pruned_at": pruned_at}, ensure_ascii=False) + "\n")
+        except Exception as e:
+            logger.warning(f"Journal archive write failed — aborting prune: {e}")
+            return
+
+        # LLM-condense in batches of up to 5
+        batch_size = 5
+        condensed = []
+        for i in range(0, len(to_prune), batch_size):
+            batch = to_prune[i:i + batch_size]
+            try:
+                entries_text = "\n".join(
+                    f"[{e['date'][:10]}] {e.get('summary', '')}" for e in batch
+                )
+                date_range = f"{batch[0]['date'][:10]} to {batch[-1]['date'][:10]}" if len(batch) > 1 else batch[0]["date"][:10]
+                prompt = (
+                    f"Condense these journal entries into a single brief summary. "
+                    f"Preserve ALL important content — do not omit facts, events, or details.\n\n"
+                    f"Entries ({date_range}):\n{entries_text}\n\n"
+                    f"Output JSON: {{\"narrative\": \"...\", \"tags\": [\"tag1\", \"tag2\"]}}"
+                )
+                response = await self.brain.chat_text(
+                    [{"role": "system", "content": prompt}],
+                    inject_persona=False,
+                    max_tokens=256,
+                )
+                clean_json = self._sanitize_json(response)
+                data = json.loads(clean_json)
+                narrative = data.get("narrative", "")
+                if narrative:
+                    condensed.append({
+                        "date": batch[0]["date"],
+                        "summary": narrative,
+                        "tags": data.get("tags", []),
+                        "importance": max(int(e.get("importance", 2)) for e in batch),
+                        "_condensed": True,
+                    })
+                else:
+                    condensed.extend(batch)  # Keep on empty response
+            except Exception as e:
+                logger.warning(f"Journal condense batch {i} failed: {e}")
+                condensed.extend(batch)  # Keep originals on failure
+
+        # Build updated journal: non-pruned entries + condensed, sorted by date
+        kept = [e for i, e in enumerate(all_entries) if i not in candidate_indices]
+        new_entries = kept + condensed
+        new_entries.sort(key=lambda e: e.get("date", ""))
+
+        try:
+            async with self._save_lock:
+                with open(self.journal_file, "w", encoding="utf-8") as f:
+                    for entry in new_entries:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            logger.info(
+                f"Journal pruned: {len(to_prune)} low-signal entries → {len(condensed)} condensed "
+                f"({len(kept)} kept). Total: {len(new_entries)}"
+            )
+        except Exception as e:
+            logger.warning(f"Journal prune write failed: {e}")
+            return
+
+        # Invalidate embedding cache (will rebuild on next search)
+        npy_path, idx_path = self._get_embeddings_cache_paths()
+        for path in (npy_path, idx_path):
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except Exception:
+                pass
+
+        # Update throttle marker
+        try:
+            with open(marker_path, "w", encoding="utf-8") as f:
+                f.write(datetime.datetime.now(datetime.timezone.utc).isoformat())
+        except Exception:
+            pass
