@@ -206,8 +206,8 @@
         <label>Context Size</label>
         <select id="ctx-select">
           <option value="16384" selected>16K — balanced (recommended)</option>
-          <option value="32768">32K — large projects (~36 GB VRAM for Qwen3.6)</option>
-          <option value="65536">64K — maximum context (very high VRAM)</option>
+          <option value="32768">32K — large projects (~3 GB KV cache)</option>
+          <option value="65536">64K — maximum context (~6 GB KV cache)</option>
         </select>
         <div class="model-meta" id="ctx-meta"></div>
       </div>
@@ -280,10 +280,11 @@
             • Stop &amp; relaunch with a smaller context (16K or 32K)<br>
             • Break your task into smaller steps<br>
             • Use a smaller model<br><br>
-            <strong>RTX 5090 estimates (Qwen3.6-35B):</strong><br>
-            • 16K ≈ 22 GB VRAM<br>
-            • 32K ≈ 36 GB VRAM (default for Qwen3.6)<br>
-            • 64K ≈ 50+ GB VRAM (may exceed card capacity)<br>
+            <strong>KV cache estimates (GQA models like Qwen3.6):</strong><br>
+            • 16K ≈ 1-2 GB KV cache (~20 GB total with model)<br>
+            • 32K ≈ 3 GB KV cache (~22 GB total with model)<br>
+            • 64K ≈ 6 GB KV cache (~25 GB total with model)<br>
+            All context sizes fit the RTX 5090 (32 GB)<br>
             Output tokens are unlimited — bounded only by ctx size
           </p>
         </div>
@@ -449,7 +450,7 @@
   function _recommendedCtx(filename) {
     const n = (filename || '').toLowerCase();
     if (n.includes('qwen3.6')) {
-      return '32768';  // 64K available but needs ~50+ GB; 32K is the practical default
+      return '32768';  // 32K is a solid default; 64K also fits (~6 GB KV cache, ~25 GB total)
     }
     if (n.includes('qwen3.5') || n.includes('gemma-4') || n.includes('gemma4')) {
       return '16384';
@@ -475,8 +476,8 @@
   function updateCtxMeta() {
     const val = parseInt(ctxSelect.value, 10);
     if (!val) { ctxMeta.textContent = ''; return; }
-    const gb = Math.round(val / 1024 * 0.5 * 10) / 10;  // rough estimate
-    ctxMeta.textContent = `~${gb} GB additional VRAM for KV cache`;
+    const gb = Math.round(val / 65536 * 6 * 10) / 10;  // GQA models: ~6 GB at 64K
+    ctxMeta.textContent = `~${gb} GB KV cache (GQA model)`;
   }
   ctxSelect.addEventListener('change', updateCtxMeta);
 

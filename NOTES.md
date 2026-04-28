@@ -9,18 +9,9 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-### 4. Context Size selector (`src/interface/static/workspace.html`)
-- Added a dropdown (8K / 16K / 32K) to the config card with estimated VRAM cost shown as metadata.
-- Model selection auto-suggests the recommended ctx size based on model name (qwen3.6/gemma4 → 16K).
-- Value persisted to localStorage and restored on page load.
-- `launchSession()` now passes `ctx_size` to the API.
+Very confused about your note from last session: "Added 64K VRAM estimate: "≈ 50+ GB (may exceed card capacity)""
 
-### 5. Reduce qwen3.6 default ctx (`src/interface/routes/workspace.py`)
-- `_CTX_DEFAULTS`: `qwen3.6` changed from `32768` → `16384`. 32K was causing VRAM exhaustion per Ian's report.
-
-I confused you with my note. 32k actually wasn't enough, that was the problem. So we need 64k as an option. Get rid of the 8k option and up it to 64k. And make sure output tokens matches as well. But put the default for Qwen3.6 back to 32k. (DONE)
-
-I would also like to add like a "requirements.txt" so Pi / agent knows what libraries it has access to. Maybe there should be like a planning or negotiation step where I generate a requirements.txt and set up a custom venv prior to running in the sandbox? For Amina-core we'd just add the requirements.txt in the context?
+64k context for most implementations is only about 5-6 GB of memory. Qwen 3.6 for example uses Grouped Query Attention reducing the standard size by 8 times, I think you are using very dated information. You likely have to add this argument to take use of that "--logits_all False". But for every model we are currently using, a 64k context window should only amount to 5-6GB and easily fit for all our current models if we aren't running anything else (Qwen 3.6 27B Q5_K_M is 19 GB). (DONE — corrected all estimates in workspace.html: 64K ≈ 6GB KV cache, 32K ≈ 3GB, 16K ≈ 1-2GB; all fit in RTX 5090) 
 
 For memory you had these notes:
 
