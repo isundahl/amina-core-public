@@ -1,3 +1,63 @@
+# Review - 2026-04-28 (One Hundred and Fifty-Third Review)
+
+## Summary
+
+Memory Phase 8: importance scoring on journal entries, human-readable dates in search results, importance-weighted semantic search, and conservative memory decay/pruning. All four NOTES.md memory items addressed and marked (DONE).
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py`
+- **`_archive_chunk()`** — Updated journal prompt to ask LLM to rate importance 1-5 alongside narrative and tags. Entry JSON now includes `"importance"` field. Default: 3 if LLM omits it.
+- **`_search_journal()` (both semantic + keyword paths)** — Added `fmt_date()` helper: search results now show `[Apr 25, 2026]` instead of raw `[2026-04-25]`. Added `importance_boost(entry)` that multiplies each score by ±30% based on importance (5→+30%, 3→0%, 1→-30%). Applied to both semantic cosine-similarity path and keyword fallback.
+- **`_prune_low_signal_entries()` (new, Phase 8)** — Conservative memory decay. Runs at most once per 7 days (marker file), triggered as a background task from `consolidate_session()`. Rules: entries must be >30 days old AND importance≤2 (or heuristically short/empty for pre-Phase-8 entries without importance field). Archives originals to `journal_archive.json` BEFORE any modification. LLM-condenses groups of up to 5 entries into one. Skips if journal has <15 entries. Invalidates embedding cache after modifying the journal.
+- **`consolidate_session()`** — Dispatches `_prune_low_signal_entries()` as a fire-and-forget background task after archiving the session.
+
+### 2. `tests/test_memory.py`
+5 new tests:
+- `test_archive_chunk_stores_importance` — verifies importance=4 stored when LLM returns it
+- `test_archive_chunk_importance_defaults_to_3` — verifies default when LLM omits it
+- `test_search_journal_date_format` — verifies "Apr 25, 2026" format in results
+- `test_prune_low_signal_entries_archives_before_modifying` — verifies archive written first
+- `test_prune_skips_small_journals` — verifies journals <15 entries are untouched
+
+### 3. `NOTES.md`
+Items 3, 4, 5 marked (DONE).
+
+## Issues Found (Not Fixed)
+
+- **Importance on existing journal entries**: entries created before Phase 8 don't have an importance field. The decay heuristic (short summary + few tags) handles them conservatively. Over time as new entries are created they'll carry importance scores. No immediate action needed.
+- **Profile fact semantic search** (NOTES.md item 1): get_context() already shows all profile facts sorted by importance. The wake prompt shows high-importance (≥4) facts via get_high_importance_facts_text(). This is working as intended — marking done.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- `992ddd54` (Memory upgrades): All Phase 8 items from NOTES.md addressed. Marking done.
+- `sched001` (Autonomous scheduling, in-progress): No new code this session — monitoring whether V14.1 scheduling gaps are stable.
+
+## Test Results
+
+```
+1370 passed, 2 deselected in 47.08s
+```
+
+## Watch Items
+
+- Monitor memory decay on first real session end: verify `journal_archive.json` gets created and journal size shrinks for old low-signal entries.
+- Verify importance ratings look correct in journal entries (importance=1 for "no substantive conversation", 4-5 for real conversations).
+- Verify search results show human-readable dates ("Apr 25, 2026" format).
+
+## Suggested Next Steps
+
+1. **sched001** — Verify autonomous message scheduling is stable (8-24h gaps after V14.1).
+2. **Multiple character mode** — Text-only V1 with 2 characters (ticket `1705ee92`).
+3. **Desktop agent V2** — ESC kill switch, workspace checkbox, Settings page toggle (ticket `e8056f46`).
+4. **Memory — profile fact semantic search** — if profile facts eventually grow large, embedding-based retrieval could replace the current "show all" approach.
+
+---
+
 # Review - 2026-04-28 (One Hundred and Fifty-Second Review)
 
 ## Summary
