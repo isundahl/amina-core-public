@@ -158,6 +158,15 @@
       background: none; color: var(--text-dim); cursor: pointer; font-size: 11px;
     }
     .sb-reconfig:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+
+    /* ── resume button ───────────────────────────────────────────────── */
+    .btn-resume {
+      width: 100%; padding: 10px; border-radius: 9px; border: 1px solid var(--accent);
+      cursor: pointer; font-size: 14px; font-weight: 600; letter-spacing: .3px;
+      background: rgba(108,92,231,0.12); color: var(--accent2);
+      transition: background .15s; margin-bottom: 12px; display: none;
+    }
+    .btn-resume:hover { background: rgba(108,92,231,0.25); }
   </style>
 </head>
 <body>
@@ -218,6 +227,7 @@
         <textarea id="extra-notes" placeholder="e.g. Focus on the TTS pipeline. Do not touch server.py."></textarea>
       </div>
 
+      <button class="btn-resume" id="btn-resume" onclick="resumeSession()">← Resume Active Session</button>
       <button class="btn-launch" id="btn-launch" onclick="launchSession()">Launch pi Workspace</button>
       <div class="launch-status" id="launch-status"></div>
     </div>
@@ -349,11 +359,13 @@
   let _currentModel = '';
   let _sidebarOpen = false;
   let _models = [];
+  let _sessionActive = false;  // true while a pi session is running or paused
 
   // ── UI refs ──────────────────────────────────────────────────────────────
   const configView  = document.getElementById('config-view');
   const termView    = document.getElementById('terminal-view');
   const btnLaunch   = document.getElementById('btn-launch');
+  const btnResume   = document.getElementById('btn-resume');
   const launchStat  = document.getElementById('launch-status');
   const dot         = document.getElementById('status-dot');
   const statusText  = document.getElementById('status-text');
@@ -387,17 +399,31 @@
   window.showConfig = function () {
     configView.style.display = 'flex';
     termView.style.display = 'none';
+    // Show resume button if a session is currently active
+    btnResume.style.display = _sessionActive ? '' : 'none';
+    btnLaunch.textContent = _sessionActive ? 'Start New Session' : 'Launch pi Workspace';
     checkServerStatus();
   };
 
-  function showTerminal() {
+  // Return to the running session without disconnecting
+  window.resumeSession = function () {
     configView.style.display = 'none';
     termView.style.display = 'flex';
-    // Use rAF so the browser lays out the flex container before fitAddon measures it
     requestAnimationFrame(() => {
-      fitAddon.fit();
-      sendResize();
+      requestAnimationFrame(() => {
+        fitAddon.fit();
+        sendResize();
+      });
     });
+  };
+
+  // Returns a Promise that resolves after the terminal view is visible and fitted.
+  // Must be awaited before calling connectWS so the first sendResize has real dimensions.
+  async function _showTerminalFitted() {
+    configView.style.display = 'none';
+    termView.style.display = 'flex';
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    fitAddon.fit();
   }
 
   window.toggleSidebar = function () {
@@ -579,9 +605,11 @@
     }
 
     launchStat.textContent = 'Connecting to pi agent…';
-    showTerminal();
+    _sessionActive = true;
+    await _showTerminalFitted();
     document.getElementById('status-scope').textContent = scopeLabel(scope);
     updateSidebarInfo(model, scope, ctx);
+    sendResize();  // send accurate dimensions now that terminal is fitted
     connectWS(scope);
     btnLaunch.disabled = false;
     launchStat.textContent = '';
@@ -611,6 +639,7 @@
 
   // ── stop server ──────────────────────────────────────────────────────────
   window.stopServer = async function () {
+    _sessionActive = false;
     await fetch('/api/workspace/stop-server', { method: 'POST', headers: _headers() });
     setTermStatus('error', 'Server stopped');
     if (ws) ws.close();
@@ -641,9 +670,11 @@
 
     ws.onclose = (e) => {
       if (e.code === 4001) {
+        _sessionActive = false;
         setTermStatus('error', 'Not authenticated — please log in first');
         term.writeln('\r\n\x1b[31mNot authenticated. Please log in at / first.\x1b[0m');
       } else {
+        // Session ended (pi exited cleanly or server restarted) — allow reconnect
         setTermStatus('disconnected', 'Session ended (code ' + e.code + ')');
         term.writeln('\r\n\x1b[33m[session ended — click Reconnect to restart]\x1b[0m');
       }

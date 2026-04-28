@@ -124,11 +124,103 @@ This is a clean coding sandbox. You are a general-purpose coding assistant.
 All files you create or modify live in this sandbox directory.
 Do not reference or import files from the parent project unless explicitly asked.
 
+## Virtual environment
+A Python venv is pre-created at `./venv`.
+- Windows: `venv\\Scripts\\activate` (or `venv\\Scripts\\python.exe script.py`)
+- Requirements from requirements.txt are pre-installed.
+- To add packages: `venv\\Scripts\\pip install <package>`
+
 ## Style
 - Write clean, minimal, self-contained code.
 - Prefer small, focused files over large monoliths.
 - Test your code before declaring it done.
 """
+
+_SANDBOX_DEFAULT_REQS = "requests\nhttpx\n"
+
+# Path to pi agent's models.json — updated before each launch so context
+# window and max_tokens reflect the user's selection.
+_PI_MODELS_JSON = r"C:\Users\Ian\.pi\agent\models.json"
+
+
+def _update_pi_models_json(ctx_size: int) -> None:
+    """Rewrite pi's models.json so contextWindow/maxTokens match the launch config."""
+    models_dir = os.path.dirname(_PI_MODELS_JSON)
+    if not os.path.isdir(models_dir):
+        logger.warning("workspace: pi models dir not found: %s", models_dir)
+        return
+    config = {
+        "providers": {
+            "openai": {
+                "baseUrl": "http://127.0.0.1:8080/v1",
+                "apiKey": "none",
+                "models": [
+                    {
+                        "id": "qwen-35b",
+                        "contextWindow": ctx_size,
+                        "maxTokens": ctx_size,
+                    }
+                ],
+            }
+        }
+    }
+    try:
+        with open(_PI_MODELS_JSON, "w", encoding="utf-8") as fh:
+            json.dump(config, fh, indent=2)
+        logger.info("workspace: updated pi models.json ctx=%d", ctx_size)
+    except Exception as exc:
+        logger.warning("workspace: failed to update pi models.json: %s", exc)
+
+
+def _setup_sandbox_venv(sandbox: Path) -> None:
+    """Create a Python venv and install requirements.txt in the sandbox (idempotent)."""
+    import sys
+
+    requirements_file = sandbox / "requirements.txt"
+    venv_dir = sandbox / "venv"
+    marker = sandbox / ".venv_installed"
+
+    # Seed default requirements.txt if none present
+    if not requirements_file.exists():
+        requirements_file.write_text(_SANDBOX_DEFAULT_REQS, encoding="utf-8")
+
+    # Create venv synchronously (fast ~0.5s, only happens once)
+    if not venv_dir.exists():
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "venv", str(venv_dir)],
+                capture_output=True,
+                timeout=60,
+            )
+            if result.returncode == 0:
+                logger.info("workspace: created sandbox venv at %s", venv_dir)
+            else:
+                logger.warning("workspace: venv creation failed: %s",
+                               result.stderr.decode(errors="replace"))
+                return
+        except Exception as exc:
+            logger.warning("workspace: venv creation error: %s", exc)
+            return
+
+    # Install requirements in background if not done yet
+    if not marker.exists() and requirements_file.exists():
+        pip = venv_dir / "Scripts" / "pip.exe"
+        if not pip.exists():
+            pip = venv_dir / "bin" / "pip"
+        if pip.exists():
+            try:
+                flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+                subprocess.Popen(
+                    [str(pip), "install", "-r", str(requirements_file),
+                     "--quiet", "--disable-pip-version-check"],
+                    creationflags=flags,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                marker.write_text("installing", encoding="utf-8")
+                logger.info("workspace: pip install launched in background")
+            except Exception as exc:
+                logger.warning("workspace: pip install launch error: %s", exc)
 
 
 def _resolve_scope(scope: str) -> str:
@@ -141,6 +233,7 @@ def _resolve_scope(scope: str) -> str:
         agents_md = sandbox / "AGENTS.md"
         if not agents_md.exists():
             agents_md.write_text(_SANDBOX_AGENTS_MD, encoding="utf-8")
+        _setup_sandbox_venv(sandbox)
         return str(sandbox)
     if scope == "amina-core":
         return project_root
@@ -238,6 +331,10 @@ async def api_workspace_launch_server(request: Request):
     _lserver_model = ""
 
     ctx_size = int(body.get("ctx_size", _default_ctx(model_name)))
+
+    # Update pi's models.json so contextWindow matches the selected ctx_size
+    _update_pi_models_json(ctx_size)
+
     argv = [
         binary,
         "--model", str(model_path),
