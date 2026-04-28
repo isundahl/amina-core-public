@@ -700,6 +700,10 @@ class AsyncMemoryManager:
                 recalled_memories += await self._search_journal(current_input, override_user="Maia")
             else:
                 recalled_memories = await self._search_journal(current_input)
+        elif not self.guest_mode and not self.admin_mode:
+            # Short / empty query — fall back to 2 most recent journal entries so Amina
+            # always has some episodic context, not just an empty recalled memories block
+            recalled_memories = self.get_recent_journal_entries_sync(n=2)
 
         return f"""
 [CURRENT TIME] {current_time_str}
@@ -1272,6 +1276,61 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         except Exception as e:
             logger.warning(f"Embedding cache rebuild failed: {e}")
             return None, None
+
+    # --- PHASE 7: PROACTIVE MEMORY HELPERS ---
+
+    def get_recent_journal_entries_sync(self, n: int = 3, override_user=None) -> str:
+        """Return the N most recent journal entries as formatted strings (sync).
+
+        Used by sched001 wake prompt to give Amina personal context without an async call.
+        Returns empty string if journal is missing or empty.
+        """
+        target_file = self.journal_file
+        if override_user:
+            target_file = os.path.join(user_data_dir(self.data_dir, override_user), "journal.json")
+        if not os.path.exists(target_file):
+            return ""
+        try:
+            with open(target_file, "r", encoding="utf-8") as f:
+                entries = [json.loads(line) for line in f if line.strip()]
+        except Exception as e:
+            logger.debug(f"Recent journal read error: {e}")
+            return ""
+        if not entries:
+            return ""
+        recent = entries[-n:]
+        lines = []
+        for e in recent:
+            date_raw = e.get("date", "")
+            date_str = date_raw[:10] if date_raw else "?"
+            try:
+                dt = datetime.datetime.fromisoformat(date_raw)
+                date_str = dt.strftime("%b %d, %Y")
+            except (ValueError, TypeError):
+                pass
+            summary = e.get("summary", "").strip()
+            if summary:
+                lines.append(f"- [{date_str}] {summary}")
+        return "\n".join(lines)
+
+    def get_high_importance_facts_text(self, min_importance: int = 4) -> str:
+        """Return formatted string of profile facts at or above min_importance (sync).
+
+        Intended for the wake prompt so Amina has personal context for autonomous messages.
+        Skips empty values. Returns empty string if no qualifying facts.
+        """
+        lines = []
+        for k, entry in self.profile.items():
+            entry = self._normalize_fact(entry)
+            val = entry.get("value", "")
+            if not val:
+                continue
+            importance = entry.get("importance", 3)
+            if importance >= min_importance:
+                prefix = "[PINNED] " if entry.get("pinned") else ""
+                lines.append((importance, f"- {prefix}{k}: {val}"))
+        lines.sort(key=lambda x: x[0], reverse=True)
+        return "\n".join(line for _, line in lines)
 
     def _append_to_embedding_cache(self, npy_path, idx_path, embedding, entry_date):
         """Append a single new embedding to the cache. Fast path for new entries."""

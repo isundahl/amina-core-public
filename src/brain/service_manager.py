@@ -821,6 +821,19 @@ class ServiceManager:
                 f"\n{user} has been active recently. You can reach out naturally.\n"
             )
 
+        # Personal context: high-importance profile facts + recent memories
+        # Gives Amina a sense of who she's talking to and what they've shared
+        if mem and hasattr(mem, 'get_high_importance_facts_text'):
+            high_facts = mem.get_high_importance_facts_text(min_importance=4)
+            recent_journal = mem.get_recent_journal_entries_sync(n=2)
+            personal_ctx = []
+            if high_facts:
+                personal_ctx.append(f"What you know about {user}:\n{high_facts}")
+            if recent_journal:
+                personal_ctx.append(f"Recent memories:\n{recent_journal}")
+            if personal_ctx:
+                prompt += "\n" + "\n\n".join(personal_ctx) + "\n"
+
         prompt += (
             f"\nText {user} like a real person would. DO NOT:\n"
             f"- Report the time, date, GPU/CPU stats, or system status\n"
