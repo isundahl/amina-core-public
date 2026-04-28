@@ -1,3 +1,56 @@
+# Review - 2026-04-27 (One Hundred and Fiftieth Review)
+
+## Summary
+
+Fixed wrong VRAM estimates in workspace.html. Previous estimates (16K≈22GB, 32K≈36GB, 64K≈50+GB) were based on dense attention and are outdated for GQA models like Qwen3.6. Corrected to reflect actual KV cache sizes: 16K≈1-2GB, 32K≈3GB, 64K≈6GB — all fit easily in the RTX 5090 (32GB).
+
+## Changes Made
+
+### 1. Workspace VRAM estimates corrected (`src/interface/static/workspace.html`)
+- Dropdown option labels: "~36 GB VRAM for Qwen3.6" → "~3 GB KV cache"; "very high VRAM" → "~6 GB KV cache"
+- Sidebar RTX 5090 tips: all three estimates corrected with note that all sizes fit the 32GB card
+- `_recommendedCtx()` comment: removed false "~50+ GB" claim
+- `updateCtxMeta()` formula: was `val / 1024 * 0.5` (gave 8-32GB), now `val / 65536 * 6` (gives 1.5-6GB)
+
+### 2. NOTES.md item marked DONE
+
+## Issues Found (Not Fixed)
+
+- Memory Phase 7 improvements (Ian's NOTES.md feedback):
+  - **Embedding-based profile fact retrieval**: retrieve at minimum half the high-importance profile facts + a few journal entries
+  - **Cross-session topic clustering**: group related entries by topic, ensure date is prominent
+  - **Proactive memory recall**: semantic search should surface high-importance memories when sched001 fires
+  - **Memory decay**: careful summarization of old/low-signal entries only — must not lose high-importance content
+  These need careful design; deferred to a dedicated session.
+
+## Dependency Status
+
+- No dependency changes.
+
+## Tickets Addressed
+
+- None. Session focused on NOTES.md correction.
+
+## Test Results
+
+```
+1365 passed, 2 deselected in 49.88s
+```
+
+## Watch Items
+
+- Ian mentioned `--logits_all False` may be relevant to KV cache — this flag is already the default in llama-server (logits computed only for last token), so no change needed.
+- Memory Phase 7 is the highest-value next feature.
+
+## Suggested Next Steps
+
+1. **Memory Phase 7** — Embedding-based profile fact retrieval: always include at minimum half the high-importance profile facts in context alongside journal search hits.
+2. **Cross-session journal clustering** — Group related entries by topic with clear date labels.
+3. **Proactive memory recall** — On sched001 autonomous messages, pull semantically relevant profile facts + journal entries to personalize messages.
+4. **Memory decay** — Summarize/archive old, low-signal entries with careful guards on high-importance content.
+
+---
+
 # Review - 2026-04-27 (One Hundred and Forty-Ninth Review)
 
 ## Summary
