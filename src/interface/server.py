@@ -3,6 +3,7 @@ from starlette.websockets import WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Set, Dict
 import json
@@ -66,7 +67,23 @@ def _clean_display_text(text: str) -> str:
 sys.path.append(os.path.dirname(__file__))
 from state import get_state, update_state
 
-app = FastAPI()
+_startup_hook = None
+
+
+def set_startup_hook(fn):
+    """Register a coroutine function to run on FastAPI startup."""
+    global _startup_hook
+    _startup_hook = fn
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if _startup_hook is not None:
+        asyncio.create_task(_startup_hook())
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 # 1. ALLOW EXTERNAL DEVICES (Phone/Web)
 app.add_middleware(

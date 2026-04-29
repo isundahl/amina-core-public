@@ -1,3 +1,53 @@
+# Review - 2026-04-29 (One Hundred and Fifty-Sixth Review)
+
+## Summary
+
+Fixed FastAPI startup deprecation warning (`@app.on_event("startup")` → lifespan context manager). No new Ian notes to address. Code quality scan clean — all bare excepts are in ComfyUI vendor files.
+
+## Changes Made
+
+### 1. `src/interface/server.py`
+
+- Added `from contextlib import asynccontextmanager` import
+- Added `_startup_hook = None` module-level variable + `set_startup_hook(fn)` setter
+- Added `lifespan()` async context manager — calls `_startup_hook()` on startup (skips safely if None, so tests are unaffected)
+- Changed `app = FastAPI()` → `app = FastAPI(lifespan=lifespan)` to silence deprecation
+
+### 2. `src/main_service.py`
+
+- Added `set_startup_hook` to the import from server
+- Replaced `@app.on_event("startup") async def start(): asyncio.create_task(run_amina())` with `set_startup_hook(run_amina)` — achieves same result without the deprecated pattern
+
+## Issues Found (Not Fixed)
+
+- **`nul` file in repo root**: Spurious file containing a bash error (`type: C:\Users\Ian\.pi\agent\models.json: not found`). Likely created by a Windows `type` command that redirected to a file named `nul` instead of the null device. Safe to delete if Ian confirms.
+- **`error_log.txt` in repo root**: Contains a normal startup log from 2026-04-15. No errors in the log — system started cleanly. Can be deleted or added to `.gitignore`.
+- **sched001 (V14.1) monitoring**: Still waiting to confirm 8-24h autonomous wake scheduling is working correctly after the V14.1 fix. No code changes this session.
+
+## Dependency Status
+
+No changes — pinned packages unchanged.
+
+## Tickets Addressed
+
+- **sys00003** (code quality): Confirmed no bare excepts or dead code in amina-core source. All bare excepts found are in ComfyUI vendor files (third-party, not our code).
+- **FastAPI deprecation** (not a ticket): Fixed startup hook mechanism.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 65.90s
+```
+
+## Suggested Next Steps
+
+1. **b4e2f901 Phase 3.2** — per-user music queue isolation: music player is a singleton; would need per-user queue state and a "now playing" ownership concept similar to VRAM service ownership. Significant but well-defined change.
+2. **sched001 monitoring** — check if Amina is scheduling 8-24h wakes after V14.1. If still firing too often or not at all, look at the wake prompt logic.
+3. **1705ee92** — multiple character mode: still no progress on this. Good candidate for a focused session once in-progress tickets are resolved.
+4. **Clean up repo root**: `nul` file and `error_log.txt` are untracked clutter. Can safely delete both.
+
+---
+
 # Review - 2026-04-29 (One Hundred and Fifty-Fifth Review)
 
 ## Summary

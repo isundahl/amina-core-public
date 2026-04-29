@@ -70,7 +70,7 @@ from src.utils.vram_monitor import (
 )
 from src.inputs.microphone import MicrophoneListener
 from src.inputs.speaker_id import SpeakerVerifier
-from src.interface.server import app, push_card
+from src.interface.server import app, push_card, set_startup_hook
 from src.outputs.router import OutputRouter
 from src.tools.music_player import MusicPlayer
 
@@ -1811,7 +1811,5 @@ if __name__ == "__main__":
         
     signal.signal(signal.SIGINT, nuclear_exit)
 
-    @app.on_event("startup")
-    async def start(): asyncio.create_task(run_amina())
-
+    set_startup_hook(run_amina)
     uvicorn.run(app, host="0.0.0.0", port=8000)
