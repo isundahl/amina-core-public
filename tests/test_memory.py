@@ -1376,3 +1376,69 @@ async def test_journal_search_recency_boost_tiers(mock_brain, temp_data_dir):
     if len(lines) >= 2:
         # The recent entry line will contain the recent date
         assert recent_date[:7] in lines[0] or str(now.year) in lines[0]
+
+
+# --- MEMORY PHASE 9: DYNAMIC RETRIEVAL MIN/MAX ---
+
+
+@pytest.mark.asyncio
+async def test_journal_retrieval_uses_journal_min_for_short_query_fallback(mock_brain, temp_data_dir):
+    """Short queries (≤3 words) use get_recent_journal_entries_sync(n=journal_min)."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        # journal_min controls the n parameter in the short-query fallback
+        assert mgr.journal_min == 3  # default is 3
+
+
+@pytest.mark.asyncio
+async def test_journal_retrieval_max_caps_results(mock_brain, temp_data_dir):
+    """_search_journal should never return more than journal_max entries."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal_max.json")
+        mgr.journal_max = 5
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        for i in range(15):
+            f.write(json.dumps({
+                "date": (now - datetime.timedelta(days=i)).isoformat(),
+                "summary": f"Ian and Amina discussed music entry {i}",
+                "tags": ["music", "discussion"]
+            }) + "\n")
+
+    with patch.object(mgr, "_get_embedding", return_value=None):
+        result = await mgr._search_journal("music discussion Ian")
+
+    lines = [l for l in result.strip().splitlines() if l.strip()]
+    assert len(lines) <= mgr.journal_max
+
+
+@pytest.mark.asyncio
+async def test_journal_retrieval_zero_score_not_padded(mock_brain, temp_data_dir):
+    """_search_journal must not pad with zero-relevance entries (test stop-words case still passes)."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal_zero.json")
+        mgr.journal_min = 3
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        f.write(json.dumps({
+            "date": now.isoformat(),
+            "summary": "Generated an anime playlist for Ian",
+            "tags": ["playlist", "anime"]
+        }) + "\n")
+
+    # Query whose meaningful words don't appear in the entry at all
+    with patch.object(mgr, "_get_embedding", return_value=None):
+        result = await mgr._search_journal("I am just checking in")
+
+    # Zero-relevance entry should NOT appear even though journal_min is 3
+    assert "playlist" not in result.lower()

@@ -376,6 +376,10 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     # --- TOOL SWITCH ---
     elif tool_name == "music":
         await deps['music'].process_request(args=tool_args, brain=deps['brain'], web=deps['web'], router=deps['router'], source=source, raw_input=user_input)
+        action = tool_args.get('action', 'play')
+        query = tool_args.get('query', tool_args.get('song', ''))
+        music_summary = f"[Music] {action}" + (f": {query}" if query else "")
+        _fire_and_forget(deps['memory'].add_turn(user, user_input, music_summary, source="tool"))
         
     elif tool_name == "security":
         target = tool_args.get("target_user")
@@ -483,7 +487,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         if prompt_text:
             # Fire-and-forget (same pattern as composer — announces + broadcasts)
             _fire_and_forget(comfy_image.generate_image(prompt_text, deps, source, user=user))
-            _fire_and_forget(deps['memory'].add_turn(user, f"Action: image", f"Generating: {prompt_text}"))
+            _fire_and_forget(deps['memory'].add_turn(user, user_input, f"[Image] Generating: {prompt_text}", source="tool"))
             return
         else:
             tool_result = "No image prompt provided."
@@ -496,7 +500,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             _fire_and_forget(comfy_ltx.generate_video(
                 prompt_text, deps, source, user=user, use_distilled=use_distilled
             ))
-            _fire_and_forget(deps['memory'].add_turn(user, f"Action: video", f"Generating: {prompt_text}"))
+            _fire_and_forget(deps['memory'].add_turn(user, user_input, f"[Video] Generating: {prompt_text}", source="tool"))
             return
         else:
             tool_result = "No video prompt provided."
@@ -511,7 +515,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             if goal:
                 _fire_and_forget(start_desktop_agent(goal, deps, user, max_steps))
                 _fire_and_forget(deps['memory'].add_turn(
-                    user, f"Action: desktop_agent", f"Started: {goal}"
+                    user, user_input, f"[Desktop Agent] Goal: {goal}", source="tool"
                 ))
                 return  # Fire-and-forget
             else:
@@ -528,7 +532,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
     if tool_result:
         # LOGGING ONLY FOR COMPOSER (Avoid double-talk)
         if tool_name == "composer":
-            _fire_and_forget(deps['memory'].add_turn(user, f"Action: {tool_name}", tool_result))
+            _fire_and_forget(deps['memory'].add_turn(user, user_input, tool_result, source="tool"))
             return
 
         # For everything else, generate a verbal summary
@@ -539,4 +543,4 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False)
 
         await deps['router'].dispatch(final_summary, mode=source)
-        _fire_and_forget(deps['memory'].add_turn(user, f"Action: {tool_name}", final_summary))
+        _fire_and_forget(deps['memory'].add_turn(user, user_input, final_summary, source="tool"))

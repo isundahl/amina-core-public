@@ -227,7 +227,8 @@ class AsyncMemoryManager:
         self.archive_batch_size = 5
         self.archive_threshold = 15  # Archive when recent exceeds this many turns
         self.fact_review_interval = 10  # Full fact synthesis every N turns
-        self.retrieval_limit = 3
+        self.journal_min = 3   # always return at least this many entries
+        self.journal_max = 20  # never return more than this many entries
         self.relevance_threshold = 0.5
         self.session_gap_hours = 2  # Hours of inactivity before marking a new session
 
@@ -703,7 +704,7 @@ class AsyncMemoryManager:
         elif not self.guest_mode and not self.admin_mode:
             # Short / empty query — fall back to 2 most recent journal entries so Amina
             # always has some episodic context, not just an empty recalled memories block
-            recalled_memories = self.get_recent_journal_entries_sync(n=2)
+            recalled_memories = self.get_recent_journal_entries_sync(n=self.journal_min)
 
         return f"""
 [CURRENT TIME] {current_time_str}
@@ -966,6 +967,16 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
                 except (ValueError, TypeError):
                     return date_str[:10] if date_str else "?"
 
+            def _pick_entries(all_scored: list) -> list:
+                """Return all entries above the relevance threshold, capped at journal_max.
+
+                journal_min is used in get_context() for short-query fallback (recent entries).
+                Here we return as many relevant entries as available, up to journal_max (20).
+                """
+                all_sorted = sorted(all_scored, key=lambda x: x[0], reverse=True)
+                above = [(s, e) for s, e in all_sorted if s >= 0.2]
+                return above[:self.journal_max]
+
             # --- Semantic search path ---
             if query_embedding is not None:
                 npy_path, idx_path = self._get_embeddings_cache_paths(override_user)
@@ -981,16 +992,15 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
                     norms = np.where(norms == 0, 1.0, norms)
                     sims = (vectors / norms) @ q_norm  # cosine similarity
 
-                    scored = [
+                    all_scored = [
                         (float(sims[i]) * recency_boost(entries[i]) * importance_boost(entries[i]), entries[i])
                         for i in range(len(entries))
-                        if float(sims[i]) >= 0.2  # semantic relevance threshold
                     ]
-                    if scored:
-                        scored.sort(key=lambda x: x[0], reverse=True)
+                    result_entries = _pick_entries(all_scored)
+                    if result_entries:
                         return "\n".join(
                             f"- {prefix}[{fmt_date(e['date'])}] {e['summary']}"
-                            for _, e in scored[:self.retrieval_limit]
+                            for _, e in result_entries
                         )
 
             # --- Keyword fallback ---
@@ -1001,18 +1011,16 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
             if not q_words:
                 return ""
 
-            scored = []
+            all_scored = []
             for entry in entries:
                 content = (entry.get("summary", "") + " " + " ".join(entry.get("tags", []))).lower()
                 relevance = sum(1 for w in q_words if w in content) / len(q_words)
-                if relevance <= self.relevance_threshold:
-                    continue
-                scored.append((relevance * recency_boost(entry) * importance_boost(entry), entry))
+                all_scored.append((relevance * recency_boost(entry) * importance_boost(entry), entry))
 
-            scored.sort(key=lambda x: x[0], reverse=True)
+            result_entries = _pick_entries(all_scored)
             return "\n".join(
                 f"- {prefix}[{fmt_date(e['date'])}] {e['summary']}"
-                for _, e in scored[:self.retrieval_limit]
+                for _, e in result_entries
             )
 
         return await loop.run_in_executor(None, search_task)
