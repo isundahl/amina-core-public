@@ -9,26 +9,8 @@ Ian will clear out addressed notes periodically.
 
 ---
 
+- **Recency tiers, similarity grouping, single-combine guard** — DONE (2026-04-28 154th review). Applied Ian's NOTES feedback: +15% boost <30d, -10% penalty 6m+; prune now only groups entries with shared tags or word overlap; max 3 per group; entries with _condensed=True are never re-combined.
 
-For memory you had these notes:
+**Retrieval count**: currently `retrieval_limit = 3` — top 3 entries above a 0.2 similarity threshold. Not 8-25. Say the word if you want it raised to 5-8 or made configurable in settings.
 
-1. **Embedding-based profile fact retrieval** — semantic search over profile facts, not just journal
-
-This sounds good, but we want at minimum like half the high important profile facts and a few journal entries.
-(DONE) — wake prompt shows all high-importance (≥4) profile facts + 2 recent journal entries. These are already in place from Phase 7.
-
-3. **Cross-session topic clustering** — group related journal entries for richer context summaries
-
-That's fine, but make sure the date is clear by the journal entry.
-(DONE) — journal search results now show "Apr 25, 2026" format instead of raw "2026-04-25".
-
-4. **Proactive memory recall** — when Amina autonomously messages, search for related memories to make messages more personal
-
-Sounds good, the semantic search should bring the high importance messages forward though? 
-(DONE) — importance field now stored on every new journal entry (1-5, LLM-rated). Semantic search multiplies score by importance_boost: importance=5 → +30%, importance=1 → -30%.
-
-5. **Memory decay + pruning** — summarize or archive very old / low-signal journal entries
-
-Yes, old and low signal, but let's be very careful with this. When it is summarizing to make it more concise and then archiving we need to not lose any important content. 
-(DONE) — _prune_low_signal_entries() added (Phase 8). Runs once per 7 days at session end. Only targets entries >30 days old with importance≤2 (or heuristically short/empty). Archives originals to journal_archive.json FIRST before any modification. LLM-condenses groups of up to 5 entries. Skips journals with <15 entries. 
-
+**Tool usage journaling**: NOT yet wired. The journal only captures conversation turns right now. Workspace sessions, ComfyUI image gen, music studio usage — none of these auto-journal unless Ian talks about them. Next step: add a `journal_tool_event(tool_name, summary)` method and hook it into each tool's completion path. Should I tackle this next session?

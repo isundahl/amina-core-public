@@ -1,3 +1,76 @@
+# Review - 2026-04-28 (One Hundred and Fifty-Fourth Review)
+
+## Summary
+
+Memory Phase 8.1: applied Ian's feedback from NOTES.md on the pruning/recency system. Replaced aggressive linear recency decay with Ian's requested tier-based approach, rewrote the prune grouping to only combine similar/related entries, and prevented already-condensed entries from being re-combined.
+
+Also answered Ian's open questions in DAILY_REVIEW (retrieval count, tool usage journaling).
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py`
+
+- **`recency_boost()` in `_search_journal()`** — replaced the old `recency()` linear decay (`max(0.3, 1.0 - days*0.05)`, which was aggressively penalizing even entries just a few days old) with Ian's requested tier system:
+  - `< 30 days` → **1.15×** boost
+  - `30–180 days` → **1.0×** neutral
+  - `≥ 180 days` → **0.90×** slight penalty
+  Applied on both the semantic path and the keyword fallback path.
+
+- **`_prune_low_signal_entries()`** — three changes per Ian's guidance:
+  - `is_low_signal()` now skips entries with `"_condensed": True` — entries can only be combined once, never re-condensed
+  - New `_group_similar()` helper: greedy grouping by shared tags or ≥20% keyword overlap before any condensing happens. Only groups of 2+ related entries are condensed — isolated low-signal entries with no similar neighbor are left alone
+  - Max group size 3 (was 5 per batch)
+  - Archive (`journal_archive.json`) now only contains entries that actually get condensed (not all candidates as before)
+
+### 2. `tests/test_memory.py`
+
+3 new tests:
+- `test_prune_skips_already_condensed` — verifies entries with `_condensed=True` are never re-combined
+- `test_prune_does_not_group_unrelated_entries` — verifies completely unrelated low-signal entries (different tags, no word overlap) are not grouped or archived
+- `test_journal_search_recency_boost_tiers` — verifies recent entry (10 days) ranks above identical 200-day-old entry
+
+## Answering Ian's Open Questions
+
+**Q: How many journal entries are returned by default?**
+
+Currently `retrieval_limit = 3` — the top 3 entries above a 0.2 cosine similarity threshold (or keyword relevance > 0.5). Not 8–25. This is intentional for now because these entries go into every system prompt (context window overhead). If you want more entries, I can raise the limit to 5–8 or make it configurable via settings. Just say the word.
+
+**Q: Are all tool usages being journaled (workspace, image studio, music, etc.)?**
+
+Not currently. The journal is only written from conversation turns — if Ian uses the workspace tab or image studio without talking to Amina, it won't be captured. Journaling tool usage would require:
+1. A `journal_tool_event(tool_name, summary)` method on MemoryManager
+2. Hook calls from each tool's completion: after a workspace session ends, after ComfyUI generates an image, after a music track finishes, etc.
+
+This is a meaningful feature that would make the journal much richer. I've opened it as a task for the next session. It doesn't require changes to the memory system itself — just plumbing in each tool module.
+
+## Issues Found (Not Fixed)
+
+- **Tool usage journaling** — see answer above. Needs a new ticket or to be added to the recurring sys00001 ticket.
+- **retrieval_limit=3** — sufficient for now, but worth revisiting if the journal grows large.
+
+## Dependency Status
+
+No changes.
+
+## Test Results
+
+```
+1373 passed, 2 deselected in 80.40s
+```
+
+## Tickets Addressed
+
+- `992ddd54` (Memory upgrades): NOTES.md feedback applied — recency tiers, similarity-based grouping, single-combine guard. Marking done.
+- `sched001` (Autonomous scheduling): No code changes this session.
+
+## Suggested Next Steps
+
+1. **Tool usage journaling** — hook workspace session end, ComfyUI image gen, music playback into `journal_tool_event()`. Would make Amina's memory much richer.
+2. **`retrieval_limit` tuning** — consider raising to 5 for richer context (easy 1-line change).
+3. **sched001 stability monitoring** — check whether autonomous messages are firing with good 8–24h gaps.
+
+---
+
 # Review - 2026-04-28 (One Hundred and Fifty-Third Review)
 
 ## Summary
