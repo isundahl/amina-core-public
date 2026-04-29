@@ -1,3 +1,61 @@
+# Review - 2026-04-29 (One Hundred and Fifty-Fifth Review)
+
+## Summary
+
+Memory Phase 9: implemented dynamic journal retrieval (journal_min=3, journal_max=20) per Ian's NOTES.md request, and wired tool usage journaling so image/music/search/etc. events now appear in recent history with the actual user prompt attached.
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py`
+
+- **`retrieval_limit=3` → `journal_min=3` / `journal_max=20`** — journal search now returns up to 20 relevant entries (was capped at 3). Zero-score entries are never padded in.
+- **`_search_journal()` — semantic + keyword paths** — new `_pick_entries()` helper: returns all entries with score ≥ 0.2, capped at `journal_max`. This means a query about music with 12 matching entries will return all 12, not just 3.
+- **Short-query fallback** — changed `get_recent_journal_entries_sync(n=2)` to `n=self.journal_min` (3).
+
+### 2. `src/brain/orchestrator.py`
+
+All tool `add_turn()` calls updated:
+- **image, video, desktop_agent** (fire-and-forget): now log `user_input` + `"[Image/Video/Desktop Agent] ..."` instead of `"Action: image"` placeholder
+- **music tool**: new `add_turn` added — was the only tool with no memory hook at all
+- **composer**: now logs `user_input` instead of `"Action: composer"`
+- **final catch-all** (search, schedule, playlist, etc.): now logs `user_input` instead of `"Action: tool_name"`
+- All tool entries use `source="tool"` for distinction from conversation turns
+
+### 3. `tests/test_memory.py`
+
+3 new tests for Phase 9:
+- `test_journal_retrieval_uses_journal_min_for_short_query_fallback` — verifies `journal_min=3` default
+- `test_journal_retrieval_max_caps_results` — verifies `journal_max=5` caps results at 5 even with 15 matching entries
+- `test_journal_retrieval_zero_score_not_padded` — verifies zero-relevance entries are never returned
+
+## Issues Found (Not Fixed)
+
+- **Profile retrieval minimum**: Ian mentioned "3 minimum profile entries" — currently all profile facts are included in every context (sorted by importance). There's no minimum because all non-empty facts are always shown. This is probably fine, but if Ian wants to cap profile facts too, that would be a separate change.
+- **Token-based budgeting**: Ian mentioned "maximum amount of memory tokens available to limit the memory retrieval". This is a more complex change that would require token counting. Filed for future consideration.
+
+## Dependency Status
+
+No changes.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 48.01s
+```
+
+## Tickets Addressed
+
+- NOTES.md retrieval count: implemented journal_min/journal_max. Marked (DONE).
+- NOTES.md tool usage journaling: implemented. Marked (DONE).
+
+## Suggested Next Steps
+
+1. **Multiple character mode** (ticket `1705ee92`) — still open, no prior progress
+2. **sched001 monitoring** — check if autonomous messages are firing at proper 8-24h intervals
+3. **Token-based memory budget** — if Ian wants context-aware retrieval scaling
+
+---
+
 # Review - 2026-04-28 (One Hundred and Fifty-Fourth Review)
 
 ## Summary
