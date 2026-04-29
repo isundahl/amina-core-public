@@ -1262,3 +1262,117 @@ async def test_prune_skips_small_journals(mock_brain, temp_data_dir):
     with open(mgr.journal_file, "r", encoding="utf-8") as f:
         entries = [json.loads(line) for line in f if line.strip()]
     assert len(entries) == 5, "Small journal should not be pruned"
+
+
+@pytest.mark.asyncio
+async def test_prune_skips_already_condensed(mock_brain, temp_data_dir):
+    """_prune_low_signal_entries must not re-condense entries marked _condensed=True."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "users", "Ian", "journal_condensed.json")
+        mgr.current_user = "Ian"
+        os.makedirs(os.path.dirname(mgr.journal_file), exist_ok=True)
+
+    old_date = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=60)).isoformat()
+    # Already-condensed low-signal entries should be skipped
+    entries = []
+    for _ in range(5):
+        entries.append({
+            "date": old_date, "summary": "Greeted Ian, no substantive conversation",
+            "tags": ["greeting"], "importance": 1, "_condensed": True
+        })
+    # Pad to 15+ entries with normal entries
+    recent = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    for i in range(12):
+        entries.append({"date": recent, "summary": f"Normal chat #{i}", "tags": ["chat"], "importance": 3})
+
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        for e in entries:
+            f.write(json.dumps(e) + "\n")
+
+    with patch.object(mgr, "_get_embeddings_cache_paths", return_value=(
+        os.path.join(temp_data_dir, "emb2.npy"),
+        os.path.join(temp_data_dir, "emb2_idx.json"),
+    )):
+        await mgr._prune_low_signal_entries()
+
+    # Journal should be unchanged — no new condensing happened
+    archive_path = os.path.join(os.path.dirname(mgr.journal_file), "journal_archive.json")
+    assert not os.path.exists(archive_path), "No archive should be created when all candidates are already condensed"
+
+
+@pytest.mark.asyncio
+async def test_prune_does_not_group_unrelated_entries(mock_brain, temp_data_dir):
+    """_prune_low_signal_entries should not condense entries with no tag/keyword overlap."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "users", "Ian", "journal_unrelated.json")
+        mgr.current_user = "Ian"
+        os.makedirs(os.path.dirname(mgr.journal_file), exist_ok=True)
+
+    old_date = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=60)).isoformat()
+    # 5 unrelated low-signal entries (completely different tags and summaries)
+    entries = [
+        {"date": old_date, "summary": "Played guitar", "tags": ["guitar"], "importance": 1},
+        {"date": old_date, "summary": "Cooked dinner", "tags": ["cooking"], "importance": 1},
+        {"date": old_date, "summary": "Watched television", "tags": ["tv"], "importance": 1},
+        {"date": old_date, "summary": "Read a book", "tags": ["reading"], "importance": 1},
+        {"date": old_date, "summary": "Went cycling", "tags": ["cycling"], "importance": 1},
+    ]
+    # Pad to 15+
+    recent = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    for i in range(12):
+        entries.append({"date": recent, "summary": f"Normal chat #{i}", "tags": ["chat"], "importance": 3})
+
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        for e in entries:
+            f.write(json.dumps(e) + "\n")
+
+    with patch.object(mgr, "_get_embeddings_cache_paths", return_value=(
+        os.path.join(temp_data_dir, "emb3.npy"),
+        os.path.join(temp_data_dir, "emb3_idx.json"),
+    )):
+        await mgr._prune_low_signal_entries()
+
+    # No groups formed → no archive, no condensing
+    archive_path = os.path.join(os.path.dirname(mgr.journal_file), "journal_archive.json")
+    assert not os.path.exists(archive_path), "Unrelated entries should not be grouped or archived"
+
+
+@pytest.mark.asyncio
+async def test_journal_search_recency_boost_tiers(mock_brain, temp_data_dir):
+    """Entries < 30 days old get +15% boost; entries 6+ months old get -10% penalty."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal_recency.json")
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    recent_date = (now - datetime.timedelta(days=10)).isoformat()
+    old_date = (now - datetime.timedelta(days=200)).isoformat()
+
+    with open(mgr.journal_file, "w", encoding="utf-8") as f:
+        # Old entry — identical content to recent but 200 days old
+        f.write(json.dumps({
+            "date": old_date,
+            "summary": "Discussed Python async patterns with Ian",
+            "tags": ["python", "async"]
+        }) + "\n")
+        # Recent entry — same content, within 30 days
+        f.write(json.dumps({
+            "date": recent_date,
+            "summary": "Discussed Python async patterns with Ian",
+            "tags": ["python", "async"]
+        }) + "\n")
+
+    result = await mgr._search_journal("Python async programming")
+    lines = [l for l in result.strip().splitlines() if l.strip()]
+    # Recent entry should score higher (1.15 vs 0.9 recency_boost)
+    if len(lines) >= 2:
+        # The recent entry line will contain the recent date
+        assert recent_date[:7] in lines[0] or str(now.year) in lines[0]

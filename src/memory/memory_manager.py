@@ -942,13 +942,19 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
             now = datetime.datetime.now(datetime.timezone.utc)
             prefix = f"[{override_user}] " if override_user else ""
 
-            def recency(entry):
+            def recency_boost(entry):
                 try:
                     entry_date = datetime.datetime.fromisoformat(entry["date"])
+                    if entry_date.tzinfo is None:
+                        entry_date = entry_date.replace(tzinfo=datetime.timezone.utc)
                     days_old = (now - entry_date).total_seconds() / 86400
-                    return max(0.3, 1.0 - (days_old * 0.05))
+                    if days_old < 30:
+                        return 1.15  # recent boost
+                    if days_old >= 180:
+                        return 0.9   # old entries get slight penalty
+                    return 1.0       # neutral for 30-180 days
                 except (ValueError, TypeError, KeyError):
-                    return 0.5
+                    return 1.0
 
             def importance_boost(entry):
                 imp = max(1, min(5, int(entry.get("importance", 3))))
@@ -976,7 +982,7 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
                     sims = (vectors / norms) @ q_norm  # cosine similarity
 
                     scored = [
-                        (float(sims[i]) * recency(entries[i]) * importance_boost(entries[i]), entries[i])
+                        (float(sims[i]) * recency_boost(entries[i]) * importance_boost(entries[i]), entries[i])
                         for i in range(len(entries))
                         if float(sims[i]) >= 0.2  # semantic relevance threshold
                     ]
@@ -1001,7 +1007,7 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
                 relevance = sum(1 for w in q_words if w in content) / len(q_words)
                 if relevance <= self.relevance_threshold:
                     continue
-                scored.append((relevance * recency(entry) * importance_boost(entry), entry))
+                scored.append((relevance * recency_boost(entry) * importance_boost(entry), entry))
 
             scored.sort(key=lambda x: x[0], reverse=True)
             return "\n".join(
@@ -1414,6 +1420,9 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)
 
         def is_low_signal(entry):
+            # Never re-condense an already-condensed entry
+            if entry.get("_condensed"):
+                return False
             try:
                 entry_date = datetime.datetime.fromisoformat(entry["date"])
                 if entry_date.tzinfo is None:
@@ -1437,34 +1446,69 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
         if len(candidates) < 3:
             return
 
-        # Cap at 20 entries
+        # Cap at 20 candidates
         candidates = candidates[:20]
-        candidate_indices = {i for i, _ in candidates}
-        to_prune = [e for _, e in candidates]
+
+        # Group candidates by tag/keyword similarity — only combine related entries
+        def _group_similar(entries, max_size=3):
+            """Greedy grouping by shared tags or word overlap. Returns groups of 2+ entries."""
+            if not entries:
+                return []
+            stop = {"a", "the", "is", "it", "to", "and", "in", "on", "of", "for",
+                    "my", "no", "i", "with", "was", "an", "at", "by", "had", "her"}
+            groups = []
+            current = [entries[0]]
+            current_tags = set(entries[0].get("tags", []))
+            for entry in entries[1:]:
+                entry_tags = set(entry.get("tags", []))
+                related = bool(current_tags & entry_tags)
+                if not related:
+                    words_a = set(current[-1].get("summary", "").lower().split()) - stop
+                    words_b = set(entry.get("summary", "").lower().split()) - stop
+                    if words_a and words_b:
+                        overlap = len(words_a & words_b) / min(len(words_a), len(words_b))
+                        related = overlap >= 0.2
+                if related and len(current) < max_size:
+                    current.append(entry)
+                    current_tags |= entry_tags
+                else:
+                    groups.append(current)
+                    current = [entry]
+                    current_tags = entry_tags
+            groups.append(current)
+            return [g for g in groups if len(g) >= 2]
+
+        candidate_entries = [e for _, e in candidates]
+        groups = _group_similar(candidate_entries, max_size=3)
+        if not groups:
+            return  # No similar pairs — nothing to condense
+
+        # Identify which candidate entries are in a group (by object identity)
+        grouped_ids = {id(e) for group in groups for e in group}
+        candidate_indices = {i for i, e in candidates if id(e) in grouped_ids}
+        to_archive = [e for _, e in candidates if id(e) in grouped_ids]
 
         # Archive originals FIRST — never modify without a safety copy
         archive_path = os.path.join(udir, "journal_archive.json")
         try:
             pruned_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
             with open(archive_path, "a", encoding="utf-8") as f:
-                for entry in to_prune:
+                for entry in to_archive:
                     f.write(json.dumps({**entry, "_pruned_at": pruned_at}, ensure_ascii=False) + "\n")
         except Exception as e:
             logger.warning(f"Journal archive write failed — aborting prune: {e}")
             return
 
-        # LLM-condense in batches of up to 5
-        batch_size = 5
+        # LLM-condense each similarity group (max 3 entries per group)
         condensed = []
-        for i in range(0, len(to_prune), batch_size):
-            batch = to_prune[i:i + batch_size]
+        for gi, group in enumerate(groups):
             try:
                 entries_text = "\n".join(
-                    f"[{e['date'][:10]}] {e.get('summary', '')}" for e in batch
+                    f"[{e['date'][:10]}] {e.get('summary', '')}" for e in group
                 )
-                date_range = f"{batch[0]['date'][:10]} to {batch[-1]['date'][:10]}" if len(batch) > 1 else batch[0]["date"][:10]
+                date_range = f"{group[0]['date'][:10]} to {group[-1]['date'][:10]}" if len(group) > 1 else group[0]["date"][:10]
                 prompt = (
-                    f"Condense these journal entries into a single brief summary. "
+                    f"Condense these related journal entries into a single brief summary. "
                     f"Preserve ALL important content — do not omit facts, events, or details.\n\n"
                     f"Entries ({date_range}):\n{entries_text}\n\n"
                     f"Output JSON: {{\"narrative\": \"...\", \"tags\": [\"tag1\", \"tag2\"]}}"
@@ -1479,19 +1523,19 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                 narrative = data.get("narrative", "")
                 if narrative:
                     condensed.append({
-                        "date": batch[0]["date"],
+                        "date": group[0]["date"],
                         "summary": narrative,
                         "tags": data.get("tags", []),
-                        "importance": max(int(e.get("importance", 2)) for e in batch),
+                        "importance": max(int(e.get("importance", 2)) for e in group),
                         "_condensed": True,
                     })
                 else:
-                    condensed.extend(batch)  # Keep on empty response
+                    condensed.extend(group)  # Keep on empty response
             except Exception as e:
-                logger.warning(f"Journal condense batch {i} failed: {e}")
-                condensed.extend(batch)  # Keep originals on failure
+                logger.warning(f"Journal condense group {gi} failed: {e}")
+                condensed.extend(group)  # Keep originals on failure
 
-        # Build updated journal: non-pruned entries + condensed, sorted by date
+        # Build updated journal: entries not in any group + condensed results, sorted by date
         kept = [e for i, e in enumerate(all_entries) if i not in candidate_indices]
         new_entries = kept + condensed
         new_entries.sort(key=lambda e: e.get("date", ""))
@@ -1502,7 +1546,7 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
                     for entry in new_entries:
                         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
             logger.info(
-                f"Journal pruned: {len(to_prune)} low-signal entries → {len(condensed)} condensed "
+                f"Journal pruned: {len(to_archive)} low-signal entries → {len(condensed)} condensed "
                 f"({len(kept)} kept). Total: {len(new_entries)}"
             )
         except Exception as e:
