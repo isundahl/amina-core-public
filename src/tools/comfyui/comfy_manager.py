@@ -35,7 +35,7 @@ COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_AUDIO_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output", "audio")
 COMFY_OUTPUT_ROOT = os.path.join(COMFY_ROOT, "ComfyUI", "output")
 LORA_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "models", "loras")
-MUSIC_LIB_ROOT = r"C:\Users\Ian\Music"
+MUSIC_LIB_ROOT = os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")
 AMINA_AUDIO_DIR = os.path.join(MUSIC_LIB_ROOT, "Amina Generations")
 os.makedirs(AMINA_AUDIO_DIR, exist_ok=True)
 

@@ -69,6 +69,11 @@ async def api_workspace_rework(request=None):
 # ── llama-server management ──────────────────────────────────────────────────
 
 _LLAMA_SERVER_BINS = [
+    *(
+        [os.environ["LLAMA_SERVER_PATH"]]
+        if "LLAMA_SERVER_PATH" in os.environ
+        else []
+    ),
     r"C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\llama-server.exe",
     r"C:\Users\Ian\.docker\bin\inference\llama-server.exe",
 ]
@@ -140,7 +145,10 @@ _SANDBOX_DEFAULT_REQS = "requests\nhttpx\n"
 
 # Path to pi agent's models.json — updated before each launch so context
 # window and max_tokens reflect the user's selection.
-_PI_MODELS_JSON = r"C:\Users\Ian\.pi\agent\models.json"
+_PI_MODELS_JSON = os.environ.get(
+    "PI_MODELS_JSON",
+    os.path.join(os.path.expanduser("~"), ".pi", "agent", "models.json"),
+)
 
 
 def _update_pi_models_json(ctx_size: int) -> None:
@@ -238,7 +246,10 @@ def _resolve_scope(scope: str) -> str:
     if scope == "amina-core":
         return project_root
     if scope == "desktop":
-        desktop = r"C:\Users\Ian\Desktop"
+        desktop = os.environ.get(
+            "AMINA_DESKTOP_PATH",
+            os.path.join(os.path.expanduser("~"), "Desktop"),
+        )
         return desktop if os.path.isdir(desktop) else project_root
     # Custom path: accept if it exists
     if os.path.isdir(scope):
@@ -419,7 +430,10 @@ def _find_pi() -> list[str]:
     if pi:
         return [pi]
     # Known npm install location as fallback
-    fallback = r"C:\Users\Ian\AppData\Roaming\npm\pi.cmd"
+    fallback = os.path.join(
+        os.environ.get("APPDATA", os.path.join(os.path.expanduser("~"), "AppData", "Roaming")),
+        "npm", "pi.cmd",
+    )
     if os.path.exists(fallback):
         return ["cmd.exe", "/c", fallback]
     return ["cmd.exe", "/c", "pi"]

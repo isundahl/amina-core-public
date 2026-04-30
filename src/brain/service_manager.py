@@ -671,7 +671,7 @@ class ServiceManager:
             import src.main_service as _ms
             if _ms._service_state == _ms.ServiceState.BACKGROUND:
                 logger.warning(f"WAKE task triggered: {subject}")
-                wake_user = payload.get("user", "Ian")
+                wake_user = payload.get("user") or _ms.USER_ID
                 await _ms.transition_to_active(wake_user, "text")
 
                 # Snapshot: record what files exist BEFORE brain cycle
@@ -991,11 +991,12 @@ class ServiceManager:
         wake_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=10, minutes=jitter_minutes)
         iso_time = wake_time.isoformat().replace("+00:00", "Z")
 
+        import src.main_service as _ms
         await scheduler.add_task(
             subject="Regular autonomous wake-up",
             time_str=iso_time,
             task_type="wake",
-            payload={"user": "Ian"},
+            payload={"user": _ms.USER_ID},
             repeat="once",
         )
         logger.warning(f"Auto-scheduled fallback wake-up at {iso_time} (no existing wake task found).")

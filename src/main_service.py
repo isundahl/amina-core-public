@@ -103,7 +103,7 @@ IDLE_TIMEOUT = 1800  # 30 min of no interaction → transition to background
 
 # === CONFIG ===
 WAKE_WORDS = ["amina", "i mean"]
-USER_ID = "Ian"
+USER_ID = os.environ.get("AMINA_DEFAULT_USER", "Ian")
 
 # Configure logging with Unicode-safe handler (Windows cp1252 crashes on emoji)
 # Default: INFO level. Use --debug flag for DEBUG-level verbose output.
