@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "2026-04-20 (8th): Extracted services.py (~480 lines) and playlist.py (~190 lines) from server.py. server.py 1937→1154 lines. Total 9 route modules now. Also fixed 2 pre-existing test failures (patch targets pointed at server.py re-exports instead of actual route modules). Previous: tickets/chat/memory routes extracted (review 134). Next: workspace routes extraction, ComfyUI path config.",
+    "claude_note": "2026-04-30 (9th): Extracted auth.py (~74 lines) + settings.py (~197 lines) from server.py. Added /api/state routes to services.py. server.py 1187→933 lines. Now 11 route modules total. Deleted 4 leftover test user dirs (TestUser, NonExistentUser, nonexistent_user_xyz, test_user) and added autouse session fixture to conftest.py so they never accumulate again. Removed unused imports (datetime, shutil) from server.py. Previous (8th): services.py + playlist.py extracted, 9 modules, 1154 lines. Next: containerization docs (per-service requirements), ComfyUI path config, possibly Docker Compose skeleton.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-04-20T18:00:00.000000"
+    "updated": "2026-04-30T18:00:00.000000"
   },
   {
     "id": "e8056f46",

@@ -1,3 +1,72 @@
+# Review - 2026-04-30 (One Hundred and Fifty-Eighth Review)
+
+## Summary
+
+Addressed Ian's NOTES.md item about test user folders and continued pub00001 route extraction. Deleted 4 leftover test user directories, added a session fixture to prevent them from accumulating, and extracted auth + settings/brain/voice routes out of server.py. server.py is now 933 lines (was 1187). All 1376 tests pass.
+
+## Changes Made
+
+### 1. `tests/conftest.py` — Test user directory cleanup
+- Added `cleanup_test_user_dirs` autouse session-scoped fixture: snapshots `data/users/` before the test session, removes any entries added during the run when the session ends
+- Prevents test side-effects (from functions like `find_brain_mmproj` which call `get_user_dir()` as a side-effect) from permanently polluting `data/users/`
+
+### 2. Deleted leftover test user directories
+- Removed `data/users/TestUser`, `data/users/NonExistentUser`, `data/users/nonexistent_user_xyz`, `data/users/test_user`, and `data/users/TestUser.7z`
+- Root cause: functions like `get_user_dir()` auto-create directories, so tests calling `find_brain_mmproj("nonexistent_user_xyz")` etc. created real directories with no cleanup
+
+### 3. `src/interface/routes/auth.py` — New route module (~74 lines)
+- Extracted `/api/auth/status`, `/api/auth/login`, `/api/auth/logout` from `server.py`
+- Accesses server-level state (`_sessions`, `_deps`, `_input_queue`, etc.) via `_srv.*` pattern consistent with other route modules
+
+### 4. `src/interface/routes/settings.py` — New route module (~197 lines)
+- Extracted `/api/settings/{user}` GET+PUT, `/api/brain/models`, `/api/brain/swap`, `/api/brain/reload`, `/api/voices`, `/api/voice/switch` from `server.py`
+- Voice switch path corrected: `__file__` in routes/ is one level deeper, so adjusted `..` count for `cosyvoice_dir`
+
+### 5. `src/interface/routes/services.py` — State routes added
+- Added `/api/state` GET+POST (app enabled/mic_source/talkative controls)
+- Uses `_get_state_module()` helper to lazy-import `state.py` from server's directory (avoids adding a hard sys.path dep at module level)
+
+### 6. `src/interface/server.py` — Route removal + cleanup
+- Removed all extracted routes (auth, settings, brain, voice, state)
+- Removed `import datetime` and `import shutil` (now unused)
+- Removed `from state import get_state, update_state` (now in services.py)
+- Retained `sys.path.append(os.path.dirname(__file__))` so `state.py` remains importable
+- **1187 → 933 lines** — server.py is now 11 route modules + WebSocket + PersonaPlex proxy + core helpers
+
+### 7. `NOTES.md`
+- Marked the test user folders item as `(DONE)`
+
+## Issues Found (Not Fixed)
+
+- **Containerization (Docker Compose)**: Ian wants each service as its own container. The route extraction is a prerequisite but the actual container split (separate requirements.txt per service, Dockerfile per service) is still pending.
+- **PersonaPlex WebSocket** (`/ws/personaplex`): ~260 lines of Opus codec + WebSocket proxy code. Too complex to extract safely into a route module (needs WebSocket + OpusDecoder + OpusEncoder lifecycle). Left in server.py.
+
+## Dependency Status
+
+- 124 packages outdated. Notable safe upgrades: fastapi 0.135.3→0.136.1, certifi 2026.2.25→2026.4.22, aiohttp 3.13.3→3.13.5
+- Pinned (DO NOT upgrade): transformers, torch, torchvision, torchaudio, numpy
+- Not actioning upgrades this session — no high-priority bug fixes in the outdated list
+
+## Tickets Addressed
+
+- **pub00001** (recurring, low): Route extraction continued. 11 route modules, server.py down to 933 lines. Test user dir cleanup also helps with public fork (no sensitive test artifacts). Updated claude_note.
+- **sys00003** (code quality): Removed 2 unused imports (datetime, shutil) from server.py.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 46.42s
+```
+
+## Suggested Next Steps
+
+1. **Containerization**: Per Ian's NOTES.md, the next step is defining per-service `requirements.txt` files and potentially a Docker Compose skeleton. Services to containerize: chat (core), image studio (ComfyUI), music studio (yt-dlp + ffmpeg + pygame), workspace (pi), vision.
+2. **PersonaPlex WebSocket extraction**: If the WebSocket proxy is moved to a separate microservice, it could be its own container with the Opus codec as a dep.
+3. **sched001 monitoring**: Watch if wake scheduling stays within 8-48h after the 50h cap fix.
+4. **1705ee92** (multi-character mode): Ian wants this in backlog for now.
+
+---
+
 # Review - 2026-04-29 (One Hundred and Fifty-Seventh Review)
 
 ## Summary
