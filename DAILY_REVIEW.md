@@ -1,3 +1,64 @@
+# Review - 2026-04-30 (One Hundred and Fifty-Ninth Review)
+
+## Summary
+
+Continued pub00001 public fork preparation. Replaced all hardcoded personal paths and user references (`C:\Users\Ian\...`, `"Ian"` defaults) with env var lookups across 5 source files. No functional changes — all defaults remain the same; new env vars override the defaults for public deployments. All 1376 tests pass.
+
+## Changes Made
+
+### 1. `src/tools/music_player.py`
+- `library_path` now reads `AMINA_MUSIC_DIR` env var, falls back to `C:\Users\Ian\Music`
+
+### 2. `src/tools/comfyui/comfy_manager.py`
+- `MUSIC_LIB_ROOT` now reads `AMINA_MUSIC_DIR` env var (same pattern as image_studio.py and service_manager.py already used)
+
+### 3. `src/main_service.py`
+- `USER_ID = "Ian"` → `USER_ID = os.environ.get("AMINA_DEFAULT_USER", "Ian")`
+- Lets public fork deployers set their own default user without editing source
+
+### 4. `src/brain/service_manager.py`
+- `wake_user = payload.get("user", "Ian")` → `payload.get("user") or _ms.USER_ID` (line 674)
+- `payload={"user": "Ian"}` in `ensure_wake_task_exists()` → `payload={"user": _ms.USER_ID}` (line 998)
+- Both now derive from `USER_ID` env var instead of hardcoded name
+
+### 5. `src/interface/routes/workspace.py`
+- `_LLAMA_SERVER_BINS`: checks `LLAMA_SERVER_PATH` env var first (prepended to list)
+- `_PI_MODELS_JSON`: uses `PI_MODELS_JSON` env var or `os.path.expanduser("~/.pi/agent/models.json")` (no more hardcoded `C:\Users\Ian`)
+- Desktop scope: uses `AMINA_DESKTOP_PATH` env var or `~/Desktop`
+- npm pi fallback: uses `APPDATA` env var instead of hardcoded `C:\Users\Ian\AppData\Roaming`
+
+## Issues Found (Not Fixed)
+
+- **`src/memory/memory_manager.py`** (lines 598-607): Admin omniscience loads `[Ian's Known Facts]` and `[Maia's Known Facts]` by name. These reference `PROTECTED_USERS = {"Ian", "Maia"}` which is still hardcoded in `routes/memory.py`. De-generalizing this requires a bigger refactor (PROTECTED_USERS would need to be config-driven).
+- **`src/tools/story_manager.py`**: Default story templates have `"characters": "Amina, Ian"` — minor, low-risk for public fork since they're just example defaults.
+- **Default registry fallback** (`main_service.py` lines 1502-1507): Still creates `{"Ian": ..., "Maia": ...}` on first run if no `user_registry.json` exists. The PIN codes are weak defaults visible in code. For public fork, these should probably use generic names. Left alone — changing default PINs is a security policy decision for Ian.
+
+## Dependency Status
+
+- No new outdated packages since last session. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- **pub00001** (recurring, low): Path de-personalization complete. 5 files updated with env var overrides. No personal paths remain in core service files (workspace.py, music_player.py, comfy_manager.py, main_service.py, service_manager.py). Updated claude_note. Next: per-service requirements files.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 57.28s
+```
+
+## Watch Items
+
+- `AMINA_MUSIC_DIR`, `AMINA_DEFAULT_USER`, `LLAMA_SERVER_PATH`, `PI_MODELS_JSON`, `AMINA_DESKTOP_PATH` are new env vars that should be documented in a setup guide for the public fork.
+
+## Suggested Next Steps
+
+1. **pub00001 — per-service requirements**: Create `requirements/core.txt`, `requirements/music.txt`, `requirements/image-studio.txt`, etc. split from `src/requirements.txt`. The route extraction is done; requirements split is the last structural piece before a Docker Compose skeleton.
+2. **pub00001 — default registry**: For the public fork, the hardcoded fallback registry in `main_service.py` should use generic names (`Admin`, `User1`) instead of personal names + PINs. Ian should decide if this is wanted.
+3. **sched001**: Still monitoring. V14.1 + 50h fast-path window have been running — check if wake schedules stay in 8-48h range in real usage.
+
+---
+
 # Review - 2026-04-30 (One Hundred and Fifty-Eighth Review)
 
 ## Summary
