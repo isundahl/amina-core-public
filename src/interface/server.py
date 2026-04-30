@@ -11,11 +11,9 @@ import logging
 import os
 import sys
 import asyncio
-import datetime
 import time
 import uuid
 import re
-import shutil
 
 from src.utils.user_paths import (
     get_user_images_dir, get_user_videos_dir, resolve_media_path,
@@ -63,9 +61,8 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
 
-# Ensure we can import state.py from the same directory
+# Ensure state.py (same directory) is importable by routes modules
 sys.path.append(os.path.dirname(__file__))
-from state import get_state, update_state
 
 _startup_hook = None
 
@@ -224,63 +221,7 @@ for _routes, _filename in _PAGE_ROUTES:
     for _route in _routes:
         app.get(_route)(_handler)
 
-@app.get("/api/auth/status")
-def api_auth_status(request: Request):
-    user = _get_request_user(request)
-    active_chat = None
-    if user and _deps and _deps.get("memory"):
-        active_chat = _deps["memory"].get_active_chat_id()
-    return {"logged_in": user is not None, "user": user, "active_chat": active_chat}
-
-@app.post("/api/auth/login")
-async def api_auth_login(request: Request):
-    """Web login: authenticate with passphrase, get session token.
-
-    Body: {"passphrase": "code 821"}
-    Returns: {"ok": true, "user": "Ian", "session_token": "abc..."}
-    """
-    body = await request.json()
-    passphrase = (body.get("passphrase") or "").lower().strip()
-    if not passphrase:
-        return {"ok": False, "error": "Passphrase required"}
-
-    if not _deps or "user_registry" not in _deps:
-        return {"ok": False, "error": "Auth system not ready"}
-
-    matched_user = None
-    for user, keywords in _deps["user_registry"].items():
-        if all(k in passphrase for k in keywords):
-            matched_user = user
-            break
-
-    if not matched_user:
-        return {"ok": False, "error": "Invalid passphrase"}
-
-    token = create_session(matched_user)
-
-    # Also activate the main service if it's in background state
-    if _input_queue and _service_state == "background":
-        await _input_queue.put((passphrase, "text", matched_user))
-
-    return {"ok": True, "user": matched_user, "session_token": token}
-
-@app.post("/api/auth/logout")
-async def api_auth_logout(request: Request):
-    """Invalidate session and transition to background."""
-    token = request.headers.get("x-session-token")
-    if token and token in _sessions:
-        del _sessions[token]
-
-    # Unconditionally trigger the callback. main_service handles the logic.
-    if _logout_callback:
-        try:
-            logger.info("Logout triggered: Executing background transition...")
-            await _logout_callback()
-        except Exception as e:
-            logger.error(f"❌ Background transition during logout failed: {e}")
-
-    return {"ok": True}
-
+# Auth routes extracted to routes/auth.py
 # Service management, TTS/STT, schedule, and vision routes extracted to routes/services.py
 
 
@@ -550,29 +491,7 @@ async def ws_personaplex_proxy(ws: WebSocket):
         except Exception:
             pass
 
-# --- STATE API ---
-@app.get("/api/state")
-def api_get_state():
-    s = get_state()
-    return {"enabled": s.enabled, "mic_source": s.mic_source, "talkative": s.talkative}
-
-@app.post("/api/state")
-def api_update_state(payload: dict):
-    if "talkative" in payload:
-        try:
-            t = float(payload["talkative"])
-            payload["talkative"] = max(0.0, min(1.0, t))
-        except Exception:
-            payload.pop("talkative", None)
-    if "mic_source" in payload:
-        if payload["mic_source"] not in ("pc", "phone"):
-            payload.pop("mic_source", None)
-    if "enabled" in payload:
-        payload["enabled"] = bool(payload["enabled"])
-
-    update_state(**payload)
-    s = get_state()
-    return {"ok": True, "enabled": s.enabled, "mic_source": s.mic_source, "talkative": s.talkative}
+# State routes extracted to routes/services.py
 
 # --- WEBSOCKET ENDPOINT ---
 @app.websocket("/ws")
@@ -930,192 +849,7 @@ def _save_user_settings(user: str, settings: dict):
         json.dump(settings, f, indent=2)
 
 
-@app.get("/api/settings/{user}")
-def api_get_settings(user: str, request: Request):
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-    if caller not in PROTECTED_USERS and user != caller:
-        return {"error": "Access denied"}
-    return {"user": user, "settings": _load_user_settings(user)}
-
-
-@app.put("/api/settings/{user}")
-async def api_set_settings(user: str, request: Request):
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-    if caller not in PROTECTED_USERS and user != caller:
-        return {"error": "Access denied"}
-    data = await request.json()
-    current = _load_user_settings(user)
-    # Only allow known setting keys
-    for key in _DEFAULT_SETTINGS:
-        if key in data:
-            current[key] = data[key]
-    _save_user_settings(user, current)
-    return {"ok": True, "user": user, "settings": current}
-
-
-@app.get("/api/brain/models")
-def api_list_brain_models(request: Request):
-    """List available brain GGUF models for the model selector."""
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-    return {"models": list_brain_models()}
-
-
-# --- VOICE PICKER ---
-@app.get("/api/voices")
-def api_list_voices(request: Request):
-    """Proxy to CosyVoice /tts/voices endpoint — lists available voices."""
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    url = CosyVoiceManager.get_url()
-    try:
-        import requests as rq
-        resp = rq.get(f"{url}/tts/voices", timeout=5)
-        if resp.status_code == 200:
-            return resp.json()
-        return {"voices": [], "error": f"CosyVoice returned {resp.status_code}"}
-    except Exception:
-        return {"voices": [], "error": "CosyVoice server not reachable"}
-
-
-@app.post("/api/voice/switch")
-async def api_switch_voice(request: Request):
-    """Switch the active TTS voice.
-
-    Body: {"voice_id": "p014"}
-    Calls CosyVoice /tts/set_voice with the correct WAV path and transcript.
-    """
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-
-    data = await request.json()
-    voice_id = data.get("voice_id", "").strip()
-    if not voice_id:
-        return {"error": "No voice_id provided"}
-
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    cosyvoice_dir = Path(__file__).parent.parent.parent / "models" / "CosyVoice"
-    url = CosyVoiceManager.get_url()
-
-    # Resolve WAV path and transcript for this voice
-    # Use short neutral sentences to avoid long reference text leaking into short TTS outputs
-    if voice_id == "amina":
-        wav_path = str(cosyvoice_dir / "amina_reference.wav")
-        transcript = "<|endofprompt|>That wall in the living room is white."
-    else:
-        # ears_dataset speaker — prefer short neutral sentences over long rainbow passage
-        speaker_dir = cosyvoice_dir / "ears_dataset" / voice_id
-        wav_path = str(speaker_dir / "emo_neutral_sentences.wav")
-        if not os.path.isfile(wav_path):
-            wav_path = str(speaker_dir / "rainbow_01_regular.wav")
-        if not os.path.isfile(wav_path):
-            return {"error": f"Voice {voice_id} not found"}
-        # Load transcript, but truncate to first sentence only to prevent prompt text
-        # leaking into short TTS outputs (CosyVoice LLM uses prompt_text as conditioning)
-        ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
-        transcript = "<|endofprompt|>That wall in the living room is white."
-        transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
-        if transcripts_file.is_file():
-            try:
-                import json as _json
-                with open(transcripts_file, "r", encoding="utf-8") as f:
-                    transcripts = _json.load(f)
-                t = transcripts.get(ref_key)
-                if t:
-                    # Use only first sentence to minimize leakage
-                    first_sentence = t.split(". ")[0] + "."
-                    transcript = f"<|endofprompt|>{first_sentence}"
-            except Exception:
-                pass
-
-    try:
-        import requests as rq
-        loop = asyncio.get_running_loop()
-        resp = await loop.run_in_executor(
-            None, lambda: rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
-        )
-        if resp.status_code == 200:
-            # Save as user setting
-            settings = _load_user_settings(caller)
-            settings["voice"] = voice_id
-            _save_user_settings(caller, settings)
-            return {"ok": True, "voice": voice_id}
-        return {"error": f"CosyVoice returned {resp.status_code}: {resp.text[:200]}"}
-    except Exception as e:
-        return {"error": f"Failed to switch voice: {e}"}
-
-
-@app.post("/api/brain/swap")
-async def api_brain_swap(request: Request):
-    """Hot-swap the brain model without logout/login.
-
-    Body: {"model": "filename.gguf"}
-    Unloads the current brain, frees VRAM, loads the new model.
-    """
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-
-    if not _deps:
-        return {"error": "Services not ready"}
-
-    data = await request.json()
-    model_name = data.get("model", "").strip()
-    if not model_name:
-        return {"error": "Model filename required"}
-
-    # Validate model exists
-    model_path = _models_dir / model_name
-    if not model_path.exists():
-        return {"error": f"Model not found: {model_name}"}
-
-    # Don't allow vision/mmproj models
-    if any(pat in model_name for pat in _VISION_MODEL_PATTERNS):
-        return {"error": "Cannot use a vision model as brain"}
-
-    # Save the setting
-    current = _load_user_settings(caller)
-    current["brain_model"] = model_name
-    _save_user_settings(caller, current)
-
-    # Perform the hot-swap
-    try:
-        from src.main_service import swap_brain_model
-        await swap_brain_model(caller)
-        return {"ok": True, "model": model_name}
-    except Exception as e:
-        logger.error(f"Brain swap failed: {e}")
-        return {"error": f"Brain swap failed: {e}"}
-
-
-@app.post("/api/brain/reload")
-async def api_brain_reload(request: Request):
-    """Reload the current user's brain model (re-swap to the same configured model).
-
-    Called by workspace.html when the user exits the workspace, so that Amina's
-    main llama-cpp-python brain is reloaded after llama-server has been in use.
-    Returns immediately — the reload runs as a background task.
-    """
-    caller = _get_request_user(request)
-    if not caller:
-        return {"error": "Not logged in"}
-    try:
-        from src.main_service import swap_brain_model
-        import asyncio
-        asyncio.create_task(swap_brain_model(caller))
-        return {"ok": True, "message": "Brain reload queued"}
-    except Exception as e:
-        logger.error(f"Brain reload failed: {e}")
-        return {"error": f"Brain reload failed: {e}"}
-
+# Settings, brain, and voice routes extracted to routes/settings.py
 
 # Workspace routes extracted to src/interface/routes/workspace.py
 
@@ -1176,6 +910,16 @@ from src.interface.routes.playlist import (
     api_workshop_plan, api_workshop_replan_track,
     api_workshop_regenerate_intro, api_workshop_generate,
 )
+from src.interface.routes.auth import router as _auth_router
+from src.interface.routes.auth import (
+    api_auth_status, api_auth_login, api_auth_logout,
+)
+from src.interface.routes.settings import router as _settings_router
+from src.interface.routes.settings import (
+    api_get_settings, api_set_settings,
+    api_list_brain_models, api_brain_swap, api_brain_reload,
+    api_list_voices, api_switch_voice,
+)
 
 app.include_router(_tickets_router)
 app.include_router(_chat_router)
@@ -1186,3 +930,5 @@ app.include_router(_image_studio_router)
 app.include_router(_leaderboard_router)
 app.include_router(_services_router)
 app.include_router(_playlist_router)
+app.include_router(_auth_router)
+app.include_router(_settings_router)

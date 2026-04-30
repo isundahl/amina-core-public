@@ -1,13 +1,15 @@
 """Service management routes — extracted from server.py.
 
-Covers: service state, VRAM, composer, image_gen, desktop_agent, PersonaPlex,
-TTS, STT, voice preference, schedule, vision, and service ownership.
+Covers: app state (enabled/mic_source/talkative), service state, VRAM,
+composer, image_gen, desktop_agent, PersonaPlex, TTS, STT, voice preference,
+schedule, vision, and service ownership.
 """
 
 import asyncio
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -17,6 +19,44 @@ import src.interface.server as _srv
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+# --- APP STATE (enabled / mic_source / talkative) ---
+
+def _get_state_module():
+    """Import state module — it lives in the same directory as server.py."""
+    import importlib
+    import src.interface.server as _s
+    srv_dir = str(Path(_s.__file__).parent)
+    if srv_dir not in sys.path:
+        sys.path.insert(0, srv_dir)
+    return importlib.import_module("state")
+
+
+@router.get("/api/state")
+def api_get_state():
+    state_mod = _get_state_module()
+    s = state_mod.get_state()
+    return {"enabled": s.enabled, "mic_source": s.mic_source, "talkative": s.talkative}
+
+
+@router.post("/api/state")
+def api_update_state(payload: dict):
+    state_mod = _get_state_module()
+    if "talkative" in payload:
+        try:
+            t = float(payload["talkative"])
+            payload["talkative"] = max(0.0, min(1.0, t))
+        except Exception:
+            payload.pop("talkative", None)
+    if "mic_source" in payload:
+        if payload["mic_source"] not in ("pc", "phone"):
+            payload.pop("mic_source", None)
+    if "enabled" in payload:
+        payload["enabled"] = bool(payload["enabled"])
+    state_mod.update_state(**payload)
+    s = state_mod.get_state()
+    return {"ok": True, "enabled": s.enabled, "mic_source": s.mic_source, "talkative": s.talkative}
 
 
 # --- SERVICE STATE & VRAM ---

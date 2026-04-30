@@ -57,3 +57,32 @@ def temp_data_dir(tmp_path):
     (d / "users" / "Default").mkdir(parents=True)
     (d / "users" / "Ian").mkdir(parents=True)
     return str(d)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_test_user_dirs():
+    """Remove test user directories created as side-effects of the test suite.
+
+    Some functions (e.g. find_brain_mmproj, get_brain_model_path) call
+    get_user_dir() which creates the directory on disk as a side-effect.
+    This fixture snapshots what's in data/users/ before the session and
+    removes anything added during the run, leaving only the real user dirs.
+    """
+    import shutil
+    from pathlib import Path as _Path
+    users_dir = _Path(__file__).parent.parent / "data" / "users"
+    before = set()
+    if users_dir.exists():
+        before = {p.name for p in users_dir.iterdir()}
+    yield
+    if not users_dir.exists():
+        return
+    for entry in list(users_dir.iterdir()):
+        if entry.name not in before:
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                try:
+                    entry.unlink()
+                except Exception:
+                    pass
