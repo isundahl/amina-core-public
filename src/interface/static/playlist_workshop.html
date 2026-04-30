@@ -1862,9 +1862,9 @@
     // Folders (only in browse mode)
     if (!isSearch && data.folders) {
       data.folders.forEach(f => {
-        const path = libCurrentFolder ? libCurrentFolder + "/" + f : f;
+        const path = f; // API returns library-relative paths already (no prefix needed)
         html += `<div class="lib-folder" onclick="browseLibrary('${esc(path)}')">
-          <span><span class="lib-folder-icon">&#128193;</span> ${esc(f)}</span>
+          <span><span class="lib-folder-icon">&#128193;</span> ${esc(f.split('/').pop())}</span>
         </div>`;
       });
     }

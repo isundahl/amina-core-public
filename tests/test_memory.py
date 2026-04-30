@@ -795,8 +795,8 @@ async def test_archive_chunk_prompt_is_factual(mock_brain, temp_data_dir):
         # Should include the transcript
         assert "TRANSCRIPT" in prompt
         assert "Ian: Hey Amina" in prompt
-        # Should include timestamps
-        assert "2026-04-02T10:00" in prompt
+        # Should include times from the transcript (now displayed as local time, e.g. "AM")
+        assert "AM" in prompt or "PM" in prompt
 
 
 @pytest.mark.asyncio

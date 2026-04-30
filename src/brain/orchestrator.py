@@ -295,8 +295,8 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
                     parsed = parsed.astimezone()
                 now_utc = _dt.datetime.now(_dt.timezone.utc)
                 parsed_utc = parsed.astimezone(_dt.timezone.utc)
-                # Accept only future times within 72 hours
-                if now_utc < parsed_utc < now_utc + _dt.timedelta(hours=72):
+                # Accept only future times within 50 hours (max schedule hint is 48h)
+                if now_utc < parsed_utc < now_utc + _dt.timedelta(hours=50):
                     scheduler = deps.get('scheduler')
                     if scheduler:
                         await scheduler.add_task(
@@ -375,7 +375,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
 
     # --- TOOL SWITCH ---
     elif tool_name == "music":
-        await deps['music'].process_request(args=tool_args, brain=deps['brain'], web=deps['web'], router=deps['router'], source=source, raw_input=user_input)
+        await deps['music'].process_request(args=tool_args, brain=deps['brain'], web=deps['web'], router=deps['router'], source=source, raw_input=user_input, requesting_user=user)
         action = tool_args.get('action', 'play')
         query = tool_args.get('query', tool_args.get('song', ''))
         music_summary = f"[Music] {action}" + (f": {query}" if query else "")

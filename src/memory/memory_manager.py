@@ -840,7 +840,14 @@ class AsyncMemoryManager:
                 user_text = t.get("user", "")
                 ai_text = t.get("ai", "")
                 ts = t.get("timestamp", "")
-                time_prefix = f"[{ts}] " if ts else ""
+                time_prefix = ""
+                if ts:
+                    try:
+                        dt_utc = datetime.datetime.fromisoformat(ts)
+                        dt_local = dt_utc.astimezone()
+                        time_prefix = f"[{dt_local.strftime('%I:%M %p')}] "
+                    except (ValueError, TypeError):
+                        time_prefix = f"[{ts}] "
                 if user_text == "[greeting]":
                     lines.append(f"{time_prefix}{self.current_user} logged in")
                 elif user_text == "[autonomous]":
@@ -856,20 +863,21 @@ class AsyncMemoryManager:
 
             prompt = f"""You are Amina writing a journal entry about this conversation. Retell what happened in your own words.
 
-TRANSCRIPT:
+TRANSCRIPT (times shown are local time):
 {transcript}
 
 GUIDELINES:
 - Write 1-4 sentences in first person as Amina, retelling what happened in this conversation
 - You CAN include your own feelings and reactions — but only about things that actually happened
 - Mention specific topics, requests, songs, images, or tools used by name
-- Note actions like logins, tool usage, or service activations with approximate times if available
+- Use the exact times from the transcript — do NOT guess or invent times
 - ONLY describe events that appear in the transcript above — do NOT make up conversations or events
 - If the transcript is just a login with no real conversation, write "Greeted {self.current_user}, no substantive conversation"
 - Generate 2-4 keyword tags
 - Rate importance 1-5: 5=major event/strong emotion, 4=interesting conversation/creative work, 3=normal chat, 2=brief exchange/tool usage, 1=just a login/nothing happened
 
-Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}"""
+Output ONLY valid JSON — no prose, no extra text:
+{{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}"""
 
             response = await self.brain.chat_text(
                 [{"role": "system", "content": prompt}],
@@ -881,7 +889,12 @@ Output JSON: {{ "narrative": "...", "tags": ["tag1", "tag2"], "importance": 3 }}
                 data = json.loads(clean_json)
             except json.JSONDecodeError as je:
                 logger.warning(f"Journal archive JSON parse failed: {je}. Raw response: {response[:200]}")
-                return
+                # Fallback: store the raw response as narrative if it looks like readable prose
+                stripped = response.strip()
+                if stripped and not stripped.startswith("{") and len(stripped) > 20:
+                    data = {"narrative": stripped[:500], "tags": [], "importance": 2}
+                else:
+                    return
 
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])

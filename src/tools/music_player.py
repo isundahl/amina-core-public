@@ -40,6 +40,12 @@ class MusicPlayer:
         self.silence_strikes = 0        # For Stuck Tape Logic
         self.max_duration = 300000      # 5 Min
 
+        # Phase 3.2: per-user ownership + queue isolation
+        self.owner: str | None = None       # which user owns current playback
+        self.owner_last_active: float = 0   # time.time() when owner last issued a command
+        self._pending: dict = {}             # {user: [(args_dict, raw_input)]} queued requests
+        self._deps_cache: dict = {}          # {brain, web, router, source} for pending drain
+
         current_script = os.path.abspath(__file__)
         self.root_dir = os.path.dirname(os.path.dirname(os.path.dirname(current_script)))
         self.ffmpeg_path = os.path.join(self.root_dir, "ffmpeg.exe")
@@ -131,7 +137,7 @@ class MusicPlayer:
 
     def stop(self):
         try:
-            self.stop_loop()
+            self.stop_loop()  # also clears owner + drains pending
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()
             self.playback_finish_time = 0
@@ -691,11 +697,37 @@ class MusicPlayer:
         self.loop_task = asyncio.create_task(self._radio_loop(brain, router, web))
 
     def stop_loop(self):
-        """Kills the background task."""
+        """Kills the background task and releases ownership."""
         self.autoplay_mode = None
         if self.loop_task:
             self.loop_task.cancel()
             self.loop_task = None
+        prev_owner = self.owner
+        self.owner = None
+        if prev_owner and self._pending:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self._drain_pending())
+            except RuntimeError:
+                pass  # No running loop (test context)
+
+    async def _drain_pending(self):
+        """Play the next queued request after ownership releases."""
+        for user in list(self._pending.keys()):
+            queue = self._pending.get(user, [])
+            if queue:
+                args, raw_input = queue.pop(0)
+                if not queue:
+                    del self._pending[user]
+                deps = self._deps_cache
+                if deps:
+                    logger.info(f"[Music] Draining pending request for {user}")
+                    await self.process_request(
+                        args=args, brain=deps.get("brain"), web=deps.get("web"),
+                        router=deps.get("router"), source=deps.get("source", "text"),
+                        raw_input=raw_input, requesting_user=user,
+                    )
+                break  # One user's request at a time
 
     async def enrich_entry(self, track_id, brain):
         if not track_id.startswith("local:"): return
@@ -736,8 +768,29 @@ class MusicPlayer:
             logger.warning(f"Metadata enrichment failed: {e}")
 
     # --- PROCESSOR ---
-    async def process_request(self, args, brain, web, router, source, raw_input=""):
+    async def process_request(self, args, brain, web, router, source, raw_input="", requesting_user=None):
+        # Cache deps so pending drain can replay queued requests
+        self._deps_cache = {"brain": brain, "web": web, "router": router, "source": source}
+
         act = args.get('action', 'play')
+
+        # Phase 3.2: ownership check for playback-initiating actions
+        _PLAYBACK_ACTIONS = {"play", "radio", "shuffle", "playlist"}
+        if requesting_user and act in _PLAYBACK_ACTIONS:
+            if self.owner and self.owner != requesting_user:
+                idle_time = time.time() - self.owner_last_active
+                if idle_time < 60:
+                    # Owner is active — queue this request
+                    self._pending.setdefault(requesting_user, []).append((args, raw_input))
+                    await self.speak(router, f"Music is currently playing for {self.owner}. Your request is queued.")
+                    logger.info(f"[Music] Queued {act} for {requesting_user} (owner: {self.owner})")
+                    return
+                # Owner idle >60s — take over silently
+                logger.info(f"[Music] {requesting_user} taking over from idle owner {self.owner}")
+            self.owner = requesting_user
+            self.owner_last_active = time.time()
+        elif requesting_user and self.owner == requesting_user:
+            self.owner_last_active = time.time()
         
         # 1. SELECT TARGET (Voice vs. JSON)
         # We prefer raw_input to catch "Title by Artist" patterns the LLM might truncate

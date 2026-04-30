@@ -215,13 +215,15 @@ async def api_personaplex_toggle(request: Request):
 
 @router.get("/api/service/owners")
 def api_service_owners():
-    """Get which user owns each VRAM-heavy service."""
+    """Get which user owns each active service (VRAM-heavy + music)."""
     if not _srv._deps:
         return {"owners": {}}
     sm = _srv._deps.get('service_manager')
-    if not sm:
-        return {"owners": {}}
-    return {"owners": sm.get_all_owners()}
+    owners = sm.get_all_owners() if sm else {}
+    music = _srv._deps.get('music')
+    if music and music.owner:
+        owners["music"] = music.owner
+    return {"owners": owners}
 
 
 @router.post("/api/service/deload-response")
