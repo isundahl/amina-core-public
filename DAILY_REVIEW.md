@@ -1,3 +1,61 @@
+# Review - 2026-04-29 (One Hundred and Fifty-Seventh Review)
+
+## Summary
+
+Addressed all four items from Ian's NOTES.md: (1) scheduler overcorrection, (2) music folder path duplication, (3) journal archive hallucinated-time issue, (4) b4e2f901 Phase 3.2 music queue isolation. All 1376 tests pass.
+
+## Changes Made
+
+### 1. `src/brain/orchestrator.py` — Scheduler window fix
+- Reduced fast-path acceptance window from `hours=72` → `hours=50`
+- The max schedule hint Amina ever receives is "24-48 hours from now" (for unresponsive users), so 72h was letting her schedule up to 3 days out. 50h caps it just above the max hint, matching the intended range.
+
+### 2. `src/interface/static/playlist_workshop.html` — Music folder path fix
+- `renderLibResults()` was prepending `libCurrentFolder + "/"` to folders returned by the API. The API already returns full library-relative paths (`"Amina Generations/Apex Anthems"`), so prepending the current folder doubled the path segment.
+- Fix: `const path = f` (use API path directly). Also fixed folder card labels to show only the folder name (`.split('/').pop()`) for cleaner display.
+
+### 3. `src/memory/memory_manager.py` — Journal archive improvements
+- **Timestamp format**: Converted raw UTC ISO strings to local time (`HH:MM AM/PM`) in the transcript. The LLM was sometimes misreading ISO timestamps and picking the wrong hour (e.g., said "9 PM" when it was "5 PM").
+- **JSON parse fallback**: When the LLM returns plain prose instead of JSON, the archive now stores the raw narrative (up to 500 chars) with default tags and importance=2, rather than silently discarding the entry.
+- **Prompt improvement**: Changed to "Output ONLY valid JSON — no prose, no extra text" to reduce plain-text responses.
+
+### 4. `src/tools/music_player.py` + `src/interface/routes/services.py` — Phase 3.2 music queue isolation
+- Added `owner`, `owner_last_active`, `_pending`, `_deps_cache` to `MusicPlayer.__init__`
+- `process_request()` now accepts `requesting_user` param; ownership check runs for any play/radio/shuffle/playlist action:
+  - Same owner or no owner: proceeds normally, sets/refreshes owner
+  - Different owner, active (<60s): queues request, notifies requesting user
+  - Different owner, idle (>60s): silently takes over
+- `stop_loop()` clears `owner` and creates `_drain_pending()` task — automatically plays next queued user's request when music stops
+- `/api/service/owners` now includes `"music"` entry when the player is active
+
+### 5. `tests/test_memory.py` — Test update
+- Updated `test_archive_chunk_prompt_is_factual` to check for `AM`/`PM` time format instead of raw ISO timestamp (now that timestamps are converted to local time in the transcript).
+
+## Issues Found (Not Fixed)
+
+- **Journal parse warning is now less common**: The "Output ONLY valid JSON" prompt wording + fallback storage should reduce the impact. The root cause is model behavior (sometimes outputting prose), which can't be fully prevented without a second-pass extraction.
+- **Atmosphere per-user** (Phase 3.2 remainder): Smart lights are physical and don't have a true "queue" concept, so per-user atmosphere means last writer wins. No action needed unless Ian wants separate lighting presets per user.
+
+## Tickets Addressed
+
+- **sched001** (in-progress, high): Fixed wake-up scheduling window. Was allowing up to 3 days; now capped at 50h.
+- **b4e2f901** (in-progress, medium): Phase 3.2 music queue isolation complete.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 49.89s
+```
+
+## Suggested Next Steps
+
+1. **sched001 monitoring**: Check if the 50h cap prevents future 3-day scheduling. Next autonomous wake is May 1 8:30 AM (already scheduled before this fix). The cap will apply to all future schedules.
+2. **b4e2f901 Phase 3.3**: Atmosphere per-user (lighting presets). Low urgency.
+3. **1705ee92**: Multiple character mode — still no progress. Good for a focused session.
+4. **Untracked files**: `nul`, `error_log.txt`, `_cleanup_server.py`, `scripts/cleanup_server.py`, `scripts/desktop_agent.py`, `scripts/interview_prep.py`, `scripts/test_comfy.py` — these are untracked. Safe to gitignore or delete if no longer needed.
+
+---
+
 # Review - 2026-04-29 (One Hundred and Fifty-Sixth Review)
 
 ## Summary
