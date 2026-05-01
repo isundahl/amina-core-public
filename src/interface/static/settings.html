@@ -426,6 +426,33 @@
     }
     .entry-summary { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
 
+    /* ── user management ───────────────────────────────────────────── */
+    .user-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .user-row:last-child { border-bottom: none; }
+    .user-name { font-size: 14px; font-weight: 600; color: var(--text-main); }
+    .user-badges { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+    .badge-priv {
+      font-size: 10px; padding: 2px 7px; border-radius: 5px;
+      background: rgba(108,92,231,0.2); color: var(--accent);
+      font-weight: 600; text-transform: uppercase;
+    }
+    .badge-self {
+      font-size: 10px; padding: 2px 7px; border-radius: 5px;
+      background: rgba(0,206,201,0.15); color: var(--success);
+      font-weight: 600; text-transform: uppercase;
+    }
+    .user-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .add-user-form {
+      display: flex; flex-direction: column; gap: 10px;
+      margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);
+    }
+    .add-user-form .form-hint {
+      font-size: 11px; color: var(--text-dim); line-height: 1.5;
+    }
+
     @media (max-width: 600px) {
       .form-row { flex-direction: column; }
       .fact-header { flex-direction: column; gap: 6px; }
@@ -454,6 +481,7 @@
     <div class="page-tabs">
       <button class="page-tab active" id="ptab-settings" onclick="switchPageTab('settings')">Settings</button>
       <button class="page-tab" id="ptab-memory" onclick="switchPageTab('memory')">Memory</button>
+      <button class="page-tab" id="ptab-users" onclick="switchPageTab('users')" style="display:none;">Users</button>
     </div>
 
     <!-- == Settings panel == -->
@@ -676,6 +704,43 @@
 
     </div><!-- /ppanel-memory -->
 
+    <!-- == Users panel (privileged only) == -->
+    <div class="page-panel" id="ppanel-users">
+
+      <!-- Change own PIN (always shown to privileged users) -->
+      <div class="settings-section" id="changePinSection">
+        <div class="section-title">Change Your PIN</div>
+        <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
+          Enter the new passphrase keywords (space-separated). All sessions are invalidated after change — you must log in again.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="ownPinInput" placeholder="e.g. code 9999" style="flex:1;min-width:200px;">
+          <button class="btn btn-sm btn-primary" onclick="changeOwnPin()">Update My PIN</button>
+        </div>
+      </div>
+
+      <!-- User list (privileged only) -->
+      <div class="settings-section" id="userListSection">
+        <div class="section-title">User Accounts</div>
+        <div id="userList" style="margin-bottom:8px;"></div>
+
+        <!-- Add new user -->
+        <div class="add-user-form">
+          <div class="section-title" style="font-size:12px;margin-bottom:0;">Add User</div>
+          <p class="form-hint">
+            Username (case-sensitive) + passphrase keywords separated by spaces.
+            Example keywords: <code style="color:var(--accent)">code 8821</code>
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="newUserName" placeholder="Username (e.g. Maia)" style="flex:1;min-width:140px;">
+            <input type="text" id="newUserKeywords" placeholder="Keywords (e.g. code 9876)" style="flex:2;min-width:180px;">
+            <button class="btn btn-sm btn-primary" onclick="addUser()">Add User</button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /ppanel-users -->
+
   </div>
 
   <div class="toast" id="toast"></div>
@@ -691,6 +756,7 @@
     document.getElementById('ptab-' + name).classList.add('active');
     document.getElementById('ppanel-' + name).classList.add('active');
     if (name === 'memory') loadJournal();
+    if (name === 'users') loadUsers();
   }
 
   function switchSettingsUser() {
@@ -726,6 +792,13 @@
         return;
       }
       currentUser = auth.user;
+      // Check if this user is privileged (has access to user management)
+      const usersRes = await fetch('/api/users', { headers: { 'x-session-token': token } });
+      const usersData = await usersRes.json();
+      if (!usersData.error) {
+        isPrivilegedUser = true;
+        document.getElementById('ptab-users').style.display = '';
+      }
     } catch (e) {
       showToast('Failed to check auth status');
       return;
@@ -1342,6 +1415,119 @@
       return text.includes(q);
     });
     renderJournal(filtered);
+  }
+
+  // --- USER MANAGEMENT ---
+  let isPrivilegedUser = false;
+
+  async function loadUsers() {
+    const res = await fetch('/api/users', { headers: _authHeaders() });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    const { users, privileged } = data;
+    const list = document.getElementById('userList');
+    if (!users || users.length === 0) {
+      list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0;">No users found.</div>';
+      return;
+    }
+    list.innerHTML = users.map(u => {
+      const isPriv = privileged.includes(u);
+      const isSelf = u === currentUser;
+      const privBadge = isPriv ? '<span class="badge-priv">Privileged</span>' : '';
+      const selfBadge = isSelf ? '<span class="badge-self">You</span>' : '';
+      const pinBtn = '<button class="btn btn-sm btn-ghost" onclick="changeUserPin(\'' + escAttr(u) + '\')">Change PIN</button>';
+      const privBtn = isPriv
+        ? '<button class="btn btn-sm btn-ghost" onclick="setPrivileged(\'' + escAttr(u) + '\', false)" title="Revoke">Revoke Priv</button>'
+        : '<button class="btn btn-sm btn-ghost" onclick="setPrivileged(\'' + escAttr(u) + '\', true)" title="Grant">Grant Priv</button>';
+      const delBtn = !isSelf && u !== 'Admin'
+        ? '<button class="btn btn-sm btn-ghost" onclick="deleteUser(\'' + escAttr(u) + '\')" style="color:var(--danger);">Delete</button>'
+        : '';
+      return '<div class="user-row">' +
+        '<div>' +
+          '<div class="user-name">' + esc(u) + '</div>' +
+          '<div class="user-badges">' + privBadge + selfBadge + '</div>' +
+        '</div>' +
+        '<div class="user-actions">' + pinBtn + privBtn + delBtn + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function changeUserPin(username) {
+    const kw = prompt('Enter new passphrase keywords for ' + username + '\n(space-separated, e.g. "code 8821")');
+    if (!kw) return;
+    const keywords = kw.trim().split(/\s+/).filter(Boolean);
+    if (!keywords.length) { showToast('Keywords cannot be empty'); return; }
+    fetch('/api/users/' + encodeURIComponent(username) + '/pin', {
+      method: 'PUT',
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ keywords })
+    }).then(r => r.json()).then(data => {
+      if (data.error) { showToast(data.error); return; }
+      showToast('PIN updated for ' + username);
+      if (username === currentUser) {
+        showToast('Your PIN changed — you will need to log in again.');
+        setTimeout(() => window.location.href = '/', 2000);
+      }
+    }).catch(() => showToast('Failed to update PIN'));
+  }
+
+  async function changeOwnPin() {
+    const raw = document.getElementById('ownPinInput').value.trim();
+    if (!raw) { showToast('Enter new passphrase keywords'); return; }
+    const keywords = raw.split(/\s+/).filter(Boolean);
+    const res = await fetch('/api/users/' + encodeURIComponent(currentUser) + '/pin', {
+      method: 'PUT',
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ keywords })
+    });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    document.getElementById('ownPinInput').value = '';
+    showToast('PIN updated. Logging out...');
+    setTimeout(() => window.location.href = '/', 1800);
+  }
+
+  async function addUser() {
+    const name = document.getElementById('newUserName').value.trim();
+    const kwRaw = document.getElementById('newUserKeywords').value.trim();
+    if (!name || !kwRaw) { showToast('Username and keywords required'); return; }
+    const keywords = kwRaw.split(/\s+/).filter(Boolean);
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ username: name, keywords })
+    });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    document.getElementById('newUserName').value = '';
+    document.getElementById('newUserKeywords').value = '';
+    showToast('User added: ' + name);
+    loadUsers();
+  }
+
+  async function deleteUser(username) {
+    if (!confirm('Delete user "' + username + '"? This cannot be undone.')) return;
+    const res = await fetch('/api/users/' + encodeURIComponent(username), {
+      method: 'DELETE', headers: _authHeaders()
+    });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    showToast('User deleted: ' + username);
+    loadUsers();
+  }
+
+  async function setPrivileged(username, grant) {
+    const action = grant ? 'grant' : 'revoke';
+    if (!confirm((grant ? 'Grant' : 'Revoke') + ' privileged status for "' + username + '"?')) return;
+    const res = await fetch('/api/users/' + encodeURIComponent(username) + '/privileged', {
+      method: 'PUT',
+      headers: _authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ privileged: grant })
+    });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    showToast((grant ? 'Granted' : 'Revoked') + ' privileged status for ' + username);
+    loadUsers();
   }
 
   // --- INIT ---

@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 1: env var de-personalization (paths, USER_ID) done. Phase 2 (2026-04-30): config-driven PROTECTED_USERS + admin omniscience. _family list in user_registry.json replaces hardcoded {Ian, Maia} in PROTECTED_USERS and AsyncMemoryManager.family_users. Default registry fallback now creates only Admin + Default users. story_manager.py now threads user through plan_story so examples show the requesting user. Ian action: add \"_family\": [\"Ian\", \"Maia\"] to user_registry.json to restore per-user privacy. Next: admin UI for adding profiles + per-service requirements split.",
+    "claude_note": "Phase 1: env var de-personalization (paths, USER_ID) done. Phase 2 (2026-04-30): config-driven PROTECTED_USERS + admin omniscience. Phase 3 (2026-05-01): (a) Renamed _family -> _privileged across codebase; (b) Created requirements/ with 14 per-service files. Phase 4 (2026-05-01): (a) User Management UI — added /api/users endpoints (list, add, delete, change-PIN, set-privileged) to auth.py, and Users tab to settings.html (only shown to privileged users); privileged users can add/remove users, change any PIN, grant/revoke status; any user can change their own PIN. (b) Search audit — liberalized [SEARCH] usage: orchestrator prompt now says search freely for stocks/prices/news/events; system prompt adds proactive search rule and examples; INTENT_FORCE_MAP expanded with stock/market/news keywords; web_search.py max_results 3->5, URLs now included in results.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-04-30T09:00:00"
+    "updated": "2026-05-01T12:00:00"
   },
   {
     "id": "e8056f46",

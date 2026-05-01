@@ -15,7 +15,7 @@ async def test_search_returns_results():
         mock_instance.__enter__ = MagicMock(return_value=mock_instance)
         mock_instance.__exit__ = MagicMock(return_value=False)
         mock_instance.text.return_value = [
-            {"title": "Test Result", "body": "This is a test."}
+            {"title": "Test Result", "body": "This is a test.", "href": "https://example.com"}
         ]
 
         web = WebSearch()
@@ -23,7 +23,43 @@ async def test_search_returns_results():
 
         assert "Test Result" in result
         assert "This is a test" in result
-        mock_instance.text.assert_called_with("Test Query", max_results=3)
+        assert "https://example.com" in result
+        mock_instance.text.assert_called_with("Test Query", max_results=5)
+
+
+@pytest.mark.asyncio
+async def test_search_includes_url():
+    """Result lines should include URL when present."""
+    with patch("src.tools.web_search.DDGS") as MockDDGS:
+        mock_instance = MockDDGS.return_value
+        mock_instance.__enter__ = MagicMock(return_value=mock_instance)
+        mock_instance.__exit__ = MagicMock(return_value=False)
+        mock_instance.text.return_value = [
+            {"title": "NVDA Stock", "body": "NVIDIA up 3%.", "href": "https://finance.example.com/nvda"}
+        ]
+
+        web = WebSearch()
+        result = await web.search("NVDA stock price")
+
+        assert "[https://finance.example.com/nvda]" in result
+
+
+@pytest.mark.asyncio
+async def test_search_missing_url_still_works():
+    """Results without href should still format correctly."""
+    with patch("src.tools.web_search.DDGS") as MockDDGS:
+        mock_instance = MockDDGS.return_value
+        mock_instance.__enter__ = MagicMock(return_value=mock_instance)
+        mock_instance.__exit__ = MagicMock(return_value=False)
+        mock_instance.text.return_value = [
+            {"title": "No URL Result", "body": "Some body text."}
+        ]
+
+        web = WebSearch()
+        result = await web.search("query")
+
+        assert "No URL Result" in result
+        assert "Some body text" in result
 
 
 @pytest.mark.asyncio
@@ -54,3 +90,18 @@ async def test_search_exception_returns_error():
         result = await web.search("Broken Query")
 
         assert "failed" in result.lower() or "error" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_search_custom_max_results():
+    """custom max_results parameter should be forwarded."""
+    with patch("src.tools.web_search.DDGS") as MockDDGS:
+        mock_instance = MockDDGS.return_value
+        mock_instance.__enter__ = MagicMock(return_value=mock_instance)
+        mock_instance.__exit__ = MagicMock(return_value=False)
+        mock_instance.text.return_value = []
+
+        web = WebSearch()
+        await web.search("query", max_results=10)
+
+        mock_instance.text.assert_called_with("query", max_results=10)

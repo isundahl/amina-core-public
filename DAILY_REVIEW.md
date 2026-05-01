@@ -1,3 +1,82 @@
+# Review - 2026-05-01 (One Hundred and Sixty-Second Review)
+
+## Summary
+
+Addressed two NOTES.md items from Ian: (1) Search audit — Amina now uses [SEARCH] proactively and liberally for stocks, prices, news, and time-sensitive queries; (2) Admin UI for user management — Settings page now has a "Users" tab for privileged users with full add/remove/change-PIN/grant-revoke-privileged functionality. 27 new tests added. All 1403 tests pass.
+
+## Changes Made
+
+### 1. `src/brain/orchestrator.py`
+- Rewrote search tool prompt from "Use ONLY for real-time info" to "Use liberally whenever current/live data matters" with explicit examples: stocks, prices, market data, weather, news, exchange rates, etc.
+
+### 2. `src/main_service.py`
+- Updated `TOOL_DEFS` search description: now says "search for current/live data (stocks, news, weather, prices, recent events)"
+- Added rule #8 to the system prompt: `[SEARCH]` is an exception to the explicit-request-only rule — use proactively for time-sensitive data
+- Added stock/market search examples to the system prompt examples section
+- Expanded `INTENT_FORCE_MAP` search keywords: added "stock price", "share price", "what is the price", "how much is", "market cap", "stock market", "current price", "latest news", "news about", "what's happening with", "is trading", "how much does"
+
+### 3. `src/tools/web_search.py`
+- `max_results` default: 3 → 5
+- Results now include the source URL in brackets: `- Title: Body [https://...]`
+
+### 4. `src/interface/routes/auth.py`
+- Added 5 new user management endpoints:
+  - `GET /api/users` — list users + privileged list (privileged only)
+  - `POST /api/users` — add new user (privileged only)
+  - `DELETE /api/users/{username}` — delete user (privileged only, not self, not Admin)
+  - `PUT /api/users/{username}/pin` — change PIN (privileged = anyone; non-privileged = own only); invalidates all sessions for that user
+  - `PUT /api/users/{username}/privileged` — grant/revoke privileged status (updates live PROTECTED_USERS set)
+- Added `_is_privileged()`, `_save_registry()`, `_get_registry()` helpers
+
+### 5. `src/interface/static/settings.html`
+- Added "Users" page tab (hidden by default, shown after checking `/api/users` on init)
+- Added Users panel with two sections:
+  - "Change Your PIN" — always shown to privileged users; splits keywords by whitespace
+  - "User Accounts" — lists all users with privileged/self badges; buttons for change-PIN, grant/revoke privileged, delete; "Add User" form at bottom
+- Added CSS for `.user-row`, `.badge-priv`, `.badge-self`, `.user-actions`, `.add-user-form`
+- `switchPageTab('users')` calls `loadUsers()`
+
+### 6. `tests/test_websearch.py`
+- Updated to expect `max_results=5` (was 3)
+- Added 3 new tests: URL inclusion, missing URL graceful handling, custom max_results
+
+### 7. `tests/test_user_management.py` (new file)
+- 19 tests covering: `_is_privileged`, `api_list_users`, `api_add_user`, `api_delete_user`, `api_update_pin`, `api_set_privileged`
+- Tests cover: access control, CRUD, session invalidation, privileged list updates, self/Admin deletion guards
+
+## Issues Found (Not Fixed)
+
+- **Autonomous Telegram wake-ups**: These use a slim system prompt with no tool tags, so Amina still cannot search during autonomous messages. This would require a separate refactor (e.g. a pre-search step in the wake prompt builder).
+- **Admin UI PIN change — confirmation UX**: The "Change PIN for other users" uses a `prompt()` dialog. Could be improved to an inline form, but functional for now.
+
+## Dependency Status
+
+- No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- **pub00001** (recurring, low): Phase 4 — User Management UI + Search audit. Updated claude_note.
+
+## Test Results
+
+```
+1403 passed, 2 deselected in 62.23s
+```
+
+## Watch Items
+
+- Monitor whether Amina now uses [SEARCH] proactively for stock/market queries after restart
+- The search trigger list could be further tuned if false positives occur (e.g. "how much does it hurt" triggering search)
+
+## Suggested Next Steps
+
+1. **Search monitoring**: Restart Amina and test stock/market queries to verify proactive search behavior
+2. **Autonomous search**: Consider wiring search capability into autonomous Telegram wake-up messages (pre-search step in wake prompt)
+3. **Multi-character mode** (ticket 1705ee92): Text-only V1 with 2-3 characters, per the planning note in the ticket
+4. **pub00001 Phase 5**: Docker Compose skeleton using the new requirements/ files
+
+---
+
 # Review - 2026-05-01 (One Hundred and Sixty-First Review)
 
 ## Summary

@@ -166,7 +166,7 @@ TOOL_DEFS = [
     ("[IMAGE]",      "generate/draw/create an image",                         ["image_gen"],   "Draw me a cat in a spacesuit.", "I'll create that for you. [IMAGE]"),
     ("[VIDEO]",      "generate a short video from a text description",       ["video_gen"],   "Make a video of a cat playing piano.", "I'll generate that video. [VIDEO]"),
     ("[ATMOSPHERE]", "change room lighting",                                  [],              "Turn the lights to sunset.", "Setting the mood. [ATMOSPHERE]"),
-    ("[SEARCH]",     "look up real-time info (weather, news, facts)",         [],              None, None),
+    ("[SEARCH]",     "search for current/live data (stocks, news, weather, prices, recent events)", [], None, None),
     ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
     ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
     ("[DESKTOP]",    "take over the desktop to accomplish a task autonomously", ["desktop_agent"], "Open Chrome and search for the weather.", "I'll take control and do that. [DESKTOP]"),
@@ -302,8 +302,15 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("5. If you need to clarify something before using a tool, ASK the user. NO tag until they answer.")
         lines.append("6. Only ONE tag per response. Pick the most relevant tool.")
         lines.append("7. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. When vision IS available, use it naturally — react to what you see when relevant but do NOT constantly narrate or announce what you see. Treat it like peripheral awareness, not a camera feed to describe.")
+        lines.append("8. [SEARCH] is an EXCEPTION to rule 2 — use it proactively whenever the user asks about stocks, prices, current events, market data, recent news, or anything that changes over time. Do not answer from memory if the data might be stale.")
         lines.append("")
         lines.append("EXAMPLES (NO tag unless user explicitly requests a tool action):")
+        lines.append("")
+        lines.append('User: "What\'s the stock price of NVIDIA?"')
+        lines.append('Amina: "Let me check the current price. [SEARCH]"')
+        lines.append("")
+        lines.append('User: "What\'s going on with Tesla lately?"')
+        lines.append('Amina: "Let me look that up. [SEARCH]"')
         lines.append("")
         # Non-tagged examples FIRST (more of them to reduce tag bias)
         lines.append('User: "Good morning."')
@@ -730,7 +737,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             (["draw ", "make me an image", "make me a picture", "generate an image"], "[IMAGE]"),
             (["make a video", "generate a video", "create a video", "animate "], "[VIDEO]"),
             (["lights", "lighting", "set the mood"], "[ATMOSPHERE]"),
-            (["look up", "search for", "what's the weather"], "[SEARCH]"),
+            (["look up", "search for", "what's the weather", "weather in",
+              "stock price", "share price", "what is the price", "how much is",
+              "market cap", "stock market", "current price", "latest news",
+              "news about", "what's happening with", "is trading",
+              "how much does"], "[SEARCH]"),
             (["look at", "what do you see", "what am i"], "[VISION]"),
             (["watch me", "watch my", "start watching"], "[WATCH]"),
             (["take over", "control my computer", "use my desktop", "desktop agent"], "[DESKTOP]"),

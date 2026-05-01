@@ -90,8 +90,12 @@ TOOL_REGISTRY = {
     },
     "search": {
         "check": "web",
-        "prompt": """- "search": Use ONLY for real-time info (weather, news, facts).
-   args: "query" (concise search term). Do NOT use for general knowledge."""
+        "prompt": """- "search": Use liberally whenever current or live data would improve the answer.
+   This includes: stock prices, market data, financial news, company updates, weather,
+   news headlines, sports scores, product prices, exchange rates, recent events,
+   or any fact that may have changed since the model's training cutoff.
+   When in doubt, search — stale data is worse than a search call.
+   args: "query" (concise search term)."""
     },
     "music": {
         "check": "music",
