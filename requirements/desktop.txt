@@ -1,0 +1,5 @@
+# Desktop Agent — Screen capture + GUI automation
+# Install with: pip install -r requirements/desktop.txt
+
+PyAutoGUI>=0.9.54
+mss>=9.0

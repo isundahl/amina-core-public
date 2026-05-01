@@ -1,0 +1,7 @@
+# Encryption — User data encryption
+# Install with: pip install -r requirements/encryption.txt
+#
+# NOTE: 7z.exe (from 7-Zip) is preferred. py7zr is the Python fallback used
+#       when 7z.exe is not found on PATH.
+
+py7zr>=1.0

@@ -216,9 +216,9 @@ class AsyncMemoryManager:
     _embedding_model = None
     _embedding_model_loaded = False  # True once a load attempt has been made
 
-    # Family/protected users whose facts are loaded under admin omniscience.
-    # Set at startup from user_registry["_family"]; defaults to empty list.
-    family_users: list = []
+    # Privileged users whose facts are loaded under admin omniscience.
+    # Set at startup from user_registry["_privileged"]; defaults to empty list.
+    privileged_users: list = []
 
     def __init__(self, brain_client, data_dir: str | None = None):
         self.brain = brain_client
@@ -600,7 +600,7 @@ class AsyncMemoryManager:
         # --- 1. PROFILE & FACTS ---
         if self.admin_mode:
             facts = "=== 🛡️ ADMIN OMNISCIENCE ===\n"
-            for username in AsyncMemoryManager.family_users:
+            for username in AsyncMemoryManager.privileged_users:
                 facts += f"\n[{username}'s Known Facts]\n"
                 facts += await self._load_profile_text(username)
         else:

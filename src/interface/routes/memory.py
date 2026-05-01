@@ -17,8 +17,8 @@ router = APIRouter()
 # Data directory root
 data_dir = Path(__file__).parent.parent.parent.parent / "data"
 
-# Family/protected users whose data is private from Default and can see each other.
-# Populated at startup from user_registry["_family"] via main_service.py.
+# Privileged/protected users whose data is private from Default and can see each other.
+# Populated at startup from user_registry["_privileged"] via main_service.py.
 PROTECTED_USERS: set = set()
 
 

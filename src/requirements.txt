@@ -1,6 +1,13 @@
 # Amina-Core Requirements
 # Organized by module/microservice for clean venv setup
-# Last updated: 2026-04-10
+# Last updated: 2026-05-01
+#
+# PER-SERVICE FILES: requirements/ directory contains one file per service
+#   (core, stt, tts, vision, music, comfyui, search, atmosphere, workspace,
+#    desktop, scheduler, encryption, testing) — use these for Docker Compose images.
+#   requirements/all.txt installs everything via -r references.
+#
+# This file keeps the full annotated single-file format for the main dev venv.
 #
 # IMPORTANT CONSTRAINTS:
 #   - Python 3.13 (main venv)

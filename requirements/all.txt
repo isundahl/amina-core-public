@@ -1,0 +1,25 @@
+# All Amina-Core dependencies (meta file)
+# Installs every module. Use individual files for minimal Docker service images.
+#
+# Install with: pip install -r requirements/all.txt
+#
+# IMPORTANT CONSTRAINTS (install these manually BEFORE running this file):
+#   1. torch/torchvision/torchaudio: nightly cu130 for RTX 5090
+#      pip install --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu130
+#   2. llama-cpp-python: JamePeng fork, rebuilt for CUDA sm_120
+#   3. numpy MUST be < 2.4 (enforced by core.txt)
+#   4. transformers: pinned at 4.57.6 — do NOT upgrade freely
+
+-r core.txt
+-r stt.txt
+-r tts.txt
+-r vision.txt
+-r music.txt
+-r comfyui.txt
+-r search.txt
+-r atmosphere.txt
+-r workspace.txt
+-r desktop.txt
+-r scheduler.txt
+-r encryption.txt
+-r testing.txt

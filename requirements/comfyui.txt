@@ -1,0 +1,8 @@
+# ComfyUI Integration — Image/video/music generation via ComfyUI server
+# Install with: pip install -r requirements/comfyui.txt
+#
+# NOTE: ComfyUI itself runs in its own embedded Python environment at
+#       src/tools/comfyui/ComfyUI_windows_portable/. Only the WebSocket
+#       client below is needed in the main venv.
+
+websocket-client>=1.6

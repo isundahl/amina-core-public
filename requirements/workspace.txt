@@ -1,0 +1,7 @@
+# Workspace — Sandboxed code execution + browser rendering
+# Install with: pip install -r requirements/workspace.txt
+#
+# After installing playwright: python -m playwright install chromium
+
+playwright>=1.40
+pywinpty>=3.0

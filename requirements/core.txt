@@ -1,0 +1,20 @@
+# Core — Required for Amina to start (server + brain + memory)
+# Install with: pip install -r requirements/core.txt
+#
+# CONSTRAINTS:
+#   - numpy: MUST stay < 2.4 (numba compatibility)
+#   - llama-cpp-python: JamePeng fork, rebuild manually for CUDA sm_120
+#   - torch/torchvision/torchaudio: MUST be nightly cu130 for RTX 5090 (install manually)
+
+fastapi>=0.115
+uvicorn[standard]>=0.30
+starlette>=0.40
+python-dotenv>=1.0
+python-multipart>=0.0.12
+pydantic>=2.0
+numpy<2.4
+psutil>=5.9
+requests>=2.31
+aiohttp>=3.9
+websockets>=12.0
+sentence-transformers>=3.4.1

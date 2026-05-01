@@ -1,0 +1,8 @@
+# Music — Player + YouTube downloads + audio processing
+# Install with: pip install -r requirements/music.txt
+#
+# NOTE: ffmpeg must be on PATH (not a pip package). On Windows, ffmpeg.exe
+#       is included in the project root.
+
+pygame>=2.5
+yt-dlp>=2024.1

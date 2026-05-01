@@ -1500,20 +1500,20 @@ async def run_amina():
 
     if not deps.get('user_registry'):
         deps['user_registry'] = {
-            "_family": [],
+            "_privileged": [],
             "Admin": ["override", "alpha", "admin", "midnight"],
             "Default": ["default", "1"]
         }
         with open(REGISTRY_FILE, "w", encoding="utf-8") as f:
             json.dump(deps['user_registry'], f, indent=4)
 
-    # Wire family users into AsyncMemoryManager + PROTECTED_USERS (config-driven via _family)
-    _family = deps['user_registry'].get('_family', [])
+    # Wire privileged users into AsyncMemoryManager + PROTECTED_USERS (config-driven via _privileged)
+    _privileged = deps['user_registry'].get('_privileged', [])
     from src.memory.memory_manager import AsyncMemoryManager as _AMM
-    _AMM.family_users = list(_family)
+    _AMM.privileged_users = list(_privileged)
     from src.interface.routes.memory import PROTECTED_USERS as _prot_set
     _prot_set.clear()
-    _prot_set.update(_family)
+    _prot_set.update(_privileged)
 
     # 3. Initialize Service Manager
     service_mgr = ServiceManager(deps, deps['router'], FLAGS)

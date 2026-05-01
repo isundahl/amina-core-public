@@ -1,0 +1,8 @@
+# Vision — Screen analysis + camera capture
+# Install with: pip install -r requirements/vision.txt
+#
+# NOTE: llama-cpp-python vision handlers (Gemma3ChatHandler, Qwen3VLChatHandler, etc.)
+#       come from the JamePeng fork and must be installed manually.
+
+opencv-python>=4.8
+Pillow>=10.0

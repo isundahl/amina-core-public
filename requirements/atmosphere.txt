@@ -1,0 +1,4 @@
+# Atmosphere — Hue lights + OpenRGB PC lighting
+# Install with: pip install -r requirements/atmosphere.txt
+
+openrgb-python>=0.3

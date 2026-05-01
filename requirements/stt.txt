@@ -1,0 +1,9 @@
+# STT — Speech-to-Text (Silero VAD + faster-whisper)
+# Install with: pip install -r requirements/stt.txt
+#
+# NOTE: torch must be nightly cu130 (install manually before this file)
+
+faster-whisper>=1.0
+silero-vad>=5.0
+sounddevice>=0.5
+PyAudio>=0.2.14

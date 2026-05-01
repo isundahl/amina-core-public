@@ -1,0 +1,8 @@
+# TTS — Text-to-Speech client
+# Install with: pip install -r requirements/tts.txt
+#
+# NOTE: tts_engine.py is an HTTP client to the CosyVoice microservice.
+#       CosyVoice itself runs in a separate conda env "amina_voice"
+#       (Python 3.11, torch 2.10+cu128). See models/CosyVoice/requirements.txt.
+
+soundfile>=0.12

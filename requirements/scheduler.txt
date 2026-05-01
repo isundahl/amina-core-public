@@ -1,0 +1,8 @@
+# Scheduler + Messaging — Autonomous scheduling + Telegram text messaging
+# Install with: pip install -r requirements/scheduler.txt
+#
+# NOTE: python-telegram-bot is optional. Only required if Telegram messaging
+#       is configured (TELEGRAM_BOT_TOKEN in .env).
+
+python-dateutil>=2.8
+python-telegram-bot>=22.0
