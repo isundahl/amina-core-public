@@ -66,7 +66,8 @@ def get_story_chapter_text(user: str, story_folder: str, chapter_num: int) -> st
 
 async def plan_story(brain, title: str, genre: str, perspective: str,
                      chapter_count: int, description: str = "",
-                     nsfw: bool = False, personality: str = "") -> dict:
+                     nsfw: bool = False, personality: str = "",
+                     user: str = "User") -> dict:
     """Generate a structured story outline via LLM.
 
     Returns dict with keys: title, genre, perspective, chapters.
@@ -82,11 +83,13 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
     if chapter_count <= 10:
         chapters = await _plan_chapters_single(brain, title, genre, perspective,
                                                chapter_count, description,
-                                               nsfw=nsfw, personality=personality)
+                                               nsfw=nsfw, personality=personality,
+                                               user=user)
     else:
         chapters = await _plan_chapters_batched(brain, title, genre, perspective,
                                                 chapter_count, description,
-                                                nsfw=nsfw, personality=personality)
+                                                nsfw=nsfw, personality=personality,
+                                                user=user)
 
     return {
         "title": title,
@@ -138,7 +141,7 @@ def _is_direct(perspective: str) -> bool:
 
 
 async def _plan_chapters_single(brain, title, genre, perspective, count, description,
-                                nsfw=False, personality=""):
+                                nsfw=False, personality="", user="User"):
     perspective_label = _perspective_label(perspective)
     title_line = f' titled "{title}"' if title else ''
     nsfw_rule = "\n- Content should be explicit, mature, and uncensored" if nsfw else ""
@@ -176,21 +179,21 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
             ),
         }]
     else:
-        json_example = """[
-  {
+        json_example = f"""[
+  {{
     "chapter_number": 1,
     "title": "Example Title 1",
     "summary": "Detailed 2-3 sentence outline of the events.",
     "visual_description": "A vivid 1 sentence scene description.",
-    "characters": "Amina, Ian"
-  },
-  {
+    "characters": "Amina, {user}"
+  }},
+  {{
     "chapter_number": 2,
     "title": "Example Title 2",
     "summary": "Outline of the next events.",
     "visual_description": "A vivid scene description.",
-    "characters": "Amina, Ian"
-  }
+    "characters": "Amina, {user}"
+  }}
 ]"""
         prompt = [{
             "role": "system",
@@ -215,7 +218,7 @@ async def _plan_chapters_single(brain, title, genre, perspective, count, descrip
 
 
 async def _plan_chapters_batched(brain, title, genre, perspective, count, description,
-                                 nsfw=False, personality=""):
+                                 nsfw=False, personality="", user="User"):
     """Plan chapters in batches of 10."""
     all_chapters = []
     remaining = count
@@ -277,14 +280,14 @@ async def _plan_chapters_batched(brain, title, genre, perspective, count, descri
     "title": "Example Title",
     "summary": "Detailed outline of the events.",
     "visual_description": "A vivid scene description for image generation.",
-    "characters": "Amina, Ian"
+    "characters": "Amina, {user}"
   }},
   {{
     "chapter_number": {start_num + 1},
     "title": "Example Title 2",
     "summary": "Outline of the next events.",
     "visual_description": "A vivid scene description for image generation.",
-    "characters": "Amina, Ian"
+    "characters": "Amina, {user}"
   }}
 ]"""
             prompt = [{
@@ -490,7 +493,8 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         # 1. Text Generation
         try:
             chapter_text = await _generate_chapter_text(
-                brain, plan, chapter, chapter_num, total, previous_text, perspective, nsfw=nsfw, personality=personality
+                brain, plan, chapter, chapter_num, total, previous_text, perspective,
+                nsfw=nsfw, personality=personality, user=user
             )
         except RuntimeError as e:
             log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)
@@ -595,7 +599,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                                  previous_text, perspective,
-                                 nsfw=False, personality=""):
+                                 nsfw=False, personality="", user="User"):
     """Generate the narrative text for a single chapter or conversational turn.
 
     previous_text is the FULL text of the preceding step so the narrator
@@ -659,7 +663,7 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
         sys_msg = (
             "CRITICAL REQUIREMENT: Your response MUST be exceptionally long and detailed (absolute minimum 600 words). "
             "To achieve this length, be thorough in your descriptions.\n\n"
-            "You are Amina, engaging in a continuous, direct conversation with Ian.\n"
+            f"You are Amina, engaging in a continuous, direct conversation with {user}.\n"
             f"YOUR STRICT TOPIC FOR THIS RESPONSE: {summary_target}\n\n"
             "RULE: Output ONLY your direct spoken words and internal thoughts. Speak entirely in the first-person ('I'). "
             "You are FORBIDDEN from using third-person narration. Do NOT describe the scene or physical actions as an outside observer.\n"

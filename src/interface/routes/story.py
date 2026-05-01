@@ -20,7 +20,8 @@ async def api_story_plan(request: Request):
     Body: {"title": "...", "genre": "fantasy", "perspective": "third",
            "chapter_count": 5, "description": "..."}
     """
-    if not _srv._get_request_user(request):
+    user = _srv._get_request_user(request)
+    if not user:
         return {"error": "Not logged in"}
     if not _srv._deps:
         return {"error": "Services not ready"}
@@ -39,19 +40,17 @@ async def api_story_plan(request: Request):
     # Personality injection (optional)
     personality = ""
     if data.get("use_personality"):
-        user = _srv._get_request_user(request)
-        if user:
-            p_path = _srv._user_path(user, "personality.txt")
-            if p_path.exists():
-                try:
-                    personality = p_path.read_text(encoding="utf-8").strip()
-                except OSError:
-                    pass
+        p_path = _srv._user_path(user, "personality.txt")
+        if p_path.exists():
+            try:
+                personality = p_path.read_text(encoding="utf-8").strip()
+            except OSError:
+                pass
 
     from src.tools.story_manager import plan_story
     try:
         plan = await plan_story(brain, title, genre, perspective, chapter_count,
-                                description, nsfw=nsfw, personality=personality)
+                                description, nsfw=nsfw, personality=personality, user=user)
         return plan
     except Exception as e:
         logger.error("Story plan generation failed: %s", e)
