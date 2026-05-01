@@ -1,3 +1,69 @@
+# Review - 2026-05-01 (One Hundred and Sixty-First Review)
+
+## Summary
+
+Addressed two NOTES.md guidance items from Ian: (1) renamed `_family` -> `_privileged` across the codebase (registry key, AsyncMemoryManager class attribute, all comments), and (2) created the `requirements/` directory with 14 per-service requirements files for Docker Compose skeleton preparation (pub00001). All 1376 tests pass.
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py`
+- Renamed class attribute `family_users: list = []` -> `privileged_users: list = []`
+- Updated comment to reference `_privileged` registry key
+- Updated `build_context_block()` loop: `AsyncMemoryManager.family_users` -> `AsyncMemoryManager.privileged_users`
+
+### 2. `src/main_service.py`
+- Default registry key `"_family"` -> `"_privileged"` in fallback registry dict
+- Startup wire-up block: `_family = ...get('_family', [])` -> `_privileged = ...get('_privileged', [])`
+- `_AMM.family_users` -> `_AMM.privileged_users`
+
+### 3. `src/interface/routes/memory.py`
+- Updated comment: `_family` -> `_privileged`
+
+### 4. `requirements/` directory (new — 14 files)
+- `core.txt`, `stt.txt`, `tts.txt`, `vision.txt`, `music.txt`, `comfyui.txt`, `search.txt`, `atmosphere.txt`, `workspace.txt`, `desktop.txt`, `scheduler.txt`, `encryption.txt`, `testing.txt`, `all.txt`
+- `all.txt` is a meta-file that `-r` includes all others
+- Intended for Docker Compose service images; each file contains only that service's deps
+
+### 5. `src/requirements.txt`
+- Added header comment pointing to `requirements/` directory
+
+### 6. `NOTES.md`
+- Marked completed items as DONE
+- Updated Ian action item: key is now `_privileged` (not `_family`)
+
+## Issues Found (Not Fixed)
+
+- **Ian's user_registry.json**: Still has `_family` key (if populated). Ian needs to rename it to `_privileged` to restore admin omniscience for his installation.
+- **Admin UI for profiles**: Still pending — settings sub-page to add/remove users and change PINs.
+- **Default personality (pub00001)**: Ian wants a generic public default personality distinct from the personal Amina personality. Non-trivial content task — left for a future session.
+
+## Dependency Status
+
+- No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- **pub00001** (recurring, low): Phase 3 — _privileged rename + per-service requirements/. Updated claude_note.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 62.63s
+```
+
+## Watch Items
+
+- **Ian registry migration**: `user_registry.json` still uses `_family` key if Ian has it populated. System will silently use an empty `_privileged` list (no PROTECTED_USERS, no admin omniscience) until Ian renames the key.
+
+## Suggested Next Steps
+
+1. **Ian action needed**: Rename `"_family"` -> `"_privileged"` in `user_registry.json`
+2. **Admin UI for profiles**: Settings sub-page for user management (add/remove users, change PINs)
+3. **pub00001 — Docker Compose skeleton**: Now that per-service requirements exist, next step is a `docker-compose.yml` with service definitions using the new requirements files
+4. **Default public personality**: Generic Amina personality for public fork (distinct from personal branch)
+
+---
+
 # Review - 2026-04-30 (One Hundred and Sixtieth Review)
 
 ## Summary
