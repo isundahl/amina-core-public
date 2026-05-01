@@ -430,7 +430,7 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "2026-04-30 (10th): De-personalized hardcoded paths and user references for public fork. (1) music_player.py: library_path uses AMINA_MUSIC_DIR env var. (2) comfy_manager.py: MUSIC_LIB_ROOT uses AMINA_MUSIC_DIR. (3) main_service.py: USER_ID uses AMINA_DEFAULT_USER env var (falls back to Ian). (4) service_manager.py: wake/auto-schedule payload uses _ms.USER_ID instead of hardcoded \"Ian\". (5) workspace.py: llama-server path uses LLAMA_SERVER_PATH env var; pi models.json uses PI_MODELS_JSON or ~/pi/agent/models.json; desktop scope uses AMINA_DESKTOP_PATH or ~/Desktop; npm fallback uses APPDATA. Previous (9th): Extracted auth.py + settings.py from server.py. server.py 1187->933 lines. Next: Create per-service requirements files (requirements/core.txt, requirements/music.txt etc.) and possibly Docker Compose skeleton for modular deployment.",
+    "claude_note": "Phase 1: env var de-personalization (paths, USER_ID) done. Phase 2 (2026-04-30): config-driven PROTECTED_USERS + admin omniscience. _family list in user_registry.json replaces hardcoded {Ian, Maia} in PROTECTED_USERS and AsyncMemoryManager.family_users. Default registry fallback now creates only Admin + Default users. story_manager.py now threads user through plan_story so examples show the requesting user. Ian action: add \"_family\": [\"Ian\", \"Maia\"] to user_registry.json to restore per-user privacy. Next: admin UI for adding profiles + per-service requirements split.",
     "created": "2026-03-30T18:00:00.000000",
     "updated": "2026-04-30T09:00:00"
   },

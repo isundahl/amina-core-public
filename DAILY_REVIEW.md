@@ -1,3 +1,64 @@
+# Review - 2026-04-30 (One Hundred and Sixtieth Review)
+
+## Summary
+
+Addressed all three NOTES.md guidance items from Ian regarding pub00001 de-personalization. Changed `PROTECTED_USERS` from a hardcoded `{"Ian", "Maia"}` set to an empty set populated at startup from `user_registry["_family"]`. Updated admin omniscience in `memory_manager.py` to loop over `family_users` instead of hardcoded names. Changed the default registry fallback to only create `Admin` + `Default` users. Threaded `user` through `plan_story()` so story chapter examples and direct-mode prompts use the requesting user's name. All 1376 tests pass.
+
+## Changes Made
+
+### 1. `src/main_service.py`
+- Default registry fallback now creates only `Admin` and `Default` users (removed hardcoded `Ian`/`Maia` entries)
+- Added `"_family": []` field to the default registry — populate this list to grant users elevated memory access
+- At startup, wires `AsyncMemoryManager.family_users` and `PROTECTED_USERS` from `registry["_family"]`
+
+### 2. `src/memory/memory_manager.py`
+- Added class-level `family_users: list = []` attribute on `AsyncMemoryManager`
+- Admin omniscience in `build_context_block()` now loops over `family_users` instead of hardcoded "Ian"/"Maia" names
+
+### 3. `src/interface/routes/memory.py`
+- `PROTECTED_USERS` changed from `{"Ian", "Maia"}` to `set()` — populated at startup via main_service
+- Comment updated to explain the lifecycle
+
+### 4. `src/tools/story_manager.py`
+- `plan_story()`, `_plan_chapters_single()`, `_plan_chapters_batched()`, `_generate_chapter_text()` all accept `user="User"` param
+- JSON example `"characters": "Amina, Ian"` → `f"Amina, {user}"`
+- Direct-mode system prompt `"...with Ian"` → `f"...with {user}"`
+
+### 5. `src/interface/routes/story.py`
+- `api_story_plan` now extracts user up-front and passes it to `plan_story()`
+- Refactored personality injection to use the already-extracted `user` variable
+
+## Issues Found (Not Fixed)
+
+- **Admin PIN-change UI**: Ian mentioned "if you can't log in as the user, you'd have to log in as admin to change the PIN." No admin UI for managing user PINs/profiles exists yet. This is a follow-on feature.
+- **Settings page for adding profiles**: Ian wants an admin UI to create new user profiles. This is a non-trivial UI addition — worth its own ticket.
+
+## Dependency Status
+
+- No changes since last review. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- **pub00001** (recurring, low): NOTES.md items addressed. `_family` mechanism is the foundation for config-driven user privilege. Updated claude_note.
+
+## Test Results
+
+```
+1376 passed, 2 deselected in 70.10s
+```
+
+## Watch Items
+
+- `user_registry.json → _family` list: Ian's installation still has the old `{"Ian": [...], "Maia": [...]}` registry file, so `_family` will be `[]` until Ian manually adds `"_family": ["Ian", "Maia"]` to his `user_registry.json`. The system will fall back to an empty `PROTECTED_USERS` set — which means Default user can see Ian/Maia's memory until that field is added. Ian should add `"_family": ["Ian", "Maia"]` to his registry.
+
+## Suggested Next Steps
+
+1. **Ian action needed**: Add `"_family": ["Ian", "Maia"]` to `user_registry.json` to restore admin omniscience and per-user privacy for the existing installation.
+2. **Admin UI for profiles**: A settings sub-page where Admin can add/remove users and change PINs.
+3. **pub00001 — per-service requirements**: Split `src/requirements.txt` into per-service files (`requirements/core.txt`, `requirements/music.txt`, etc.) — last structural piece before Docker Compose skeleton.
+
+---
+
 # Review - 2026-04-30 (One Hundred and Fifty-Ninth Review)
 
 ## Summary
