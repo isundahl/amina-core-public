@@ -986,7 +986,7 @@ async def test_handle_wake_task_uses_telegram_source():
 
         await sm._handle_wake_task("Test wake", {"user": "Ian"})
 
-        mock_activate.assert_awaited_once_with("Ian", "text")
+        mock_activate.assert_awaited_once_with("Ian", "autonomous")
         mock_queue.put.assert_awaited_once()
         args = mock_queue.put.call_args[0][0]
         assert args[1] == "telegram"  # source should be telegram

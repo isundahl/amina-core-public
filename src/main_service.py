@@ -154,7 +154,15 @@ _activating = False  # True while transition_to_active is in progress (prevents 
 
 def get_service_state() -> str:
     return _service_state.value
-    
+
+
+def _display_name(user_id: str) -> str:
+    """Return human-readable name, stripping _privileged suffix."""
+    if user_id.endswith("_privileged"):
+        return user_id[: -len("_privileged")]
+    return user_id
+
+
 # === PROMPTS ===
 
 # Tool definitions: tag, description, dep key(s) required, example user/response
@@ -1022,6 +1030,27 @@ async def transition_to_active(user: str, source: str = "voice"):
     except Exception as e:
         logger.error(f"User data decryption failed: {e}")
 
+    # Safety guard: if user data dir doesn't exist at this point, something went wrong.
+    # For autonomous wakes, abort rather than silently creating a fresh empty profile.
+    # For interactive logins, allow creation but warn — the user may be genuinely new.
+    _data_dir_check = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+    _user_dir_check = os.path.join(_data_dir_check, "users", user)
+    if not os.path.isdir(_user_dir_check):
+        if source == "autonomous":
+            logger.error(
+                f"No user data found for '{user}' during autonomous wake "
+                f"(no directory, no archive) — aborting to prevent silent data loss. "
+                f"Will retry at next scheduled wake."
+            )
+            _activating = False
+            return
+        else:
+            logger.warning(
+                f"No user data directory found for '{user}' (source={source}) — "
+                f"a fresh profile will be created. If this user had prior data, "
+                f"check for a mismatched archive or renamed user entry."
+            )
+
     # Activate speaker gate (only if mic is already running — STT auto-start handled below)
     mic = deps.get('mic')
     if mic is not None:
@@ -1033,9 +1062,10 @@ async def transition_to_active(user: str, source: str = "voice"):
     # Load personality (custom or default) from data/personality_{user}.txt
     from src.interface.server import _load_personality
     personality_text = _load_personality(user)
-    # Inject the current user's name if not already present
-    if user.lower() not in personality_text.lower():
-        amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
+    # Inject the current user's display name if not already present
+    display = _display_name(user)
+    if display.lower() not in personality_text.lower():
+        amina_system_prompt = f"Your current user is {display}.\n\n{personality_text}"
     else:
         amina_system_prompt = personality_text
 
@@ -1704,7 +1734,7 @@ async def run_amina():
             await asyncio.sleep(0.5)
 
             # Welcome message
-            welcome_prompt = get_welcome_message(authenticated_user)
+            welcome_prompt = get_welcome_message(_display_name(authenticated_user))
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word,
             # but keep it recent enough that the idle_timeout_watcher (30min) doesn't

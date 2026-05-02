@@ -672,7 +672,7 @@ class ServiceManager:
             if _ms._service_state == _ms.ServiceState.BACKGROUND:
                 logger.warning(f"WAKE task triggered: {subject}")
                 wake_user = payload.get("user") or _ms.USER_ID
-                await _ms.transition_to_active(wake_user, "text")
+                await _ms.transition_to_active(wake_user, "autonomous")
 
                 # Snapshot: record what files exist BEFORE brain cycle
                 pre_wake_files = self._snapshot_user_media(wake_user)
