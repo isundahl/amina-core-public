@@ -317,6 +317,34 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             except Exception as e:
                 logger.warning(f"[SCHEDULE] fast-path parse failed for '{time_str}': {e}")
 
+    # Fast path: [MEDIA_SHARE] — extract filename/media_type directly from model output
+    # avoiding a second LLM call. Pattern: [MEDIA_SHARE] filename=<name> media_type=<type>
+    if tool_hint == "media_share":
+        ms_match = re.search(
+            r'\[MEDIA_SHARE\]\s*filename\s*=\s*["\']?([^\s"\']+)["\']?'
+            r'(?:\s+media_type\s*=\s*["\']?(\w+)["\']?)?'
+            r'(?:\s+caption\s*=\s*["\']([^"\']*)["\'])?',
+            raw_reply, re.IGNORECASE
+        )
+        if ms_match:
+            filename = ms_match.group(1).strip()
+            media_type = (ms_match.group(2) or "photo").strip().lower()
+            caption = (ms_match.group(3) or "").strip()
+            telegram_bot = deps.get('telegram_bot')
+            if telegram_bot and getattr(telegram_bot, 'available', False):
+                resolved = _resolve_media_file(filename, user, media_type)
+                if resolved:
+                    result = await telegram_bot.send_media_to_user(
+                        user, resolved, media_type=media_type, caption=caption
+                    )
+                    logger.info(f"[MEDIA_SHARE] fast-path: sent {filename} to {user}: {result}")
+                    return
+                else:
+                    logger.warning(f"[MEDIA_SHARE] fast-path: could not resolve '{filename}' — falling back to orchestrator")
+            else:
+                logger.warning("[MEDIA_SHARE] fast-path: Telegram not available")
+                return
+
     # 1. GENERATE DYNAMIC PROMPT
     # We build the prompt fresh every time to catch hot-reloaded services
     dynamic_system_prompt = build_dynamic_prompt(deps)

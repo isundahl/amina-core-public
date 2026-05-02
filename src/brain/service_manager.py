@@ -856,11 +856,21 @@ class ServiceManager:
                 + "\nWrite something completely unrelated to any of the above.\n"
             )
 
+        # Show recent media Amina could share
+        recent_media = self._get_recent_media_summary(user)
+        if recent_media:
+            prompt += (
+                f"\nRecent files you've created (can be shared via Telegram):\n{recent_media}\n"
+            )
+
         prompt += (
             f"\nYou have three choices:\n"
             f"  A) Send {user} a short Telegram message.\n"
-            f"  B) Create something — generate an [IMAGE] or a song with [COMPOSER] — "
-            f"then text {user} about it naturally. The media file is attached automatically.\n"
+            f"  B) Create or share something:\n"
+            f"     - Generate new content: [IMAGE] for a new image, [COMPOSER] for a new song.\n"
+            f"     - Share an existing file from the list above: include [MEDIA_SHARE] followed by\n"
+            f"       filename=<exact_name> media_type=<photo|audio> caption=<short note>\n"
+            f"     The file is delivered to {user} via Telegram automatically.\n"
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
         )
 
