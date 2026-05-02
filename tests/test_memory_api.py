@@ -857,10 +857,11 @@ def test_gemma4_in_agentic_models():
 
 
 def test_magidonia_model_has_custom_params():
-    """Magidonia should have custom inference params."""
+    """Magidonia should have custom inference params including a reduced context window."""
     from src.interface.server import get_model_params
     params = get_model_params("Magidonia-24B-v4.3-Q5_K_M.gguf")
     assert params["temperature"] == 0.8
+    assert params.get("max_recent_turns") == 5, "Magidonia needs max_recent_turns=5 to reduce loop risk"
 
 
 def test_gemma4_model_has_custom_params():

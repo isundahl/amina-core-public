@@ -156,12 +156,6 @@ def get_service_state() -> str:
     return _service_state.value
 
 
-def _display_name(user_id: str) -> str:
-    """Return human-readable name, stripping _privileged suffix."""
-    if user_id.endswith("_privileged"):
-        return user_id[: -len("_privileged")]
-    return user_id
-
 
 # === PROMPTS ===
 
@@ -1006,6 +1000,7 @@ async def transition_to_active(user: str, source: str = "voice"):
     set_service_state_hook(_service_state.value)
 
     # Decrypt user data if an encrypted archive exists
+    _decryption_failed = False
     try:
         from src.memory.user_encryption import decrypt_user_data, is_encrypted
         data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
@@ -1015,28 +1010,36 @@ async def transition_to_active(user: str, source: str = "voice"):
             if ok:
                 logger.info(f"Decrypted data for user: {user}")
             else:
+                _decryption_failed = True
                 logger.error(f"CRITICAL: Decryption failed for {user} — encrypted archive preserved. "
                              f"User data is inaccessible until decryption succeeds.")
-                # Notify web UI about the failure
                 try:
                     from src.interface.server import broadcast_event
                     await broadcast_event({
                         "type": "error",
-                        "message": f"Failed to decrypt your data. Your encrypted archive is preserved safely. "
-                                   f"Please try logging in again or contact support."
+                        "message": "Failed to decrypt your data. Your encrypted archive is preserved safely. "
+                                   "Please try logging in again or contact support."
                     }, user=user)
                 except Exception:
                     pass
     except Exception as e:
         logger.error(f"User data decryption failed: {e}")
 
-    # Safety guard: if user data dir doesn't exist at this point, something went wrong.
-    # For autonomous wakes, abort rather than silently creating a fresh empty profile.
-    # For interactive logins, allow creation but warn — the user may be genuinely new.
+    # Safety guard: if decryption failed, or if the user dir is still missing after
+    # decryption was attempted, abort. Never overwrite existing encrypted data with a
+    # blank profile. A genuinely new user (no archive, no directory) is allowed through.
     _data_dir_check = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
     _user_dir_check = os.path.join(_data_dir_check, "users", user)
-    if not os.path.isdir(_user_dir_check):
-        if source == "autonomous":
+    if _decryption_failed or not os.path.isdir(_user_dir_check):
+        if _decryption_failed:
+            # Archive exists but couldn't be decrypted — always abort, regardless of source
+            logger.error(
+                f"Login aborted for '{user}': encrypted archive exists but decryption failed. "
+                f"Data is preserved. Please check the passphrase or archive integrity."
+            )
+            _activating = False
+            return
+        elif source == "autonomous":
             logger.error(
                 f"No user data found for '{user}' during autonomous wake "
                 f"(no directory, no archive) — aborting to prevent silent data loss. "
@@ -1045,10 +1048,10 @@ async def transition_to_active(user: str, source: str = "voice"):
             _activating = False
             return
         else:
-            logger.warning(
-                f"No user data directory found for '{user}' (source={source}) — "
-                f"a fresh profile will be created. If this user had prior data, "
-                f"check for a mismatched archive or renamed user entry."
+            # No archive and no directory — fresh user first login, allow creation
+            logger.info(
+                f"No existing data for '{user}' (source={source}) — "
+                f"fresh profile will be created on first use."
             )
 
     # Activate speaker gate (only if mic is already running — STT auto-start handled below)
@@ -1062,10 +1065,9 @@ async def transition_to_active(user: str, source: str = "voice"):
     # Load personality (custom or default) from data/personality_{user}.txt
     from src.interface.server import _load_personality
     personality_text = _load_personality(user)
-    # Inject the current user's display name if not already present
-    display = _display_name(user)
-    if display.lower() not in personality_text.lower():
-        amina_system_prompt = f"Your current user is {display}.\n\n{personality_text}"
+    # Inject the current user's name if not already present in the personality text
+    if user.lower() not in personality_text.lower():
+        amina_system_prompt = f"Your current user is {user}.\n\n{personality_text}"
     else:
         amina_system_prompt = personality_text
 
@@ -1074,6 +1076,7 @@ async def transition_to_active(user: str, source: str = "voice"):
     model_name = os.path.basename(model_path)
     model_params = get_model_params(model_name)
     n_ctx = model_params.pop("n_ctx", 32768)
+    _max_recent_turns = model_params.pop("max_recent_turns", None)
     logger.info(f"   Brain model: {model_name} (format: {chat_format}, n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
     async with _brain_lock:
@@ -1111,6 +1114,9 @@ async def transition_to_active(user: str, source: str = "voice"):
     try:
         deps['memory'] = AsyncMemoryManager(deps['brain'])
         await deps['memory'].switch_user(user)
+        if _max_recent_turns is not None:
+            deps['memory'].max_recent_turns = _max_recent_turns
+            logger.info(f"   max_recent_turns override: {_max_recent_turns} (model-specific)")
         set_memory_manager(deps['memory'])
         deps['web'] = WebSearch()
         deps['vision_watcher'] = VisionWatcher(deps['memory'])
@@ -1323,6 +1329,7 @@ async def swap_brain_model(user: str):
     old_chat_format = getattr(old_brain, 'chat_format', 'None') if old_brain else 'None'
     logger.warning(f"BRAIN SWAP: {old_model_name} ({old_chat_format}) --> {model_name} ({chat_format})")
     n_ctx = model_params.pop("n_ctx", 32768)
+    _max_recent_turns_swap = model_params.pop("max_recent_turns", None)
     logger.info(f"Brain swap params: n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
 
     # Verify model file exists before unloading current brain
@@ -1392,6 +1399,9 @@ async def swap_brain_model(user: str):
         from src.interface.server import set_memory_manager
         deps['memory'] = AsyncMemoryManager(deps['brain'])
         await deps['memory'].switch_user(user)
+        if _max_recent_turns_swap is not None:
+            deps['memory'].max_recent_turns = _max_recent_turns_swap
+            logger.info(f"   max_recent_turns override: {_max_recent_turns_swap} (model-specific)")
         set_memory_manager(deps['memory'])
         deps['web'] = WebSearch()
         deps['vision_watcher'] = VisionWatcher(deps['memory'])
@@ -1734,7 +1744,7 @@ async def run_amina():
             await asyncio.sleep(0.5)
 
             # Welcome message
-            welcome_prompt = get_welcome_message(_display_name(authenticated_user))
+            welcome_prompt = get_welcome_message(authenticated_user)
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word,
             # but keep it recent enough that the idle_timeout_watcher (30min) doesn't

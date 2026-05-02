@@ -1433,42 +1433,70 @@
     list.innerHTML = users.map(u => {
       const isPriv = privileged.includes(u);
       const isSelf = u === currentUser;
+      const uid = 'user-' + u.replace(/[^a-zA-Z0-9]/g, '_');
       const privBadge = isPriv ? '<span class="badge-priv">Privileged</span>' : '';
       const selfBadge = isSelf ? '<span class="badge-self">You</span>' : '';
-      const pinBtn = '<button class="btn btn-sm btn-ghost" onclick="changeUserPin(\'' + escAttr(u) + '\')">Change PIN</button>';
+      const pinBtn = '<button class="btn btn-sm btn-ghost" onclick="togglePinForm(\'' + escAttr(u) + '\')">Change PIN</button>';
       const privBtn = isPriv
         ? '<button class="btn btn-sm btn-ghost" onclick="setPrivileged(\'' + escAttr(u) + '\', false)" title="Revoke">Revoke Priv</button>'
         : '<button class="btn btn-sm btn-ghost" onclick="setPrivileged(\'' + escAttr(u) + '\', true)" title="Grant">Grant Priv</button>';
       const delBtn = !isSelf && u !== 'Admin'
         ? '<button class="btn btn-sm btn-ghost" onclick="deleteUser(\'' + escAttr(u) + '\')" style="color:var(--danger);">Delete</button>'
         : '';
+      const pinForm = '<div id="pinform-' + uid + '" style="display:none;margin-top:8px;padding:10px;background:var(--bg-card);border-radius:6px;border:1px solid var(--border);">' +
+        '<div style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">New passphrase for <strong>' + esc(u) + '</strong> (space-separated, e.g. <code>code 8821</code>)</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+          '<input type="text" id="pininput-' + uid + '" placeholder="e.g. code 8821" style="flex:1;min-width:160px;" onkeydown="if(event.key===\'Enter\')submitPinForm(\'' + escAttr(u) + '\')">' +
+          '<button class="btn btn-sm btn-primary" onclick="submitPinForm(\'' + escAttr(u) + '\')">Save</button>' +
+          '<button class="btn btn-sm btn-ghost" onclick="togglePinForm(\'' + escAttr(u) + '\')">Cancel</button>' +
+        '</div>' +
+      '</div>';
       return '<div class="user-row">' +
-        '<div>' +
-          '<div class="user-name">' + esc(u) + '</div>' +
-          '<div class="user-badges">' + privBadge + selfBadge + '</div>' +
+        '<div style="flex:1;">' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<div class="user-name">' + esc(u) + '</div>' +
+            '<div class="user-badges">' + privBadge + selfBadge + '</div>' +
+          '</div>' +
+          pinForm +
         '</div>' +
         '<div class="user-actions">' + pinBtn + privBtn + delBtn + '</div>' +
       '</div>';
     }).join('');
   }
 
-  function changeUserPin(username) {
-    const kw = prompt('Enter new passphrase keywords for ' + username + '\n(space-separated, e.g. "code 8821")');
-    if (!kw) return;
-    const keywords = kw.trim().split(/\s+/).filter(Boolean);
+  function togglePinForm(username) {
+    const uid = 'user-' + username.replace(/[^a-zA-Z0-9]/g, '_');
+    const form = document.getElementById('pinform-' + uid);
+    if (!form) return;
+    const visible = form.style.display !== 'none';
+    form.style.display = visible ? 'none' : '';
+    if (!visible) {
+      const input = document.getElementById('pininput-' + uid);
+      if (input) { input.value = ''; input.focus(); }
+    }
+  }
+
+  async function submitPinForm(username) {
+    const uid = 'user-' + username.replace(/[^a-zA-Z0-9]/g, '_');
+    const input = document.getElementById('pininput-' + uid);
+    if (!input) return;
+    const raw = input.value.trim();
+    if (!raw) { showToast('Enter new passphrase keywords'); return; }
+    const keywords = raw.split(/\s+/).filter(Boolean);
     if (!keywords.length) { showToast('Keywords cannot be empty'); return; }
-    fetch('/api/users/' + encodeURIComponent(username) + '/pin', {
+    const res = await fetch('/api/users/' + encodeURIComponent(username) + '/pin', {
       method: 'PUT',
       headers: _authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ keywords })
-    }).then(r => r.json()).then(data => {
-      if (data.error) { showToast(data.error); return; }
-      showToast('PIN updated for ' + username);
-      if (username === currentUser) {
-        showToast('Your PIN changed — you will need to log in again.');
-        setTimeout(() => window.location.href = '/', 2000);
-      }
-    }).catch(() => showToast('Failed to update PIN'));
+    });
+    const data = await res.json();
+    if (data.error) { showToast(data.error); return; }
+    showToast('PIN updated for ' + username);
+    togglePinForm(username);
+    if (username === currentUser) {
+      showToast('Your PIN changed — logging out...');
+      setTimeout(() => window.location.href = '/', 2000);
+    }
   }
 
   async function changeOwnPin() {

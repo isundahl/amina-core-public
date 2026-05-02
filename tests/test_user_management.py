@@ -142,6 +142,25 @@ class TestAddUser:
             result = await auth.api_add_user(request)
         assert "error" in result
 
+    @pytest.mark.asyncio
+    async def test_new_user_auto_privileged(self):
+        """Any user created via api_add_user is automatically added to _privileged list."""
+        import src.interface.routes.auth as auth
+        import src.interface.server as srv
+        registry = _make_registry()
+        request = MagicMock()
+        request.json = AsyncMock(return_value={"username": "NewPerson", "keywords": ["hello", "world"]})
+        with patch.object(auth, "_get_registry", return_value=registry), \
+             patch.object(srv, "_get_request_user", return_value="Ian"), \
+             patch.object(auth, "_is_privileged", return_value=True), \
+             patch.object(auth, "_save_registry"), \
+             patch("src.interface.routes.memory.PROTECTED_USERS", set()), \
+             patch("src.memory.memory_manager.AsyncMemoryManager") as mock_amm:
+            mock_amm.privileged_users = []
+            result = await auth.api_add_user(request)
+        assert result.get("ok") is True
+        assert "NewPerson" in registry.get("_privileged", [])
+
 
 # ── api_delete_user ───────────────────────────────────────────────────────────
 

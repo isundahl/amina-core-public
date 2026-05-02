@@ -9,30 +9,26 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-Disaster today, Amina core deleted my entire user folder and replaced it with a default user folder. I believe it's because of our encrypt / decrypt scheme but I'm not sure how it happened. This appears to be around the time it happened:
+- **Interactive login still creates blank profile**: The guard only aborts for `source="autonomous"`. An interactive login with a missing/renamed user dir still proceeds. Adding a confirmation dialog was deferred — complex UI change for an edge case.
 
- INFO:Amina.Memory:🔁 Skipping fact extraction — repetitive AI response detected
-INFO:Amina.Main:⏰ Idle timeout reached (1857s). Transitioning to background.
-INFO:Amina.Router:Output Dispatch (text): No activity detected. Going to background mode....
-INFO:Amina.Main:Transitioning to BACKGROUND state...
-INFO:Amina.Memory:New Memory Archived: Ian asked about my schedule and I gave him a rundown of what I'm working on—mainly monitoring dev tickets for testing, documentation, and code maintenance, plus keeping an eye on system resources. \
-INFO:Amina.Memory:Session consolidated: 6 turns archived to journal
-INFO:Amina.Encryption:Encrypting 85 files (401.5 MB) for Ian [native 7z]...
-INFO:Amina.Encryption:User data encrypted: Ian (420968866 bytes)
-INFO:Amina.Main:Encrypted data for user: Ian
-WARNING:llama.cpp:~llama_context:      CUDA0 compute buffer size is 266.0000 MiB, matches expectation of 266.0000 MiB
-WARNING:llama.cpp:~llama_context:  CUDA_Host compute buffer size is  84.0137 MiB, matches expectation of  84.0137 MiB
-INFO:Amina.Main:Llama model.close() called — CUDA memory released.
-INFO:Amina.Main:Old brain unloaded, VRAM freed.
-INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
-INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
-WARNING:Amina.ServiceManager:WAKE task triggered: Regular autonomous wake-up
-INFO:Amina.Main:☀️ Transitioning to ACTIVE state for Ian...
-INFO:Amina.Main:   Brain model: OpenAI-20B-NEO-Uncensored2-Q5_1.gguf (format: harmony, n_ctx=32768, temp=0.7, repeat_penalty=1.15)
+Just do log-in or log-out failed if there is an Ian folder that's encrypted that it cannot access for whatever reason. Never overwrite. (DONE)
 
-We need to fix the race conditions there. When logging in as the user and the user folder cannot be found either encrypted or already decrypted, making a new one should be manual. Like if you log-in and amina core cannot find one it should prompt a retry or ask for confirmation to make a new one. It should never replace an old one. If it's autonomous, it should just retry a few times and then log an error if it cannot find a profile for that user. (DONE)
+- **Magidonia loops after 10-15 messages**: The repeat_penalty increase (1.05→1.15) should help but the root cause may also be the recent context getting too long. If loops persist, consider reducing `n_ctx` for Magidonia or trimming recent context more aggressively.
 
-Also I renamed the users to *_priviledged
-But now the model greeted me like this " Good afternoon, Ian_privileged!" I think we should just get rid of that out of that string and just assume any name in that folder is a priviledged user besides default and admin. (DONE)
+Yeah, let's maybe we should make the recent context configurable. And lower it for Magidonia. Make sure it's clear that those messages were already said if it's not. I think it is already though. (DONE — max_recent_turns=5 for Magidonia via _MODEL_PARAMS; applied at login/brain-swap)
 
-I think we need to edit Magidonia settings to have some sort of repetition penalty. I was having an issue where no matter what I say Magidonia will say the exact same thing. It might have been an issue with the recent context of a conversation. Both times it happened it was after like 10 or 15 messages. And then Amina would just start sending the exact same response no matter what I said. (DONE)
+1. **Recover Ian's data** (if needed): check if `data/users/Ian.7z` still exists — if so, manually decrypt it and rename the folder to `Ian_privileged`
+
+The folder is gone, let's get rid of the "priviledged" naming scheme though. If a user is created, it is a priviledged users. Whatever users there are fall under that profile. Default and Admin are the only standard ones that are outside the family. So just <user>. (DONE — removed _display_name() helper, new users auto-added to _privileged list on creation)
+
+2. **Multi-character mode** (ticket 1705ee92): V1 text-only implementation with 2-3 characters
+
+Let's put this on hold for now. Put it way in the backlog. (DONE — ticket moved to low priority)
+
+- **Autonomous Telegram wake-ups**: These use a slim system prompt with no tool tags, so Amina still cannot search during autonomous messages. This would require a separate refactor (e.g. a pre-search step in the wake prompt builder).
+
+Yes, do this. But we want more than this. Amina should be able to create and send a song or image or search for something like an interesting fact to send the user. That should be one of the "option 2" options. She's never successfully done the image or music yet. But search should be an option too. And we have to get that working if it's not. 
+
+- **Admin UI PIN change — confirmation UX**: The "Change PIN for other users" uses a `prompt()` dialog. Could be improved to an inline form, but functional for now.
+
+Go ahead with the inline form in the settings page (admin can set any users pin, priviledged user only has access to their own). (DONE — replaced prompt() with inline collapsible form per user row)

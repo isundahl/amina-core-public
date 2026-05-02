@@ -150,7 +150,23 @@ async def api_add_user(request: Request):
         return {"error": f"User '{username}' already exists"}
 
     registry[username] = keywords
+    # Any newly created user is automatically privileged.
+    # Only Default and Admin are non-privileged by default.
+    privileged = list(registry.get("_privileged", []))
+    if username not in privileged:
+        privileged.append(username)
+        registry["_privileged"] = privileged
     _save_registry(registry)
+
+    # Sync live in-memory PROTECTED_USERS so it takes effect without restart
+    try:
+        from src.interface.routes.memory import PROTECTED_USERS
+        from src.memory.memory_manager import AsyncMemoryManager
+        PROTECTED_USERS.update(privileged)
+        AsyncMemoryManager.privileged_users = list(privileged)
+    except Exception as e:
+        logger.warning(f"Could not update live PROTECTED_USERS after user creation: {e}")
+
     return {"ok": True, "username": username}
 
 

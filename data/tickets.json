@@ -451,14 +451,14 @@
     "id": "1705ee92",
     "title": "Multiple character mode",
     "description": "I want another subsection in chat. This one is called something like multi-persona mode. The point of this mode is having multiple characters to give the illusion you are talking to multiple people. For this mode, it should be possible to use STT + TTS or just one or the other, or just chat. But first you define the characters, the model can help you generate ideas for you. It is basically used for roleplaying, but with multiple characters. I feel like you could use model models, but the easiest way would be to have the same model but with different prompts that are generated for each based on the character sheets. If you are using TTS, you would have to select a voice for each of them and they'd have to be separate. The toughest part I think is controlling when each would speak and trying to make it seem as natural as possible. Just taking turns is not natural. The model has to know that it can not speak or choose to respond and then reliably not speak at the right moments. Bonus points if we can have it like a natural conversation between 3 or more people or we can have the model just talk to itself for a full debate. Like removing myself as a participant of the roleplay, and the different characters would just roleplay with themselves like have a debate. The model would have to be aware of how many participants there are. If there is only one other, it has to respond every time. If there are multiple, it has to identify who should be making the response and then decide to speak or not to speak.",
-    "priority": "medium",
+    "priority": "low",
     "status": "open",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "2026-04-06: Planning notes. This is a substantial feature. Proposed architecture: (1) New multi_persona.py module \u00e2\u20ac\u201d manages character sheets (name, personality prompt, voice ID, avatar), conversation state, and turn scheduling. (2) Character setup UI on chat page \u00e2\u20ac\u201d define 2-6 characters with name, personality description, CosyVoice voice selection. LLM can help generate character ideas. (3) Turn controller: for 2-person mode (user + character), character always responds. For 3+ person mode, LLM decides who speaks next via a dispatcher prompt ('Given this conversation, which character should respond next? Or should nobody respond?'). (4) Auto-debate mode: user can be observer-only, characters converse with each other autonomously. (5) Each character gets own system prompt injected per-turn, but shares the same brain model. Recent context includes all character messages with name prefixes. (6) TTS: switch CosyVoice voice per character before each synthesis. (7) New /chat mode toggle: 'Standard' vs 'Multi-Persona'. Stored in chat metadata. This is a multi-phase feature \u00e2\u20ac\u201d suggest starting with text-only 2-character mode as V1.",
+    "claude_note": "2026-05-02: Moved to low priority backlog per Ian's request. 2026-04-06: Planning notes \u2014 multi_persona.py module, per-character system prompts, turn controller dispatcher, auto-debate mode, CosyVoice voice switching per character.",
     "user_note": "",
     "created": "2026-04-06T01:06:35.373087",
-    "updated": "2026-04-06T06:00:00.000000"
+    "updated": "2026-05-02T00:00:00.000000"
   },
   {
     "id": "17a6f3ae",
