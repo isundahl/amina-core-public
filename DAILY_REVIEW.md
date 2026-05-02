@@ -1,3 +1,69 @@
+# Review - 2026-05-02 (One Hundred and Sixty-Fourth Review)
+
+## Summary
+
+Five NOTES.md items from Ian addressed: (1) `_privileged` naming scheme fully removed — `_display_name()` helper deleted, new users auto-added to the privileged list on creation; (2) interactive login now aborts if an encrypted archive exists but decryption fails (previously only autonomous wakes were blocked); (3) Magidonia gets `max_recent_turns=5` in `_MODEL_PARAMS` to reduce context-loop risk; (4) inline PIN-change form in Settings > Users (replaces `prompt()` dialog); (5) multi-character ticket moved to low priority backlog. 1404 tests pass (+1 new).
+
+## Changes Made
+
+### 1. `src/interface/routes/auth.py`
+- `api_add_user()`: after saving new user, automatically adds them to `registry["_privileged"]` and syncs live `PROTECTED_USERS` + `AsyncMemoryManager.privileged_users`. "Any created user is privileged — Default and Admin are the only non-family users."
+
+### 2. `src/main_service.py`
+- Removed `_display_name()` function entirely (it stripped `_privileged` suffix, which is now obsolete since usernames are just `Ian`, `Maia`, etc.)
+- Replaced the two call sites (`personality injection` and `welcome message`) with plain `user`
+- `transition_to_active()`: replaced the two-branch safety guard with a three-branch one: (a) decryption failed → abort for ALL sources, (b) no data + autonomous → abort, (c) no data + interactive → allow (fresh new user first login). Previously interactive logins with missing dirs proceeded silently even after failed decryption.
+- `transition_to_active()` and `handle_brain_swap()`: `max_recent_turns` extracted from `model_params` and applied to `deps['memory'].max_recent_turns` after memory creation
+
+### 3. `src/interface/server.py`
+- `_MODEL_PARAMS["Magidonia-24B-v4.3-Q5_K_M.gguf"]`: added `"max_recent_turns": 5` (down from default 8)
+
+### 4. `src/interface/static/settings.html`
+- `changeUserPin()` function replaced with `togglePinForm()` + `submitPinForm()`
+- Each user row now renders a hidden inline collapsible form with passphrase input + Save/Cancel buttons; Enter key submits
+- No more browser `prompt()` dialogs
+
+### 5. `data/tickets.json` (local, gitignored)
+- Ticket `1705ee92` (multi-character mode): priority `medium` → `low`, claude_note updated
+
+### 6. `tests/test_user_management.py`
+- Added `test_new_user_auto_privileged`: verifies new user is added to `_privileged` list
+
+### 7. `tests/test_memory_api.py`
+- Extended `test_magidonia_model_has_custom_params`: asserts `max_recent_turns == 5`
+
+## Issues Found (Not Fixed)
+
+- **Autonomous Telegram wakes — no tool access**: Amina still can't search/compose/generate during autonomous messages (slim system prompt, no tool tags). Ian's NOTES.md asked for this — needs new pre-search + media-share step in the wake prompt builder. Complex, left for next session.
+
+## Dependency Status
+
+- No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- `pub00001` (public fork): Phase 5 — auto-privilege new users, cleanup of _privileged suffix convention
+- `1705ee92` (multi-character): moved to low priority backlog
+
+## Test Results
+
+```
+1404 passed, 2 deselected in 48.11s
+```
+
+## Watch Items
+
+- Monitor whether `max_recent_turns=5` for Magidonia reduces loop frequency — if loops still occur, consider lowering further or reducing `n_ctx`
+- The auto-privilege logic means ALL new users created via the UI are privileged; if Ian wants a non-privileged user, they must use `PUT /api/users/{u}/privileged` with `{"privileged": false}` after creation
+
+## Suggested Next Steps
+
+1. **Autonomous wake tool access** (sched001 follow-up): Add a pre-search step to the wake prompt builder so Amina can include fresh search results or send a generated image/song. Search should be simplest — trigger a [SEARCH] call, inject result into the autonomous prompt, then send.
+2. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files
+3. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency)
+
+---
+
 # Review - 2026-05-01 (One Hundred and Sixty-Third Review)
 
 ## Summary
