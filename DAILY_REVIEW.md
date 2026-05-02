@@ -1,3 +1,56 @@
+# Review - 2026-05-02 (One Hundred and Sixty-Fifth Review)
+
+## Summary
+
+Ian's NOTES.md clarified the autonomous wake media issue: the Telegram `send_photo`/`send_audio` infrastructure already existed, Amina just never told the model about it. Fixed by wiring `_get_recent_media_summary()` into `_build_wake_prompt` so the model sees its recent creations and can reference them with `[MEDIA_SHARE]`. Added a fast-path parser in `background_tool_processor` that extracts inline args (`filename=`, `media_type=`, `caption=`) directly from the model output, resolving the file and sending it via Telegram without a second LLM call. 1404 tests pass, no regressions.
+
+## Changes Made
+
+### 1. `src/brain/service_manager.py` — `_build_wake_prompt()`
+- Added call to `_get_recent_media_summary(user)` before the choices section
+- If recent files exist, they're listed under "Recent files you've created (can be shared via Telegram)"
+- Option B updated: now covers both generating NEW content ([IMAGE]/[COMPOSER]) AND sharing EXISTING files via `[MEDIA_SHARE] filename=<name> media_type=<photo|audio> caption=<text>`
+
+### 2. `src/brain/orchestrator.py` — `background_tool_processor()`
+- Added fast-path for `tool_hint == "media_share"`: parses `[MEDIA_SHARE] filename=X media_type=Y caption=Z` directly from model output (regex, no extra LLM call)
+- Calls `_resolve_media_file()` → `telegram_bot.send_media_to_user()` directly
+- Falls back to orchestrator LLM path if regex doesn't match or file can't be resolved
+
+### 3. `NOTES.md`
+- Marked autonomous wake media issue as DONE
+
+## Issues Found (Not Fixed)
+
+- The orchestrator fast-path for `[MEDIA_SHARE]` falls back to the full orchestrator LLM if the regex doesn't match. The orchestrator LLM path was already tested via the `media_share` entry in TOOL_REGISTRY and the `elif tool_name == "media_share"` handler in orchestrator.py — no new code needed there.
+- `pub00001 Phase 5` (Docker Compose skeleton) and story mode V2 remain open — deferred to future sessions.
+
+## Dependency Status
+
+- No dependency changes.
+
+## Tickets Addressed
+
+- `sched001` (Autonomous scheduling + Telegram): partial progress — media sharing now wired into the wake prompt. The scheduling logic itself is stable (V14.1). Status remains in-progress.
+
+## Test Results
+
+```
+1404 passed, 2 deselected in 61.53s
+```
+
+## Watch Items
+
+- Monitor whether Amina actually picks option B (MEDIA_SHARE) during next autonomous wake cycle. If the model still ignores recent media, may need to add stronger wording or a concrete example in the prompt.
+- If no recent media files exist (all old), `_get_recent_media_summary` returns empty string — the section is skipped and the prompt falls back to generate-only option B. This is correct behavior.
+
+## Suggested Next Steps
+
+1. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files
+2. **Story mode V2** (ticket 196e6813): async chapter pipelining, character consistency
+3. **Observe next autonomous wake**: confirm media is delivered. If not, check logs for `[MEDIA_SHARE] fast-path` message.
+
+---
+
 # Review - 2026-05-02 (One Hundred and Sixty-Fourth Review)
 
 ## Summary
