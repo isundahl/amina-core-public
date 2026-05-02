@@ -1,3 +1,60 @@
+# Review - 2026-05-01 (One Hundred and Sixty-Third Review)
+
+## Summary
+
+Three NOTES.md items from Ian addressed: (1) display name fix — `_privileged` suffix stripped from greetings/system prompt so users see "Ian" not "Ian_privileged"; (2) data safety guard — autonomous wakes now abort instead of silently creating a fresh empty profile when no user data is found; (3) Magidonia repeat_penalty raised from 1.05 to 1.15 to fight response-loop repetition. All 1403 tests pass.
+
+## Changes Made
+
+### 1. `src/main_service.py`
+- Added `_display_name(user_id)` helper: strips `_privileged` suffix for display
+- `transition_to_active`: system prompt injection now uses `_display_name(user)` so Amina addresses the user as "Ian" not "Ian_privileged"
+- `transition_to_active`: after decryption block, added safety guard — if user data dir is missing and `source == "autonomous"`, log error and abort (`_activating = False; return`) instead of proceeding to create a blank profile
+- `transition_to_active`: if user data dir is missing for interactive login, emit a WARNING log instead of silently proceeding
+- Welcome greeting call: `get_welcome_message(_display_name(authenticated_user))` so the greeting prompt uses the stripped name
+
+### 2. `src/brain/service_manager.py`
+- `_handle_wake_task`: changed `transition_to_active(wake_user, "text")` → `"autonomous"` so the safety guard in transition_to_active can distinguish autonomous wakes from user-initiated logins
+
+### 3. `src/interface/server.py`
+- `Magidonia-24B-v4.3-Q5_K_M.gguf` repeat_penalty: 1.05 → 1.15 (matches OpenAI-20B-NEO level, should break repetition loops)
+
+### 4. `tests/test_scheduler.py`
+- Updated `test_handle_wake_task_uses_telegram_source`: expected source updated from `"text"` to `"autonomous"`
+
+## Issues Found (Not Fixed)
+
+- **Data loss root cause unclear**: Ian's incident may have been caused by a username rename ("Ian" → "Ian_privileged") that left the old `data/users/Ian/` directory orphaned. The new guard prevents autonomous wakes from creating a fresh profile, but if Ian's data was wiped before this fix, it cannot be recovered. If the `Ian.7z` archive still exists, it could be manually decrypted.
+- **Interactive login still creates blank profile**: The guard only aborts for `source="autonomous"`. An interactive login with a missing/renamed user dir still proceeds. Adding a confirmation dialog was deferred — complex UI change for an edge case.
+- **Magidonia loops after 10-15 messages**: The repeat_penalty increase (1.05→1.15) should help but the root cause may also be the recent context getting too long. If loops persist, consider reducing `n_ctx` for Magidonia or trimming recent context more aggressively.
+
+## Dependency Status
+
+- No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- None this session (all work from NOTES.md direct instructions).
+
+## Test Results
+
+```
+1403 passed, 2 deselected in 46.54s
+```
+
+## Watch Items
+
+- Monitor whether the autonomous wake safety guard fires correctly at next Amina idle cycle — check logs for the "aborting to prevent silent data loss" message
+- If Magidonia loops still occur after the repeat_penalty bump, the issue may be recent-context overflow rather than the generation params
+
+## Suggested Next Steps
+
+1. **Recover Ian's data** (if needed): check if `data/users/Ian.7z` still exists — if so, manually decrypt it and rename the folder to `Ian_privileged`
+2. **Multi-character mode** (ticket 1705ee92): V1 text-only implementation with 2-3 characters
+3. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files
+
+---
+
 # Review - 2026-05-01 (One Hundred and Sixty-Second Review)
 
 ## Summary

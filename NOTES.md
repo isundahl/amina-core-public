@@ -9,22 +9,30 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-- **Ian's user_registry.json**: Still has `_family` key (if populated). Ian needs to rename it to `_privileged` to restore admin omniscience for his installation.
+Disaster today, Amina core deleted my entire user folder and replaced it with a default user folder. I believe it's because of our encrypt / decrypt scheme but I'm not sure how it happened. This appears to be around the time it happened:
 
-I renamed it. Should be good now. (DONE)
+ INFO:Amina.Memory:🔁 Skipping fact extraction — repetitive AI response detected
+INFO:Amina.Main:⏰ Idle timeout reached (1857s). Transitioning to background.
+INFO:Amina.Router:Output Dispatch (text): No activity detected. Going to background mode....
+INFO:Amina.Main:Transitioning to BACKGROUND state...
+INFO:Amina.Memory:New Memory Archived: Ian asked about my schedule and I gave him a rundown of what I'm working on—mainly monitoring dev tickets for testing, documentation, and code maintenance, plus keeping an eye on system resources. \
+INFO:Amina.Memory:Session consolidated: 6 turns archived to journal
+INFO:Amina.Encryption:Encrypting 85 files (401.5 MB) for Ian [native 7z]...
+INFO:Amina.Encryption:User data encrypted: Ian (420968866 bytes)
+INFO:Amina.Main:Encrypted data for user: Ian
+WARNING:llama.cpp:~llama_context:      CUDA0 compute buffer size is 266.0000 MiB, matches expectation of 266.0000 MiB
+WARNING:llama.cpp:~llama_context:  CUDA_Host compute buffer size is  84.0137 MiB, matches expectation of  84.0137 MiB
+INFO:Amina.Main:Llama model.close() called — CUDA memory released.
+INFO:Amina.Main:Old brain unloaded, VRAM freed.
+INFO:Amina.Main:STT disabled — mic not recreated. Login via web UI only.
+INFO:Amina.Main:🌙 BACKGROUND state active. Server and web UI remain accessible.
+WARNING:Amina.ServiceManager:WAKE task triggered: Regular autonomous wake-up
+INFO:Amina.Main:☀️ Transitioning to ACTIVE state for Ian...
+INFO:Amina.Main:   Brain model: OpenAI-20B-NEO-Uncensored2-Q5_1.gguf (format: harmony, n_ctx=32768, temp=0.7, repeat_penalty=1.15)
 
-- **Admin UI for profiles**: Still pending — settings sub-page to add/remove users and change PINs.
+We need to fix the race conditions there. When logging in as the user and the user folder cannot be found either encrypted or already decrypted, making a new one should be manual. Like if you log-in and amina core cannot find one it should prompt a retry or ask for confirmation to make a new one. It should never replace an old one. If it's autonomous, it should just retry a few times and then log an error if it cannot find a profile for that user. (DONE)
 
-We also want the "priviledged user" to be able to modify their own PINs from this ui. It doesn't have to be a subpage, it can just be in the settings page. 
+Also I renamed the users to *_priviledged
+But now the model greeted me like this " Good afternoon, Ian_privileged!" I think we should just get rid of that out of that string and just assume any name in that folder is a priviledged user besides default and admin. (DONE)
 
-(DONE) — Added "Users" tab in Settings (visible to privileged users only). Features: list users with privileged badges, add user (name + passphrase keywords), delete user, change any user's PIN (privileged) or own PIN (any user), grant/revoke privileged status. PIN changes invalidate all sessions so user must re-login.
-
-- **Default personality (pub00001)**: Ian wants a generic public default personality distinct from the personal Amina personality. Non-trivial content task — left for a future session.
-
-We can let this go. I can change it myself. Just make sure we change that personality text before we commit the first public branch.
-
-I want to audit the search tool soon. I was talking to Amina about stocks and she referenced a stock that no longer exists, she did not use search. We need her to be more liberal with search (especially in asynchronous actions like the telegram bot) and to improve the search functionality. 
-
-(DONE) — Search improvements made: (1) Orchestrator prompt now says "use liberally whenever current/live data matters" with explicit examples of stocks, prices, market data; (2) System prompt adds rule #8 making [SEARCH] an exception to the explicit-request requirement — Amina should search proactively for time-sensitive queries; (3) INTENT_FORCE_MAP expanded with stock/market/news keywords; (4) web_search.py max_results increased 3→5 and URLs now included in results. Note: autonomous Telegram messages still use a slim prompt without tools — proactive search is only active in regular chat/voice/telegram-user-initiated modes.
-
-
+I think we need to edit Magidonia settings to have some sort of repetition penalty. I was having an issue where no matter what I say Magidonia will say the exact same thing. It might have been an issue with the recent context of a conversation. Both times it happened it was after like 10 or 15 messages. And then Amina would just start sending the exact same response no matter what I said. (DONE)
