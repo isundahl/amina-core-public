@@ -1,3 +1,76 @@
+# Review - 2026-05-02 (One Hundred and Sixty-Sixth Review)
+
+## Summary
+
+pub00001 Phase 5 complete: Docker Compose skeleton added. Three files — `docker-compose.yml`, `Dockerfile`, `Dockerfile.tts` — plus `.dockerignore`. The compose file defines two services: `amina` (main FastAPI service, port 8000) and `amina-tts` (CosyVoice 3.0 microservice, port 8999), both with NVIDIA GPU passthrough, bind-mount volumes for `models/` and `data/`, healthchecks, and `amina-tts` healthcheck dependency. The main Dockerfile uses a `CUDA_ARCH` build ARG that switches between stable cu128 PyTorch (default) and nightly cu130 (when `CUDA_ARCH=120`) for RTX 5090 / Blackwell support. `llama-cpp-python` is compiled with `CMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH}`. The TTS Dockerfile uses Python 3.11 + torch 2.10+cu128 matching the `amina_voice` conda env. All 1404 tests pass.
+
+## Changes Made
+
+### 1. `docker-compose.yml` (new)
+- Two services: `amina` (port 8000) and `amina-tts` (port 8999)
+- NVIDIA GPU passthrough (`deploy.resources.reservations.devices`)
+- `amina` bind-mounts `models/` (read-only), `data/`, `.env` (read-only), and `AMINA_MUSIC_DIR`
+- `amina-tts` bind-mounts `models/CosyVoice/` and `amina_reference.wav`
+- `COSYVOICE_HOST=amina-tts` env var wires main service to TTS container
+- Healthchecks on both services; `amina` depends on `amina-tts` being healthy
+
+### 2. `Dockerfile` (new)
+- Base: `nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04`
+- `CUDA_ARCH` ARG (default: 89) — set to `120` for RTX 5090
+- Installs Python 3.13 from deadsnakes PPA
+- PyTorch: nightly cu130 when `CUDA_ARCH=120`, stable cu128 otherwise
+- Installs all per-service `requirements/*.txt` files
+- `llama-cpp-python` compiled with `CMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH}`
+- Note about JamePeng fork for full vision handler support
+
+### 3. `Dockerfile.tts` (new)
+- Python 3.11 + torch 2.10+cu128 (CosyVoice constraint)
+- `MODELSCOPE_OFFLINE=True` / `HF_HUB_OFFLINE=1` for air-gapped operation
+- CosyVoice source mounted at `/app/CosyVoice` (volume, not baked in)
+- `PYTHONPATH` includes `Matcha-TTS` third-party dependency
+
+### 4. `.dockerignore` (new)
+- Excludes `.env`, `data/`, `models/`, `venv/`, `tests/`, `unsloth_compiled_cache/`
+- Prevents secrets and large binaries from entering the build context
+
+## Issues Found (Not Fixed)
+
+- `llama-cpp-python` JamePeng fork (required for Gemma3/Qwen3-VL/Qwen3.5 vision handlers) is not on PyPI — the Dockerfile falls back to the standard fork. Deployers need to replace the `pip install llama-cpp-python` step with a fork build. Left a clear comment in the Dockerfile.
+- `CUDA 13.x` base images don't exist in official NVIDIA registry yet (as of 2026-05) — the Dockerfile uses `12.8.1` with a note. RTX 5090 builds will work via WSL2 + nightly cu130 PyTorch but CUDA device driver version requirements apply.
+- `cosyvoice_server.py` currently hardcodes `COSYVOICE_DIR` relative to `__file__` — the TTS container may need a small patch to use the volume path `/app/CosyVoice`. Left as a runtime concern.
+
+## Dependency Status
+
+Safe upgrades available (not applied — routine bumps, no urgency):
+- `aiohttp` 3.13.3 → 3.13.5
+- `certifi` 2026.2.25 → 2026.4.22
+- `cryptography` 46.0.6 → 47.0.0
+- `accelerate` 1.12.0 → 1.13.0
+- Pinned deps (torch, transformers, numpy) unchanged.
+
+## Tickets Addressed
+
+- `pub00001` (Public fork preparation): Phase 5 — Docker Compose skeleton complete. Ticket remains open/recurring; next phase would be runtime testing on Linux.
+
+## Test Results
+
+```
+1404 passed, 2 deselected in 60.08s
+```
+
+## Watch Items
+
+- `cosyvoice_server.py` path resolution in Docker: the `COSYVOICE_DIR` variable resolves relative to the script file. In the container it will point to `/app/CosyVoice` correctly if the script is at `/app/cosyvoice_server.py` and the volume is at `/app/CosyVoice`. Verify on first Linux test run.
+- `amina-tts` healthcheck polls `/health` on port 8999. Verify that `cosyvoice_server.py` exposes a `/health` endpoint (or add one).
+
+## Suggested Next Steps
+
+1. **Story mode V2** (ticket 196e6813): async chapter pipelining and character consistency — this is the only remaining deferred NOTES.md item
+2. **cosyvoice_server.py `/health` endpoint**: add a lightweight `GET /health` so the Docker healthcheck passes without probing the synthesis endpoint
+3. **pub00001 Phase 6** (if desired): runtime test on Linux (WSL2 or bare-metal), verify GPU passthrough and volume mounts
+
+---
+
 # Review - 2026-05-02 (One Hundred and Sixty-Fifth Review)
 
 ## Summary

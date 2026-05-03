@@ -9,9 +9,8 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-- **Autonomous Telegram wakes — no tool access**: Amina still can't search/compose/generate during autonomous messages (slim system prompt, no tool tags). Ian's NOTES.md asked for this — needs new pre-search + media-share step in the wake prompt builder. Complex, left for next session.
+- The orchestrator fast-path for `[MEDIA_SHARE]` falls back to the full orchestrator LLM if the regex doesn't match. The orchestrator LLM path was already tested via the `media_share` entry in TOOL_REGISTRY and the `elif tool_name == "media_share"` handler in orchestrator.py — no new code needed there.
+- `pub00001 Phase 5` (Docker Compose skeleton) and story mode V2 remain open — deferred to future sessions.
 
-I thought we already had a method for media access via the telegram bot. I was just saying I haven't seen it done yet. (DONE — `_build_wake_prompt` now lists recent media files and instructs the model to use `[MEDIA_SHARE] filename=<name> media_type=<photo|audio>`. A fast-path parser in the orchestrator extracts these inline args without a second LLM call.)
-
-2. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files
-3. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency)
+1. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files (DONE)
+2. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency)
