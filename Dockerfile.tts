@@ -1,0 +1,56 @@
+# Amina TTS — CosyVoice 3.0 Microservice
+#
+# Runs the CosyVoice 3.0 TTS server (Fun-CosyVoice3-0.5B-2512) on port 8999.
+# Must use Python 3.11 + torch 2.10+cu128 (CosyVoice dependency constraint).
+# The main amina service connects to this via HTTP (src/outputs/tts_engine.py).
+#
+# Expected volumes:
+#   /app/CosyVoice        — CosyVoice source + model weights (models/CosyVoice/)
+#   /app/amina_reference.wav — Reference voice WAV for zero-shot cloning
+
+FROM nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUTF8=1
+# Offline model loading — weights are pre-downloaded in the mounted volume
+ENV MODELSCOPE_OFFLINE=True
+ENV HF_HUB_OFFLINE=1
+ENV TRANSFORMERS_OFFLINE=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    software-properties-common curl wget git \
+    build-essential \
+    ffmpeg sox libsox-dev \
+    && add-apt-repository ppa:deadsnakes/ppa \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+    python3.11 python3.11-dev python3.11-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3.11 -m ensurepip --upgrade && python3.11 -m pip install --upgrade pip
+
+# FastAPI + uvicorn for the microservice HTTP API
+RUN python3.11 -m pip install --no-cache-dir fastapi uvicorn[standard] soundfile
+
+# PyTorch 2.10+cu128 (CosyVoice requirement — do NOT upgrade to nightly cu130)
+RUN python3.11 -m pip install --no-cache-dir \
+    torch==2.10.0+cu128 torchaudio==2.10.0+cu128 \
+    --index-url https://download.pytorch.org/whl/cu128
+
+# CosyVoice Python dependencies
+# The requirements.txt lives inside the mounted CosyVoice volume.
+# Run this after the volume is mounted, or bake a copy here for build-time install:
+# COPY models/CosyVoice/requirements.txt /tmp/cosyvoice_requirements.txt
+# RUN python3.11 -m pip install -r /tmp/cosyvoice_requirements.txt --no-cache-dir
+
+WORKDIR /app
+
+# The CosyVoice source is mounted at /app/CosyVoice
+# PYTHONPATH ensures CosyVoice internals resolve correctly at runtime
+ENV PYTHONPATH="/app/CosyVoice:/app/CosyVoice/third_party/Matcha-TTS"
+
+COPY scripts/cosyvoice_server.py /app/cosyvoice_server.py
+
+EXPOSE 8999
+
+CMD ["python3.11", "/app/cosyvoice_server.py", "--host", "0.0.0.0", "--port", "8999"]

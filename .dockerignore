@@ -1,0 +1,46 @@
+# Never bake secrets or large binaries into the Docker build context
+
+# Secrets
+.env
+user_registry.json
+
+# User data (mounted as volumes at runtime)
+data/
+
+# Model files — large GGUF weights; mount as volumes at runtime
+models/
+!models/CosyVoice/requirements.txt
+
+# Reference voice (mounted at runtime)
+amina_reference.wav
+
+# Python cache / virtual env
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Compiled cache (unsloth, etc.)
+unsloth_compiled_cache/
+
+# Development / editor artifacts
+.git/
+.gitignore
+*.md
+!requirements/
+
+# Test artifacts
+.pytest_cache/
+tests/
+htmlcov/
+.coverage
+
+# Windows-specific
+nul
+*.bat

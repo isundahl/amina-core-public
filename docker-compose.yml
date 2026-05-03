@@ -1,0 +1,108 @@
+# Amina Core — Docker Compose Skeleton
+#
+# Services:
+#   amina      — Main FastAPI service (brain + memory + interface). Port 8000.
+#   amina-tts  — CosyVoice 3.0 TTS microservice (Python 3.11 env). Port 8999.
+#
+# Prerequisites:
+#   - NVIDIA Container Toolkit (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)
+#   - .env file with secrets (TELEGRAM_BOT_TOKEN, EMAIL_*, HUE_USERNAME, etc.)
+#   - models/ directory containing GGUF model files
+#   - amina_reference.wav in project root (for TTS voice cloning)
+#
+# RTX 5090 / Blackwell (sm_120) users:
+#   - Build with: docker compose build --build-arg CUDA_ARCH="120"
+#   - The nightly cu130 torch index is used when CUDA_ARCH=120 is set
+#
+# Usage:
+#   docker compose up -d
+#   docker compose logs -f amina
+#   docker compose down
+
+services:
+  amina:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Target CUDA compute capability. Use 120 for RTX 5090 (Blackwell).
+        # Common values: 86 (RTX 3090), 89 (RTX 4090), 90 (H100), 120 (RTX 5090)
+        CUDA_ARCH: "${CUDA_ARCH:-89}"
+    image: amina-core:latest
+    container_name: amina
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      # Model files — mount read-only; models are large and should not live in the image
+      - ./models:/app/models:ro
+      # User data — persistent across container restarts
+      - ./data:/app/data
+      # Music library (writable — Amina generates files here)
+      - "${AMINA_MUSIC_DIR:-./data/music}:/music"
+      # Secrets — never bake into the image
+      - ./.env:/app/.env:ro
+    environment:
+      PYTHONUTF8: "1"
+      KMP_DUPLICATE_LIB_OK: "TRUE"
+      # Override defaults via .env or shell env
+      AMINA_DEFAULT_USER: "${AMINA_DEFAULT_USER:-Ian}"
+      AMINA_MUSIC_DIR: "/music"
+      # TTS microservice address — points to the sibling container
+      COSYVOICE_HOST: "amina-tts"
+      COSYVOICE_PORT: "8999"
+    depends_on:
+      amina-tts:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  amina-tts:
+    build:
+      context: .
+      dockerfile: Dockerfile.tts
+    image: amina-tts:latest
+    container_name: amina-tts
+    restart: unless-stopped
+    ports:
+      - "8999:8999"
+    volumes:
+      # CosyVoice model weights — mount from models/ subdirectory
+      - ./models/CosyVoice:/app/CosyVoice:ro
+      # Reference voice for zero-shot cloning
+      - ./amina_reference.wav:/app/amina_reference.wav:ro
+    environment:
+      PYTHONUTF8: "1"
+      MODELSCOPE_OFFLINE: "True"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8999/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+# Optional: named volumes for data persistence outside the project directory
+# Uncomment if you prefer Docker-managed volumes over bind mounts.
+# volumes:
+#   amina-data:
+#   amina-models:
