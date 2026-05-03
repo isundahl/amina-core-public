@@ -13,4 +13,4 @@ Ian will clear out addressed notes periodically.
 - `pub00001 Phase 5` (Docker Compose skeleton) and story mode V2 remain open — deferred to future sessions.
 
 1. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files (DONE)
-2. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency)
+2. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency) (DONE)

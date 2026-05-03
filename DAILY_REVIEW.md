@@ -1,3 +1,64 @@
+# Review - 2026-05-03 (One Hundred and Sixty-Seventh Review)
+
+## Summary
+
+Story Mode V2 delivered: async image pipelining and character consistency. The main story generation loop no longer blocks on ComfyUI image generation. Image tasks now fire as background `asyncio.create_task()` calls immediately after each chapter's text is ready, running concurrently with the next chapter's brain text generation. The UI receives a `chapter_ready` event with `image_url: null` instantly, then an `image_ready` WebSocket event when ComfyUI finishes. The `story_studio.html` handler updates the live display without requiring a page reload. Added `_build_character_context()` which collects unique character names from the story plan and prepends them to every image prompt — this keeps the image model's internal representation of characters consistent across all chapter illustrations. `_save_current_meta()` converted to async with `asyncio.Lock` to prevent race conditions when image and TTS tasks write back to the shared metadata dict concurrently. 13 new tests, 1417 total passing.
+
+## Changes Made
+
+### 1. `src/tools/story_manager.py`
+- Added `_build_character_context(plan)` — collects unique character names from all chapter `characters` fields, filters out generic names ("User", "Narrator"), and returns a `"featuring X, Y"` string. Supports an optional `plan["character_visuals"]` dict for explicit per-character appearance descriptions.
+- Refactored `generate_story()` — image generation extracted into `_do_image()` inner coroutine, fired via `asyncio.create_task()` immediately after text is ready. TTS moved to `_do_audio()` inner coroutine (same fire-and-forget pattern). Main loop now sends `chapter_ready` with `image_url: None` immediately, unblocking the next chapter's text generation.
+- `_save_current_meta()` is now `async` and protected by `asyncio.Lock` (`_meta_lock`) so concurrent image + audio background tasks can't corrupt the JSON file.
+- All background tasks collected in `image_tasks + audio_tasks` and awaited via `asyncio.gather(..., return_exceptions=True)` at the end.
+
+### 2. `src/interface/static/story_studio.html`
+- Added `image_ready` handler in `handleWSEvent()` — finds the chapter in `generatedChapters`, updates `image_url`, and if it's the currently displayed chapter, swaps the placeholder for the actual image.
+- Updated placeholder text from "Generating..." to "Generating image..." to signal asynchronous loading.
+- Removed the now-unused `(generating image)` phase label from the progress bar (images generate in background and don't block chapter text progress display).
+
+### 3. `tests/test_story_manager.py`
+- `TestBuildCharacterContext` (6 tests): empty plan, single character, multi-chapter dedup, generic name filter, missing field, character_visuals dict.
+- `TestV2Pipeline` (4 tests): chapter_ready fires with null image_url, image_ready event broadcast, chapter_ready always null even with image_gen, character names appear in image prompt.
+- `TestV2HTML` (3 tests): image_ready handler in HTML, placeholder text, no blocking phase label.
+
+## Issues Found (Not Fixed)
+
+- `_build_character_context()` extracts character *names* but not their visual appearances (unless `plan["character_visuals"]` is populated). The planner LLM doesn't fill in `character_visuals` today. A future improvement could add a planner step that extracts character descriptions from the story premise and stores them in the plan. For now, consistent names in the prompt are enough to nudge SDXL toward visual consistency.
+- Character consistency only works at the prompt level — SDXL/Illustrious doesn't have persistent state. True consistency would require IPAdapter reference images (already explored in manga ticket d45ceb53) or LoRA fine-tuning. The prompt-level approach is the practical baseline without that infrastructure.
+
+## Dependency Status
+
+Safe upgrades available (same as last review — not applied):
+- `aiohttp` 3.13.3 → 3.13.5
+- `certifi` 2026.2.25 → 2026.4.22
+- `cryptography` 46.0.6 → 47.0.0
+- `accelerate` 1.12.0 → 1.13.0
+- Pinned deps (torch, transformers, numpy) unchanged.
+
+## Tickets Addressed
+
+- `196e6813` (Story mode): V2 complete — async pipelining + character consistency. Still in-progress; V3 possibilities noted below.
+
+## Test Results
+
+```
+1417 passed, 2 deselected in 53.92s
+```
+
+## Watch Items
+
+- `_build_character_context()` is ready to accept `character_visuals` if Ian wants to extend the planner to auto-generate them. The key is already supported; just not populated by the LLM planner today.
+- Image consistency would improve significantly with a reference-image pipeline (IPAdapter on the ComfyUI side). The `comfy_manga.py` already has IPAdapter wiring — it could be adapted for story mode character seeds.
+
+## Suggested Next Steps
+
+1. **Story mode V3 ideas** (if desired): (a) Planner step to extract character visual descriptions into `character_visuals` dict, (b) Save the first generated image per character as a reference seed for IPAdapter in subsequent chapters, (c) `cosyvoice_server.py /health` endpoint (Docker healthcheck)
+2. **pub00001 Phase 6**: runtime test on Linux (WSL2 or bare-metal) — verify GPU passthrough and volume mounts
+3. **sched001 monitoring**: confirm Amina is scheduling 8-24h wakes after V14.1 restart
+
+---
+
 # Review - 2026-05-02 (One Hundred and Sixty-Sixth Review)
 
 ## Summary

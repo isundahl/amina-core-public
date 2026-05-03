@@ -404,10 +404,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V1.5 (2026-03-29): Per-chapter brain health re-check + RuntimeError handling (graceful abort on CUDA crash). WAV RIFF validation prevents invalid TTS data from corrupting full_story.wav concatenation. Previous V1.4: direct speech planner fix.",
+    "claude_note": "V2 (2026-05-03): Async image pipelining + character consistency. Image generation now fires as a background asyncio task immediately after chapter text is ready — the main loop no longer blocks on ComfyUI. UI receives chapter_ready with image_url=null, then a separate image_ready event when the image arrives. Added _build_character_context() which collects unique character names from plan chapters and prepends them to every image prompt so the image model sees consistent character descriptions across chapters. _save_current_meta() made async with asyncio.Lock to guard concurrent writes from overlapping image+TTS tasks. 13 new tests. Previous V1.5: brain health re-check + RuntimeError handling.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
-    "updated": "2026-03-29T12:00:00.000000"
+    "updated": "2026-05-03T12:00:00.000000"
   },
   {
     "id": "baec8464",
@@ -430,7 +430,7 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 1: env var de-personalization (paths, USER_ID) done. Phase 2 (2026-04-30): config-driven PROTECTED_USERS + admin omniscience. Phase 3 (2026-05-01): (a) Renamed _family -> _privileged across codebase; (b) Created requirements/ with 14 per-service files. Phase 4 (2026-05-01): (a) User Management UI — added /api/users endpoints (list, add, delete, change-PIN, set-privileged) to auth.py, and Users tab to settings.html (only shown to privileged users); privileged users can add/remove users, change any PIN, grant/revoke status; any user can change their own PIN. (b) Search audit — liberalized [SEARCH] usage: orchestrator prompt now says search freely for stocks/prices/news/events; system prompt adds proactive search rule and examples; INTENT_FORCE_MAP expanded with stock/market/news keywords; web_search.py max_results 3->5, URLs now included in results.",
+    "claude_note": "Phase 1: env var de-personalization (paths, USER_ID) done. Phase 2 (2026-04-30): config-driven PROTECTED_USERS + admin omniscience. Phase 3 (2026-05-01): (a) Renamed _family -> _privileged across codebase; (b) Created requirements/ with 14 per-service files. Phase 4 (2026-05-01): (a) User Management UI \u00e2\u20ac\u201d added /api/users endpoints (list, add, delete, change-PIN, set-privileged) to auth.py, and Users tab to settings.html (only shown to privileged users); privileged users can add/remove users, change any PIN, grant/revoke status; any user can change their own PIN. (b) Search audit \u00e2\u20ac\u201d liberalized [SEARCH] usage: orchestrator prompt now says search freely for stocks/prices/news/events; system prompt adds proactive search rule and examples; INTENT_FORCE_MAP expanded with stock/market/news keywords; web_search.py max_results 3->5, URLs now included in results. Phase 5 (2026-05-02): Docker Compose skeleton added \u2014 docker-compose.yml (amina + amina-tts services), Dockerfile (main service, CUDA_ARCH ARG for sm_120 support), Dockerfile.tts (CosyVoice Python 3.11 microservice), .dockerignore. Both services use NVIDIA GPU passthrough. llama-cpp-python compiled with CUDA_ARCHITECTURES ARG. RTX 5090 users build with --build-arg CUDA_ARCH=120.",
     "created": "2026-03-30T18:00:00.000000",
     "updated": "2026-05-01T12:00:00"
   },
