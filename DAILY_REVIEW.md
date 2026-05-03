@@ -1,3 +1,54 @@
+# Review - 2026-05-03 (One Hundred and Sixty-Eighth Review)
+
+## Summary
+
+Story Mode V3: automatic character visual extraction. When `plan_story()` runs the chapter planner, it now fires a second LLM call to extract per-character visual descriptions (hair, clothing, physical traits) and stores them in `plan["character_visuals"]`. `_build_character_context()` already consumed this key when present; now it's populated automatically so every image prompt gets `featuring Alice (slender woman with dark curly hair, emerald dress)` rather than just `featuring Alice`. Skipped for direct/conversational mode, fails gracefully if the LLM returns bad JSON. Also fixed a Docker healthcheck mismatch: `docker-compose.yml` was calling `http://localhost:8999/health` but `cosyvoice_server.py` only exposes `/tts/health` — would have caused the `amina-tts` container to stay unhealthy permanently. 7 new tests, 1424 total passing.
+
+## Changes Made
+
+### 1. `src/tools/story_manager.py`
+- Added `_plan_character_visuals(brain, title, genre, chapters, description, personality)` — async LLM call that collects named characters from all chapters (skipping generic names like "Narrator", "User"), asks the brain for a per-character visual description JSON dict, and returns it. Falls back gracefully to `{}` on any parse or runtime error.
+- Modified `plan_story()` — after chapter planning, calls `_plan_character_visuals()` for non-direct perspectives, adds `character_visuals` key to the returned plan dict.
+
+### 2. `docker-compose.yml`
+- Fixed `amina-tts` healthcheck: `/health` → `/tts/health` (matches the actual `cosyvoice_server.py` endpoint).
+
+### 3. `tests/test_story_manager.py`
+- Added `TestPlanCharacterVisuals` (7 tests): valid JSON response, empty on no named characters, empty on invalid JSON, empty on brain error, skips generic names, `plan_story` populates visuals, direct mode skips visuals.
+- Fixed `TestPlanStoryNSFW` — two tests used `call_args` (last call) to check planner prompt; updated to `call_args_list[0]` now that `plan_story` makes 2 LLM calls.
+
+## Issues Found (Not Fixed)
+
+- Character visuals describe appearance but `_plan_character_visuals()` doesn't receive the `nsfw` flag. For nsfw stories the LLM might self-censor character descriptions. Could add `nsfw_rule` to the prompt if this becomes a problem.
+- True image consistency still requires IPAdapter seeds — visual descriptions only nudge the model via text; a future enhancement could save the first generated character image and feed it as a reference to subsequent chapters.
+
+## Dependency Status
+
+No new upgrades since last review. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- `196e6813` (Story mode): V3 complete — automatic character visual extraction. Still in-progress for IPAdapter seed pipeline.
+
+## Test Results
+
+```
+1424 passed, 2 deselected in 64.68s
+```
+
+## Watch Items
+
+- `_plan_character_visuals()` adds one extra LLM call per story plan. At ~150ms TTFT for small output it should be fast, but worth monitoring if planning feels slow.
+- Docker healthcheck fix is code-only — needs a real container test to confirm.
+
+## Suggested Next Steps
+
+1. **Story mode V4**: Save the first generated chapter image per character as an IPAdapter seed for subsequent chapters (requires ComfyUI IPAdapter wiring from `comfy_manga.py`).
+2. **pub00001 Phase 6**: Linux/WSL2 runtime test of the Docker Compose skeleton.
+3. **sched001 monitoring**: Confirm Amina is scheduling 8-24h wakes consistently — check Telegram timestamps.
+
+---
+
 # Review - 2026-05-03 (One Hundred and Sixty-Seventh Review)
 
 ## Summary

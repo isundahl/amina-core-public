@@ -404,7 +404,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V2 (2026-05-03): Async image pipelining + character consistency. Image generation now fires as a background asyncio task immediately after chapter text is ready — the main loop no longer blocks on ComfyUI. UI receives chapter_ready with image_url=null, then a separate image_ready event when the image arrives. Added _build_character_context() which collects unique character names from plan chapters and prepends them to every image prompt so the image model sees consistent character descriptions across chapters. _save_current_meta() made async with asyncio.Lock to guard concurrent writes from overlapping image+TTS tasks. 13 new tests. Previous V1.5: brain health re-check + RuntimeError handling.",
+    "claude_note": "V3 (2026-05-03): Character visual extraction — plan_story() now calls _plan_character_visuals() after chapter planning. The LLM returns a JSON dict mapping each named character to a concise visual description (hair, clothing, traits), stored as character_visuals in the plan dict. _build_character_context() already used this field when present; now it's populated automatically. Skipped for direct/conversational mode (no character names). Graceful failure returns {}. 7 new tests. Docker healthcheck fix: amina-tts healthcheck was calling /health but cosyvoice_server.py exposes /tts/health — fixed in docker-compose.yml. Previous V2 (2026-05-03): Async image pipelining.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
     "updated": "2026-05-03T12:00:00.000000"

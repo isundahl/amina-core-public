@@ -212,9 +212,12 @@ class TestPlanStory:
              "visual_description": "v", "characters": ""}
             for i in range(11, 13)
         ])
-        mock_brain.chat_text = AsyncMock(side_effect=[batch1, batch2])
+        # Third call: character visuals (no named characters → _plan_character_visuals
+        # finds nothing and returns {} without calling brain at all; but add stub just in case)
+        mock_brain.chat_text = AsyncMock(side_effect=[batch1, batch2, "{}"])
         result = await plan_story(mock_brain, "Big Story", "fantasy", "third", 12)
         assert len(result["chapters"]) == 12
+        assert "character_visuals" in result
 
     @pytest.mark.asyncio
     async def test_plan_clamps_chapter_count(self):
@@ -224,6 +227,87 @@ class TestPlanStory:
         result = await plan_story(mock_brain, "Test", "fantasy", "third", 50)
         # Should clamp to 30
         assert mock_brain.chat_text.called
+
+
+class TestPlanCharacterVisuals:
+    """Tests for _plan_character_visuals — V3 character consistency."""
+
+    @pytest.mark.asyncio
+    async def test_returns_dict_on_valid_json(self):
+        from src.tools.story_manager import _plan_character_visuals
+        mock_brain = MagicMock()
+        visuals = '{"Alice": "tall woman with red hair, blue coat", "Bob": "stocky man, grey beard"}'
+        mock_brain.chat_text = AsyncMock(return_value=visuals)
+        chapters = [{"characters": "Alice, Bob"}]
+        result = await _plan_character_visuals(mock_brain, "Test", "fantasy", chapters)
+        assert result["Alice"] == "tall woman with red hair, blue coat"
+        assert result["Bob"] == "stocky man, grey beard"
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_when_no_named_characters(self):
+        from src.tools.story_manager import _plan_character_visuals
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="{}")
+        chapters = [{"characters": "Narrator"}, {"characters": "user"}]
+        result = await _plan_character_visuals(mock_brain, "T", "action", chapters)
+        assert result == {}
+        mock_brain.chat_text.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_on_invalid_json(self):
+        from src.tools.story_manager import _plan_character_visuals
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="This is not JSON")
+        chapters = [{"characters": "Alice"}]
+        result = await _plan_character_visuals(mock_brain, "T", "drama", chapters)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_on_brain_error(self):
+        from src.tools.story_manager import _plan_character_visuals
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(side_effect=RuntimeError("brain offline"))
+        chapters = [{"characters": "Alice"}]
+        result = await _plan_character_visuals(mock_brain, "T", "horror", chapters)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_skips_generic_names(self):
+        from src.tools.story_manager import _plan_character_visuals
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="{}")
+        chapters = [{"characters": "Everyone, User, Narrator, All"}]
+        result = await _plan_character_visuals(mock_brain, "T", "drama", chapters)
+        assert result == {}
+        mock_brain.chat_text.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_plan_story_populates_character_visuals(self):
+        """plan_story returns character_visuals when the LLM provides valid data."""
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        chapters_json = json.dumps([
+            {"chapter_number": 1, "title": "Ch1", "summary": "s",
+             "visual_description": "v", "characters": "Alice"},
+        ])
+        visuals_json = '{"Alice": "slender woman with dark curly hair, emerald dress"}'
+        mock_brain.chat_text = AsyncMock(side_effect=[chapters_json, visuals_json])
+        result = await plan_story(mock_brain, "My Story", "romance", "third", 1, "A love story")
+        assert result["character_visuals"]["Alice"] == "slender woman with dark curly hair, emerald dress"
+
+    @pytest.mark.asyncio
+    async def test_plan_story_skips_character_visuals_for_direct_mode(self):
+        """Direct/conversational mode does not call _plan_character_visuals."""
+        from src.tools.story_manager import plan_story
+        mock_brain = MagicMock()
+        chapters_json = json.dumps([
+            {"chapter_number": 1, "summary": "s", "visual_description": "v"},
+        ])
+        mock_brain.chat_text = AsyncMock(return_value=chapters_json)
+        result = await plan_story(mock_brain, "Chat", "casual", "direct", 1)
+        # Only 1 LLM call (chapters), no second call for character visuals
+        assert mock_brain.chat_text.call_count == 1
+        assert result["character_visuals"] == {}
 
 
 class TestReplanChapter:
@@ -574,8 +658,8 @@ class TestPlanStoryNSFW:
         result = await plan_story(mock_brain, "Test", "romance", "first", 1, "desc",
                                   nsfw=True)
         assert result["nsfw"] is True
-        # Check that the LLM prompt included uncensored instruction
-        call_args = mock_brain.chat_text.call_args[0][0]
+        # Check first call (chapter planner) included uncensored instruction
+        call_args = mock_brain.chat_text.call_args_list[0][0][0]
         assert "uncensored" in call_args[0]["content"].lower()
 
     @pytest.mark.asyncio
@@ -589,8 +673,8 @@ class TestPlanStoryNSFW:
         mock_brain.chat_text = AsyncMock(return_value=chapters_json)
         result = await plan_story(mock_brain, "Test", "drama", "third", 1,
                                   personality="I am a snarky narrator")
-        # Check that personality was injected into the prompt
-        call_args = mock_brain.chat_text.call_args[0][0]
+        # Check first call (chapter planner) included personality
+        call_args = mock_brain.chat_text.call_args_list[0][0][0]
         assert "snarky narrator" in call_args[0]["content"]
 
 

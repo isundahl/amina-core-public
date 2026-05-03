@@ -91,6 +91,12 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
                                                 nsfw=nsfw, personality=personality,
                                                 user=user)
 
+    # Extract per-character visual descriptions (skip for direct/conversational mode)
+    character_visuals = {}
+    if perspective != "direct" and chapters:
+        character_visuals = await _plan_character_visuals(
+            brain, title, genre, chapters, description, personality)
+
     return {
         "title": title,
         "genre": genre,
@@ -98,6 +104,7 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
         "description": description,
         "nsfw": nsfw,
         "chapters": chapters,
+        "character_visuals": character_visuals,
     }
 
 
@@ -419,6 +426,59 @@ def _concatenate_wavs(wav_paths: list[Path], output_path: Path):
             log.warning(f"Successfully appended {len(data)} chapters into full_story.wav")
         except Exception as e:
             log.error(f"Failed to write concatenated wav: {e}")
+
+
+async def _plan_character_visuals(brain, title: str, genre: str, chapters: list,
+                                   description: str = "", personality: str = "") -> dict:
+    """Ask the LLM for a stable visual description per named character.
+
+    Returns a dict mapping character name → 1-2 sentence visual description,
+    which is used by _build_character_context to anchor image prompts across chapters.
+    """
+    all_names: set[str] = set()
+    _generic = {"user", "narrator", "everyone", "all", "people", "crowd"}
+    for ch in chapters:
+        chars = ch.get("characters", "")
+        if chars:
+            for c in chars.split(","):
+                name = c.strip()
+                if name and name.lower() not in _generic:
+                    all_names.add(name)
+
+    if not all_names:
+        return {}
+
+    names_str = ", ".join(sorted(all_names))
+    title_line = f' for "{title}"' if title else ""
+    premise_block = f"Story premise: {description}\n" if description else ""
+
+    prompt = [{
+        "role": "system",
+        "content": (
+            f"You are a visual character designer{title_line}.\n"
+            f"{premise_block}"
+            f"Characters appearing in this {genre} story: {names_str}\n\n"
+            "For each named character write a concise visual description (1-2 sentences) "
+            "suitable as a stable image-generation prompt across all chapters. "
+            "Focus on: apparent gender, hair color and style, clothing style, notable physical traits.\n\n"
+            "Output ONLY a valid JSON object mapping character name to visual description:\n"
+            '{"Alice": "young woman with auburn hair in a ponytail, green dress, determined expression"}\n\n'
+            "Include ONLY the characters listed above. No commentary, no markdown."
+        ),
+    }]
+
+    try:
+        raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=512)
+        raw = strip_llm_thinking(raw).strip()
+        start = raw.find("{")
+        end = raw.rfind("}") + 1
+        if start >= 0 and end > start:
+            data = json.loads(raw[start:end])
+            if isinstance(data, dict):
+                return data
+    except Exception as e:
+        log.warning("Character visual extraction failed: %s", e)
+    return {}
 
 
 def _build_character_context(plan: dict) -> str:
