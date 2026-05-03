@@ -421,8 +421,47 @@ def _concatenate_wavs(wav_paths: list[Path], output_path: Path):
             log.error(f"Failed to write concatenated wav: {e}")
 
 
+def _build_character_context(plan: dict) -> str:
+    """Build a consistent character context string for image generation.
+
+    Collects unique character names from all chapters so the image model
+    maintains visual consistency across a story's illustrations.
+    Returns an empty string when no characters are found.
+    """
+    char_names: set[str] = set()
+    for ch in plan.get("chapters", []):
+        chars = ch.get("characters", "")
+        if chars:
+            for name in chars.split(","):
+                name = name.strip()
+                if name and name.lower() not in ("", "user", "narrator"):
+                    char_names.add(name)
+
+    # Optional: plan-level explicit visual descriptions per character
+    char_visuals: dict = plan.get("character_visuals", {})
+
+    if not char_names and not char_visuals:
+        return ""
+
+    parts: list[str] = []
+    for name in sorted(char_names):
+        if name in char_visuals:
+            parts.append(f"{name} ({char_visuals[name]})")
+        else:
+            parts.append(name)
+
+    return f"featuring {', '.join(parts)}" if parts else ""
+
+
 async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
-    """Generate a full story from a finalized plan."""
+    """Generate a full story from a finalized plan.
+
+    V2 pipeline: text generation is sequential (brain lock), image generation
+    and TTS run concurrently in background tasks so the main loop moves to the
+    next chapter immediately after text is ready.  The UI receives chapter_ready
+    with image_url=None and later receives image_ready / audio_ready as each
+    background task completes.
+    """
     brain = deps.get('brain')
     if not brain:
         log.error("Cannot generate story: brain not available")
@@ -451,24 +490,90 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     plan_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
 
     total = len(chapters)
-    generated_chapters = [] 
+    generated_chapters: list[dict] = []
     previous_text = ""
-    audio_tasks = []
+    audio_tasks: list[asyncio.Task] = []
+    image_tasks: list[asyncio.Task] = []
+    _meta_lock = asyncio.Lock()  # guards concurrent saves from image/audio background tasks
+
+    # Pre-build character context once so all image tasks use the same string
+    char_ctx = _build_character_context(plan)
 
     async def _broadcast(payload):
         if broadcast_fn:
-            try: await broadcast_fn(payload, user)
-            except Exception: pass
+            try:
+                await broadcast_fn(payload, user)
+            except Exception:
+                pass
 
-    def _save_current_meta():
-        """Helper to save metadata incrementally so UI updates instantly."""
-        meta = {
-            "title": title, "genre": genre, "perspective": perspective,
-            "total_chapters": total, "chapters": generated_chapters, "created": time.time(),
-            "full_story_audio": f"/api/story/audio/{user}/{safe_name}/full_story.wav" if audio_tasks else None
-        }
-        meta_path = story_dir / "story_meta.json"
-        meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    async def _save_current_meta():
+        """Save story metadata incrementally; protected by _meta_lock."""
+        async with _meta_lock:
+            meta = {
+                "title": title, "genre": genre, "perspective": perspective,
+                "total_chapters": total, "chapters": generated_chapters,
+                "created": time.time(),
+                "full_story_audio": (
+                    f"/api/story/audio/{user}/{safe_name}/full_story.wav"
+                    if audio_tasks else None
+                ),
+            }
+            meta_path = story_dir / "story_meta.json"
+            meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    async def _do_image(c_num: int, chapter: dict, meta_ref: dict):
+        """Generate image for one chapter in background; broadcasts image_ready when done."""
+        if cancel.is_set():
+            return
+        try:
+            from src.tools.comfyui.comfy_image import generate_image_studio
+            visual = chapter.get("visual_description", chapter.get("title", ""))
+            prompt_parts = [p for p in [char_ctx, visual,
+                                        f"{genre} style, cinematic lighting, detailed illustration"] if p]
+            image_prompt = ", ".join(prompt_parts)
+            result = await generate_image_studio(image_prompt, workflow_name="normal", user=user)
+            if result and not result.get("error"):
+                image_url = result.get("url")
+                if image_url:
+                    meta_ref["image_url"] = image_url
+                    await _save_current_meta()
+                    await _broadcast({"type": "image_ready", "chapter": c_num, "image_url": image_url})
+        except Exception as e:
+            log.warning("Chapter %d image generation failed: %s", c_num, e)
+
+    async def _do_audio(c_num: int, c_text: str, meta_ref: dict):
+        """Synthesize TTS for one chapter in background; broadcasts audio_ready when done."""
+        tts_mgr = deps.get('cosyvoice_manager')
+        if not (tts_mgr and tts_mgr.running):
+            return None
+        try:
+            import requests
+            url = tts_mgr.get_url()
+
+            def fetch_bytes():
+                resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
+                resp.raise_for_status()
+                return resp.content
+
+            wav_data = await asyncio.to_thread(fetch_bytes)
+
+            if wav_data and len(wav_data) > 44 and wav_data[:4] == b'RIFF':
+                audio_filename = f"chapter_{c_num:02d}.wav"
+                audio_path = story_dir / audio_filename
+                audio_path.write_bytes(wav_data)
+                n_url = f"/api/story/audio/{user}/{safe_name}/{audio_filename}"
+                meta_ref["narration_url"] = n_url
+                await _save_current_meta()
+                await _broadcast({"type": "audio_ready", "chapter": c_num, "narration_url": n_url})
+                return audio_path
+            elif wav_data:
+                log.warning(
+                    "Chapter %d TTS returned invalid data (%d bytes, header=%r) — skipping narration",
+                    c_num, len(wav_data), wav_data[:4] if wav_data else b'',
+                )
+        except Exception as e:
+            log.error("Chapter %d narration failed: %s", c_num, e, exc_info=True)
+        return None
 
     await _broadcast({"type": "story_progress", "story": title, "status": "starting", "current": 0, "total": total})
 
@@ -478,120 +583,89 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         # Check for cancellation between chapters
         if cancel.is_set():
             log.warning("Story '%s' cancelled at chapter %d/%d", title, chapter_num, total)
-            await _broadcast({"type": "story_progress", "story": title, "status": "cancelled", "current": chapter_num - 1, "total": total})
+            await _broadcast({"type": "story_progress", "story": title, "status": "cancelled",
+                               "current": chapter_num - 1, "total": total})
             break
 
         # Re-check brain health each chapter (may have been corrupted by CUDA error)
         brain = deps.get('brain')
         if not brain:
-            log.error("Story '%s' aborted at chapter %d/%d: brain no longer available", title, chapter_num, total)
-            await _broadcast({"type": "story_progress", "story": title, "status": "error", "current": chapter_num, "total": total, "error": "Brain unavailable"})
+            log.error("Story '%s' aborted at chapter %d/%d: brain no longer available",
+                      title, chapter_num, total)
+            await _broadcast({"type": "story_progress", "story": title, "status": "error",
+                               "current": chapter_num, "total": total, "error": "Brain unavailable"})
             break
 
-        await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "text", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": max(3, round((chapter_num - 1) / total * 100))})
+        await _broadcast({
+            "type": "story_progress", "story": title, "status": "generating",
+            "current": chapter_num, "total": total, "phase": "text",
+            "chapter_title": chapter.get("title", f"Chapter {chapter_num}"),
+            "percent": max(3, round((chapter_num - 1) / total * 100)),
+        })
 
-        # 1. Text Generation
+        # 1. Text Generation (sequential — brain holds GPU lock)
         try:
             chapter_text = await _generate_chapter_text(
                 brain, plan, chapter, chapter_num, total, previous_text, perspective,
-                nsfw=nsfw, personality=personality, user=user
+                nsfw=nsfw, personality=personality, user=user,
             )
         except RuntimeError as e:
             log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)
-            await _broadcast({"type": "story_progress", "story": title, "status": "error", "current": chapter_num, "total": total, "error": str(e)})
+            await _broadcast({"type": "story_progress", "story": title, "status": "error",
+                               "current": chapter_num, "total": total, "error": str(e)})
             break
+
         text_path = story_dir / f"chapter_{chapter_num:02d}.txt"
         text_path.write_text(chapter_text, encoding="utf-8")
 
-        await _broadcast({"type": "story_progress", "story": title, "status": "generating", "current": chapter_num, "total": total, "phase": "image", "chapter_title": chapter.get("title", f"Chapter {chapter_num}"), "percent": round(((chapter_num - 1) + 0.5) / total * 100)})
-
-        # 2. Image Generation
-        image_url = None
-        if deps.get('image_gen') is not None:
-            try:
-                from src.tools.comfyui.comfy_image import generate_image_studio
-                visual = chapter.get("visual_description", chapter.get("title", ""))
-                image_prompt = f"{visual}, {genre} style, cinematic lighting, detailed illustration"
-                result = await generate_image_studio(image_prompt, workflow_name="normal", user=user)
-                if result and not result.get("error"):
-                    image_url = result.get("url")
-            except Exception as e:
-                log.warning("Chapter %d image generation failed: %s", chapter_num, e)
-
-        # 3. Setup Metadata for this chapter
-        ch_meta = {
+        # 2. Register chapter metadata (image_url filled in asynchronously)
+        ch_meta: dict = {
             "chapter_number": chapter_num,
             "title": chapter.get("title", ""),
             "text": chapter_text,
-            "image_url": image_url,
-            "narration_url": None, 
+            "image_url": None,
+            "narration_url": None,
         }
         generated_chapters.append(ch_meta)
-        _save_current_meta()
+        await _save_current_meta()
 
-        # Broadcast immediately to UI to start reading
+        # 3. Broadcast chapter_ready immediately — UI starts reading while image/audio generate
         await _broadcast({
             "type": "chapter_ready", "story": title, "chapter": chapter_num, "total": total,
             "chapter_title": chapter.get("title", f"Chapter {chapter_num}"),
-            "text": chapter_text, "image_url": image_url, "narration_url": None,
+            "text": chapter_text, "image_url": None, "narration_url": None,
         })
 
-        # 4. Background Audio Task
-        tts_mgr = deps.get('cosyvoice_manager')
-        if tts_mgr and tts_mgr.running:
-            async def _do_audio(c_num, c_text, meta_ref):
-                try:
-                    import requests
-                    url = tts_mgr.get_url()
-                    def fetch_bytes():
-                        # Direct standard one-shot synthesis
-                        resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
-                        resp.raise_for_status()
-                        return resp.content
-                        
-                    wav_data = await asyncio.to_thread(fetch_bytes)
+        # 4. Fire image generation in background (overlaps with next chapter's text gen)
+        if deps.get('image_gen') is not None:
+            img_task = asyncio.create_task(_do_image(chapter_num, chapter, ch_meta))
+            image_tasks.append(img_task)
 
-                    if wav_data and len(wav_data) > 44 and wav_data[:4] == b'RIFF':
-                        audio_filename = f"chapter_{c_num:02d}.wav"
-                        audio_path = story_dir / audio_filename
-                        audio_path.write_bytes(wav_data)
-                        n_url = f"/api/story/audio/{user}/{safe_name}/{audio_filename}"
-
-                        # Mutate dictionary & Resave
-                        meta_ref["narration_url"] = n_url
-                        _save_current_meta()
-
-                        # Alert UI
-                        await _broadcast({"type": "audio_ready", "chapter": c_num, "narration_url": n_url})
-                        return audio_path
-                    elif wav_data:
-                        log.warning("Chapter %d TTS returned invalid data (%d bytes, header=%r) — skipping narration",
-                                    c_num, len(wav_data), wav_data[:4] if wav_data else b'')
-                except Exception as e:
-                    log.error("Chapter %d narration failed: %s", c_num, e, exc_info=True)
-                return None
-            
-            # Launch task and continue loop
-            task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta))
-            audio_tasks.append(task)
+        # 5. Fire TTS in background
+        if deps.get('cosyvoice_manager'):
+            aud_task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta))
+            audio_tasks.append(aud_task)
 
         previous_text = chapter_text
 
-    # 5. Wait for all background audio tasks to finish
-    if audio_tasks:
-        await _broadcast({"type": "story_progress", "status": "finalizing_audio", "current": total, "total": total})
-        completed_wavs = await asyncio.gather(*audio_tasks)
-        
-        # Merge WAVs
-        valid_wavs = [w for w in completed_wavs if w is not None]
-        if valid_wavs:
-            valid_wavs.sort(key=lambda x: str(x)) 
-            _concatenate_wavs(valid_wavs, story_dir / "full_story.wav")
-        
-        _save_current_meta()
+    # Wait for all background image + audio tasks to finish
+    all_bg_tasks = image_tasks + audio_tasks
+    if all_bg_tasks:
+        await _broadcast({"type": "story_progress", "status": "finalizing_audio",
+                           "current": total, "total": total})
+        completed = await asyncio.gather(*all_bg_tasks, return_exceptions=True)
+
+        # Merge chapter WAV files into full_story.wav
+        completed_wavs = [r for r in completed if isinstance(r, Path)]
+        if completed_wavs:
+            completed_wavs.sort(key=lambda x: str(x))
+            _concatenate_wavs(completed_wavs, story_dir / "full_story.wav")
+
+        await _save_current_meta()
 
     if not cancel.is_set():
-        await _broadcast({"type": "story_progress", "story": title, "status": "complete", "current": total, "total": total})
+        await _broadcast({"type": "story_progress", "story": title, "status": "complete",
+                           "current": total, "total": total})
 
     # Clean up cancel event
     _cancel_events.pop(user, None)

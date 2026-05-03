@@ -279,7 +279,7 @@
     </div>
 
     <div class="chapter-display" id="chapter-display">
-      <div class="chapter-image-placeholder" id="ch-img-placeholder">Generating...</div>
+      <div class="chapter-image-placeholder" id="ch-img-placeholder">Generating image...</div>
       <img class="chapter-image" id="ch-img" style="display:none;" alt="Chapter illustration">
       <div class="chapter-content" id="chapter-content" onclick="toggleTextExpand(event)">
         <span class="text-toggle" id="text-toggle">Show text</span>
@@ -385,6 +385,20 @@ function handleWSEvent(data) {
         if (autoPlay) playCurrentChapterNarration();
       }
     }
+  } else if (data.type === 'image_ready') {
+    // Image arrived asynchronously — update the chapter and display if active
+    const ch = generatedChapters.find(c => c.chapter === data.chapter);
+    if (ch) {
+      ch.image_url = data.image_url;
+      if (currentChapter < generatedChapters.length &&
+          generatedChapters[currentChapter].chapter === data.chapter) {
+        const img = document.getElementById('ch-img');
+        const placeholder = document.getElementById('ch-img-placeholder');
+        img.src = authUrl(data.image_url);
+        img.style.display = 'block';
+        placeholder.style.display = 'none';
+      }
+    }
   }
 }
 
@@ -397,8 +411,7 @@ function handleStoryProgress(data) {
     // Server sends pre-calculated percent; fallback to local calculation
     const pct = data.percent != null ? data.percent : Math.round((data.current - 1) / data.total * 100);
     document.getElementById('gen-bar').style.width = pct + '%';
-    const phaseLabel = data.phase === 'image' ? ' (generating image)' : ' (writing)';
-    document.getElementById('gen-status').textContent = 'Chapter ' + data.current + ' of ' + data.total + phaseLabel;
+    document.getElementById('gen-status').textContent = 'Chapter ' + data.current + ' of ' + data.total + ' (writing)';
     document.getElementById('gen-detail').textContent = data.chapter_title || '';
   } else if (data.status === 'generating_audio') {
     // Show audio generation status if we are already reading

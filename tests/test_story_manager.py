@@ -968,3 +968,225 @@ class TestWavValidation:
     def test_empty_data_rejected(self):
         """Empty response should be rejected."""
         assert not (b'' and len(b'') > 44 and b''[:4] == b'RIFF')
+
+
+# ---------------------------------------------------------------------------
+# V2: async pipelining + character consistency
+# ---------------------------------------------------------------------------
+
+class TestBuildCharacterContext:
+    """Tests for _build_character_context() helper."""
+
+    def test_empty_plan_returns_empty_string(self):
+        from src.tools.story_manager import _build_character_context
+        result = _build_character_context({"chapters": []})
+        assert result == ""
+
+    def test_single_character(self):
+        from src.tools.story_manager import _build_character_context
+        plan = {"chapters": [{"characters": "Amina"}]}
+        result = _build_character_context(plan)
+        assert "Amina" in result
+        assert result.startswith("featuring")
+
+    def test_multiple_characters_deduped(self):
+        from src.tools.story_manager import _build_character_context
+        plan = {"chapters": [
+            {"characters": "Amina, Alice"},
+            {"characters": "Alice, Bob"},
+        ]}
+        result = _build_character_context(plan)
+        assert "Amina" in result
+        assert "Alice" in result
+        assert "Bob" in result
+        # Alice should appear only once despite being in two chapters
+        assert result.count("Alice") == 1
+
+    def test_filters_generic_names(self):
+        from src.tools.story_manager import _build_character_context
+        plan = {"chapters": [{"characters": "Amina, User, Narrator"}]}
+        result = _build_character_context(plan)
+        assert "User" not in result
+        assert "Narrator" not in result
+        assert "Amina" in result
+
+    def test_no_characters_field_returns_empty(self):
+        from src.tools.story_manager import _build_character_context
+        plan = {"chapters": [{"summary": "Things happen"}]}
+        result = _build_character_context(plan)
+        assert result == ""
+
+    def test_character_visuals_included(self):
+        from src.tools.story_manager import _build_character_context
+        plan = {
+            "chapters": [{"characters": "Amina"}],
+            "character_visuals": {"Amina": "long black hair, violet eyes"},
+        }
+        result = _build_character_context(plan)
+        assert "long black hair" in result
+        assert "violet eyes" in result
+
+
+class TestV2Pipeline:
+    """Tests for V2 async image pipelining behaviour."""
+
+    @pytest.mark.asyncio
+    async def test_chapter_ready_fires_before_image(self, tmp_path):
+        """chapter_ready must be broadcast with image_url=None immediately after text."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text content here.")
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "Pipeline Test",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "forest", "characters": "Hero"},
+                ],
+            }
+            # No image_gen in deps — no image tasks fired
+            deps = {"brain": mock_brain}
+            await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            ready = [e for e in events if e["type"] == "chapter_ready"]
+            assert len(ready) == 1
+            assert ready[0]["image_url"] is None
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_image_ready_event_broadcast(self, tmp_path):
+        """When image_gen is available, an image_ready event should be broadcast."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "Image Test",
+                "genre": "sci-fi",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "a spaceship", "characters": "Amina"},
+                ],
+            }
+
+            mock_image_result = {"url": "/api/images/testuser/chapter_01.jpg"}
+
+            # Provide a dummy image_gen dep and patch generate_image_studio
+            deps = {"brain": mock_brain, "image_gen": MagicMock()}
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                       AsyncMock(return_value=mock_image_result)):
+                await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            img_events = [e for e in events if e["type"] == "image_ready"]
+            assert len(img_events) == 1
+            assert img_events[0]["chapter"] == 1
+            assert img_events[0]["image_url"] == "/api/images/testuser/chapter_01.jpg"
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_chapter_ready_always_has_null_image_url(self, tmp_path):
+        """Even with image_gen available, chapter_ready must always send image_url=None."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Text.")
+
+            events = []
+            async def mock_broadcast(payload, user):
+                events.append(payload)
+
+            plan = {
+                "title": "Null Image Test",
+                "genre": "drama",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "a room", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain, "image_gen": MagicMock()}
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                       AsyncMock(return_value={"url": "/img/test.jpg"})):
+                await sm.generate_story(plan, deps, "testuser", broadcast_fn=mock_broadcast)
+
+            ready = [e for e in events if e["type"] == "chapter_ready"]
+            assert len(ready) == 1
+            assert ready[0]["image_url"] is None
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_character_context_used_in_image_prompt(self, tmp_path):
+        """Character names from the plan should appear in the image generation prompt."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Text.")
+
+            captured_prompts: list[str] = []
+
+            async def fake_image_gen(prompt_text, **kwargs):
+                captured_prompts.append(prompt_text)
+                return {"url": "/img/test.jpg"}
+
+            plan = {
+                "title": "Char Consistency",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "forest glade", "characters": "Amina, Alice"},
+                ],
+            }
+            deps = {"brain": mock_brain, "image_gen": MagicMock()}
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio", fake_image_gen):
+                await sm.generate_story(plan, deps, "testuser", broadcast_fn=None)
+
+            assert len(captured_prompts) == 1
+            assert "Amina" in captured_prompts[0]
+            assert "Alice" in captured_prompts[0]
+        finally:
+            sm._DATA_DIR = original
+
+
+class TestV2HTML:
+    """Tests for V2 HTML changes in story_studio.html."""
+
+    def test_has_image_ready_handler(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'image_ready' in content
+
+    def test_image_placeholder_text(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'Generating image' in content
+
+    def test_no_blocking_image_phase_label(self):
+        """Progress bar should no longer reference '(generating image)' phase."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert '(generating image)' not in content
