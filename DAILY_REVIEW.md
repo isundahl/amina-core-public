@@ -1,3 +1,69 @@
+# Review - 2026-05-04 (One Hundred and Seventieth Review)
+
+## Summary
+
+Documentation session per Ian's NOTES.md guidance. **pub00001 Phase 7** completes the public fork documentation: `README.md` fully rewritten (removed stale Qwen3-TTS section, updated tech stack to reflect llama-cpp-python, CosyVoice 3.0, Python 3.13, CUDA hardware requirements, tool-tag reference, corrected install steps pointing to `src/requirements.txt` and `.env.example`). `SETUP.md` created — 10-step guide covering venv, PyTorch CUDA builds (with RTX 5090 nightly note), llama-cpp-python CUDA build instructions, env config, user_registry setup, model downloads, CosyVoice conda env, first run, troubleshooting, and Docker. **b4e2f901** (multi-user concurrency) marked done — all six phases complete (session tokens → brain mutex → service ownership → music queue → atmosphere ownership). No code changes, no test changes. 1430 still passing.
+
+**Public fork readiness:** The codebase is ready to push. All personal paths are env-var'd, `.env.example` is comprehensive, Docker skeleton exists, user management UI is in place, and the docs are now accurate. Recommend Ian review `SETUP.md` against the actual install to spot anything specific to your hardware setup, then push when ready.
+
+## Changes Made
+
+### 1. `README.md`
+- Removed stale Qwen3 TTS Engine section (replaced by CosyVoice 3.0 in March 2026)
+- Rewrote architecture section: llama-cpp-python primary (was "Ollama/llama.cpp"), CosyVoice TTS, Python 3.13
+- Added Hardware Requirements section (GPU VRAM, CUDA version notes for RTX 5090)
+- Added tool-tag reference table
+- Added Features section (multi-user, autonomous messaging, story mode, vision)
+- Updated Installation to reference `src/requirements.txt`, `.env.example`, and `SETUP.md`
+- Replaced stale startup instructions with accurate ones
+
+### 2. `SETUP.md` (new file)
+- Step 1: Clone + venv
+- Step 2: PyTorch install (RTX 5090 nightly cu130 vs older GPUs cu121)
+- Step 3: llama-cpp-python CUDA build (standard vs sm_120 Blackwell)
+- Step 4: `pip install -r src/requirements.txt`
+- Step 5: `.env.example` → `.env` configuration guide with table of all variables
+- Step 6: `user_registry.json` format and privileged-user setup
+- Step 7: GGUF model downloads (brain + mmproj), recommended models table
+- Step 8: CosyVoice conda env setup (conda create, torch cu128, reference WAV)
+- Step 9: `.\run.bat` and first startup
+- Step 10: First login flow
+- Troubleshooting: CUDA not detected, ctranslate2 DLL error, llama-cpp arch mismatch, CosyVoice not starting, model not loading
+- Docker section (experimental, build args for sm_120)
+- Per-service requirements directory reference
+
+## Issues Found (Not Fixed)
+
+- `SETUP.md` Step 3 (llama-cpp-python build) references the JamePeng fork — Ian should verify the exact fork URL/build command against the version currently installed. The command given is a reasonable approximation but Ian's actual build was manual.
+- `README.md` installation section references `https://github.com/yourusername/amina-core.git` — update this with the real repo URL before pushing.
+
+## Dependency Status
+
+No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- `b4e2f901` (Multi-user concurrency): All phases complete. Marked **done**.
+- `pub00001` (Public fork): Phase 7 done — README overhaul, SETUP.md created. Codebase push-ready. Recurring, left open.
+
+## Test Results
+
+```
+1430 passed, 2 deselected in 61.56s
+```
+
+## Watch Items
+
+- Before pushing the public fork: verify `SETUP.md` JamePeng fork build command matches the actual install. Update `README.md` git clone URL.
+
+## Suggested Next Steps
+
+1. **Public fork push**: Review `SETUP.md` against your actual setup, update the clone URL in README, push when satisfied.
+2. **Story mode V4**: IPAdapter seed pipeline for true character consistency across chapters (referenced in last session).
+3. **sched001**: Monitor Telegram scheduling cadence — V14.1 should be stable at 8-24h wakes.
+
+---
+
 # Review - 2026-05-03 (One Hundred and Sixty-Ninth Review)
 
 ## Summary
