@@ -46,7 +46,7 @@ services:
       PYTHONUTF8: "1"
       KMP_DUPLICATE_LIB_OK: "TRUE"
       # Override defaults via .env or shell env
-      AMINA_DEFAULT_USER: "${AMINA_DEFAULT_USER:-Ian}"
+      AMINA_DEFAULT_USER: "${AMINA_DEFAULT_USER:-admin}"
       AMINA_MUSIC_DIR: "/music"
       # TTS microservice address — points to the sibling container
       COSYVOICE_HOST: "amina-tts"

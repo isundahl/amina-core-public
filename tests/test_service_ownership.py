@@ -237,6 +237,80 @@ class TestServiceStatusOwner:
         assert data["owners"]["image_gen"] == "Maia"
 
 
+class TestAtmosphereOwnership:
+    """Test multi-user atmosphere ownership (Phase 3.3)."""
+
+    def _make_atm(self):
+        from src.tools.atmosphere import AtmosphereManager
+        atm = AtmosphereManager()
+        return atm
+
+    @pytest.mark.asyncio
+    async def test_first_user_sets_owner(self):
+        atm = self._make_atm()
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='{"lights": [], "mode": "static"}')
+        result = await atm.generate_room_scene("cozy", brain, user="Ian")
+        assert result is True
+        assert atm.owner == "Ian"
+        assert atm.owner_last_active > 0
+
+    @pytest.mark.asyncio
+    async def test_same_owner_updates_scene(self):
+        atm = self._make_atm()
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='{"lights": [], "mode": "static"}')
+        await atm.generate_room_scene("cozy", brain, user="Ian")
+        result = await atm.generate_room_scene("bright", brain, user="Ian")
+        assert result is True
+
+    @pytest.mark.asyncio
+    async def test_different_user_blocked_when_owner_active(self):
+        atm = self._make_atm()
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='{"lights": [], "mode": "static"}')
+        await atm.generate_room_scene("cozy", brain, user="Ian")
+        # Maia tries to change lighting while Ian is active
+        result = await atm.generate_room_scene("party", brain, user="Maia")
+        assert result is False
+        assert atm.owner == "Ian"  # Ian still owns
+
+    @pytest.mark.asyncio
+    async def test_different_user_allowed_after_owner_idle(self):
+        atm = self._make_atm()
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='{"lights": [], "mode": "static"}')
+        await atm.generate_room_scene("cozy", brain, user="Ian")
+        # Simulate Ian being idle for >60s
+        atm.owner_last_active = time.monotonic() - 61.0
+        result = await atm.generate_room_scene("party", brain, user="Maia")
+        assert result is True
+        assert atm.owner == "Maia"
+
+    @pytest.mark.asyncio
+    async def test_no_user_always_applies(self):
+        """Calls without user context (legacy / PC mood) always pass through."""
+        atm = self._make_atm()
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value='{"lights": [], "mode": "static"}')
+        await atm.generate_room_scene("cozy", brain, user="Ian")
+        result = await atm.generate_room_scene("dim", brain, user=None)
+        assert result is True  # No user = no ownership check
+
+    def test_owners_endpoint_includes_atmosphere(self):
+        from src.interface.server import app
+        from starlette.testclient import TestClient
+
+        sm = _make_sm()
+        with patch('src.interface.server._deps', {'service_manager': sm}), \
+             patch('src.tools.atmosphere.manager') as mock_atm:
+            mock_atm.owner = "Ian"
+            client = TestClient(app)
+            resp = client.get("/api/service/owners")
+            data = resp.json()
+        assert data["owners"].get("atmosphere") == "Ian"
+
+
 class TestVRAMAutoPrompt:
     """Test that _start_service checks VRAM and broadcasts warnings."""
 

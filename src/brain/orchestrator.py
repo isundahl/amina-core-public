@@ -31,7 +31,7 @@ def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None
     from pathlib import Path
     try:
         if media_type in ("audio", "song", "music"):
-            music_root = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+            music_root = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
             if music_root.exists():
                 for mp3 in music_root.rglob(filename):
                     if mp3.is_file():
@@ -481,7 +481,7 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
 
     elif tool_name == "atmosphere":
         description = tool_args.get("description", "neutral")
-        await atmosphere.generate_room_scene(description, deps['brain'])
+        await atmosphere.generate_room_scene(description, deps['brain'], user=user)
 
     elif tool_name == "playlist":
         if 'playlist' in deps:

@@ -184,7 +184,7 @@ def api_leaderboard(request: Request):
 
     lb = _load_leaderboard()
     needs_save = False
-    library_root = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music"))
+    library_root = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music")))
     playlists_dir = library_root / "Amina Generations"
 
     # Scan filesystem for all tracks + merge with stored ratings

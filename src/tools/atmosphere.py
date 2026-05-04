@@ -18,9 +18,11 @@ current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent.parent
 load_dotenv(project_root / ".env")
 
-HUE_BRIDGE_IP = "192.168.0.31"
+HUE_BRIDGE_IP = os.getenv("HUE_BRIDGE_IP", "192.168.0.1")
 HUE_USER_ID = os.getenv("HUE_USERNAME")
 HUE_BASE_URL = f"http://{HUE_BRIDGE_IP}/api/{HUE_USER_ID}"
+
+ATMOSPHERE_OWNERSHIP_TIMEOUT = 60.0  # seconds before another user can override
 
 # --- HARDWARE DEFINITIONS ---
 LIGHT_INVENTORY = {
@@ -87,9 +89,11 @@ class AtmosphereManager:
     def __init__(self):
         self._current_thread = None
         self._stop_event = threading.Event()
-        self._light_states = {} 
+        self._light_states = {}
         self._last_pc_mood = ""
-        self._client = None # Persistent client
+        self._client = None
+        self.owner: str | None = None
+        self.owner_last_active: float = 0.0
 
     def _ensure_openrgb_running(self):
         """Checks for OpenRGB process and launches if missing."""
@@ -220,27 +224,27 @@ class AtmosphereManager:
         rgb = PC_EMOTION_MAP.get(mood_str, PC_EMOTION_MAP["neutral"])
         self._send_pc(rgb)
 
-    async def generate_room_scene(self, user_prompt, brain_client):
-        # 1. Define the messages list properly
+    async def generate_room_scene(self, user_prompt, brain_client, user: str | None = None):
+        if user and self.owner and self.owner != user:
+            if time.monotonic() - self.owner_last_active < ATMOSPHERE_OWNERSHIP_TIMEOUT:
+                logger.info(f"Atmosphere owned by {self.owner} (active) — skipping request from {user}")
+                return False
         messages = [
             {"role": "system", "content": LIGHTING_SYSTEM_PROMPT},
             {"role": "user", "content": f"Request: {user_prompt}"}
         ]
-        
         try:
-            # FIX A: Use 'brain_client', not 'brain' (matches the function argument)
-            # FIX B: Pass 'messages' directly. Do NOT wrap it.
             raw_response = await brain_client.chat_text(messages)
-            
             data = self._repair_and_load_json(raw_response)
-            
             if data:
+                if user:
+                    self.owner = user
+                    self.owner_last_active = time.monotonic()
                 self.apply_scene_data(data)
                 return True
             else:
                 logger.error(f"Atmosphere JSON Failed: {raw_response[:100]}...")
                 return False
-
         except Exception as e:
             logger.error(f"Atmosphere Error: {e}")
             return False

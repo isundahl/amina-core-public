@@ -913,7 +913,7 @@ class ServiceManager:
             pass
 
         # Check recent songs
-        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
         try:
             if music_dir.exists():
                 songs = []
@@ -942,7 +942,7 @@ class ServiceManager:
         except Exception:
             pass
 
-        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", r"C:\Users\Ian\Music")) / "Amina Generations"
+        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
         try:
             if music_dir.exists():
                 for f in music_dir.rglob("*.mp3"):

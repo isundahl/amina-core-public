@@ -255,7 +255,7 @@ async def api_personaplex_toggle(request: Request):
 
 @router.get("/api/service/owners")
 def api_service_owners():
-    """Get which user owns each active service (VRAM-heavy + music)."""
+    """Get which user owns each active service (VRAM-heavy + music + atmosphere)."""
     if not _srv._deps:
         return {"owners": {}}
     sm = _srv._deps.get('service_manager')
@@ -263,6 +263,12 @@ def api_service_owners():
     music = _srv._deps.get('music')
     if music and music.owner:
         owners["music"] = music.owner
+    try:
+        from src.tools.atmosphere import manager as _atm
+        if _atm.owner:
+            owners["atmosphere"] = _atm.owner
+    except Exception:
+        pass
     return {"owners": owners}
 
 
