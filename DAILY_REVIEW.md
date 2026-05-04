@@ -1,3 +1,60 @@
+# Review - 2026-05-04 (One Hundred and Seventy-First Review)
+
+## Summary
+
+Story mode V4 — consistent seed per story for character visual continuity. All chapter images in the same story now share the same ComfyUI noise seed, biasing the diffusion model toward consistent character appearances across illustrations. Different stories still get fresh random seeds. 3 new tests; 1433 total passing.
+
+## Changes Made
+
+### 1. `src/tools/comfyui/comfy_image.py`
+- Added `seed: int | None = None` parameter to `_run_image_job` and `generate_image_studio`
+- When `seed` is provided it's injected directly into the workflow; otherwise falls back to `random.randint(1, 10B)` (existing behavior)
+- `generate_image_studio` forwards `seed` to `_run_image_job` via `asyncio.to_thread`
+
+### 2. `src/tools/story_manager.py`
+- Added `import random`
+- `generate_story()` now generates `story_seed = random.randint(1, 10_000_000_000)` once at story start
+- The `_do_image` closure passes `seed=story_seed` to every `generate_image_studio()` call
+- All chapter images in the same story share one seed; different stories get independent seeds
+
+### 3. `tests/test_image_gen.py`
+- `test_generate_image_studio_forwards_seed`: verifies seed passes through to `_run_image_job` positional args
+
+### 4. `tests/test_story_manager.py`
+- `test_consistent_seed_across_chapters`: verifies all 3 chapters in a story receive the same seed
+- `test_seed_is_randomized_between_stories`: verifies different story runs (almost certainly) use different seeds
+
+## Issues Found (Not Fixed)
+
+- True IPAdapter character reference image pipeline (V5 candidate) would require the normal `zimage_api.json` workflow to have IPAdapter nodes. Currently only the manga workflow has them. This would need a new workflow JSON.
+
+## Dependency Status
+
+No changes to dependencies.
+
+## Tickets Addressed
+
+- `196e6813` (Story mode): V4 — seed consistency. Still in-progress (V5 IPAdapter possible in future).
+
+## Test Results
+
+```
+1433 passed, 2 deselected in 50.42s
+```
+
+## Watch Items
+
+- `sched001`: V14.1 has been running for ~9 days. Ian hasn't reported any issues → scheduling cadence appears stable.
+- True IPAdapter character consistency (V5): requires adding IPAdapter nodes to the normal image workflow. Can do this when Ian confirms he wants it.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: Full IPAdapter character reference pipeline — generate a reference image per character during planning, inject it into each chapter via IPAdapter. Requires updating `zimage_api.json` with IPAdapter nodes.
+2. **Video generator** (`f8807bb4`): V2 UI done on 2026-03-24; could add quality/style improvements.
+3. **Desktop agent V2** (`e8056f46`): Workspace integration (checkbox for desktop mode vs. command-line agent), ESC kill switch, Settings page toggle UI.
+
+---
+
 # Review - 2026-05-04 (One Hundred and Seventieth Review)
 
 ## Summary
