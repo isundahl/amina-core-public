@@ -176,7 +176,7 @@ def _upload_file(file_path):
 
 def _run_image_job(positive_text, output_name="amina_image", workflow_name="normal",
                     negative_text=None, width=None, height=None,
-                    input_image_path=None, user=None):
+                    input_image_path=None, user=None, seed=None):
     """Blocking function: loads workflow, queues generation, polls for result, saves image.
     Returns the saved file path or None on failure.
 
@@ -203,9 +203,9 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
         except Exception as e:
             logger.warning(f"Failed to upload reference image: {e}")
 
-    # Inject prompt and random seed
+    # Inject prompt and seed (fixed seed for story mode consistency, random otherwise)
     workflow[wf_config["prompt_node"]]["inputs"]["text"] = positive_text
-    workflow[wf_config["seed_node"]]["inputs"]["seed"] = random.randint(1, 10000000000)
+    workflow[wf_config["seed_node"]]["inputs"]["seed"] = seed if seed is not None else random.randint(1, 10000000000)
 
     # Inject negative prompt if provided and workflow supports it
     if negative_text and "negative_node" in wf_config:
@@ -320,7 +320,7 @@ async def generate_image(prompt_text, deps, source="voice", user=None):
 
 async def generate_image_studio(prompt_text, workflow_name="normal",
                                 negative_text=None, width=None, height=None,
-                                input_image_path=None, user=None):
+                                input_image_path=None, user=None, seed=None):
     """API entry point for the Image Studio page. Returns image info dict."""
     if not _ensure_server_running():
         return {"error": "ComfyUI is not running and could not be started"}
@@ -335,6 +335,7 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
         height,
         input_image_path,
         user,
+        seed,
     )
 
     if file_path and os.path.exists(file_path):

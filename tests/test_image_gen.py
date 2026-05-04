@@ -267,6 +267,29 @@ class TestGenerateImageStudio:
         source = inspect.getsource(generate_image_studio)
         assert "broadcast_event" not in source
 
+    @pytest.mark.asyncio
+    async def test_generate_image_studio_forwards_seed(self, tmp_path):
+        """generate_image_studio must forward the seed to _run_image_job."""
+        from src.tools.comfyui.comfy_image import generate_image_studio
+
+        fake_image = tmp_path / "amina_image_seed.png"
+        fake_image.write_bytes(b"\x89PNG fake")
+
+        captured_args: list[tuple] = []
+
+        def fake_run_job(*args, **kwargs):
+            captured_args.append(args)
+            return str(fake_image)
+
+        with patch("src.tools.comfyui.comfy_image._ensure_server_running", return_value=True):
+            with patch("src.tools.comfyui.comfy_image._run_image_job", side_effect=fake_run_job):
+                result = await generate_image_studio("test prompt", seed=42)
+
+        assert "url" in result
+        assert len(captured_args) == 1
+        # seed is the 9th positional arg (index 8)
+        assert captured_args[0][8] == 42
+
 
 class TestRouteExistence:
     """Test that required API routes exist."""

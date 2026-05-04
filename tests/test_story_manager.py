@@ -1256,6 +1256,90 @@ class TestV2Pipeline:
             sm._DATA_DIR = original
 
 
+    @pytest.mark.asyncio
+    async def test_consistent_seed_across_chapters(self, tmp_path):
+        """All chapters in the same story should use the same image seed (V4)."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+
+            captured_seeds: list[int] = []
+
+            async def fake_image_gen(prompt_text, **kwargs):
+                captured_seeds.append(kwargs.get("seed"))
+                return {"url": "/img/test.jpg"}
+
+            plan = {
+                "title": "Seed Test Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": i, "title": f"Ch{i}", "summary": "s",
+                     "visual_description": f"scene {i}", "characters": "Hero"}
+                    for i in range(1, 4)
+                ],
+            }
+            deps = {"brain": mock_brain, "image_gen": MagicMock()}
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio", fake_image_gen):
+                await sm.generate_story(plan, deps, "testuser", broadcast_fn=None)
+
+            # All 3 chapters should have received a seed
+            assert len(captured_seeds) == 3
+            # The seed must be a positive integer
+            for s in captured_seeds:
+                assert isinstance(s, int) and s > 0
+            # All chapters must use the SAME seed
+            assert len(set(captured_seeds)) == 1, f"Seeds differed across chapters: {captured_seeds}"
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_seed_is_randomized_between_stories(self, tmp_path):
+        """Different story runs should (almost certainly) use different seeds."""
+        import random as stdlib_random
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Text.")
+
+            seeds_per_run: list[list[int]] = []
+
+            def make_capture():
+                run_seeds: list[int] = []
+                seeds_per_run.append(run_seeds)
+                async def fake_gen(prompt, **kw):
+                    run_seeds.append(kw.get("seed"))
+                    return {"url": "/img/x.jpg"}
+                return fake_gen
+
+            plan = {
+                "title": "Multi Run",
+                "genre": "drama",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "C1", "summary": "s",
+                     "visual_description": "scene", "characters": "A"},
+                ],
+            }
+
+            for _ in range(2):
+                deps = {"brain": mock_brain, "image_gen": MagicMock()}
+                with patch("src.tools.comfyui.comfy_image.generate_image_studio", make_capture()):
+                    await sm.generate_story(plan, deps, "testuser", broadcast_fn=None)
+
+            run1_seed = seeds_per_run[0][0]
+            run2_seed = seeds_per_run[1][0]
+            # With 10B possible seeds, collision probability is ~1 in 10B — negligible
+            assert run1_seed != run2_seed, "Seed was identical across two story runs (extremely unlikely unless seeding is broken)"
+        finally:
+            sm._DATA_DIR = original
+
+
 class TestV2HTML:
     """Tests for V2 HTML changes in story_studio.html."""
 

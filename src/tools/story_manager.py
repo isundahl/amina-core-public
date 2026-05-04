@@ -8,6 +8,7 @@ Architecture mirrors playlist_manager.py:
 import asyncio
 import json
 import logging
+import random
 import re
 import time
 import wave
@@ -558,6 +559,8 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
     # Pre-build character context once so all image tasks use the same string
     char_ctx = _build_character_context(plan)
+    # Fixed seed for the whole story — biases diffusion toward consistent character appearance
+    story_seed = random.randint(1, 10_000_000_000)
 
     async def _broadcast(payload):
         if broadcast_fn:
@@ -591,7 +594,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             prompt_parts = [p for p in [char_ctx, visual,
                                         f"{genre} style, cinematic lighting, detailed illustration"] if p]
             image_prompt = ", ".join(prompt_parts)
-            result = await generate_image_studio(image_prompt, workflow_name="normal", user=user)
+            result = await generate_image_studio(image_prompt, workflow_name="normal", user=user, seed=story_seed)
             if result and not result.get("error"):
                 image_url = result.get("url")
                 if image_url:
