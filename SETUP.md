@@ -1,0 +1,247 @@
+# Amina Core — Setup Guide
+
+This guide walks you through setting up Amina from scratch on a Windows machine with an NVIDIA GPU.
+
+---
+
+## Prerequisites
+
+- **Python 3.13** — [python.org/downloads](https://www.python.org/downloads/)
+- **Git** — [git-scm.com](https://git-scm.com/)
+- **NVIDIA GPU** — 8+ GB VRAM. RTX 3090/4090/5090 tested. sm_120 (Blackwell) supported.
+- **CUDA Toolkit 12.8+** — [developer.nvidia.com/cuda-downloads](https://developer.nvidia.com/cuda-downloads)
+  - For RTX 5090 (CUDA 13.x driver): install the 12.8 toolkit alongside your driver — ctranslate2 requires it.
+- **Conda** — [docs.conda.io](https://docs.conda.io/) (for CosyVoice TTS environment)
+- **7-Zip** — [7-zip.org](https://www.7-zip.org/) (optional — for user data encryption)
+- **ffmpeg** — must be on `PATH` ([ffmpeg.org](https://ffmpeg.org/))
+
+---
+
+## Step 1 — Clone and Create the Virtual Environment
+
+```bash
+git clone https://github.com/yourusername/amina-core.git
+cd amina-core
+
+python -m venv venv
+venv\Scripts\activate
+```
+
+---
+
+## Step 2 — Install PyTorch (Manual, CUDA-Specific)
+
+PyTorch must be installed manually because the nightly cu130 build is required for RTX 5090. For older GPUs, use the appropriate stable build.
+
+**RTX 5090 (sm_120, requires nightly cu130):**
+```bash
+pip install --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu130
+```
+
+**RTX 3090 / 4090 (stable cu121):**
+```bash
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+```
+
+---
+
+## Step 3 — Install llama-cpp-python (Manual, CUDA Build)
+
+The standard PyPI build does not include GPU support. Install the CUDA-enabled wheel:
+
+**Standard CUDA (sm_89 / RTX 4090 and earlier):**
+```bash
+pip install llama-cpp-python --no-cache-dir \
+  --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu121
+```
+
+**RTX 5090 (sm_120 / Blackwell):** You'll need to build from source using the JamePeng fork which supports sm_120:
+```bash
+# Set CUDA architecture flag, then build
+set CMAKE_ARGS=-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=120
+pip install git+https://github.com/jamepark/llama-cpp-python.git --no-cache-dir
+```
+
+---
+
+## Step 4 — Install Remaining Dependencies
+
+```bash
+pip install -r src/requirements.txt
+```
+
+> **Note:** `torch`, `torchvision`, `torchaudio`, and `llama-cpp-python` are excluded from `src/requirements.txt` because they require manual version selection (see Steps 2–3).
+
+---
+
+## Step 5 — Configure Environment Variables
+
+```bash
+copy .env.example .env
+```
+
+Edit `.env` with your values. Required fields:
+
+| Variable | Description |
+|----------|-------------|
+| `AMINA_DEFAULT_USER` | Must match a key in `user_registry.json` (default: `admin`) |
+| `AMINA_MUSIC_DIR` | Path to your music library root |
+
+Optional fields (each enables a specific tool):
+
+| Variable | Tool |
+|----------|------|
+| `EMAIL_ACCOUNT` / `EMAIL_PASSWORD` | Email drafting and replies |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_ALLOWED_IDS` | Autonomous Telegram messaging |
+| `HUE_BRIDGE_IP` / `HUE_USERNAME` | Philips Hue lighting |
+| `BRAVE_API_KEY` | Web search (Brave Search API) |
+
+---
+
+## Step 6 — Set Up User Registry
+
+`user_registry.json` defines who can log in. Each entry looks like:
+
+```json
+{
+  "Admin": {
+    "pin": "1234",
+    "privileged": true,
+    "settings": {}
+  },
+  "Default": {
+    "pin": "",
+    "privileged": false,
+    "settings": {}
+  }
+}
+```
+
+The user whose name matches `AMINA_DEFAULT_USER` in `.env` is auto-logged-in on startup. Privileged users can manage other users via the Settings > Users tab.
+
+---
+
+## Step 7 — Download GGUF Models
+
+Place model files in the `models/` directory.
+
+**Brain (LLM) — pick one:**
+
+| Model | VRAM | Format | Notes |
+|-------|------|--------|-------|
+| Qwen3.5-27B Q5_K_M | ~18 GB | chatml | Recommended default |
+| OpenAI-20B-NEO-Uncensored2 Q5_1 | ~14 GB | harmony | Ian's preferred |
+| Gemma-4-26B Q5_K_S | ~18 GB | gemma | Good vision support |
+
+**Vision (mmproj) — optional, same family as brain:**
+
+Place the `*-mmproj-*.gguf` file alongside the brain model. The code auto-detects it by matching the model stem.
+
+**Model sources:**
+- [huggingface.co/bartowski](https://huggingface.co/bartowski) — broad GGUF collection
+- [huggingface.co/unsloth](https://huggingface.co/unsloth) — optimized quants
+
+---
+
+## Step 8 — Set Up CosyVoice TTS (Optional but Recommended)
+
+CosyVoice runs in a **separate conda environment** (Python 3.11) as a microservice on port 8999.
+
+```bash
+# Create the env
+conda create -n amina_voice python=3.11
+conda activate amina_voice
+
+# Install PyTorch (CosyVoice requires 2.x cu128, NOT the nightly)
+pip install torch==2.5.1 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+
+# Install CosyVoice deps
+pip install -r models/CosyVoice/requirements.txt
+
+# Test it works
+python scripts/cosyvoice_server.py
+# Should print: "CosyVoice server running on port 8999"
+```
+
+**Voice cloning:** Place your reference WAV file at `models/CosyVoice/amina_reference.wav`. CosyVoice will clone this voice for TTS output.
+
+The main service auto-starts the CosyVoice server as a subprocess on startup. If it fails to start, TTS is disabled and Amina responds via text only.
+
+---
+
+## Step 9 — Run
+
+```bash
+# Windows — recommended (handles venv activation + UTF-8 encoding)
+.\run.bat
+
+# Or manually
+venv\Scripts\activate
+set PYTHONUTF8=1
+python src\main_service.py
+```
+
+Open **http://localhost:8000** in your browser. The web UI lets you chat, manage settings, browse memory, and control tools.
+
+---
+
+## Step 10 — First Login
+
+1. Open http://localhost:8000
+2. You'll be prompted for a PIN. Use the PIN from `user_registry.json`.
+3. If `AMINA_DEFAULT_USER` matches a user with an empty PIN, they're auto-logged in.
+
+---
+
+## Troubleshooting
+
+**CUDA not detected:**
+```bash
+venv\Scripts\python -c "import torch; print(torch.cuda.is_available(), torch.version.cuda)"
+```
+Should print `True` and your CUDA version.
+
+**ctranslate2 DLL error (RTX 5090 / CUDA 13.x):**
+The STT engine (faster-whisper) uses ctranslate2 which bundles an older cublas DLL. Amina auto-patches this at startup via `src/utils/cuda_compat.py`. If you see a DLL load error, verify CUDA 12.8 toolkit is installed alongside your driver.
+
+**llama-cpp-python crashes on first inference:**
+Usually a CUDA architecture mismatch. Rebuild with the correct `DCMAKE_CUDA_ARCHITECTURES` for your GPU (sm_89 = RTX 4090, sm_120 = RTX 5090).
+
+**CosyVoice server not starting:**
+Check that the `amina_voice` conda environment exists and `models/CosyVoice/` contains the model files. The startup log will show the exact error.
+
+**Brain model not loading:**
+Verify the model file is in `models/` and matches a supported format (chatml, harmony, gemma). The format is auto-detected from the filename; if detection fails, set it explicitly in Settings > Model.
+
+---
+
+## Docker (Experimental)
+
+A Docker Compose skeleton is included (`docker-compose.yml`) for containerised deployment. This is experimental — the primary supported path is the native Windows setup above.
+
+```bash
+# Build with RTX 5090 architecture
+docker compose build --build-arg CUDA_ARCH=120
+
+# Start
+docker compose up
+```
+
+The compose file defines two services: `amina` (main service, port 8000) and `amina-tts` (CosyVoice microservice, port 8999). Both require NVIDIA GPU passthrough (`nvidia-docker2` or Docker Desktop with WSL2 GPU support).
+
+---
+
+## Per-Service Requirements
+
+For Docker Compose or partial installs, per-service requirement files are in `requirements/`:
+
+```
+requirements/core.txt        # FastAPI server + brain
+requirements/stt.txt         # faster-whisper + VAD
+requirements/tts.txt         # CosyVoice client
+requirements/vision.txt      # llama-cpp-python vision
+requirements/music.txt       # yt-dlp + pygame
+requirements/search.txt      # Brave API client
+requirements/atmosphere.txt  # Philips Hue
+requirements/all.txt         # All of the above
+```

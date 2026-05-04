@@ -2,100 +2,142 @@
 
 > **Local, Multi-Modal, Asynchronous AI Assistant**
 
-Amina is a "Jarvis-class" voice assistant designed for low-latency interaction on local hardware. Unlike standard chatbots, Amina operates on a hybrid asynchronous event loop, allowing her to listen, think, and manage tasks in parallel without blocking.
-
-She features a "Tri-Store" memory architecture for long-term recall and a "Fast Pass" decision engine to minimize voice latency.
+Amina is a "Jarvis-class" voice assistant designed for low-latency, fully local interaction on gaming/workstation hardware. She operates on a continuous async event loop — listening, reasoning, and managing tools in parallel without blocking.
 
 ---
 
-## 🧠 Core Architecture
+## Architecture
 
-Amina moves away from the standard Request-Response cycle to a continuous **Event Loop**:
+Amina replaces the standard request-response cycle with a continuous **event loop**:
 
-* **The Brain (Ollama/llama.cpp):** Runs purely as an inference engine. It outputs structured JSON plans, not just text.
-* **The Ears (Microphone thread):** A non-blocking listener using `faster-whisper` and WebRTC VAD.
-* **The Heartbeats:** Background async tasks that poll the **Scheduler** (5s) and **Email** (60s) continuously.
-* **The Output Router:** Intelligently dispatches responses to TTS (Voice), WebSocket (UI Cards), or SMTP (Email Reply) based on context.
+- **Brain (llama-cpp-python):** Runs GGUF models locally. Produces inline tags (`[MUSIC]`, `[SEARCH]`, `[SCHEDULE]`, ...) for tool dispatch. Supports vision via multimodal mmproj files.
+- **Ears (faster-whisper + Silero VAD):** Non-blocking microphone listener. Hardware VAD detects speech endpoints with ~10ms precision.
+- **Voice (CosyVoice 3.0):** Separate TTS microservice (port 8999). Zero-shot voice cloning from a reference WAV. ~150ms first-audio latency.
+- **Output Router:** Dispatches to TTS (voice), WebSocket (UI cards), or SMTP (email reply) based on context.
+- **Memory (Tri-Store):** Short-term ring buffer → Episodic journal (semantic search) → Semantic profile (self-correcting facts).
 
-### 🧩 Memory System (Tri-Store)
-1.  **Short-Term:** Ring buffer of the last 15 turns for immediate context.
-2.  **Episodic (The Journal):** Infinite append-only log. Older conversations are summarized into narrative "diary entries" and retrieved via keyword search.
-3.  **Semantic (The Profile):** Key-Value store for permanent facts ("User prefers Red over Blue"). Updates are self-correcting via conflict resolution prompts.
+### Tool Tags
 
----
+The LLM emits structured inline tags that trigger background tools while Amina speaks immediately:
 
-## ⚡ Features
-
-* **Fast Pass Latency:** The LLM generates a spoken reply *simultaneously* with tool execution logic. She speaks "I'm on it" instantly while the heavy tool runs in the background.
-* **Asynchronous Tools:**
-    * **Scheduler:** Natural language task management ("Remind me to check the render in 10 mins").
-    * **Email:** IMAP/SMTP integration that drafts replies based on your tone.
-    * **Web Search:** DuckDuckGo integration for real-time information.
-* **Self-Correction:** If a tool fails (e.g., invalid date format), Amina catches the error and verbally corrects herself.
-* **Privacy First:** 100% Local. No data leaves the machine except for specific Email/Web requests.
+| Tag | Tool |
+|-----|------|
+| `[MUSIC]` | yt-dlp music player |
+| `[SEARCH]` | Brave Search API |
+| `[SCHEDULE]` | Async scheduler (also autonomous wake scheduling) |
+| `[COMPOSER]` | ACE-Step music composer |
+| `[IMAGE]` | ComfyUI image generation |
+| `[ATMOSPHERE]` | Philips Hue lighting control |
+| `[EMAIL]` | IMAP/SMTP email draft + send |
 
 ---
 
-# Qwen3 TTS Engine - Implementation Details
+## Hardware Requirements
 
-**Status:** Operational
-**Hardware:** RTX 5090
-
-## Critical Configuration
-If you need to reinstall or move this project, adhere to these rules:
-
-1. **Flash Attention is OFF:** Windows cannot load the `flash_attn_2_cuda.dll` correctly with current Nightly PyTorch. 
-   **Solution:** Always initialize the model with `attn_implementation="eager"`.
-
-2. **Import Strategy:**
-   The `qwen_tts` folder behaves like a package but has relative import issues if treated as a top-level script.
-   **Solution:** Always append `os.path.join(ROOT, 'src')` to `sys.path` before importing.
-
-3. **Voice Consistency:**
-   Voices are defined by a specific `seed` + `instruct` string. 
-   These are saved in `amina-core/voices/*.json`.
-   To generate a new voice, run `python voice_lab.py`.
-
-## 🛠️ Installation
-
-### Prerequisites
-* Python 3.10+
-* [Ollama](https://ollama.ai/) running locally (Port 11434).
-* **System Dependencies:** `ffmpeg` (for audio processing).
-
-### Setup
-1.  Clone the repository:
-    ```bash
-    git clone [https://github.com/yourusername/amina-core.git](https://github.com/yourusername/amina-core.git)
-    cd amina-core
-    ```
-
-2.  Create a virtual environment:
-    ```bash
-    python -m venv venv
-    source venv/bin/activate  # or venv\Scripts\activate on Windows
-    ```
-
-3.  Install dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-4.  Configure Environment:
-    Create a `.env` file in the root directory:
-    ```ini
-    EMAIL_ACCOUNT=your_email@gmail.com
-    EMAIL_PASSWORD=your_app_password
-    ALLOWED_SENDERS=your_email@gmail.com
-    ```
+- **GPU:** NVIDIA RTX 3090 or newer (8+ GB VRAM). RTX 5090 / Blackwell (sm_120) fully supported.
+- **CUDA:** 12.8+ toolkit required for STT (ctranslate2). CUDA 13.x driver OK with 12.8 toolkit installed alongside.
+- **RAM:** 32 GB+ recommended (models stay loaded).
+- **OS:** Windows 10/11. Linux should work but is untested.
 
 ---
 
-## 🚀 Usage
+## Features
 
-Start the core service with the desired flags:
+- **Fast-Pass Latency:** Spoken reply fires immediately; tools run concurrently in the background.
+- **Multi-User:** Per-user sessions, memory, and microservice ownership (Ian, Maia, and a default user tested simultaneously).
+- **Autonomous Messaging:** Amina schedules her own wake-ups and sends Telegram messages when she has something to say.
+- **Story Mode:** Interactive illustrated stories — LLM plots chapters, ComfyUI generates per-chapter images asynchronously.
+- **Vision:** Proactive camera observation with periodic voice commentary (optional, VRAM-shared).
+- **Privacy First:** 100% local. Nothing leaves the machine except optional Email/Search/Telegram.
 
-**1. Full Voice Mode (Default)**
-Activates Microphone, TTS, and all background services.
+---
+
+## Setup
+
+See **[SETUP.md](SETUP.md)** for the full step-by-step installation guide.
+
+**Quick summary:**
+1. Python 3.13 venv + `pip install -r src/requirements.txt`
+2. Install `torch` nightly cu130 manually (RTX 5090) or cu121+ for older GPUs
+3. Install `llama-cpp-python` (JamePeng fork) with CUDA support
+4. Set up CosyVoice in a separate conda env (Python 3.11)
+5. Copy `.env.example` → `.env` and fill in your values
+6. Drop GGUF models into `models/`
+7. `.\run.bat`
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env` and edit:
+
+```ini
+AMINA_DEFAULT_USER=admin          # must match a key in user_registry.json
+AMINA_MUSIC_DIR=C:\Users\You\Music
+
+EMAIL_ACCOUNT=you@gmail.com
+EMAIL_PASSWORD=app_password       # Google App Password
+
+TELEGRAM_BOT_TOKEN=...            # optional — for autonomous messaging
+TELEGRAM_CHAT_ID=...
+TELEGRAM_ALLOWED_IDS=123456789
+
+HUE_BRIDGE_IP=192.168.1.x         # optional — Philips Hue lighting
+HUE_USERNAME=your_hue_api_username
+
+BRAVE_API_KEY=...                  # optional — web search
+```
+
+---
+
+## Running
+
 ```bash
-python src/main_service.py
+# Windows — starts venv, sets PYTHONUTF8=1, launches service
+.\run.bat
+
+# Or manually:
+venv\Scripts\activate
+python src\main_service.py
+
+# Web UI (after server starts):
+# http://localhost:8000
+```
+
+---
+
+## Tech Stack
+
+| Component | Technology |
+|-----------|-----------|
+| Language | Python 3.13 (asyncio) |
+| Server | FastAPI + Uvicorn (port 8000) |
+| LLM inference | llama-cpp-python with local GGUF models |
+| Vision | llama-cpp-python multimodal (mmproj) |
+| Speech-to-Text | faster-whisper + Silero VAD |
+| Text-to-Speech | CosyVoice 3.0 microservice (port 8999) |
+| Music gen | ACE-Step via ComfyUI |
+| Image gen | ComfyUI (NovaAnimeXL / SDXL) |
+| Lighting | Philips Hue REST API |
+| Messaging | python-telegram-bot |
+
+---
+
+## Project Layout
+
+```
+src/
+  brain/          LLM client, orchestrator, service manager, hw monitor
+  inputs/         Microphone (Silero VAD + faster-whisper)
+  outputs/        TTS engine (CosyVoice client), output router
+  interface/      FastAPI server, WebSocket hub, static web UI
+  memory/         Tri-Store memory manager
+  tools/          Scheduler, music, email, search, vision, atmosphere, ComfyUI
+  main_service.py Entry point / async event loop
+
+models/           GGUF model files (brain + vision)
+data/             User profiles, memory stores, scheduler tickets
+scripts/          Utilities, fine-tune scripts
+tests/            pytest test suite (~1430 tests)
+requirements/     Per-service requirements files (for Docker Compose)
+```
