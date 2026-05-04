@@ -1,3 +1,71 @@
+# Review - 2026-05-03 (One Hundred and Sixty-Ninth Review)
+
+## Summary
+
+Two-ticket session per Ian's NOTES.md guidance. **b4e2f901 Phase 3.3** completes multi-user microservice ownership — `AtmosphereManager` now tracks `owner`/`owner_last_active`, matches the same 60-second idle-reclaim pattern used by `MusicPlayer`. `generate_room_scene()` accepts `user=`; a competing user is silently blocked if the current owner has been active within 60s, then auto-reclaims when idle. Orchestrator passes user on every `[atmosphere]` dispatch. `/api/service/owners` now includes atmosphere. All microservice ownership is covered. **pub00001 Phase 6** removes the last hardcoded personal paths: six files had `C:\Users\Ian\Music` as the `AMINA_MUSIC_DIR` fallback — all replaced with `os.path.expanduser("~")/Music`. `HUE_BRIDGE_IP` externalised from the private `192.168.0.31` literal to `os.getenv("HUE_BRIDGE_IP", "192.168.0.1")`. docker-compose.yml default user changed from `Ian` to `admin`. Created `.env.example` documenting all required env vars (EMAIL, TELEGRAM, HUE, TTS, SEARCH). 6 new tests, 1430 total passing.
+
+**Ian's question about public fork readiness:** The codebase is structurally ready — all personal paths are behind env vars, Docker Compose skeleton is done, user management UI exists, PROTECTED_USERS is config-driven. Remaining gaps before a clean public push: (1) README needs a setup/quickstart section referencing `.env.example`, (2) `SETUP.md` with step-by-step install instructions would be nice for contributors. The code itself is clean enough to share now if you want to push.
+
+## Changes Made
+
+### 1. `src/tools/atmosphere.py`
+- `HUE_BRIDGE_IP` externalised: `"192.168.0.31"` → `os.getenv("HUE_BRIDGE_IP", "192.168.0.1")`
+- Added `ATMOSPHERE_OWNERSHIP_TIMEOUT = 60.0`
+- Added `owner: str | None` and `owner_last_active: float` to `AtmosphereManager.__init__`
+- `generate_room_scene()` now accepts `user: str | None = None`; checks ownership, blocks competing user if owner active <60s, updates owner on success
+
+### 2. `src/brain/orchestrator.py`
+- `[atmosphere]` dispatch now passes `user=user` to `generate_room_scene()`
+- `C:\Users\Ian\Music` fallback replaced with `os.path.expanduser()`
+
+### 3. `src/interface/routes/services.py`
+- `/api/service/owners` now includes atmosphere owner (imports `manager` from `src.tools.atmosphere`)
+
+### 4. `src/tools/music_player.py`, `src/brain/service_manager.py`, `src/interface/routes/image_studio.py`, `src/interface/routes/leaderboard.py`
+- All `C:\Users\Ian\Music` default fallbacks replaced with `os.path.join(os.path.expanduser("~"), "Music")`
+
+### 5. `docker-compose.yml`
+- `AMINA_DEFAULT_USER` default changed from `Ian` to `admin`
+
+### 6. `.env.example` (new file)
+- Documents all required env vars with comments: `AMINA_DEFAULT_USER`, `AMINA_MUSIC_DIR`, `EMAIL_ACCOUNT/PASSWORD`, `TELEGRAM_*`, `HUE_BRIDGE_IP/HUE_USERNAME`, `COSYVOICE_HOST/PORT`, `BRAVE_API_KEY`
+
+### 7. `tests/test_service_ownership.py`
+- Added `TestAtmosphereOwnership` (6 tests): first user sets owner, same user updates, different user blocked when active, different user allowed after idle >60s, no-user calls always pass, owners endpoint includes atmosphere
+
+## Issues Found (Not Fixed)
+
+- README.md still has a setup example referencing `.env` without mentioning `.env.example` — safe to add a note there next session.
+- `SETUP.md` doesn't exist yet — would complete the pub00001 documentation goal.
+
+## Dependency Status
+
+No changes. Pinned deps unchanged.
+
+## Tickets Addressed
+
+- `b4e2f901` (Multi-user concurrency): Phase 3.3 done — atmosphere ownership complete. All microservice user-isolation is now implemented. Still in-progress (overall ticket stays open for any future phases).
+- `pub00001` (Public fork): Phase 6 done — hardcoded personal path cleanup, HUE env var, docker default user, `.env.example`. Recurring, left open.
+
+## Test Results
+
+```
+1430 passed, 2 deselected in 116.05s
+```
+
+## Watch Items
+
+- Atmosphere ownership timeout is 60s (same as music). If Ian and Maia are using the lighting heavily, one of them may find their requests quietly dropped. Can adjust `ATMOSPHERE_OWNERSHIP_TIMEOUT` in atmosphere.py if needed.
+- The `HUE_BRIDGE_IP` default changed from the real IP (`192.168.0.31`) to a generic placeholder (`192.168.0.1`). Ian's `.env` file has the real value, so no runtime change expected — but verify HUE still works after next restart.
+
+## Suggested Next Steps
+
+1. **pub00001 Phase 7**: Update README quickstart section to reference `.env.example`. Create `SETUP.md` with step-by-step install + config. Then the fork is push-ready.
+2. **Story mode V4**: IPAdapter seed pipeline for true character consistency across chapters.
+3. **sched001 monitoring**: Check Telegram to confirm 8-24h scheduling is stable post-V14.1.
+
+---
+
 # Review - 2026-05-03 (One Hundred and Sixty-Eighth Review)
 
 ## Summary

@@ -9,8 +9,4 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-- The orchestrator fast-path for `[MEDIA_SHARE]` falls back to the full orchestrator LLM if the regex doesn't match. The orchestrator LLM path was already tested via the `media_share` entry in TOOL_REGISTRY and the `elif tool_name == "media_share"` handler in orchestrator.py — no new code needed there.
-- `pub00001 Phase 5` (Docker Compose skeleton) and story mode V2 remain open — deferred to future sessions.
-
-1. **pub00001 Phase 5**: Docker Compose skeleton using the per-service requirements files (DONE)
-2. **Story mode improvements** (ticket 196e6813): Resume V2 work (async chapter pipelining, character consistency) (DONE)
+Continue with public fork ticket and the multi-user concurrency ticket if there are still work there. Let me know if we are close to pushing the public fork. 
