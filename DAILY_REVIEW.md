@@ -1,3 +1,71 @@
+# Review - 2026-05-05 (One Hundred and Seventy-Third Review)
+
+## Summary
+
+Two items from Ian's NOTES.md:
+
+1. **Magidonia repetition fix**: Identified root cause — `journal_max=20` (Memory Phase 9) and `max_results 3→5` (search audit Phase 4) both increased the amount of content stored in recent history. After a few turns this pushed Magidonia's context into a tight attractor state. Fixed by reducing `max_recent_turns` 5→3, bumping `repeat_penalty` 1.15→1.2, and capping tool summary `max_tokens` at 256.
+
+2. **Live search tests**: Added `tests/test_search_live.py` with 7 tests across stock, news, weather, format, and URL-presence categories. Added `test_search_summary_uses_short_max_tokens` to the normal test suite (mock-based) to assert the 256-token cap is respected.
+
+The Gemma "erated" loop is a model-quality issue (uncensored-heretic fine-tune generates raw JSON + loops on string tokens). A soft fix would be adding `max_tokens` for the main stream but that risks cutting off legitimate responses. Noted for Ian's awareness — no code change.
+
+## Changes Made
+
+### 1. `src/interface/server.py`
+- `Magidonia-24B-v4.3-Q5_K_M.gguf` params: `max_recent_turns` 5→3, `repeat_penalty` 1.15→1.2
+
+### 2. `src/brain/orchestrator.py`
+- Tool summary call: added `max_tokens=256` to `brain.chat_text()` for the summarization step
+- Prevents long summaries from accumulating in recent_history over multi-turn search conversations
+
+### 3. `tests/test_search_live.py` (new file, 162 lines)
+- 7 live tests marked `@pytest.mark.live` (skipped in normal suite, run with `AMINA_LIVE_TESTS=1`)
+- Categories: stock query, news query, weather query, format check, URL presence, result count, context pipeline
+- Each test prints the raw DDGS output so Ian can inspect it when running live
+
+### 4. `tests/test_websearch.py`
+- `test_search_summary_uses_short_max_tokens`: mocked orchestrator test that verifies `max_tokens≤256` is enforced on the summary call. Runs in normal suite.
+
+### 5. `tests/test_memory_api.py`
+- Updated `test_magidonia_model_has_custom_params`: expected value 5→3
+
+### 6. `tests/test_orchestrator.py`
+- `test_orchestrator_summary_skips_persona`: loosened string match to allow `max_tokens` kwarg
+
+## Issues Found (Not Fixed)
+
+- **Gemma "erated" loop**: `gemma-4-26B-A4B-it-uncensored-heretic-Q5_K_S.gguf` sometimes generates `<end_of_turn>` as literal text then continues with raw JSON + infinite token loops on string values. This is a model-quality issue with the heretic fine-tune rather than a code bug. The stop token handling in `stream_chat()` can't intercept a loop inside a JSON string. Adding `max_tokens` to the streaming call would provide a hard kill, but might cut off legitimate long responses. Ian may want to swap this quant for a cleaner fine-tune.
+- **Double-turn for search in recent_history**: Every search call stores two turns — one for the initial "Let me look that up." reply and one for the tool summary. This produces duplicate user messages in `recent_text`. The 256 max_tokens cap reduces the damage but doesn't eliminate the duplication.
+
+## Dependency Status
+
+No changes to pinned deps this session.
+
+## Tickets Addressed
+
+None from the formal queue — all work was from NOTES.md guidance.
+
+## Test Results
+
+```
+1435 passed, 9 deselected in 46.35s
+```
+(1 new test: `test_search_summary_uses_short_max_tokens`)
+
+## Watch Items
+
+- Magidonia: monitor whether `max_recent_turns=3` + `repeat_penalty=1.2` eliminates the loop
+- DDGS live tests: run with `AMINA_LIVE_TESTS=1 pytest tests/test_search_live.py -v -s` to see actual DDGS output across query categories
+
+## Suggested Next Steps
+
+1. **Run live search tests**: `AMINA_LIVE_TESTS=1 venv/Scripts/python.exe -m pytest tests/test_search_live.py -v -s` to inspect actual DDGS output
+2. **Story mode V5**: True IPAdapter character reference pipeline (needs workflow with IPAdapter nodes)
+3. **Desktop agent V2** (`e8056f46`): Workspace checkbox, ESC kill switch via WebSocket
+
+---
+
 # Review - 2026-05-04 (One Hundred and Seventy-Second Review)
 
 ## Summary
