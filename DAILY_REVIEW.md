@@ -1,3 +1,72 @@
+# Review - 2026-05-04 (One Hundred and Seventy-Second Review)
+
+## Summary
+
+Two bug fixes from Ian's NOTES.md:
+
+1. **Search reliability**: Migrated from deprecated `duckduckgo-search` to `ddgs` 9.14.2 (the package was renamed; older version had Bing backend parsing failures causing empty results). Added empty-query guard in both `web_search.py` and `orchestrator.py` so a missing query string yields a clear error message instead of an exception.
+
+2. **Logout redirect**: Pages that poll in the background (`playlist_workshop.html`, `image_studio.html`, `personaplex.html`) now detect when the localStorage session is gone (i.e., user logged out in another tab) and redirect to `/` instead of continuing to poll silently.
+
+## Changes Made
+
+### 1. `src/tools/web_search.py`
+- Changed `from duckduckgo_search import DDGS` → `from ddgs import DDGS`
+- Added empty-query guard: returns `"Search failed: no query was provided."` before hitting DDGS
+
+### 2. `src/brain/orchestrator.py`
+- Search dispatch: `query = (tool_args.get('query') or '').strip()` + guard before `deps['web'].search()`
+- Empty query now returns `"Search failed: no query was provided."` without hitting the network
+
+### 3. `src/requirements.txt` + `requirements/search.txt`
+- `duckduckgo-search>=6.0` → `ddgs>=7.0`
+
+### 4. `src/interface/static/playlist_workshop.html`
+- `_authHeaders()`: added `if (!token) { window.location.href = "/"; return {}; }` — fires on every API call, including the 15s `checkComposerStatus` poll
+
+### 5. `src/interface/static/image_studio.html`
+- `_authHeaders()`: now re-reads from `localStorage` each call instead of using the stale module-level `sessionToken`; redirects to `/` if gone
+
+### 6. `src/interface/static/personaplex.html`
+- `pollPPReady` interval: re-reads session via `getStoredSession()` each tick; clears interval and redirects if gone
+
+### 7. `tests/test_websearch.py`
+- New test: `test_search_empty_query_returns_error` — covers `""`, `"   "`, and `None` queries
+
+## Issues Found (Not Fixed)
+
+- `vision.html` and `amina_bg.html` also have `setInterval` polling. `amina_bg.html` polls `state.json` (no auth needed). `vision.html` sends camera frames with the module-level `stored.token` that doesn't re-read localStorage — low priority since vision mode is actively used, but the same redirect pattern could be applied later.
+- The second search failure from Ian's log (Bing returned 200 but DDGS gave empty results) should be resolved by the ddgs 9.14.2 upgrade, which has improved Bing HTML parsing. Can't verify without a live test.
+
+## Dependency Status
+
+- Installed: `ddgs==9.14.2` (replaces `duckduckgo-search==8.1.1`), `primp==1.2.3` (ddgs dependency, upgraded from 0.15.0)
+- No other changes to pinned deps
+
+## Tickets Addressed
+
+None formally (these were from Ian's NOTES.md, not the ticket queue)
+
+## Test Results
+
+```
+1434 passed, 2 deselected in 48.46s
+```
+(1 new test added)
+
+## Watch Items
+
+- `sched001`: V14.1 stable. Monitoring scheduling cadence and Telegram search quality with the new ddgs package.
+- `ddgs` migration: verify in live use that Bing backend now returns actual results for search queries.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: Full IPAdapter character reference pipeline
+2. **Desktop agent integration** (`e8056f46`): Workspace checkbox, ESC kill switch
+3. **Subfolder for user-specific settings** (`ad1ccc87`): still in-progress
+
+---
+
 # Review - 2026-05-04 (One Hundred and Seventy-First Review)
 
 ## Summary
