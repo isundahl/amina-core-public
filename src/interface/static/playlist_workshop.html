@@ -918,8 +918,9 @@
 
   function _authHeaders(extra) {
     const token = _getSessionToken();
+    if (!token) { window.location.href = "/"; return {}; }
     const h = extra ? Object.assign({}, extra) : {};
-    if (token) h["x-session-token"] = token;
+    h["x-session-token"] = token;
     return h;
   }
 

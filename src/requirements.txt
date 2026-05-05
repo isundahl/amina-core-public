@@ -87,7 +87,7 @@ websocket-client>=1.6         # WebSocket to ComfyUI server
 # ============================================================
 # WEB SEARCH
 # ============================================================
-duckduckgo-search>=6.0
+ddgs>=7.0
 
 # ============================================================
 # ATMOSPHERE — Hue lights + OpenRGB PC lighting

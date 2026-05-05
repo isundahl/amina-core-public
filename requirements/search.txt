@@ -1,4 +1,4 @@
 # Web Search — DuckDuckGo search tool
 # Install with: pip install -r requirements/search.txt
 
-duckduckgo-search>=6.0
+ddgs>=7.0

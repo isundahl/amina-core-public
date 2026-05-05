@@ -594,8 +594,10 @@
   function pollPPReady() {
     const interval = setInterval(async () => {
       try {
+        const fresh = getStoredSession();
+        if (!fresh || !fresh.token) { clearInterval(interval); window.location.href = "/"; return; }
         const resp = await fetch("/api/service/personaplex", {
-          headers: { "x-session-token": stored.token }
+          headers: { "x-session-token": fresh.token }
         });
         const data = await resp.json();
         updatePPStatus(data);

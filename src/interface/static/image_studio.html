@@ -740,7 +740,16 @@
     } catch (e) { /* server unreachable, stay on page */ }
   })();
 
-  function _authHeaders() { return { 'x-session-token': sessionToken }; }
+  function _authHeaders() {
+    try {
+      const raw = localStorage.getItem('amina_session');
+      if (!raw) { window.location.href = '/'; return {}; }
+      const t = JSON.parse(raw).token;
+      if (!t) { window.location.href = '/'; return {}; }
+      sessionToken = t;
+      return { 'x-session-token': t };
+    } catch (e) { window.location.href = '/'; return {}; }
+  }
   /** Append session_token query param so <img src="..."> can authenticate */
   function authUrl(url) {
     if (!url || !sessionToken) return url;

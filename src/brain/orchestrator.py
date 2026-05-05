@@ -424,7 +424,11 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             tool_result = "Service Manager not active."
     
     elif tool_name == "search":
-        tool_result = await deps['web'].search(tool_args.get('query'))
+        query = (tool_args.get('query') or '').strip()
+        if not query:
+            tool_result = "Search failed: no query was provided."
+        else:
+            tool_result = await deps['web'].search(query)
         
     elif tool_name == "composer":
         # Extract the menu flag from the LLM's plan

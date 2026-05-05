@@ -93,6 +93,15 @@ async def test_search_exception_returns_error():
 
 
 @pytest.mark.asyncio
+async def test_search_empty_query_returns_error():
+    """Empty or whitespace-only query should return an error without hitting DDGS."""
+    web = WebSearch()
+    for bad_query in ("", "   ", None):
+        result = await web.search(bad_query)
+        assert "no query" in result.lower() or "failed" in result.lower()
+
+
+@pytest.mark.asyncio
 async def test_search_custom_max_results():
     """custom max_results parameter should be forwarded."""
     with patch("src.tools.web_search.DDGS") as MockDDGS:
