@@ -477,3 +477,51 @@ class TestMediaShareTool:
         out = _clean_display_text("Here's an image for you. [MEDIA_SHARE]")
         assert "[MEDIA_SHARE]" not in out
         assert "[media_share]" not in out.lower()
+
+
+class TestSearchTriggerSuppression:
+    """Tests for search-trigger suppression of dispatch/memory."""
+
+    def test_search_trigger_suppression_exists_in_brain_cycle(self):
+        """execute_brain_cycle should have search_triggered flag that skips dispatch."""
+        from pathlib import Path
+        ms_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = ms_path.read_text(encoding="utf-8")
+        assert "search_triggered" in code
+
+    def test_search_trigger_suppresses_dispatch(self):
+        """When search_triggered, brain cycle should skip router.dispatch."""
+        from pathlib import Path
+        ms_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = ms_path.read_text(encoding="utf-8")
+        # The early return for search_triggered must come BEFORE the dispatch calls
+        search_pos = code.find("if search_triggered:")
+        dispatch_pos = code.find("await deps['router'].dispatch(clean_reply")
+        assert search_pos != -1, "search_triggered guard must exist"
+        assert search_pos < dispatch_pos, "search_triggered return must precede dispatch"
+
+    def test_search_trigger_suppresses_memory(self):
+        """When search_triggered, brain cycle should skip add_turn."""
+        from pathlib import Path
+        ms_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = ms_path.read_text(encoding="utf-8")
+        search_pos = code.find("if search_triggered:")
+        memory_pos = code.find("deps['memory'].add_turn(user, mem_user_text")
+        assert search_pos < memory_pos, "search_triggered return must precede add_turn"
+
+    def test_search_examples_in_prompt_have_no_leadin(self):
+        """System prompt SEARCH examples should emit just [SEARCH] with no lead-in phrase."""
+        from src.main_service import _build_chat_system_prompt
+        prompt = _build_chat_system_prompt(active_deps={}, user=None)
+        # Old broken pattern: 'Amina: "Let me check the current price. [SEARCH]"'
+        assert "Let me check the current price" not in prompt
+        # New correct pattern: just [SEARCH] alone
+        assert 'Amina: "[SEARCH]"' in prompt
+
+    def test_eos_token_abort_in_brain_cycle(self):
+        """Brain cycle streaming should detect literal <end_of_turn> and break early."""
+        from pathlib import Path
+        ms_path = Path(__file__).parent.parent / "src" / "main_service.py"
+        code = ms_path.read_text(encoding="utf-8")
+        assert "end_of_turn" in code
+        assert "Stream abort" in code

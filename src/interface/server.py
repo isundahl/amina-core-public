@@ -642,8 +642,13 @@ _MODEL_PARAMS = {
     # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
 }
 # Pattern-based model params — checked when model not in _MODEL_PARAMS
+# max_recent_turns defaults to 8 in memory_manager.py if not set here.
 _PARAMS_PATTERNS: list[tuple[str, dict]] = [
-    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384}),
+    # Gemma: smaller 16k context window, keep recent turns moderate
+    ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "max_recent_turns": 8}),
+    # Qwen 3.x MoE / dense: large context (32k+), can hold more recent turns for better coherence
+    # "qwen3" matches qwen3, qwen3.5, qwen3.6, etc.
+    ("qwen3", {"temperature": 1.0, "repeat_penalty": 1.05, "max_recent_turns": 12}),
 ]
 # Per-user default brain overrides — used when a user has no brain_model setting yet
 _USER_DEFAULT_BRAIN = {

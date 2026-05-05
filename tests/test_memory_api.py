@@ -870,6 +870,18 @@ def test_gemma4_model_has_custom_params():
     params = get_model_params("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf")
     assert params["temperature"] == 0.8
     assert params["repeat_penalty"] == 1.25
+    assert params.get("max_recent_turns") == 8, "Gemma uses explicit max_recent_turns=8 (documented)"
+
+
+def test_qwen3_model_has_extended_recent_turns():
+    """Qwen3 models should get max_recent_turns=12 via pattern matching (large context)."""
+    from src.interface.server import get_model_params
+    # Qwen3.5 27B model
+    params = get_model_params("Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf")
+    assert params.get("max_recent_turns") == 12, "Qwen3.5 should get 12 recent turns"
+    # Generic qwen3 pattern
+    params2 = get_model_params("qwen3-8b-instruct.q5_k_m.gguf")
+    assert params2.get("max_recent_turns") == 12, "Any qwen3 model should get 12 recent turns"
 
 
 def test_llm_client_stores_repeat_penalty():
