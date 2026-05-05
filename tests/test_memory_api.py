@@ -861,7 +861,7 @@ def test_magidonia_model_has_custom_params():
     from src.interface.server import get_model_params
     params = get_model_params("Magidonia-24B-v4.3-Q5_K_M.gguf")
     assert params["temperature"] == 0.8
-    assert params.get("max_recent_turns") == 5, "Magidonia needs max_recent_turns=5 to reduce loop risk"
+    assert params.get("max_recent_turns") == 3, "Magidonia needs max_recent_turns=3 to reduce loop risk (journal_max=20 + search expansion inflated context)"
 
 
 def test_gemma4_model_has_custom_params():

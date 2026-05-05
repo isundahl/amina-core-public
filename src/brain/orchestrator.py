@@ -576,7 +576,9 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
             {"role": "system", "content": "You are Amina. Summarize this data for the user in 1 sentence. If it is an error, state it clearly."},
             {"role": "user", "content": f"Data: {tool_result}"}
         ]
-        final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False)
+        # max_tokens=256: keeps summaries to 1-2 sentences — prevents long summaries
+        # from inflating recent_history and causing context-length loops in models like Magidonia
+        final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False, max_tokens=256)
 
         await deps['router'].dispatch(final_summary, mode=source)
         _fire_and_forget(deps['memory'].add_turn(user, user_input, final_summary, source="tool"))

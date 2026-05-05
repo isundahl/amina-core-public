@@ -635,9 +635,10 @@ _DEFAULT_SETTINGS = {"free_use_tools": True, "brain_model": "OpenAI-20B-NEO-Unce
 _DEFAULT_MODEL_PARAMS = {"temperature": 1.0, "repeat_penalty": 1.05}
 _MODEL_PARAMS = {
     "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf": {"temperature": 0.7, "repeat_penalty": 1.15},
-    # max_recent_turns=5: Magidonia tends to loop when context grows long;
-    # shorter window cuts repetition risk alongside the repeat_penalty bump.
-    "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.15, "max_recent_turns": 5},
+    # max_recent_turns=3: Magidonia loops when context grows long (regression after journal_max=20
+    # and search max_results 3→5 increased context length). Reduce window to keep context tight.
+    # repeat_penalty bumped 1.15→1.2 to further dampen repetition attractors.
+    "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.2, "max_recent_turns": 3},
     # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
 }
 # Pattern-based model params — checked when model not in _MODEL_PARAMS

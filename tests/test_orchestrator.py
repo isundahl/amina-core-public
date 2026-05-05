@@ -315,7 +315,7 @@ class TestToolProcessorIsolation:
         from pathlib import Path
         orch_path = Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py"
         code = orch_path.read_text(encoding="utf-8")
-        assert "chat_text(summary_messages, inject_persona=False)" in code
+        assert "chat_text(summary_messages, inject_persona=False" in code
 
 
 class TestComposerDecoupling:

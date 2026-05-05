@@ -114,3 +114,66 @@ async def test_search_custom_max_results():
         await web.search("query", max_results=10)
 
         mock_instance.text.assert_called_with("query", max_results=10)
+
+
+@pytest.mark.asyncio
+async def test_search_summary_uses_short_max_tokens():
+    """
+    Tool summary call (orchestrator) should use max_tokens=256 to keep summaries brief.
+
+    Long summaries inflate recent_history, which can cause context-length loops
+    in models like Magidonia after a few turns with search calls.
+    """
+    from unittest.mock import AsyncMock
+    import src.brain.orchestrator as orch
+
+    memory_mock = MagicMock()
+    memory_mock.add_turn = AsyncMock()
+
+    brain_mock = MagicMock()
+    # Orchestrator makes two chat_text calls:
+    # 1st: planner call → must return valid JSON tool plan
+    # 2nd: summary call → returns the human-readable summary
+    brain_mock.chat_text = AsyncMock(side_effect=[
+        '{"tool": "search", "args": {"query": "NVDA stock price"}, "mood": "neutral"}',
+        "NVIDIA is trading at $875, up 2.3% today.",
+    ])
+
+    web_mock = MagicMock()
+    web_mock.search = AsyncMock(
+        return_value="- NVDA: $875.42, up 2.3% [https://finance.example.com]"
+    )
+
+    router_mock = MagicMock()
+    router_mock.dispatch = AsyncMock()
+
+    deps = {
+        "brain": brain_mock,
+        "web": web_mock,
+        "memory": memory_mock,
+        "router": router_mock,
+    }
+
+    await orch.background_tool_processor(
+        user_input="what's the NVDA stock price",
+        raw_reply="Let me look that up. [SEARCH]",
+        source="text",
+        deps=deps,
+        tool_hint="search",
+        user="Ian",
+    )
+
+    # brain.chat_text must have been called at least twice (planner + summary)
+    calls = brain_mock.chat_text.call_args_list
+    assert len(calls) >= 2, f"Expected planner + summary calls, got {len(calls)}"
+
+    # The summary call is the last one — check its max_tokens kwarg
+    summary_call = calls[-1]
+    max_tokens_used = summary_call.kwargs.get("max_tokens")
+    assert max_tokens_used is not None, \
+        "max_tokens should be explicitly set on tool summary calls to prevent context inflation"
+    assert max_tokens_used <= 256, \
+        f"Tool summary max_tokens={max_tokens_used} is too large — keeps summaries to 1-2 sentences max"
+
+    # add_turn stores the summary in recent_history for subsequent context turns
+    assert memory_mock.add_turn.called, "Expected summary stored in memory via add_turn"
