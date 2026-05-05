@@ -1,3 +1,82 @@
+# Review - 2026-05-05 (One Hundred and Seventy-Fourth Review)
+
+## Summary
+
+Four items from Ian's NOTES.md:
+
+1. **Per-model `max_recent_turns`**: Added explicit values to `_PARAMS_PATTERNS`. Gemma gets `max_recent_turns=8` (documented at default, 16k context limits). Qwen3.x gets `max_recent_turns=12` (large 32k+ context, more coherence). The pattern "qwen3" matches qwen3, qwen3.5, qwen3.6, etc. Magidonia stays at 3. The infrastructure was already there (Magidonia had used it) — this just makes Gemma and Qwen explicit.
+
+2. **Live search tests**: Ran all 7 live tests — all passed in 11.4s. NVDA stock data from Yahoo Finance/CNN (~$198-199), AI news from Reuters/Stanford HAI, Chicago weather from Weather.com/AccuWeather. Format clean, 5 results per query, URLs present.
+
+3. **Gemma EOS loop abort**: Added literal `<end_of_turn>` / `<|eot_id|>` detection in the streaming loop. When these appear as tokens mid-stream (after some content is already buffered), the stream breaks early with a WARNING log. Handles the Gemma heretic fine-tune loop case.
+
+4. **Search trigger suppression** (Ian's "skip Let me look that up"): Three changes:
+   - System prompt rule 9: "emit ONLY `[SEARCH]` with NO text before it"
+   - Search examples changed from `"Let me look that up. [SEARCH]"` → just `"[SEARCH]"`
+   - `search_triggered` flag set during streaming when `[SEARCH]` detected — stops TTS/web token dispatch
+   - After streaming: if `search_triggered`, early return skips `router.dispatch` and `add_turn`
+   - Result: only one memory turn per search — user question + actual search answer. No "Looking that up…" duplicate.
+
+## Changes Made
+
+### 1. `src/interface/server.py`
+- `_PARAMS_PATTERNS`: Gemma now has explicit `max_recent_turns=8` (documented). New `("qwen3", {..., "max_recent_turns": 12})` pattern.
+
+### 2. `src/main_service.py`
+- `_build_chat_system_prompt()`: Rule 9 added (emit only `[SEARCH]`); examples changed to just `"[SEARCH]"` with no lead-in
+- `execute_brain_cycle()` streaming loop:
+  - Literal EOS token (`<end_of_turn>` / `<|eot_id|>`) mid-stream → break with WARNING
+  - `search_triggered` flag: set when `[SEARCH]` appears; blocks subsequent TTS/web dispatch
+  - Sentence TTS dispatch: skipped when `search_triggered`
+  - Sentence buffer flush after streaming: skipped when `search_triggered`
+  - After-streaming section: early return if `search_triggered` (skips `router.dispatch` + `add_turn`)
+
+### 3. `tests/test_memory_api.py`
+- `test_gemma4_model_has_custom_params`: added assertion for `max_recent_turns=8`
+- `test_qwen3_model_has_extended_recent_turns`: new test verifying qwen3.x gets 12 turns
+
+### 4. `tests/test_orchestrator.py`
+- `TestSearchTriggerSuppression` class: 5 tests covering search_triggered flag existence, dispatch suppression ordering, memory suppression ordering, prompt SEARCH example format, and EOS abort code presence
+
+## Issues Found (Not Fixed)
+
+- **Repeated-token spam detection**: Ian asked if we can stop on repeated spamming text (e.g. the same token looping 100 times). The EOS literal detection handles the `<end_of_turn>` case, but general "same token N times" spam would need a counter tracking consecutive identical tokens in the streaming loop. Skipped for now — harder to do without false-positives on legitimate repeated words.
+
+- **Search lead-in phrase for voice**: If a model still generates text before `[SEARCH]` despite rule 9 (e.g., "One moment. [SEARCH]"), the sentence would already be TTS-queued before we detect `[SEARCH]`. We suppress all further TTS, but can't retroactively un-speak the pre-tag sentence. Rule 9 should prevent this for compliant models.
+
+## Dependency Status
+
+No pinned dependency changes this session.
+
+## Tickets Addressed
+
+None from the formal queue — all work was from NOTES.md guidance.
+
+## Test Results
+
+```
+1441 passed, 9 deselected in 47.95s
+```
+(6 new tests: 2 model-params, 5 search-trigger suppression — one existing test folded in)
+
+Live search tests (separate run with AMINA_LIVE_TESTS=1):
+```
+7 passed in 11.40s
+```
+
+## Watch Items
+
+- **Search suppression in voice mode**: Monitor whether models emit `[SEARCH]` as the first token (desired) vs. generating a sentence then `[SEARCH]` (which would still be spoken). Most models follow the system prompt rule after a restart.
+- **Qwen3 at max_recent_turns=12**: First model to exceed the default of 8. Monitor for context bloat if searches create long summaries.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: True IPAdapter character reference pipeline
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket
+3. **Image Studio**: Ongoing ticket `d45ceb53` — next phase (lux video or manga improvements)
+
+---
+
 # Review - 2026-05-05 (One Hundred and Seventy-Third Review)
 
 ## Summary
