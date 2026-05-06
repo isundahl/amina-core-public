@@ -305,15 +305,14 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None) -> str:
         lines.append("6. Only ONE tag per response. Pick the most relevant tool.")
         lines.append("7. You can ONLY see the user when LIVE SCREEN CONTEXT is present in the context below. If there is no LIVE SCREEN CONTEXT section, you CANNOT see the user. When vision IS available, use it naturally — react to what you see when relevant but do NOT constantly narrate or announce what you see. Treat it like peripheral awareness, not a camera feed to describe.")
         lines.append("8. [SEARCH] is an EXCEPTION to rule 2 — use it proactively whenever the user asks about stocks, prices, current events, market data, recent news, or anything that changes over time. Do not answer from memory if the data might be stale.")
-        lines.append("9. For [SEARCH]: emit ONLY the tag with NO text before it. No lead-in phrase, no acknowledgment. The search result will be delivered directly. Correct: '[SEARCH]'. Wrong: 'One moment. [SEARCH]'.")
         lines.append("")
         lines.append("EXAMPLES (NO tag unless user explicitly requests a tool action):")
         lines.append("")
         lines.append('User: "What\'s the stock price of NVIDIA?"')
-        lines.append('Amina: "[SEARCH]"')
+        lines.append('Amina: "Let me check the current price. [SEARCH]"')
         lines.append("")
         lines.append('User: "What\'s going on with Tesla lately?"')
-        lines.append('Amina: "[SEARCH]"')
+        lines.append('Amina: "Let me look that up. [SEARCH]"')
         lines.append("")
         # Non-tagged examples FIRST (more of them to reduce tag bias)
         lines.append('User: "Good morning."')
@@ -589,8 +588,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     in_think_block = False
     # Track whether we're inside a harmony <|channel>...<channel|> block (leaked by some models)
     in_channel_block = False
-    # Track if a [SEARCH] tag appeared — suppresses TTS/dispatch/memory for the trigger turn;
-    # only the orchestrator's search result will be spoken and archived.
+    # Track if a [SEARCH] tag appeared — suppresses memory archival for the trigger turn
+    # so the filler phrase ("Let me look that up") isn't stored as a separate memory entry.
+    # TTS/UI streaming of the lead-in phrase IS allowed.
     search_triggered = False
 
     try:
@@ -617,7 +617,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             # The orchestrator will deliver the actual search result directly.
             if not search_triggered and re.search(r'(?i)\[\s*search\s*\]', full_buffer):
                 search_triggered = True
-                logger.info("Search tag detected — suppressing TTS/dispatch for trigger turn")
+                logger.info("Search tag detected — memory suppressed for trigger turn")
 
             # Detect <think> / </think> boundaries in streaming tokens
             if '<think' in full_buffer[-20:].lower() and not in_think_block:
@@ -638,13 +638,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
 
             # Stream tokens to web UI in real-time (for text, web_voice, and telegram sources)
             # Suppress after search tag — orchestrator result will come through as a new message
-            if source in ("text", "web_voice", "telegram") and not in_think_block and not in_channel_block and not search_triggered:
+            if source in ("text", "web_voice", "telegram") and not in_think_block and not in_channel_block:
                 # Don't stream tool tags to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]', token.strip()):
                     await broadcast_event({"type": "stream_token", "token": token}, user=user)
 
             # Send completed sentences to TTS instantly (skip think blocks and search triggers)
-            if any(p in token for p in ".!?") and not in_think_block and not search_triggered:
+            if any(p in token for p in ".!?") and not in_think_block:
                 # Strip all tool tags, think blocks, and Harmony tokens from sentence chunk
                 clean_chunk = re.sub(
                     r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]',
@@ -687,8 +687,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             _gpu_inference_lock.release()
 
     # Flush any remaining sentence_buffer (text that didn't end with .!?)
-    # Skip flush for search triggers — no lead-in phrase should reach TTS
-    if sentence_buffer.strip() and not search_triggered:
+    if sentence_buffer.strip():
         remainder = re.sub(
             r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]',
             '', sentence_buffer

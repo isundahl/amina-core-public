@@ -509,14 +509,12 @@ class TestSearchTriggerSuppression:
         memory_pos = code.find("deps['memory'].add_turn(user, mem_user_text")
         assert search_pos < memory_pos, "search_triggered return must precede add_turn"
 
-    def test_search_examples_in_prompt_have_no_leadin(self):
-        """System prompt SEARCH examples should emit just [SEARCH] with no lead-in phrase."""
+    def test_search_examples_in_prompt_have_leadin(self):
+        """System prompt SEARCH examples should include a lead-in phrase before [SEARCH]."""
         from src.main_service import _build_chat_system_prompt
         prompt = _build_chat_system_prompt(active_deps={}, user=None)
-        # Old broken pattern: 'Amina: "Let me check the current price. [SEARCH]"'
-        assert "Let me check the current price" not in prompt
-        # New correct pattern: just [SEARCH] alone
-        assert 'Amina: "[SEARCH]"' in prompt
+        # Models are allowed (and encouraged) to say something before [SEARCH]
+        assert 'Let me check the current price. [SEARCH]' in prompt
 
     def test_eos_token_abort_in_brain_cycle(self):
         """Brain cycle streaming should detect literal <end_of_turn> and break early."""
