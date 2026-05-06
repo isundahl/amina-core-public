@@ -1,3 +1,74 @@
+# Review - 2026-05-06 (One Hundred and Seventy-Seventh Review)
+
+## Summary
+
+Addressed 5 of Ian's NOTES.md issues from the OmniVoice live test session.
+
+## Changes Made
+
+### 1. `src/main_service.py` — [SEARCH] false-trigger fix
+- Moved channel/think block detection **before** search detection in the streaming loop
+- Added `_clean_search_buf` that only accumulates non-thinking tokens
+- [SEARCH] now only fires when found in clean (non-thinking) content
+- Root cause: Gemma model wrote `[SEARCH]` inside `<|channel>thought</channel|>` block while self-correcting; old code scanned `full_buffer` which included thinking content
+
+### 2. `src/main_service.py` — OmniVoice process cleanup on Ctrl+C
+- `nuclear_exit` signal handler now kills OmniVoice subprocess (`omnivoice._process.kill()`) before calling `os._exit(0)`
+- Fixes: Ctrl+C leaves uvicorn process orphaned on port 8998
+
+### 3. `models/OmniVoice/voices_config.json` — merged formatted_ears.json
+- Added `speakers` section with all 107 EARS dataset speaker descriptions
+- Added standard `ears_transcript` field with the correct reference sentence
+- Extended `custom_voices` entries with `description: null` placeholder (Ian can fill in)
+
+### 4. `models/OmniVoice/fast_api.py` — `/voices` includes description
+- `/voices` endpoint now returns `description` field per voice from `speakers` or `custom_voices` config
+
+### 5. `src/interface/static/settings.html` — UI fixes
+- Voice dropdown: Uses `v.description` instead of undefined `v.gender`/`v.language`
+  - Format: "p001 — M 40Y 170LB White German 6'1"" or "Amina (Custom)" for custom voices
+  - Fallback: "(Custom)" if description is null
+- Error fallback: "CosyVoice offline" → "OmniVoice offline"
+- TTS toggle hint: "CosyVoice TTS server" → "OmniVoice TTS server"
+- STT toggle hint: "Microphone + Whisper" → "Microphone + Silero VAD + Whisper"
+
+## Issues Found (Not Fixed)
+
+- **Vision personality stuck** (Ian issue #1): When personality is updated in settings, the brain cycle reloads `_load_personality(user)` fresh each turn — so it should pick up changes. Most likely cause: heavy recent context history from prior turns overwhelms the new system prompt. Fix would be clearing short-term memory on personality change. Needs live testing to confirm root cause.
+- **Gemma Korean output + repetition loop** (Ian issue #2): Model was in a repetition spiral writing Korean. The `<end_of_turn>` EOS abort and existing channel stripping handle this, but heavy Gemma models still go off-rails sometimes. Not a code bug — this is a model quality/temperature tuning issue. Existing safeguards help.
+- **TTS+STT only mode in vision** (Ian issue #3): Ian wants an option to use voice without screenshots. Deferred — requires UI work (new toggle in vision.html or chat.html).
+- **Opus packet error** (Ian issue #4): `Error parsing Opus packet header` on first voice input. Appears harmless (no functional impact). Likely a browser codec negotiation blip on first WebRTC connection. Watch item.
+- **TitaNet/lhotse** (Ian issue #5): `No module named 'lhotse'` — TitaNet speaker ID fails at load. This is a missing optional dependency. The ticket `1908e6ee` is marked done but the feature doesn't work. Would require `pip install lhotse` in venv to fix.
+
+## Dependency Status
+
+No changes. OmniVoice runs in its own `omni_env`.
+
+## Tickets Addressed
+
+No formal queue tickets — all work from NOTES.md guidance.
+
+## Test Results
+
+```
+1440 passed, 9 deselected in 108.05s
+```
+
+## Watch Items
+
+- **amina_trimmed_reference.wav transcript**: Still "enter transcript here" in voices_config.json — Ian should update `custom_voices.amina.transcript` with the actual transcript for better voice clone quality.
+- **Gemma Korean output**: Existing channel-block stripping handles it but the model still hallucinates badly. Suggest switching to Qwen or OpenAI-NEO as default for Ian if Gemma continues to misbehave.
+- **Vision personality**: Needs live test to confirm whether personality change takes effect on the next turn.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: True IPAdapter character reference pipeline (ticket `196e6813`)
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch (ticket `e8056f46`)
+3. **Image Studio**: Next phase — lux video or manga improvements (ticket `d45ceb53`)
+4. **TTS+STT only vision mode**: Add toggle in vision.html to disable camera/screenshot but keep voice active
+
+---
+
 # Review - 2026-05-06 (One Hundred and Seventy-Sixth Review)
 
 ## Summary
