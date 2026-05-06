@@ -248,9 +248,9 @@ class ServiceManager:
             if self.router.tts:
                 self.router.tts.shutdown()
                 self.router.tts = None
-            cosyvoice_mgr = self.deps.get('cosyvoice_manager')
-            if cosyvoice_mgr and cosyvoice_mgr.running:
-                await cosyvoice_mgr.stop()
+            omnivoice_mgr = self.deps.get('omnivoice_manager')
+            if omnivoice_mgr and omnivoice_mgr.running:
+                await omnivoice_mgr.stop()
             await self.router.dispatch("Voice engine disabled.", mode=source)
 
         elif name == "mic":
@@ -297,11 +297,11 @@ class ServiceManager:
                             mode=source
                         )
                         return
-                    # Restart CosyVoice TTS server + client
+                    # Restart OmniVoice TTS server + client
                     try:
-                        cosyvoice_mgr = self.deps.get('cosyvoice_manager')
-                        if cosyvoice_mgr:
-                            # Pass user's preferred voice so CosyVoice starts with it
+                        omnivoice_mgr = self.deps.get('omnivoice_manager')
+                        if omnivoice_mgr:
+                            # Pass user's preferred voice so OmniVoice starts with it
                             voice_id = None
                             if user:
                                 try:
@@ -309,7 +309,7 @@ class ServiceManager:
                                     voice_id = _load_user_settings(user).get("voice")
                                 except Exception:
                                     pass
-                            await cosyvoice_mgr.start(voice_id=voice_id)
+                            await omnivoice_mgr.start(voice_id=voice_id)
                         from src.outputs.tts_engine import TTSEngine
                         self.router.tts = await asyncio.to_thread(TTSEngine)
                         await self.router.dispatch("Brain and TTS reloaded.", mode=source)
@@ -432,12 +432,12 @@ class ServiceManager:
 
             elif name == "voice":
                 try:
-                    await self.router.dispatch("Initializing CosyVoice TTS...", mode=source)
+                    await self.router.dispatch("Initializing OmniVoice TTS...", mode=source)
 
-                    # Ensure CosyVoice server is running
-                    cosyvoice_mgr = self.deps.get('cosyvoice_manager')
-                    if cosyvoice_mgr and not cosyvoice_mgr.ready:
-                        await cosyvoice_mgr.start()
+                    # Ensure OmniVoice server is running
+                    omnivoice_mgr = self.deps.get('omnivoice_manager')
+                    if omnivoice_mgr and not omnivoice_mgr.ready:
+                        await omnivoice_mgr.start()
 
                     def load_engine():
                         from src.outputs.tts_engine import TTSEngine
@@ -509,13 +509,13 @@ class ServiceManager:
                     except ImportError:
                         pass
 
-                # Unload TTS + stop CosyVoice server to free VRAM
+                # Unload TTS + stop OmniVoice server to free VRAM
                 if self.router.tts:
                     self.router.tts.shutdown()
                     self.router.tts = None
-                cosyvoice_mgr = self.deps.get('cosyvoice_manager')
-                if cosyvoice_mgr and cosyvoice_mgr.running:
-                    await cosyvoice_mgr.stop()
+                omnivoice_mgr = self.deps.get('omnivoice_manager')
+                if omnivoice_mgr and omnivoice_mgr.running:
+                    await omnivoice_mgr.stop()
                 import gc
                 gc.collect()
                 try:
@@ -604,8 +604,8 @@ class ServiceManager:
         if "tts" in resp_lower or "text to speech" in resp_lower or (
                 "voice" in resp_lower and "voice to voice" not in resp_lower
                 and "voice mode" not in resp_lower and "personaplex" not in resp_lower):
-            cosyvoice_mgr = self.deps.get('cosyvoice_manager')
-            if cosyvoice_mgr and not cosyvoice_mgr.running:
+            omnivoice_mgr = self.deps.get('omnivoice_manager')
+            if omnivoice_mgr and not omnivoice_mgr.running:
                 await self.manage_service("voice", "enable", source, user=user)
                 activated.append("Voice (TTS)")
 

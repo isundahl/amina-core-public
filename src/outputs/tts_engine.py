@@ -1,12 +1,13 @@
-"""CosyVoice TTS Engine — HTTP client to the CosyVoice microservice.
+"""OmniVoice TTS Engine — HTTP client to the OmniVoice microservice.
 
-The CosyVoice model runs in a separate conda env as a FastAPI server
-(scripts/cosyvoice_server.py). This module wraps HTTP calls behind
+The OmniVoice model runs in a separate venv (omni_env) as a FastAPI server
+(models/OmniVoice/fast_api.py). This module wraps HTTP calls behind
 the same interface the rest of Amina expects (speak_stream, generate_audio_bytes).
 
-Replaces the previous Qwen3-TTS in-process engine.
+Replaces the previous CosyVoice TTS engine.
 """
 
+import io
 import logging
 import queue
 import threading
@@ -17,41 +18,38 @@ import sounddevice as sd
 
 logger = logging.getLogger(__name__)
 
-COSYVOICE_URL = "http://localhost:8999"
+OMNIVOICE_URL = "http://localhost:8998"
 REQUEST_TIMEOUT = 30  # seconds
 
 
 class TTSEngine:
-    """CosyVoice TTS engine — delegates synthesis to the CosyVoice microservice."""
+    """OmniVoice TTS engine — delegates synthesis to the OmniVoice microservice."""
 
     def __init__(self):
-        logger.info("Initializing CosyVoice TTS client...")
+        logger.info("Initializing OmniVoice TTS client...")
 
-        self.sample_rate = 22050  # CosyVoice outputs at 22050 Hz
-        self._server_url = COSYVOICE_URL
+        self.sample_rate = 24000  # OmniVoice outputs at 24000 Hz
+        self._server_url = OMNIVOICE_URL
 
-        # Audio & threading (same pattern as before)
         self.audio_queue = queue.Queue()
         self.text_queue = queue.Queue()
         self.stop_signal = False
         self._is_generating = False
 
-        # Start workers
         threading.Thread(target=self._playback_worker, daemon=True).start()
         threading.Thread(target=self._generation_worker, daemon=True).start()
 
-        # Check server health (non-blocking, just log)
         try:
-            resp = requests.get(f"{self._server_url}/tts/health", timeout=3)
+            resp = requests.get(f"{self._server_url}/health", timeout=3)
             if resp.status_code == 200:
                 data = resp.json()
-                logger.info(f"CosyVoice server: {data.get('status')}, ref_voice={data.get('has_reference')}")
+                logger.info(f"OmniVoice server: {data.get('status')}, voice={data.get('voice')}")
             else:
-                logger.info(f"CosyVoice health check returned {resp.status_code}")
+                logger.info(f"OmniVoice health check returned {resp.status_code}")
         except Exception:
-            logger.info("CosyVoice TTS client created (server not running — TTS starts on demand via Settings)")
+            logger.info("OmniVoice TTS client created (server not running — TTS starts on demand via Settings)")
 
-        logger.info("CosyVoice TTS client ready.")
+        logger.info("OmniVoice TTS client ready.")
 
     @property
     def is_playing(self):
@@ -75,35 +73,30 @@ class TTSEngine:
                 break
 
     def _synthesize_to_float32(self, text: str):
-        """Call CosyVoice server and return float32 numpy array."""
+        """Call OmniVoice server and return float32 numpy array."""
         try:
             resp = requests.post(
-                f"{self._server_url}/tts/synthesize",
+                f"{self._server_url}/generate",
                 json={"text": text},
                 timeout=REQUEST_TIMEOUT,
             )
             if resp.status_code != 200:
-                logger.error(f"CosyVoice synthesis failed: {resp.status_code} {resp.text[:200]}")
+                logger.error(f"OmniVoice synthesis failed: {resp.status_code} {resp.text[:200]}")
                 return None
 
             wav_bytes = resp.content
             if len(wav_bytes) < 44:
                 return None
 
-            # Parse WAV header to get PCM data
-            # Skip RIFF header (44 bytes for standard WAV)
-            data_offset = 44
-            # Read the int16 PCM data
-            pcm = np.frombuffer(wav_bytes[data_offset:], dtype=np.int16)
-            # Convert to float32 [-1, 1]
-            audio = pcm.astype(np.float32) / 32767.0
-            return audio
+            # Skip standard 44-byte RIFF header and read 16-bit PCM
+            pcm = np.frombuffer(wav_bytes[44:], dtype=np.int16)
+            return pcm.astype(np.float32) / 32767.0
 
         except requests.ConnectionError:
-            logger.error("CosyVoice server not reachable")
+            logger.error("OmniVoice server not reachable")
             return None
         except Exception as e:
-            logger.error(f"CosyVoice synthesis error: {e}")
+            logger.error(f"OmniVoice synthesis error: {e}")
             return None
 
     def _generate(self, text):
@@ -155,13 +148,13 @@ class TTSEngine:
 
         try:
             resp = requests.post(
-                f"{self._server_url}/tts/synthesize",
+                f"{self._server_url}/generate",
                 json={"text": text},
                 timeout=REQUEST_TIMEOUT,
             )
             if resp.status_code == 200 and len(resp.content) > 44:
                 return resp.content
-            logger.error(f"CosyVoice synthesis failed: {resp.status_code}")
+            logger.error(f"OmniVoice synthesis failed: {resp.status_code}")
             return b""
         except Exception as e:
             logger.error(f"generate_audio_bytes error: {e}")

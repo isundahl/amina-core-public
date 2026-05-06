@@ -1168,15 +1168,15 @@ def test_vram_check_suggestions_list_loaded_services():
     try:
         ms.deps['brain'] = MagicMock()
         ms.deps['composer'] = True
-        cosyvoice = MagicMock()
-        cosyvoice.running = True
-        ms.deps['cosyvoice_manager'] = cosyvoice
+        omnivoice = MagicMock()
+        omnivoice.running = True
+        ms.deps['omnivoice_manager'] = omnivoice
         with patch("src.main_service._get_vram_free_mb", return_value=2000):
             result = ms.check_vram_available(8000)
             assert result["ok"] is False
             texts = " ".join(result["suggestions"])
             assert "brain" in texts.lower()
-            assert "tts" in texts.lower() or "cosyvoice" in texts.lower()
+            assert "tts" in texts.lower() or "omnivoice" in texts.lower()
             assert "composer" in texts.lower()
     finally:
         ms.deps.clear()

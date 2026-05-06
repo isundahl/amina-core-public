@@ -120,20 +120,20 @@ async def api_brain_reload(request: Request):
 
 @router.get("/api/voices")
 def api_list_voices(request: Request):
-    """Proxy to CosyVoice /tts/voices endpoint — lists available voices."""
+    """Proxy to OmniVoice /voices endpoint — lists available voices."""
     caller = _srv._get_request_user(request)
     if not caller:
         return {"error": "Not logged in"}
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    url = CosyVoiceManager.get_url()
+    from src.tools.omnivoice_manager import OmniVoiceManager
+    url = OmniVoiceManager.get_url()
     try:
         import requests as rq
-        resp = rq.get(f"{url}/tts/voices", timeout=5)
+        resp = rq.get(f"{url}/voices", timeout=5)
         if resp.status_code == 200:
             return resp.json()
-        return {"voices": [], "error": f"CosyVoice returned {resp.status_code}"}
+        return {"voices": [], "error": f"OmniVoice returned {resp.status_code}"}
     except Exception:
-        return {"voices": [], "error": "CosyVoice server not reachable"}
+        return {"voices": [], "error": "OmniVoice server not reachable"}
 
 
 @router.post("/api/voice/switch")
@@ -141,7 +141,7 @@ async def api_switch_voice(request: Request):
     """Switch the active TTS voice.
 
     Body: {"voice_id": "p014"}
-    Calls CosyVoice /tts/set_voice with the correct WAV path and transcript.
+    Calls OmniVoice /set_voice with the voice_id.
     """
     caller = _srv._get_request_user(request)
     if not caller:
@@ -152,46 +152,20 @@ async def api_switch_voice(request: Request):
     if not voice_id:
         return {"error": "No voice_id provided"}
 
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    cosyvoice_dir = Path(__file__).parent.parent.parent.parent / "models" / "CosyVoice"
-    url = CosyVoiceManager.get_url()
-
-    if voice_id == "amina":
-        wav_path = str(cosyvoice_dir / "amina_reference.wav")
-        transcript = "<|endofprompt|>That wall in the living room is white."
-    else:
-        speaker_dir = cosyvoice_dir / "ears_dataset" / voice_id
-        wav_path = str(speaker_dir / "emo_neutral_sentences.wav")
-        if not os.path.isfile(wav_path):
-            wav_path = str(speaker_dir / "rainbow_01_regular.wav")
-        if not os.path.isfile(wav_path):
-            return {"error": f"Voice {voice_id} not found"}
-        transcript = "<|endofprompt|>That wall in the living room is white."
-        transcripts_file = cosyvoice_dir / "ears_dataset" / "transcripts.json"
-        if transcripts_file.is_file():
-            try:
-                import json as _json
-                with open(transcripts_file, "r", encoding="utf-8") as f:
-                    transcripts = _json.load(f)
-                ref_key = "emo_neutral_sentences" if "emo_neutral_sentences" in wav_path else "rainbow_01_regular"
-                t = transcripts.get(ref_key)
-                if t:
-                    first_sentence = t.split(". ")[0] + "."
-                    transcript = f"<|endofprompt|>{first_sentence}"
-            except Exception:
-                pass
+    from src.tools.omnivoice_manager import OmniVoiceManager
+    url = OmniVoiceManager.get_url()
 
     try:
         import requests as rq
         loop = asyncio.get_running_loop()
         resp = await loop.run_in_executor(
-            None, lambda: rq.post(f"{url}/tts/set_voice", json={"wav_path": wav_path, "transcript": transcript}, timeout=10)
+            None, lambda: rq.post(f"{url}/set_voice", json={"voice_id": voice_id}, timeout=30)
         )
         if resp.status_code == 200:
             settings = _srv._load_user_settings(caller)
             settings["voice"] = voice_id
             _srv._save_user_settings(caller, settings)
             return {"ok": True, "voice": voice_id}
-        return {"error": f"CosyVoice returned {resp.status_code}: {resp.text[:200]}"}
+        return {"error": f"OmniVoice returned {resp.status_code}: {resp.text[:200]}"}
     except Exception as e:
         return {"error": f"Failed to switch voice: {e}"}

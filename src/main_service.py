@@ -82,7 +82,7 @@ from src.tools.web_search import WebSearch
 from src.tools.cloudflare import ensure_tunnel_running
 from src.memory.memory_manager import AsyncMemoryManager
 from src.outputs.tts_engine import TTSEngine
-from src.tools.cosyvoice_manager import CosyVoiceManager
+from src.tools.omnivoice_manager import OmniVoiceManager
 
 INPUT_QUEUE = asyncio.Queue()
 
@@ -1156,13 +1156,12 @@ async def transition_to_active(user: str, source: str = "voice"):
 
         # Auto-start TTS if user setting says enabled
         if user_settings.get("tts_enabled", False):
-            cosyvoice_mgr = deps.get('cosyvoice_manager')
-            if cosyvoice_mgr and cosyvoice_mgr.installed and not cosyvoice_mgr.running:
-                # Pass user's preferred voice so CosyVoice starts with it directly
-                # (avoids race condition where default p014 is used for first TTS call)
+            omnivoice_mgr = deps.get('omnivoice_manager')
+            if omnivoice_mgr and omnivoice_mgr.installed and not omnivoice_mgr.running:
+                # Pass user's preferred voice so OmniVoice starts with it directly
                 preferred_voice = user_settings.get("voice")
-                logger.info(f"Starting CosyVoice TTS (user setting: tts_enabled=True, voice={preferred_voice or 'default'})...")
-                await cosyvoice_mgr.start(voice_id=preferred_voice)
+                logger.info(f"Starting OmniVoice TTS (user setting: tts_enabled=True, voice={preferred_voice or 'default'})...")
+                await omnivoice_mgr.start(voice_id=preferred_voice)
 
         # Auto-start STT if user setting says enabled
         if user_settings.get("stt_enabled", False) and deps.get('mic') is None:
@@ -1179,13 +1178,13 @@ async def transition_to_active(user: str, source: str = "voice"):
     except Exception as e:
         logger.warning(f"Failed to auto-start TTS/STT from user settings: {e}")
 
-    # Voice preference is now applied immediately after CosyVoice starts (above)
-    # If CosyVoice was already running (not started this session), apply preference now
-    cosyvoice_mgr = deps.get('cosyvoice_manager')
-    if cosyvoice_mgr and cosyvoice_mgr.running:
+    # Voice preference is now applied immediately after OmniVoice starts (above)
+    # If OmniVoice was already running (not started this session), apply preference now
+    omnivoice_mgr = deps.get('omnivoice_manager')
+    if omnivoice_mgr and omnivoice_mgr.running:
         try:
             from src.interface.server import _apply_voice_preference
-            await _apply_voice_preference(user, cosyvoice_mgr)
+            await _apply_voice_preference(user, omnivoice_mgr)
         except Exception as e:
             logger.warning(f"Failed to apply voice setting: {e}")
 
@@ -1248,9 +1247,9 @@ def check_vram_available(needed_mb: int) -> dict:
     if deps:
         if deps.get('brain'):
             result["suggestions"].append("Switch to a smaller brain model or unload brain")
-        cosyvoice = deps.get('cosyvoice_manager')
-        if cosyvoice and cosyvoice.running:
-            result["suggestions"].append("Disable TTS (CosyVoice) to free ~3GB")
+        omnivoice = deps.get('omnivoice_manager')
+        if omnivoice and omnivoice.running:
+            result["suggestions"].append("Disable TTS (OmniVoice) to free ~3GB")
         if deps.get('composer'):
             result["suggestions"].append("Stop the Composer service")
         if deps.get('image_gen'):
@@ -1434,13 +1433,13 @@ async def swap_brain_model(user: str):
     except Exception as e:
         logger.error(f"Failed to re-create memory manager after brain swap: {e}")
 
-    # Apply user's voice preference (if CosyVoice is running)
+    # Apply user's voice preference (if OmniVoice is running)
     if was_background:
-        cosyvoice_mgr = deps.get('cosyvoice_manager')
-        if cosyvoice_mgr and cosyvoice_mgr.running:
+        omnivoice_mgr = deps.get('omnivoice_manager')
+        if omnivoice_mgr and omnivoice_mgr.running:
             try:
                 from src.interface.server import _apply_voice_preference
-                await _apply_voice_preference(user, cosyvoice_mgr)
+                await _apply_voice_preference(user, omnivoice_mgr)
             except Exception as e:
                 logger.warning(f"Failed to apply voice setting: {e}")
 
@@ -1551,9 +1550,9 @@ async def run_amina():
         logger.info(f"Interceptor Hook Registered: {func.__name__}")
     deps['set_interceptor'] = set_interceptor
 
-    # CosyVoice manager is always created (for API status checks) but NOT started
-    cosyvoice_mgr = CosyVoiceManager()
-    deps['cosyvoice_manager'] = cosyvoice_mgr
+    # OmniVoice manager is always created (for API status checks) but NOT started
+    omnivoice_mgr = OmniVoiceManager()
+    deps['omnivoice_manager'] = omnivoice_mgr
     logger.info("STT and TTS are OFF by default (saves VRAM). Enable via Settings or API.")
 
     tts = TTSEngine()

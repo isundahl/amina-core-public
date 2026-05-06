@@ -1,5 +1,5 @@
 # tests/test_tts.py
-"""Unit tests for the CosyVoice TTS HTTP client engine."""
+"""Unit tests for the OmniVoice TTS HTTP client engine."""
 import io
 import os
 import struct
@@ -22,8 +22,8 @@ def engine():
 
     # Bypass __init__ by creating bare instance
     obj = object.__new__(TTSEngine)
-    obj._server_url = "http://localhost:8999"
-    obj.sample_rate = 22050
+    obj._server_url = "http://localhost:8998"
+    obj.sample_rate = 24000
     obj.audio_queue = MagicMock()
     obj.text_queue = MagicMock()
     obj.stop_signal = False
@@ -31,8 +31,8 @@ def engine():
     return obj
 
 
-def _make_wav_bytes(samples=100, sample_rate=22050):
-    """Build valid WAV bytes for testing."""
+def _make_wav_bytes(samples=100, sample_rate=24000):
+    """Build valid 16-bit PCM WAV bytes for testing."""
     pcm = np.zeros(samples, dtype=np.int16)
     buf = io.BytesIO()
     data_size = samples * 2
@@ -55,7 +55,7 @@ class TestGenerateAudioBytes:
 
     @patch("src.outputs.tts_engine.requests")
     def test_returns_valid_wav(self, mock_requests, engine):
-        wav_bytes = _make_wav_bytes(5, 22050)
+        wav_bytes = _make_wav_bytes(5, 24000)
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.content = wav_bytes
@@ -90,7 +90,7 @@ class TestGenerateAudioBytes:
 class TestSynthesizeToFloat32:
     @patch("src.outputs.tts_engine.requests")
     def test_converts_wav_to_float32(self, mock_requests, engine):
-        wav_bytes = _make_wav_bytes(10, 22050)
+        wav_bytes = _make_wav_bytes(10, 24000)
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.content = wav_bytes
@@ -111,100 +111,63 @@ class TestTTSEngineInterface:
         assert hasattr(TTSEngine, "shutdown")
         assert hasattr(TTSEngine, "flush")
 
-    def test_sample_rate_is_22050(self, engine):
-        """CosyVoice outputs at 22050 Hz."""
-        assert engine.sample_rate == 22050
+    def test_sample_rate_is_24000(self, engine):
+        """OmniVoice outputs at 24000 Hz."""
+        assert engine.sample_rate == 24000
+
+    def test_server_url_is_omnivoice_port(self, engine):
+        """TTS engine must point at OmniVoice port 8998."""
+        assert "8998" in engine._server_url
 
 
-class TestCosyVoiceManager:
+class TestOmniVoiceManager:
     def test_manager_import(self):
-        from src.tools.cosyvoice_manager import CosyVoiceManager
-        mgr = CosyVoiceManager()
+        from src.tools.omnivoice_manager import OmniVoiceManager
+        mgr = OmniVoiceManager()
         assert not mgr.running
         assert not mgr.ready
 
     def test_manager_port(self):
-        from src.tools.cosyvoice_manager import COSYVOICE_PORT
-        assert COSYVOICE_PORT == 8999
+        from src.tools.omnivoice_manager import OMNIVOICE_PORT
+        assert OMNIVOICE_PORT == 8998
 
     def test_manager_url(self):
-        from src.tools.cosyvoice_manager import CosyVoiceManager
-        mgr = CosyVoiceManager()
-        assert "8999" in mgr.get_url()
+        from src.tools.omnivoice_manager import OmniVoiceManager
+        mgr = OmniVoiceManager()
+        assert "8998" in mgr.get_url()
 
-    def test_manager_ref_transcript_has_endofprompt(self):
-        """CosyVoice 3.0 requires <|endofprompt|> in the reference transcript."""
-        import inspect
-        from src.tools import cosyvoice_manager
-        source = inspect.getsource(cosyvoice_manager.CosyVoiceManager._find_default_voice)
-        assert "<|endofprompt|>" in source, "Manager must include <|endofprompt|> in ref_transcript"
+    def test_manager_omnivoice_dir_exists(self):
+        """OmniVoice model directory must exist."""
+        from src.tools.omnivoice_manager import OMNIVOICE_DIR
+        assert OMNIVOICE_DIR.is_dir(), f"OmniVoice dir missing: {OMNIVOICE_DIR}"
 
-    def test_manager_find_default_voice_returns_tuple(self):
-        """_find_default_voice returns (wav_path, transcript) tuple."""
-        from src.tools.cosyvoice_manager import CosyVoiceManager
-        result = CosyVoiceManager._find_default_voice()
-        assert isinstance(result, tuple)
-        assert len(result) == 2
-        wav_path, transcript = result
-        # Transcript must always contain endofprompt
-        assert "<|endofprompt|>" in transcript
+    def test_voices_config_exists(self):
+        """voices_config.json must exist in the OmniVoice directory."""
+        from src.tools.omnivoice_manager import OMNIVOICE_DIR
+        config_path = OMNIVOICE_DIR / "voices_config.json"
+        assert config_path.is_file(), f"voices_config.json missing: {config_path}"
 
-    def test_manager_find_default_voice_prefers_ears_dataset(self):
-        """If ears_dataset exists, it should be preferred over amina_reference.wav."""
-        from src.tools.cosyvoice_manager import CosyVoiceManager, COSYVOICE_DIR
-        ears_dir = COSYVOICE_DIR / "ears_dataset"
+    def test_voices_config_has_required_keys(self):
+        """voices_config.json must have default_voice and ears_transcript keys."""
+        import json
+        from src.tools.omnivoice_manager import OMNIVOICE_DIR
+        config_path = OMNIVOICE_DIR / "voices_config.json"
+        with open(config_path) as f:
+            config = json.load(f)
+        assert "default_voice" in config
+        assert "ears_transcript" in config
+        assert "custom_voices" in config
+
+    def test_amina_reference_wav_exists(self):
+        """amina_trimmed_reference.wav must exist in the OmniVoice directory."""
+        from src.tools.omnivoice_manager import OMNIVOICE_DIR
+        wav_path = OMNIVOICE_DIR / "amina_trimmed_reference.wav"
+        assert wav_path.is_file(), f"Amina reference WAV missing: {wav_path}"
+
+    def test_ears_dataset_has_speakers(self):
+        """ears_dataset must contain speaker directories (p001-p109)."""
+        from src.tools.omnivoice_manager import OMNIVOICE_DIR
+        ears_dir = OMNIVOICE_DIR / "ears_dataset"
         if ears_dir.is_dir():
-            wav_path, _ = CosyVoiceManager._find_default_voice()
-            assert wav_path is not None
-            assert "ears_dataset" in wav_path
-
-
-class TestCosyVoiceServerEndofprompt:
-    """Verify the CosyVoice server includes <|endofprompt|> token in all transcript paths."""
-
-    def test_server_fallback_transcript_has_endofprompt(self):
-        """The cosyvoice_server.py fallback transcript must include <|endofprompt|>."""
-        import re
-        server_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "scripts", "cosyvoice_server.py"
-        )
-        with open(server_path, "r", encoding="utf-8") as f:
-            source = f.read()
-        # All load_reference_voice calls must include <|endofprompt|> in transcript
-        calls = re.findall(r'load_reference_voice\([^)]+\)', source)
-        for call in calls:
-            if "endofprompt" not in call and "transcript" not in call:
-                pytest.fail(f"load_reference_voice call missing endofprompt: {call}")
-
-    def test_server_cli_transcript_gets_endofprompt(self):
-        """CLI --ref-transcript arg must get <|endofprompt|> prepended if missing."""
-        server_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "scripts", "cosyvoice_server.py"
-        )
-        with open(server_path, "r", encoding="utf-8") as f:
-            source = f.read()
-        assert 'if "<|endofprompt|>" not in transcript' in source
-
-    def test_server_set_voice_adds_endofprompt(self):
-        """The /tts/set_voice endpoint must ensure <|endofprompt|> is present."""
-        server_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "scripts", "cosyvoice_server.py"
-        )
-        with open(server_path, "r", encoding="utf-8") as f:
-            source = f.read()
-        # The set_voice handler should have endofprompt logic
-        assert source.count('<|endofprompt|>') >= 4, "Server must add <|endofprompt|> in set_voice, CLI, and fallback paths"
-
-    def test_server_voices_endpoint_exists(self):
-        """The server must expose a /tts/voices endpoint for listing ears_dataset voices."""
-        server_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "scripts", "cosyvoice_server.py"
-        )
-        with open(server_path, "r", encoding="utf-8") as f:
-            source = f.read()
-        assert "/tts/voices" in source
-        assert "ears_dataset" in source
+            speakers = [d for d in ears_dir.iterdir() if d.is_dir() and d.name.startswith("p")]
+            assert len(speakers) > 0, "ears_dataset has no speaker directories"
