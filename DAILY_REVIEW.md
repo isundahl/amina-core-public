@@ -1,3 +1,89 @@
+# Review - 2026-05-06 (One Hundred and Seventy-Sixth Review)
+
+## Summary
+
+Ian confirmed OmniVoice is ready to replace CosyVoice. Full integration completed: new manager, updated server, updated client, all routing swapped, tests updated.
+
+## Changes Made
+
+### 1. `models/OmniVoice/fast_api.py` (rewrite)
+- Added `/health`, `/voices`, `/set_voice` endpoints
+- Loads `voices_config.json` at startup; auto-scans `ears_dataset/` for p001–p109
+- Falls back gracefully if no voice found
+- Outputs **16-bit PCM WAV at 24000 Hz** (converted from float32 for broad browser/player compat)
+- Warm-up pass runs on startup
+
+### 2. `models/OmniVoice/voices_config.json` (new)
+- `default_voice: "amina"`, standard `ears_transcript`, `custom_voices` block with amina entry
+- `custom_voices` is the extension point for user-defined voices and custom transcripts
+
+### 3. `src/tools/omnivoice_manager.py` (new)
+- Mirrors CosyVoiceManager pattern — same lifecycle API (`start`, `stop`, `ready`, `installed`)
+- Launches `omni_env/Scripts/python.exe -m uvicorn fast_api:app` on port **8998** from `models/OmniVoice/`
+- Adds bundled ffmpeg dir to PATH
+- Voice switching done via `/set_voice` HTTP call after startup (not CLI arg)
+- Health timeout 180s (model load is slower than CosyVoice)
+
+### 4. `src/outputs/tts_engine.py`
+- URL: `http://localhost:8998`, endpoint: `/generate` (was `/tts/synthesize`)
+- Sample rate: 24000 Hz (was 22050)
+- Health check: `/health` (was `/tts/health`)
+
+### 5. `src/main_service.py`
+- Import: `OmniVoiceManager` (was `CosyVoiceManager`)
+- `deps['omnivoice_manager']` (was `cosyvoice_manager`) in 3 places + init
+
+### 6. `src/brain/service_manager.py`
+- All `cosyvoice_manager` → `omnivoice_manager` key lookups (5 call sites)
+
+### 7. `src/interface/routes/services.py`
+- `_apply_voice_preference`: now just calls `POST /set_voice` with `voice_id` — no WAV path or `<|endofprompt|>` token needed
+- `api_tts_status`, `api_tts_toggle`: use `omnivoice_manager` key
+
+### 8. `src/interface/routes/settings.py`
+- `/api/voices`: proxies to OmniVoice `/voices` (was `/tts/voices`)
+- `/api/voice/switch`: sends `{"voice_id": ...}` to `/set_voice` (no WAV path resolution needed)
+
+### 9. `tests/test_tts.py` (rewrite)
+- Replaced all CosyVoice-specific tests with OmniVoice equivalents
+- Added `TestOmniVoiceManager`: port, URL, dir exists, voices_config.json structure, amina wav, ears_dataset speakers
+- Updated sample rate assertion to 24000 Hz
+
+### 10. `tests/test_memory_api.py`
+- `test_vram_check_suggestions_list_loaded_services`: uses `omnivoice_manager` key
+
+## Issues Found (Not Fixed)
+
+- **amina_trimmed_reference.wav transcript**: The config uses the standard ears_dataset sentence as a placeholder. If the actual recording says something different, voice clone quality will be lower than ideal. Ian should update `custom_voices.amina.transcript` in `voices_config.json` with the real transcript.
+- **CosyVoice code retained**: `src/tools/cosyvoice_manager.py` and `scripts/cosyvoice_server.py` left in place as fallback. Some test_tts.py tests that test the cosyvoice_server.py file directly still exist in the old files (though test_tts.py has been replaced). The CosyVoice `TestCosyVoiceServerEndofprompt` tests from the old test file are gone — those scripts are now dead code but kept for safety.
+
+## Dependency Status
+
+No pinned dependency changes. OmniVoice runs in its own `omni_env` venv — no impact on main venv.
+
+## Tickets Addressed
+
+None from the formal ticket queue — all work was from NOTES.md guidance (OmniVoice integration).
+
+## Test Results
+
+```
+1440 passed, 9 deselected in 47.24s
+```
+
+## Watch Items
+
+- **amina_trimmed_reference.wav transcript**: Verify voice clone quality; update config if needed.
+- **OmniVoice startup time**: Health timeout set to 180s (model load + CUDA warmup). Monitor first-boot time on real hardware.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: True IPAdapter character reference pipeline (ticket `196e6813`)
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket (ticket `e8056f46`)
+3. **Image Studio**: Lux video or manga improvements (ticket `d45ceb53`)
+
+---
+
 # Review - 2026-05-05 (One Hundred and Seventy-Fifth Review)
 
 ## Summary
