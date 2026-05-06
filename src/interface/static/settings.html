@@ -572,7 +572,7 @@
       <div class="setting-row">
         <div>
           <div class="setting-label">Text-to-Speech (TTS)</div>
-          <div class="setting-hint">CosyVoice TTS server. When off, saves ~3GB VRAM. Required for voice output.</div>
+          <div class="setting-hint">OmniVoice TTS server. When off, saves ~3GB VRAM. Required for voice output.</div>
         </div>
         <label class="toggle-switch">
           <input type="checkbox" id="ttsToggle" onchange="toggleService('tts', this.checked)">
@@ -582,7 +582,7 @@
       <div class="setting-row">
         <div>
           <div class="setting-label">Speech-to-Text (STT)</div>
-          <div class="setting-hint">Microphone + Whisper. When off, saves ~5GB VRAM. Required for voice input.</div>
+          <div class="setting-hint">Microphone + Silero VAD + Whisper. When off, saves ~5GB VRAM. Required for voice input.</div>
         </div>
         <label class="toggle-switch">
           <input type="checkbox" id="sttToggle" onchange="toggleService('stt', this.checked)">
@@ -1000,7 +1000,14 @@
       voices.forEach(v => {
         const opt = document.createElement('option');
         opt.value = v.id;
-        const label = v.id === 'amina' ? 'Amina (Custom)' : v.id + ' (' + v.gender + ', ' + v.language + ')';
+        let label;
+        if (v.id === 'amina') {
+          label = 'Amina (Custom)';
+        } else if (v.description) {
+          label = v.id + ' — ' + v.description;
+        } else {
+          label = v.id + ' (Custom)';
+        }
         opt.textContent = label;
         sel.appendChild(opt);
       });
@@ -1009,7 +1016,7 @@
         document.getElementById('voiceHint').textContent = 'Active: ' + sel.value;
       }
     } catch (e) {
-      sel.innerHTML = '<option value="">CosyVoice offline</option>';
+      sel.innerHTML = '<option value="">OmniVoice offline</option>';
     }
   }
 

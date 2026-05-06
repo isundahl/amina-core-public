@@ -592,6 +592,9 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     # so the filler phrase ("Let me look that up") isn't stored as a separate memory entry.
     # TTS/UI streaming of the lead-in phrase IS allowed.
     search_triggered = False
+    # Accumulates only non-thinking tokens so [SEARCH] inside a think/channel block
+    # never triggers a spurious search dispatch.
+    _clean_search_buf = ""
 
     try:
         # Acquire GPU inference lock so vision watcher skips analysis while brain is streaming.
@@ -613,28 +616,32 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 logger.warning("Stream abort: literal EOS token detected mid-stream (model loop)")
                 break
 
-            # Detect [SEARCH] tag: once seen, mute all further TTS/UI streaming.
-            # The orchestrator will deliver the actual search result directly.
-            if not search_triggered and re.search(r'(?i)\[\s*search\s*\]', full_buffer):
-                search_triggered = True
-                logger.info("Search tag detected — memory suppressed for trigger turn")
-
-            # Detect <think> / </think> boundaries in streaming tokens
+            # Detect <think> / </think> boundaries — BEFORE search detection so that
+            # [SEARCH] inside a think block never triggers a spurious search dispatch.
             if '<think' in full_buffer[-20:].lower() and not in_think_block:
-                # Check if we just entered a think block
                 if re.search(r'<think(?:ing)?>', full_buffer, re.IGNORECASE):
                     in_think_block = True
             if in_think_block and re.search(r'</think(?:ing)?>', full_buffer, re.IGNORECASE):
                 in_think_block = False
-                # Don't stream the closing tag either
-                continue
+                continue  # Don't stream the closing tag
 
             # Detect harmony <|channel>...<channel|> blocks leaked by non-harmony models
+            # BEFORE search detection for the same reason as think blocks above.
             if '<|channel>' in full_buffer[-20:] and not in_channel_block:
                 in_channel_block = True
             if in_channel_block and '<channel|>' in full_buffer:
                 in_channel_block = False
                 continue
+
+            # Accumulate only non-thinking tokens into the clean buffer used for search detection.
+            if not in_channel_block and not in_think_block:
+                _clean_search_buf += token
+
+            # Detect [SEARCH] only in clean (non-thinking) content — prevents [SEARCH] written
+            # inside <think> or <|channel> blocks from triggering a spurious search dispatch.
+            if not search_triggered and re.search(r'(?i)\[\s*search\s*\]', _clean_search_buf):
+                search_triggered = True
+                logger.info("Search tag detected — memory suppressed for trigger turn")
 
             # Stream tokens to web UI in real-time (for text, web_voice, and telegram sources)
             # Suppress after search tag — orchestrator result will come through as a new message
@@ -1889,6 +1896,13 @@ if __name__ == "__main__":
     # 1. OS-Level Intercept: Bypasses Python's GIL and Audio Drivers
     def nuclear_exit(signum, frame):
         print("\n🛑 FATAL INTERRUPT DETECTED. SEVERING PROCESS...")
+        # Kill OmniVoice subprocess so it doesn't linger after main process exits
+        omnivoice = deps.get('omnivoice_manager')
+        if omnivoice and getattr(omnivoice, '_process', None):
+            try:
+                omnivoice._process.kill()
+            except Exception:
+                pass
         os._exit(0)
         
     signal.signal(signal.SIGINT, nuclear_exit)

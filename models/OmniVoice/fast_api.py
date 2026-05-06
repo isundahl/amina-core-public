@@ -92,7 +92,17 @@ async def health():
 async def list_voices():
     config = _load_voices_config()
     all_voices = _list_all_voices(config)
-    voice_list = [{"id": vid, "wav": v["wav"]} for vid, v in all_voices.items()]
+    custom_voices = config.get("custom_voices", {})
+    speakers = config.get("speakers", {})
+    voice_list = []
+    for vid, v in all_voices.items():
+        if vid in custom_voices:
+            description = custom_voices[vid].get("description")
+        elif vid in speakers:
+            description = speakers[vid].get("description")
+        else:
+            description = None
+        voice_list.append({"id": vid, "wav": v["wav"], "description": description})
     return {"voices": voice_list, "active": ACTIVE_VOICE}
 
 
