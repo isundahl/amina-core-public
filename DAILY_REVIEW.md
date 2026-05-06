@@ -1,3 +1,52 @@
+# Review - 2026-05-05 (One Hundred and Seventy-Fifth Review)
+
+## Summary
+
+One item from Ian's NOTES.md: revert search trigger TTS/UI suppression.
+
+Ian confirmed the previous change (rule 9 + TTS suppression) was over-complicated. Models should be allowed to say something before `[SEARCH]` if they want to (e.g., "Let me look that up."). The memory suppression (preventing the filler phrase from being archived as a separate turn) is retained — only the spoken phrase is affected.
+
+## Changes Made
+
+### 1. `src/main_service.py`
+- Removed rule 9 ("emit ONLY `[SEARCH]` with NO text before it")
+- Restored lead-in examples: `'Amina: "Let me check the current price. [SEARCH]"'` and `'Amina: "Let me look that up. [SEARCH]"'`
+- Removed `not search_triggered` guard from UI streaming (line 641), sentence TTS dispatch (line 647), and sentence buffer flush (line 691) — lead-in text now reaches TTS and web UI normally
+- Updated comment and log message for `search_triggered` flag to reflect memory-only suppression
+
+### 2. `tests/test_orchestrator.py`
+- `test_search_examples_in_prompt_have_no_leadin` → renamed to `test_search_examples_in_prompt_have_leadin`, now asserts the prompt DOES include a lead-in phrase before `[SEARCH]`
+
+## Issues Found (Not Fixed)
+
+- **Omnivoice**: Ian is actively working on switching TTS to omnivoice. Not touching TTS code until he completes his investigation.
+
+## Dependency Status
+
+No changes. Pinned packages (transformers, torch, numpy) unchanged.
+
+## Tickets Addressed
+
+None from the formal queue — all work was from NOTES.md guidance.
+
+## Test Results
+
+```
+1441 passed, 9 deselected in 50.73s
+```
+
+## Watch Items
+
+- **Omnivoice TTS**: Ian is investigating as a CosyVoice replacement. Monitor for integration task once he confirms viability.
+
+## Suggested Next Steps
+
+1. **Story mode V5**: True IPAdapter character reference pipeline (ticket `196e6813`)
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket (ticket `e8056f46`)
+3. **Lux video**: Continue video generator work (ticket `f8807bb4`)
+
+---
+
 # Review - 2026-05-05 (One Hundred and Seventy-Fourth Review)
 
 ## Summary

@@ -9,18 +9,22 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-1. **Magidonia repetition fix**: Identified root cause — `journal_max=20` (Memory Phase 9) and `max_results 3→5` (search audit Phase 4) both increased the amount of content stored in recent history. After a few turns this pushed Magidonia's context into a tight attractor state. Fixed by reducing `max_recent_turns` 5→3, bumping `repeat_penalty` 1.15→1.2, and capping tool summary `max_tokens` at 256.
+I want to switch to omnivoice. I feel like that might solve our TTS TTFT issues. I pip installed omnivoice and soundfile inside our venv. I tried a test in a new venv, but I need to install torch to run on the gpu. So I decided to try it in our venv. I'm trying to navigate the dependencies now in our venv to set it up, but I think this might be superior to our cosy voice implementation? I'm working on it now.
 
-Can we have custom settings for different models? Because I think gemma and qwen do better with longer context. (DONE) — Added explicit `max_recent_turns` to `_PARAMS_PATTERNS`: Gemma=8 (documented, 16k context), Qwen3.x=12 (larger 32k+ context). Magidonia stays at 3. All controlled via `_MODEL_PARAMS` and `_PARAMS_PATTERNS` in server.py.
+**Repeated-token spam detection**: Ian asked if we can stop on repeated spamming text (e.g. the same token looping 100 times). The EOS literal detection handles the `<end_of_turn>` case, but general "same token N times" spam would need a counter tracking consecutive identical tokens in the streaming loop. Skipped for now — harder to do without false-positives on legitimate repeated words.
 
-2. **Live search tests**: Added `tests/test_search_live.py` with 7 tests across stock, news, weather, format, and URL-presence categories.
+That's okay, we can skip this for now. I've noticed this issue way more on gemma and open ai models. Our methods seem less robust with those models. But maybe it's improved now.
 
-Can you run this test and check the results for me. Let me know how they look. (DONE) — All 7 live tests passed in 11.4s. Results look clean: NVDA stock data from Yahoo Finance/CNN/CNBC (current price ~$198-199), AI news from Reuters/Stanford HAI/artificialintelligence-news.com, Chicago weather from Weather.com/AccuWeather, format is correct `- Title: Body [URL]`, 5 results returned, URLs present. No errors.
+- **Search lead-in phrase for voice**: If a model still generates text before `[SEARCH]` despite rule 9 (e.g., "One moment. [SEARCH]"), the sentence would already be TTS-queued before we detect `[SEARCH]`. We suppress all further TTS, but can't retroactively un-speak the pre-tag sentence. Rule 9 should prevent this for compliant models.
 
-- **Gemma "erated" loop**: `gemma-4-26B-A4B-it-uncensored-heretic-Q5_K_S.gguf` sometimes generates `<end_of_turn>` as literal text then continues with raw JSON + infinite token loops on string values. This is a model-quality issue with the heretic fine-tune rather than a code bug. The stop token handling in `stream_chat()` can't intercept a loop inside a JSON string. Adding `max_tokens` to the streaming call would provide a hard kill, but might cut off legitimate long responses. Ian may want to swap this quant for a cleaner fine-tune.
+That's fine, you can leave in the handler for text if the model really wants to say something, but the main goal should be getting the search and the making the real response after the search. (DONE)
 
-Is it possible to also stop on end_of_turn if it's literal text or repeated spamming text like was given? Or I guess that isn't a limiter that is supported? (DONE) — Added literal EOS detection in the streaming loop. When `<end_of_turn>` or `<|eot_id|>` appears as a token mid-stream (and the buffer already has content), the loop breaks early with a WARNING log. This handles the Gemma heretic loop case. Repeated-token spam (e.g. the same short token 3+ times) would need a separate counter — not added yet since it's harder to implement without false-positives on legitimate repeated words.
+- **Search suppression in voice mode**: Monitor whether models emit `[SEARCH]` as the first token (desired) vs. generating a sentence then `[SEARCH]` (which would still be spoken). Most models follow the system prompt rule after a restart.
 
-- **Double-turn for search in recent_history**: Every search call stores two turns — one for the initial "Let me look that up." reply and one for the tool summary. This produces duplicate user messages in `recent_text`. The 256 max_tokens cap reduces the damage but doesn't eliminate the duplication.
+That's true, maybe we should just let it output the text declaring the search actually and get rid of that previous change. I don't want to complicate the format. (DONE)
 
-Yeah, let's skip the "Let me look that up" turn, we don't even need to say that. Let's only respond once we have the information and store that in the recent history. (DONE) — Three changes: (1) System prompt rule 9 now says emit ONLY `[SEARCH]` with no lead-in; examples changed from `"Let me look that up. [SEARCH]"` to just `"[SEARCH]"`. (2) Streaming loop detects `[SEARCH]` and sets `search_triggered` flag — stops TTS and web UI token dispatch after the tag. (3) After streaming, if `search_triggered`, the function returns early (skips `router.dispatch` and `add_turn`). The orchestrator handles speaking and archiving the search result. Result: only one turn in memory — the user's question + the actual search answer.
+These next steps sound good:
+
+1. **Story mode V5**: True IPAdapter character reference pipeline
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket
+3. **Image Studio**: Ongoing ticket `d45ceb53` — next phase (lux video or manga improvements)
