@@ -1,3 +1,65 @@
+# Review - 2026-05-06 (One Hundred and Seventy-Eighth Review)
+
+## Summary
+
+Magidonia attention-collapse fix (per-model journal_max cap). NOTES.md cleanup.
+
+## Changes Made
+
+### 1. `src/interface/server.py` — Magidonia `journal_max=6` override
+- Added `journal_max` as a key in `_MODEL_PARAMS` for Magidonia
+- Magidonia already had `max_recent_turns=3` to cap recent history, but `journal_max=20` still allowed up to 20 episodic journal entries — likely source of the attention collapse Ian observed
+- Now Magidonia receives at most 3 recent turns + 6 journal entries total (was 3 turns + up to 20 entries)
+
+### 2. `src/main_service.py` — `journal_max` pop + apply
+- Added `_journal_max = model_params.pop("journal_max", None)` in both the initial load path and the brain-swap path (same pattern as `max_recent_turns` and `n_ctx`)
+- Applied to `deps['memory'].journal_max` immediately after memory init
+- Logged at INFO level for diagnostic tracing
+
+### 3. `tests/test_memory_api.py` — Added `journal_max` assertion to Magidonia test
+- `test_magidonia_model_has_custom_params` now asserts `journal_max == 6`
+
+### 4. `NOTES.md` — Cleanup
+- Marked Ian issue #2 (Gemma Korean) DONE
+- Marked Ian issue #4 (Opus packet error) DONE
+- Noted Magidonia fix applied
+- Checked TitaNet: lhotse 1.33.0 installed ✓ but `kaldialign` still missing — noted for Ian
+
+## Issues Found (Not Fixed)
+
+- **TitaNet still broken**: `No module named 'kaldialign'`. lhotse is now installed, but NeMo's TitaNet loader has one more transitive dep missing. Fix: `pip install kaldialign` in the venv.
+- **Vision personality stuck** (Ian issue #1): Multiple character mode. Large feature; Ian has given detailed guidance (new characters = separate journal+recent_history, shared profile, public/private). Ticket `1705ee92` tracks this.
+- **TTS+STT only mode in vision/chat** (Ian issue #3): Needs UI toggle. Ian confirmed vision-without-camera is same code path minus the vision model. Chat needs STT/TTS toggle when those are enabled.
+
+## Dependency Status
+
+No changes. `lhotse 1.33.0` is installed in venv (by Ian). Still need `kaldialign` for TitaNet.
+
+## Tickets Addressed
+
+No formal tickets — all work from NOTES.md guidance.
+
+## Test Results
+
+```
+1440 passed, 9 deselected in 155.43s
+```
+
+## Watch Items
+
+- **Magidonia repetition**: Fix applied (journal_max=6). Needs live testing to confirm effectiveness. If it still collapses, next lever is reducing `journal_min=3` or further lowering `repeat_penalty` threshold for max-context scenarios.
+- **TitaNet**: One more dep (`kaldialign`) before speaker ID works.
+- **Multiple character mode** (ticket `1705ee92`): Ian has provided full spec. Large feature — separate journal+recent_history per character, shared profile memory, public/private per user, V2 story mode integration. Ready to implement when prioritized.
+
+## Suggested Next Steps
+
+1. **`pip install kaldialign`** — one command to finish TitaNet speaker verification
+2. **Story mode V5** (ticket `196e6813`): True IPAdapter character reference pipeline
+3. **Desktop agent V2** (ticket `e8056f46`): Workspace checkbox, ESC kill switch
+4. **Multiple character mode** (ticket `1705ee92`): Ian gave full spec in NOTES.md
+
+---
+
 # Review - 2026-05-06 (One Hundred and Seventy-Seventh Review)
 
 ## Summary
