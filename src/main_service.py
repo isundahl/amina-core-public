@@ -1109,6 +1109,7 @@ async def transition_to_active(user: str, source: str = "voice"):
     model_params = get_model_params(model_name)
     n_ctx = model_params.pop("n_ctx", 32768)
     _max_recent_turns = model_params.pop("max_recent_turns", None)
+    _journal_max = model_params.pop("journal_max", None)
     logger.info(f"   Brain model: {model_name} (format: {chat_format}, n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
 
     async with _brain_lock:
@@ -1149,6 +1150,9 @@ async def transition_to_active(user: str, source: str = "voice"):
         if _max_recent_turns is not None:
             deps['memory'].max_recent_turns = _max_recent_turns
             logger.info(f"   max_recent_turns override: {_max_recent_turns} (model-specific)")
+        if _journal_max is not None:
+            deps['memory'].journal_max = _journal_max
+            logger.info(f"   journal_max override: {_journal_max} (model-specific)")
         set_memory_manager(deps['memory'])
         deps['web'] = WebSearch()
         deps['vision_watcher'] = VisionWatcher(deps['memory'])
@@ -1361,6 +1365,7 @@ async def swap_brain_model(user: str):
     logger.warning(f"BRAIN SWAP: {old_model_name} ({old_chat_format}) --> {model_name} ({chat_format})")
     n_ctx = model_params.pop("n_ctx", 32768)
     _max_recent_turns_swap = model_params.pop("max_recent_turns", None)
+    _journal_max_swap = model_params.pop("journal_max", None)
     logger.info(f"Brain swap params: n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
 
     # Verify model file exists before unloading current brain
@@ -1433,6 +1438,9 @@ async def swap_brain_model(user: str):
         if _max_recent_turns_swap is not None:
             deps['memory'].max_recent_turns = _max_recent_turns_swap
             logger.info(f"   max_recent_turns override: {_max_recent_turns_swap} (model-specific)")
+        if _journal_max_swap is not None:
+            deps['memory'].journal_max = _journal_max_swap
+            logger.info(f"   journal_max override: {_journal_max_swap} (model-specific)")
         set_memory_manager(deps['memory'])
         deps['web'] = WebSearch()
         deps['vision_watcher'] = VisionWatcher(deps['memory'])
