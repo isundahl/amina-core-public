@@ -13,28 +13,24 @@ Ian will clear out addressed notes periodically.
 
 Yeah, that is probably it, make sure that there is no personality be added anywhere else though then from our personality.txt. We should just allow for multiple personalities or "characters". So when you make a new personality, you can choose to overwrite the old one, which one delete the recent_history. Or you can create a new "character" which would seperate memory systems for each character. That personality would have a brand new journal and recent history. Profile memory can stay consistent for all of them. The personalities + memories should be able to be public or private per user (default user doesn't have this functionality). Then as a V2 you can use those memory systems in the story mode as well to have multiple personalities.
 
-- **Gemma Korean output + repetition loop** (Ian issue #2): Model was in a repetition spiral writing Korean. The `<end_of_turn>` EOS abort and existing channel stripping handle this, but heavy Gemma models still go off-rails sometimes. Not a code bug — this is a model quality/temperature tuning issue. Existing safeguards help. (DONE)
-
-Okay, we can call this done for now then. I just shouldn't use thinking models for vision too, it takes too long. 
+→ Tracked in ticket 1705ee92 (multiple character mode, low priority backlog per Ian).
 
 - **TTS+STT only mode in vision** (Ian issue #3): Ian wants an option to use voice without screenshots. Deferred — requires UI work (new toggle in vision.html or chat.html).
 
-Yeah, in vision it'd be the same method except no vision model. 
+Actually, the chat mode appears to already have this option. So we are good there. If you use push to talk, so that's perfect. We just need to add none as a camera option in vision mode and then the vision model isn't loaded.
 
-In chat I want the option to toggle STT or TTS if you have STT or TTS enabled. The chat would still continue as normal, but you'd instead be talking. You can use the methods from vision if that's easier? I don't want to add a ton of code for this, the most important thing is just to get vision to work. 
+→ (DONE) Added "None (Voice Only)" as second option in camera selector on vision.html. Selecting it stops screenshot mode and doesn't load vision model.
 
-- **Opus packet error** (Ian issue #4): `Error parsing Opus packet header` on first voice input. Appears harmless (no functional impact). Likely a browser codec negotiation blip on first WebRTC connection. Watch item. (DONE)
+kaldialign is installed now. (DONE — noted in DAILY_REVIEW)
 
-We can ignore this. 
+We are still having model break-down issues with Magidonia. It's frustrating because I was using this exact same model a few weeks ago and the breakdown never happened. And now it happens consistently after 8 or so chats. It'll just repeat a previous response indefinitely. Could the way we set up context be an issue? Maybe it's our configuration for the model. Maybe we have to adjust the arguments for that model or make sure the context + model config changes were actually being implemented. 
 
-- **TitaNet/lhotse** (Ian issue #5): `No module named 'lhotse'` — TitaNet speaker ID fails at load. This is a missing optional dependency. The ticket `1908e6ee` is marked done but the feature doesn't work. Would require `pip install lhotse` in venv to fix.
+It is based on this model: 
+mistralai/Magistral-Small-2509
 
-I installed that library, so we should be good. 
-(CHECKED: lhotse 1.33.0 is now installed ✓, but TitaNet still fails with `No module named 'kaldialign'`. Need one more install: `pip install kaldialign` in the venv to complete the fix.)
+Maybe we should just find the standard configurations for that model. Maybe we overcorrected unless our context fixes aren't actually working. 
 
-We had an attention collapse with Magidonia again. This never used to happen. I'm using the exact same model. Something about how we are feeding context to that model is probably causing this issue, but I can't determine what because I can't see the context. But after 10 or so messages on either chat or telegram it starts repeating messages. This last time on telegram it decided to just randomly repeat a message it sent way earlier in the conversation.
-(DONE — added per-model journal_max=6 override for Magidonia. The existing max_recent_turns=3 limited recent history but journal_max=20 still allowed up to 20 episodic entries, ballooning total context. Now Magidonia gets max 3 recent turns + 6 journal entries. Same override mechanism can be applied to other models via _MODEL_PARAMS.)
-
+→ (DONE) Root cause: repeat_penalty=1.2 was overcorrection for Mistral architecture. Official Magistral config uses no repeat_penalty. Reverted to 1.05 (original working value). Context limits (max_recent_turns=3, journal_max=6) ARE being applied correctly — MemoryManager is recreated fresh on each model load. Please live-test. If still repeating, next lever is top_p tuning.
 
 These next steps sound good:
 

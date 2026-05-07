@@ -411,6 +411,7 @@
     <span class="spacer"></span>
     <select id="cameraSelect" class="camera-select visible" onchange="switchSource()">
       <option value="screenshot">Screenshot (Server)</option>
+      <option value="none">None (Voice Only)</option>
     </select>
     <select id="visionModelSelect" style="background:var(--surface);color:var(--text-main);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;margin-left:4px;" onchange="switchVisionMode(this.value)">
       <option value="brain">Brain Vision</option>
@@ -883,7 +884,14 @@
     const vcSource = document.getElementById("vcSource");
     const cameraPreview = document.getElementById("cameraPreview");
 
-    if (value === "screenshot") {
+    if (value === "none") {
+      // Voice-only mode — stop all vision sources, don't load vision model
+      currentMode = "none";
+      vcSource.textContent = "None";
+      cameraPreview.classList.remove("visible");
+      stopCamera();
+      stopScreenshotMode();
+    } else if (value === "screenshot") {
       // Stop any camera, start server-side screenshot capture
       currentMode = "screenshot";
       vcSource.textContent = "Screenshot";
@@ -1023,9 +1031,11 @@
   // persist:false stops the service without changing the saved setting.
   window.addEventListener("pagehide", () => {
     if (!stored || !stored.token) return;
-    // Stop screenshot mode when leaving
-    navigator.sendBeacon("/api/vision/screenshot?session_token=" + stored.token,
-      new Blob([JSON.stringify({action: "stop"})], {type: "application/json"}));
+    // Stop screenshot mode when leaving (skip if already in voice-only mode)
+    if (currentMode !== "none") {
+      navigator.sendBeacon("/api/vision/screenshot?session_token=" + stored.token,
+        new Blob([JSON.stringify({action: "stop"})], {type: "application/json"}));
+    }
     // Use sendBeacon for reliable delivery during page unload
     if (sttStartedByVision) {
       navigator.sendBeacon("/api/service/stt?session_token=" + stored.token,
