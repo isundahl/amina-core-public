@@ -1,3 +1,74 @@
+# Review - 2026-05-07 (One Hundred and Eightieth Review)
+
+## Summary
+
+Character/personality switching system. Per-character journal + recent history, shared profile.
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py` — Character-aware memory paths
+- Added `current_character = "Amina"` attribute
+- `_refresh_paths()` now routes `recent.json` and `journal.json` to `characters/{name}/` subdirectory for non-Amina characters; profile stays user-root (shared across all characters)
+- Added `_character_recent_file()` — stable helper that computes the default-chat path from `current_character` (fixes `_chat_recent_file("default")` breaking when `self.recent_file` is mutated by `switch_chat()`)
+- `_chat_recent_file("default")` now delegates to `_character_recent_file()`
+- Added `_load_active_character()` — reads `active_character.json` from disk
+- Added `switch_character(name)` — saves state, updates paths, loads new character's data, persists choice
+- `switch_user()` now resets `current_character = "Amina"`, then loads the persisted choice and re-runs `_refresh_paths()` if needed
+- `_get_embeddings_cache_paths()` now character-aware (embedding cache lives alongside character's journal)
+
+### 2. `src/interface/routes/memory.py` — Character CRUD API + character-aware personality
+- `_personality_path(user, character=None)` auto-detects active character from `active_character.json`
+- `_load_personality()` and `_save_personality()` both character-aware
+- `GET /api/personality/{user}` now returns `character` field in response
+- New helper functions: `_character_dir()`, `_characters_index_path()`, `_load_characters_index()`, `_save_characters_index()`, `_active_character_path()`, `_active_character_for_user()`
+- New routes: `GET /api/characters/{user}`, `POST /api/characters/{user}` (create/overwrite), `DELETE /api/characters/{user}/{name}`, `POST /api/characters/{user}/switch`, `PATCH /api/characters/{user}/{name}` (update visibility)
+- Default user blocked from character management
+
+### 3. `src/interface/server.py` — Re-export new helpers
+- Added `_active_character_for_user`, `_load_characters_index`, `_character_dir` to re-exports
+
+### 4. `src/interface/static/settings.html` — Characters UI
+- New "Characters" section (hidden for Default user) with chip-based selector showing active character
+- "New Character" button/form: name, personality textarea, public/private toggle
+- Create/switch/delete actions (cannot delete Amina)
+- Personality section shows active character label ("Character: Luna")
+- `loadFacts()` now calls `loadCharacters()` before `loadPersonality()` so character chips render before personality textarea fills
+
+### 5. `tests/test_characters.py` — 16 new tests (all passing)
+
+## Issues Found (Not Fixed)
+
+- **Personality switch takes effect on next brain reload**: switching a character updates the file on disk and the live memory manager's paths, but the brain system prompt (`amina_system_prompt`) is set at login time. Users need to re-auth or restart for the new character's personality to be injected into the LLM. This is documented in the UI hint. Making it live-reload would require wiring character switch events into the brain cycle — can do as a follow-up.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **NOTES.md guidance** (personality switching): implemented. Ian's request was to do personality+memory switching before the other next steps (story V5, desktop agent V2, image studio). Done.
+- **1705ee92** (Multiple character mode): partially addressed — the simpler "personality/character switching with separate memories" is now done. The full multi-persona roleplay mode (multiple characters speaking simultaneously) remains low-priority backlog.
+
+## Test Results
+
+```
+1456 passed, 9 deselected in 47.80s
+```
+
+## Watch Items
+
+- Character personality applies on next brain reload — users need to re-auth after switching characters for the new personality to take effect.
+- Characters index starts with only `"Amina"` for new/existing users — first time the characters section loads, it shows just the default chip. Creating new characters adds to the index.
+
+## Suggested Next Steps
+
+1. **Story mode V5** (ticket `196e6813`): True IPAdapter character reference pipeline
+2. **Desktop agent V2** (ticket `e8056f46`): ESC kill switch, workspace checkbox
+3. **Image Studio next phase** (ticket `d45ceb53`): lux video or manga improvements
+4. **Live personality reload**: after switching characters, trigger a brain system_prompt update without full restart (medium complexity)
+
+---
+
 # Review - 2026-05-07 (One Hundred and Seventy-Ninth Review)
 
 ## Summary

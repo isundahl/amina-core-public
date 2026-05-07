@@ -15,22 +15,7 @@ Yeah, that is probably it, make sure that there is no personality be added anywh
 
 → Tracked in ticket 1705ee92 (multiple character mode, low priority backlog per Ian).
 
-- **TTS+STT only mode in vision** (Ian issue #3): Ian wants an option to use voice without screenshots. Deferred — requires UI work (new toggle in vision.html or chat.html).
-
-Actually, the chat mode appears to already have this option. So we are good there. If you use push to talk, so that's perfect. We just need to add none as a camera option in vision mode and then the vision model isn't loaded.
-
-→ (DONE) Added "None (Voice Only)" as second option in camera selector on vision.html. Selecting it stops screenshot mode and doesn't load vision model.
-
-kaldialign is installed now. (DONE — noted in DAILY_REVIEW)
-
-We are still having model break-down issues with Magidonia. It's frustrating because I was using this exact same model a few weeks ago and the breakdown never happened. And now it happens consistently after 8 or so chats. It'll just repeat a previous response indefinitely. Could the way we set up context be an issue? Maybe it's our configuration for the model. Maybe we have to adjust the arguments for that model or make sure the context + model config changes were actually being implemented. 
-
-It is based on this model: 
-mistralai/Magistral-Small-2509
-
-Maybe we should just find the standard configurations for that model. Maybe we overcorrected unless our context fixes aren't actually working. 
-
-→ (DONE) Root cause: repeat_penalty=1.2 was overcorrection for Mistral architecture. Official Magistral config uses no repeat_penalty. Reverted to 1.05 (original working value). Context limits (max_recent_turns=3, journal_max=6) ARE being applied correctly — MemoryManager is recreated fresh on each model load. Please live-test. If still repeating, next lever is top_p tuning.
+This ticket I want you to do before multiple character mode. Leave multiple character mode in the backlog, but I want you to make this feature to give us the ability to switch between personalities and their respective memories now. (DONE — character switching implemented 2026-05-07: per-character journal+recent, shared profile, Settings > Characters UI)
 
 These next steps sound good:
 
