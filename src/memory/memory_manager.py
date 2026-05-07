@@ -237,6 +237,7 @@ class AsyncMemoryManager:
         self.session_gap_hours = 2  # Hours of inactivity before marking a new session
 
         self.current_user = "Default"
+        self.current_character = "Amina"  # Active character (default = "Amina")
         self.guest_mode = False
         self.admin_mode = False
         self.current_chat_id = "default"
@@ -301,21 +302,36 @@ class AsyncMemoryManager:
         return False
 
     def _refresh_paths(self):
-        """Updates file paths based on current user, using per-user directory."""
+        """Updates file paths based on current user and active character."""
         # Run one-time migration for this user
         _migrate_user_files(self.data_dir, self.current_user)
         # Per-user directory: data/users/{user}/
         udir = user_data_dir(self.data_dir, self.current_user)
-        self.recent_file = os.path.join(udir, "recent.json")
+        # Profile and chats are user-level (shared across all characters)
         self.profile_file = os.path.join(udir, "profile.json")
-        self.journal_file = os.path.join(udir, "journal.json")
         self.chats_index_file = os.path.join(udir, "chats.json")
+        # Character-specific paths for recent history and journal
+        if self.current_character and self.current_character != "Amina":
+            char_dir = os.path.join(udir, "characters", self.current_character)
+            os.makedirs(char_dir, exist_ok=True)
+            self.recent_file = os.path.join(char_dir, "recent.json")
+            self.journal_file = os.path.join(char_dir, "journal.json")
+        else:
+            self.recent_file = os.path.join(udir, "recent.json")
+            self.journal_file = os.path.join(udir, "journal.json")
+
+    def _character_recent_file(self) -> str:
+        """Return the recent.json path for the current character (stable, not mutated by switch_chat)."""
+        udir = user_data_dir(self.data_dir, self.current_user)
+        if self.current_character and self.current_character != "Amina":
+            return os.path.join(udir, "characters", self.current_character, "recent.json")
+        return os.path.join(udir, "recent.json")
 
     def _chat_recent_file(self, chat_id):
         """Return the path for a specific chat's recent turns."""
-        udir = user_data_dir(self.data_dir, self.current_user)
         if chat_id == "default":
-            return os.path.join(udir, "recent.json")
+            return self._character_recent_file()  # Character-aware, not mutated by switch_chat
+        udir = user_data_dir(self.data_dir, self.current_user)
         return os.path.join(udir, f"recent_{chat_id}.json")
 
     def _load_chats_index(self):
@@ -460,6 +476,40 @@ class AsyncMemoryManager:
                 return True
         return False
 
+    def _load_active_character(self) -> str:
+        """Load the persisted active character name from disk. Returns 'Amina' as default."""
+        udir = user_data_dir(self.data_dir, self.current_user)
+        path = os.path.join(udir, "active_character.json")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f).get("character", "Amina")
+        except Exception:
+            return "Amina"
+
+    async def switch_character(self, name: str):
+        """Switch the active character. Saves current state, loads new character's data."""
+        if name == self.current_character:
+            return
+        # Save current recent/profile state before switching
+        if not self.guest_mode:
+            await self._save_async()
+        self.current_character = name
+        self._refresh_paths()
+        self._load_all_sync()
+        self.recent = self.recent  # already loaded by _load_all_sync
+        self._session_turn_count = 0  # New character = fresh session counter
+        # Persist the active character choice
+        if not self.guest_mode:
+            udir = user_data_dir(self.data_dir, self.current_user)
+            path = os.path.join(udir, "active_character.json")
+            loop = asyncio.get_event_loop()
+            char_name = name
+            def _save():
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"character": char_name}, f)
+            await loop.run_in_executor(None, _save)
+        logger.info(f"Switched to character '{name}' for user {self.current_user}")
+
     async def switch_user(self, user_id: str):
         """Hot-swaps memory contexts without restarting."""
         logger.info(f"Switching memory context to: {user_id}")
@@ -470,6 +520,7 @@ class AsyncMemoryManager:
 
         # 2. Reset State
         self.current_user = user_id
+        self.current_character = "Amina"  # Reset before loading persisted choice
         self.recent = []
         self.profile = {}
         self.guest_mode = (user_id == "Guest")
@@ -484,6 +535,10 @@ class AsyncMemoryManager:
             # Do NOT load from disk. Start fresh.
         else:
             self._refresh_paths()
+            # Restore the active character for this user (may update current_character)
+            self.current_character = self._load_active_character()
+            if self.current_character != "Amina":
+                self._refresh_paths()  # Re-apply with correct character paths
             self._load_all_sync()
             self._load_chats_index()
             # Archive stale recent turns from a prior session so the new
@@ -1270,8 +1325,15 @@ JSON only: {{"Slot Name": "value"}} or {{}}"""
 
     def _get_embeddings_cache_paths(self, override_user=None):
         """Return (npy_path, idx_path) for the user's embedding cache files."""
-        user = override_user or self.current_user
-        udir = user_data_dir(self.data_dir, user)
+        if override_user:
+            udir = user_data_dir(self.data_dir, override_user)
+        elif self.current_character and self.current_character != "Amina":
+            udir = os.path.join(
+                user_data_dir(self.data_dir, self.current_user),
+                "characters", self.current_character,
+            )
+        else:
+            udir = user_data_dir(self.data_dir, self.current_user)
         return (
             os.path.join(udir, "journal_embeddings.npy"),
             os.path.join(udir, "journal_embeddings_idx.json"),

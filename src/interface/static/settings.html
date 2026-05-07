@@ -294,6 +294,32 @@
       align-self: center;
     }
 
+    .char-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,0.2);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .char-chip.active {
+      border-color: var(--accent);
+      background: rgba(100,100,200,0.15);
+      color: var(--accent);
+    }
+    .char-chip .char-delete {
+      font-size: 13px;
+      color: var(--text-dim);
+      cursor: pointer;
+      line-height: 1;
+    }
+    .char-chip .char-delete:hover { color: #e05;  }
+
     .settings-section {
       background: var(--card-bg);
       border-radius: 14px;
@@ -487,12 +513,41 @@
     <!-- == Settings panel == -->
     <div class="page-panel active" id="ppanel-settings">
 
+    <!-- Characters section (hidden for Default user) -->
+    <div class="personality-section" id="charactersSection" style="display:none;">
+      <div class="section-header">
+        <div class="section-title">Characters</div>
+        <button class="btn btn-sm btn-primary" onclick="showNewCharacterForm()">+ New Character</button>
+      </div>
+      <div class="section-hint">
+        Each character has its own personality, journal, and conversation history. Profile facts are shared across all characters.
+        Switching characters changes whose memory Amina draws from.
+      </div>
+      <div id="charactersList" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;"></div>
+      <!-- New character form (hidden by default) -->
+      <div id="newCharacterForm" style="display:none;background:rgba(0,0,0,0.2);border-radius:8px;padding:12px;margin-top:8px;">
+        <div style="font-size:12px;color:var(--accent);font-weight:600;margin-bottom:8px;">New Character</div>
+        <input id="newCharName" type="text" placeholder="Character name (e.g. Luna, Zara)" style="width:100%;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main);border-radius:6px;padding:7px 10px;font-size:13px;margin-bottom:8px;outline:none;">
+        <textarea id="newCharPersonality" placeholder="Personality prompt (leave blank to start with a blank prompt)" style="width:100%;min-height:80px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main);border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;resize:vertical;outline:none;margin-bottom:8px;"></textarea>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-dim);cursor:pointer;">
+            <input type="checkbox" id="newCharPublic" checked style="accent-color:var(--accent);"> Public (visible to other users)
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button class="btn btn-sm btn-ghost" onclick="hideNewCharacterForm()">Cancel</button>
+          <button class="btn btn-sm btn-primary" onclick="createCharacter()">Create</button>
+        </div>
+      </div>
+    </div>
+
     <div class="personality-section" id="personalitySection">
       <div class="section-header">
         <div class="section-title">Personality Prompt</div>
+        <span id="personalityCharLabel" style="font-size:11px;color:var(--text-dim);"></span>
       </div>
       <div class="section-hint">
-        This is Amina's system prompt &mdash; it defines how she speaks, her personality traits, and her backstory.
+        This is Amina's system prompt for the active character — it defines how she speaks, her personality traits, and her backstory.
         Changes take effect on next brain reload (re-auth or restart). Write in second person ("You are Amina...").
       </div>
       <textarea class="personality-textarea" id="personalityText" placeholder="Loading..."></textarea>
@@ -850,7 +905,106 @@
     } catch (e) {
       showToast('Failed to load facts');
     }
+    await loadCharacters();
     loadPersonality();
+  }
+
+  async function loadCharacters() {
+    if (!currentUser || currentUser === 'Default') {
+      document.getElementById('charactersSection').style.display = 'none';
+      return;
+    }
+    try {
+      const res = await fetch('/api/characters/' + encodeURIComponent(currentUser), { headers: _authHeaders() });
+      const data = await res.json();
+      if (data.error) { document.getElementById('charactersSection').style.display = 'none'; return; }
+      document.getElementById('charactersSection').style.display = '';
+      renderCharacters(data.characters, data.active);
+    } catch (e) {
+      document.getElementById('charactersSection').style.display = 'none';
+    }
+  }
+
+  function renderCharacters(characters, active) {
+    const container = document.getElementById('charactersList');
+    container.innerHTML = '';
+    characters.forEach(c => {
+      const chip = document.createElement('div');
+      chip.className = 'char-chip' + (c.name === active ? ' active' : '');
+      chip.title = c.public ? 'Public' : 'Private';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = c.name + (c.name === active ? ' ✓' : '');
+      chip.appendChild(nameSpan);
+      if (c.name !== active) {
+        chip.onclick = () => switchCharacter(c.name);
+      }
+      if (!c.is_default) {
+        const del = document.createElement('span');
+        del.className = 'char-delete';
+        del.textContent = '×';
+        del.title = 'Delete character';
+        del.onclick = (e) => { e.stopPropagation(); deleteCharacter(c.name); };
+        chip.appendChild(del);
+      }
+      container.appendChild(chip);
+    });
+  }
+
+  async function switchCharacter(name) {
+    try {
+      const res = await fetch('/api/characters/' + encodeURIComponent(currentUser) + '/switch', {
+        method: 'POST', headers: { ...(_authHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ character: name })
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      showToast('Switched to ' + name + '. Re-auth or restart for memory to take effect.');
+      await loadCharacters();
+      loadPersonality();
+    } catch (e) { showToast('Failed to switch character'); }
+  }
+
+  async function deleteCharacter(name) {
+    if (!confirm('Delete character "' + name + '" and all its memories? This cannot be undone.')) return;
+    try {
+      const res = await fetch('/api/characters/' + encodeURIComponent(currentUser) + '/' + encodeURIComponent(name), {
+        method: 'DELETE', headers: _authHeaders()
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      showToast(name + ' deleted.');
+      await loadCharacters();
+    } catch (e) { showToast('Failed to delete character'); }
+  }
+
+  function showNewCharacterForm() {
+    document.getElementById('newCharacterForm').style.display = '';
+    document.getElementById('newCharName').focus();
+  }
+
+  function hideNewCharacterForm() {
+    document.getElementById('newCharacterForm').style.display = 'none';
+    document.getElementById('newCharName').value = '';
+    document.getElementById('newCharPersonality').value = '';
+    document.getElementById('newCharPublic').checked = true;
+  }
+
+  async function createCharacter() {
+    const name = document.getElementById('newCharName').value.trim();
+    const personality = document.getElementById('newCharPersonality').value.trim();
+    const isPublic = document.getElementById('newCharPublic').checked;
+    if (!name) { showToast('Character name is required'); return; }
+    try {
+      const res = await fetch('/api/characters/' + encodeURIComponent(currentUser), {
+        method: 'POST', headers: { ...(_authHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, personality, public: isPublic, overwrite: false })
+      });
+      const data = await res.json();
+      if (data.error) { showToast(data.error); return; }
+      showToast('Character "' + name + '" created.');
+      hideNewCharacterForm();
+      await loadCharacters();
+    } catch (e) { showToast('Failed to create character'); }
   }
 
   async function loadPersonality() {
@@ -861,6 +1015,8 @@
       if (data.error) return;
       document.getElementById('personalityText').value = data.personality;
       document.getElementById('personalityBadge').textContent = data.is_default ? 'Using default' : 'Custom';
+      const label = document.getElementById('personalityCharLabel');
+      if (label) label.textContent = data.character && data.character !== 'Amina' ? 'Character: ' + data.character : '';
     } catch (e) {
       // silently fail
     }

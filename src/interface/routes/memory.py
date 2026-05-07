@@ -1,8 +1,10 @@
-"""Memory (profile facts), journal, & personality routes — extracted from server.py."""
+"""Memory (profile facts), journal, personality, & character routes — extracted from server.py."""
 
+import datetime
 import json
 import os
 import logging
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -235,12 +237,54 @@ DEFAULT_PERSONALITY_GENERIC = (
 )
 
 
-def _personality_path(user: str) -> Path:
-    return _user_path(user, "personality.txt")
+# --- Character helpers ---
+
+def _character_dir(user: str, char_name: str) -> Path:
+    """Return the data directory for a named character."""
+    if char_name == "Amina":
+        return Path(_user_data_dir(str(data_dir), user))
+    return Path(_user_data_dir(str(data_dir), user)) / "characters" / char_name
 
 
-def _load_personality(user: str) -> str:
-    path = _personality_path(user)
+def _characters_index_path(user: str) -> Path:
+    return Path(_user_data_dir(str(data_dir), user)) / "characters_index.json"
+
+
+def _load_characters_index(user: str) -> list:
+    path = _characters_index_path(user)
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return [{"name": "Amina", "public": True, "is_default": True}]
+
+
+def _save_characters_index(user: str, index: list):
+    path = _characters_index_path(user)
+    path.write_text(json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _active_character_path(user: str) -> Path:
+    return Path(_user_data_dir(str(data_dir), user)) / "active_character.json"
+
+
+def _active_character_for_user(user: str) -> str:
+    path = _active_character_path(user)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["character"]
+    except Exception:
+        return "Amina"
+
+
+def _personality_path(user: str, character: str = None) -> Path:
+    if character is None:
+        character = _active_character_for_user(user)
+    return _character_dir(user, character) / "personality.txt"
+
+
+def _load_personality(user: str, character: str = None) -> str:
+    path = _personality_path(user, character)
     if path.exists():
         return path.read_text(encoding="utf-8").strip()
     if user in PROTECTED_USERS:
@@ -248,8 +292,9 @@ def _load_personality(user: str) -> str:
     return DEFAULT_PERSONALITY_GENERIC
 
 
-def _save_personality(user: str, text: str):
-    path = _personality_path(user)
+def _save_personality(user: str, text: str, character: str = None):
+    path = _personality_path(user, character)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text.strip(), encoding="utf-8")
 
 
@@ -260,7 +305,14 @@ def api_get_personality(user: str, request: Request):
         return {"error": "Not logged in"}
     if caller not in PROTECTED_USERS and user != caller:
         return {"error": "Access denied"}
-    return {"user": user, "personality": _load_personality(user), "is_default": not _personality_path(user).exists()}
+    active_char = _active_character_for_user(user)
+    path = _personality_path(user, active_char)
+    return {
+        "user": user,
+        "character": active_char,
+        "personality": _load_personality(user, active_char),
+        "is_default": not path.exists(),
+    }
 
 
 @router.put("/api/personality/{user}")
@@ -274,19 +326,174 @@ async def api_set_personality(user: str, request: Request):
     text = data.get("personality", "").strip()
     if not text:
         return {"error": "Personality text cannot be empty"}
-    _save_personality(user, text)
-    return {"ok": True, "user": user}
+    active_char = _active_character_for_user(user)
+    _save_personality(user, text, character=active_char)
+    return {"ok": True, "user": user, "character": active_char}
 
 
 @router.delete("/api/personality/{user}")
 def api_reset_personality(user: str, request: Request):
-    """Reset personality to default by deleting the custom file."""
+    """Reset active character's personality to default by deleting the custom file."""
     caller = _srv._get_request_user(request)
     if not caller:
         return {"error": "Not logged in"}
     if caller not in PROTECTED_USERS and user != caller:
         return {"error": "Access denied"}
-    path = _personality_path(user)
+    active_char = _active_character_for_user(user)
+    path = _personality_path(user, active_char)
     if path.exists():
         path.unlink()
-    return {"ok": True, "user": user, "personality": DEFAULT_PERSONALITY}
+    return {"ok": True, "user": user, "character": active_char, "personality": DEFAULT_PERSONALITY}
+
+
+# --- Character Management API ---
+
+@router.get("/api/characters/{user}")
+def api_list_characters(user: str, request: Request):
+    """List all characters for a user, including the active one."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    if user == "Default":
+        return {"error": "Default user does not have character management"}
+    characters = _load_characters_index(user)
+    active = _active_character_for_user(user)
+    return {"characters": characters, "active": active}
+
+
+@router.post("/api/characters/{user}")
+async def api_create_character(user: str, request: Request):
+    """Create a new character, or overwrite an existing one (clears its recent history)."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    if user == "Default":
+        return {"error": "Default user does not have character management"}
+    data = await request.json()
+    name = data.get("name", "").strip()
+    personality = data.get("personality", "").strip()
+    public = bool(data.get("public", True))
+    overwrite = bool(data.get("overwrite", False))
+
+    if not name:
+        return {"error": "Character name is required"}
+
+    index = _load_characters_index(user)
+    existing = next((c for c in index if c["name"] == name), None)
+
+    if existing and not overwrite:
+        return {"error": f"Character '{name}' already exists. Use overwrite=true to replace."}
+
+    if name != "Amina":
+        char_dir = _character_dir(user, name)
+        char_dir.mkdir(parents=True, exist_ok=True)
+        if overwrite and existing:
+            recent_path = char_dir / "recent.json"
+            if recent_path.exists():
+                recent_path.unlink()
+    else:
+        if overwrite:
+            recent_path = Path(_user_data_dir(str(data_dir), user)) / "recent.json"
+            if recent_path.exists():
+                recent_path.unlink()
+
+    if personality:
+        _save_personality(user, personality, character=name)
+
+    if existing:
+        existing["public"] = public
+    else:
+        index.append({
+            "name": name,
+            "public": public,
+            "is_default": name == "Amina",
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        })
+    _save_characters_index(user, index)
+
+    return {"ok": True, "name": name}
+
+
+@router.delete("/api/characters/{user}/{char_name}")
+def api_delete_character(user: str, char_name: str, request: Request):
+    """Delete a character and its memory files. Cannot delete the default 'Amina' character."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    if char_name == "Amina":
+        return {"error": "Cannot delete the default character"}
+
+    index = _load_characters_index(user)
+    if not any(c["name"] == char_name for c in index):
+        return {"error": f"Character '{char_name}' not found"}
+
+    char_dir = _character_dir(user, char_name)
+    if char_dir.is_dir():
+        shutil.rmtree(char_dir)
+
+    index = [c for c in index if c["name"] != char_name]
+    _save_characters_index(user, index)
+
+    # If this was the active character, revert to Amina
+    if _active_character_for_user(user) == char_name:
+        _active_character_path(user).write_text(
+            json.dumps({"character": "Amina"}), encoding="utf-8"
+        )
+
+    return {"ok": True}
+
+
+@router.post("/api/characters/{user}/switch")
+async def api_switch_character(user: str, request: Request):
+    """Switch the active character for a user."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    data = await request.json()
+    char_name = data.get("character", "Amina")
+
+    index = _load_characters_index(user)
+    if char_name != "Amina" and not any(c["name"] == char_name for c in index):
+        return {"error": f"Character '{char_name}' not found"}
+
+    # Persist the active character choice
+    _active_character_path(user).write_text(
+        json.dumps({"character": char_name}), encoding="utf-8"
+    )
+
+    # If the memory manager is holding this user in memory, switch it live
+    mm = _srv._memory_manager
+    if mm and mm.current_user == user:
+        await mm.switch_character(char_name)
+
+    return {"ok": True, "active": char_name}
+
+
+@router.patch("/api/characters/{user}/{char_name}")
+async def api_update_character(user: str, char_name: str, request: Request):
+    """Update character metadata (e.g., public/private visibility)."""
+    caller = _srv._get_request_user(request)
+    if not caller:
+        return {"error": "Not logged in"}
+    if caller not in PROTECTED_USERS and user != caller:
+        return {"error": "Access denied"}
+    data = await request.json()
+
+    index = _load_characters_index(user)
+    char = next((c for c in index if c["name"] == char_name), None)
+    if not char:
+        return {"error": f"Character '{char_name}' not found"}
+
+    if "public" in data:
+        char["public"] = bool(data["public"])
+    _save_characters_index(user, index)
+
+    return {"ok": True}

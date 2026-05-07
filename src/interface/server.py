@@ -625,6 +625,7 @@ from src.interface.routes.memory import (
     data_dir, PROTECTED_USERS, _user_path, _load_profile, _save_profile,
     _normalize_fact, _load_personality, _save_personality, _personality_path,
     DEFAULT_PERSONALITY, DEFAULT_PERSONALITY_GENERIC,
+    _active_character_for_user, _load_characters_index, _character_dir,
 )
 
 
