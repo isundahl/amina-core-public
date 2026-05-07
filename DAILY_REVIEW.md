@@ -1,3 +1,62 @@
+# Review - 2026-05-07 (One Hundred and Seventy-Ninth Review)
+
+## Summary
+
+Magidonia repeat_penalty overcorrection reverted (1.2→1.05). Vision page "None (Voice Only)" camera mode added.
+
+## Changes Made
+
+### 1. `src/interface/server.py` — Magidonia repeat_penalty 1.2 → 1.05
+- Magistral-Small-2509 is a Mistral-architecture thinking model; official config uses no repeat_penalty
+- Our 1.2 was overcorrection — likely worsened the collapse rather than helping
+- Original working value (before any repetition fixes) was 1.05; restoring to that
+- Context limits (max_recent_turns=3, journal_max=6) KEPT — they address the actual root cause (Memory Phase 9 + search max_results expansion inflated context length)
+- Also verified: MemoryManager is recreated fresh on each model load/swap, so context limits ARE being applied correctly — Ian's concern about "config not taking effect" is unfounded
+
+### 2. `src/interface/static/vision.html` — "None (Voice Only)" camera option
+- Added `<option value="none">None (Voice Only)</option>` as second option in camera selector
+- `switchSource()` handles `value === "none"`: stops screenshot mode + any camera, sets `currentMode = "none"`
+- `pagehide` beacon for screenshot stop now guarded by `currentMode !== "none"` (nothing to stop)
+- Requested by Ian in NOTES.md: "just need to add none as a camera option in vision mode and then the vision model isn't loaded"
+
+### 3. `NOTES.md` — Marked issues done
+- kaldialign installed → (DONE)
+- TTS+STT only mode in vision → (DONE)
+- Magidonia issue → answered with root cause analysis + fix applied
+
+## Issues Found (Not Fixed)
+
+- **Magidonia still needs live testing**: repeat_penalty fix is the most likely cause, but if collapse persists at ~8 turns, next lever is top_p tuning (currently 0.9 global — Mistral standard is 0.95). Let Ian know.
+- **Multiple character mode** (ticket `1705ee92`): Ian gave full spec in NOTES.md. Separate journal+recent_history per character, shared profile, public/private per user. Large feature, low priority.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+No formal tickets — all work from NOTES.md guidance.
+
+## Test Results
+
+```
+1440 passed, 9 deselected in 52.49s
+```
+
+## Watch Items
+
+- **Magidonia repetition**: repeat_penalty reverted to 1.05 (original working value). Needs live test confirmation.
+- **TitaNet/kaldialign**: Ian confirmed kaldialign is now installed. Speaker verification should work.
+
+## Suggested Next Steps
+
+1. **Live-test Magidonia** — see if 1.05 repeat_penalty + context limits (3 turns, 6 journal) resolves the ~8-turn collapse
+2. **Story mode V5** (ticket `196e6813`): True IPAdapter character reference pipeline — requires ComfyUI workflow with IPAdapter nodes; let Ian know if the z-image workflow needs updating
+3. **Desktop agent V2** (ticket `e8056f46`): ESC kill switch, settings toggle
+4. **Image Studio next phase** (ticket `d45ceb53`): lux video improvements or manga improvements
+
+---
+
 # Review - 2026-05-06 (One Hundred and Seventy-Eighth Review)
 
 ## Summary
