@@ -611,7 +611,7 @@ class TestGenerateStory:
 
     @pytest.mark.asyncio
     async def test_generate_story_with_cosyvoice(self, tmp_path):
-        """Test story generation with CosyVoice TTS (background audio tasks)."""
+        """Test story generation with OmniVoice TTS (background audio tasks)."""
         from src.tools import story_manager as sm
         original = sm._DATA_DIR
         sm._DATA_DIR = tmp_path
@@ -619,10 +619,10 @@ class TestGenerateStory:
             mock_brain = MagicMock()
             mock_brain.chat_text = AsyncMock(return_value="A chapter of narrative text.")
 
-            # Mock CosyVoice manager — running property + get_url method
+            # Mock OmniVoice manager — running property + get_url method
             mock_cosyvoice = MagicMock()
             mock_cosyvoice.running = True
-            mock_cosyvoice.get_url.return_value = "http://localhost:8999"
+            mock_cosyvoice.get_url.return_value = "http://localhost:8998"
 
             events = []
             async def mock_broadcast(payload, user):
@@ -637,7 +637,7 @@ class TestGenerateStory:
                      "visual_description": "A room", "characters": "Narrator"},
                 ],
             }
-            deps = {"brain": mock_brain, "cosyvoice_manager": mock_cosyvoice}
+            deps = {"brain": mock_brain, "omnivoice_manager": mock_cosyvoice}
 
             # Mock requests.post to return WAV bytes
             with patch("requests.post") as mock_post:

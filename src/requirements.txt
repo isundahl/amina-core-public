@@ -56,9 +56,9 @@ PyAudio>=0.2.14
 # TTS — Text-to-Speech client (CosyVoice runs in separate env)
 # ============================================================
 soundfile>=0.12
-# Note: tts_engine.py is an HTTP client to CosyVoice microservice
-#   CosyVoice deps are in models/CosyVoice/requirements.txt
-#   Runs in conda env "amina_voice" (Python 3.11, torch 2.10+cu128)
+# Note: tts_engine.py is an HTTP client to the OmniVoice microservice (port 8998)
+#   OmniVoice runs via models/OmniVoice/fast_api.py in models/OmniVoice/omni_env
+#   Install omni_env deps from models/OmniVoice/requirements.txt
 
 # ============================================================
 # SPEAKER ID — NeMo TitaNet voice verification
@@ -137,11 +137,11 @@ pytest-asyncio>=0.23
 # ============================================================
 # LEGACY — Installed but likely removable during venv reset
 # ============================================================
-# qwen-tts                    # Replaced by CosyVoice 3.0 — safe to remove
+# qwen-tts                    # Replaced by CosyVoice → OmniVoice — safe to remove
 # nano-qwen3tts-vllm          # Never worked (flash-attn hard dep) — safe to remove
-# kokoro-onnx                 # Replaced by CosyVoice — safe to remove
+# kokoro-onnx                 # Replaced by OmniVoice — safe to remove
 # openai                      # Was used for API calls, currently unused in src/
-# accelerate                  # Was used for TTS model loading, now CosyVoice
+# accelerate                  # Was used for TTS model loading, now OmniVoice
 # transformers                # Only required by qwen-tts/nemo — remove if removing those
 # streamlit                   # Not used by amina-core
 # wandb                       # Not used by amina-core

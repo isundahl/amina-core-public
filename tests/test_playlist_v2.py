@@ -314,11 +314,11 @@ def test_deduplicated_path_multiple_conflicts(playlist_mgr, tmp_path):
 # --- _generate_dj_intro Tests ---
 
 def _make_cosyvoice_deps(running=True):
-    """Helper: build deps dict with a mock cosyvoice_manager."""
+    """Helper: build deps dict with a mock omnivoice_manager."""
     mgr = MagicMock()
     mgr.running = running
-    mgr.get_url.return_value = "http://localhost:8999"
-    return {"cosyvoice_manager": mgr}, mgr
+    mgr.get_url.return_value = "http://localhost:8998"
+    return {"omnivoice_manager": mgr}, mgr
 
 
 @pytest.mark.asyncio

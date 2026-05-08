@@ -552,9 +552,9 @@ Output ONLY the lines, nothing else."""}]
 
         If intro_text is provided, uses that directly. Otherwise falls back to a default.
         """
-        tts_mgr = deps.get('cosyvoice_manager')
+        tts_mgr = deps.get('omnivoice_manager')
         if not tts_mgr or not tts_mgr.running:
-            logger.warning(f"DJ intro skipped for track {track_number}: CosyVoice TTS not available")
+            logger.warning(f"DJ intro skipped for track {track_number}: OmniVoice TTS not available")
             return None
 
         if not intro_text:
@@ -566,7 +566,7 @@ Output ONLY the lines, nothing else."""}]
         try:
             tts_url = tts_mgr.get_url()
             def _synth():
-                resp = requests.post(f"{tts_url}/tts/synthesize", json={"text": intro_text}, timeout=120)
+                resp = requests.post(f"{tts_url}/generate", json={"text": intro_text}, timeout=120)
                 resp.raise_for_status()
                 return resp.content
             wav_bytes = await asyncio.to_thread(_synth)

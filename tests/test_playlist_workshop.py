@@ -665,28 +665,6 @@ def test_process_request_accepts_user():
     assert "user" in sig.parameters
 
 
-def test_cosyvoice_reference_not_rainbow():
-    """CosyVoice should use short neutral sentences, NOT the rainbow passage."""
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    import inspect
-    source = inspect.getsource(CosyVoiceManager._find_default_voice)
-    # Should use emo_neutral_sentences, not rainbow_01_regular
-    assert "emo_neutral_sentences" in source
-    assert "rainbow_01_regular" not in source
-
-
-def test_cosyvoice_server_no_rainbow_default():
-    """CosyVoice server startup should use short neutral sentences."""
-    import inspect
-    # Read the server script source
-    with open("scripts/cosyvoice_server.py", "r", encoding="utf-8") as f:
-        source = f.read()
-    # The default voice path should use emo_neutral_sentences
-    assert "emo_neutral_sentences.wav" in source
-    # Should NOT hardcode the long rainbow passage as default transcript
-    # (the fallback transcript is shortened)
-    assert "That wall in the living room" in source
-
 
 def test_workshop_sends_lyrics_density_on_generate(workshop_client):
     """Workshop HTML should send lyrics_density in the generate request."""

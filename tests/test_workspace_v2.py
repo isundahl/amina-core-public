@@ -428,13 +428,13 @@ def test_sandbox_edit_file_exists():
     assert hasattr(SandboxManager, 'edit_file')
 
 
-# --- COSYVOICE / VISION SERVICE ---
+# --- VISION SERVICE ---
 
-def test_cosyvoice_offline_env_vars():
-    """CosyVoice manager should set HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE."""
+def test_omnivoice_offline_env_vars():
+    """OmniVoice manager should set HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE."""
     import inspect
-    from src.tools.cosyvoice_manager import CosyVoiceManager
-    source = inspect.getsource(CosyVoiceManager.start)
+    from src.tools.omnivoice_manager import OmniVoiceManager
+    source = inspect.getsource(OmniVoiceManager.start)
     assert "HF_HUB_OFFLINE" in source
     assert "TRANSFORMERS_OFFLINE" in source
 

@@ -665,7 +665,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
     async def _do_audio(c_num: int, c_text: str, meta_ref: dict):
         """Synthesize TTS for one chapter in background; broadcasts audio_ready when done."""
-        tts_mgr = deps.get('cosyvoice_manager')
+        tts_mgr = deps.get('omnivoice_manager')
         if not (tts_mgr and tts_mgr.running):
             return None
         try:
@@ -673,7 +673,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             url = tts_mgr.get_url()
 
             def fetch_bytes():
-                resp = requests.post(f"{url}/tts/synthesize", json={"text": c_text}, timeout=1200)
+                resp = requests.post(f"{url}/generate", json={"text": c_text}, timeout=1200)
                 resp.raise_for_status()
                 return resp.content
 
@@ -775,7 +775,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             image_tasks.append(img_task)
 
         # 5. Fire TTS in background
-        if deps.get('cosyvoice_manager'):
+        if deps.get('omnivoice_manager'):
             aud_task = asyncio.create_task(_do_audio(chapter_num, chapter_text, ch_meta))
             audio_tasks.append(aud_task)
 

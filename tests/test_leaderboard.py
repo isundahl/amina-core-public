@@ -846,7 +846,7 @@ def test_tts_status_endpoint(lb_client):
     res = client.get("/api/service/tts", headers=_h(token))
     data = res.json()
     assert "active" in data
-    assert data["active"] is False  # No cosyvoice_manager in test deps
+    assert data["active"] is False  # No omnivoice_manager in test deps
 
 
 def test_stt_status_endpoint(lb_client):
