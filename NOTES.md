@@ -15,5 +15,5 @@ I know you said it should be ready for a public fork push now... but should we d
 These next steps sound good:
 
 1. **Story mode V5**: True IPAdapter character reference pipeline (DONE)
-2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket
+2. **Desktop agent V2**: Workspace checkbox, ESC kill switch via WebSocket (DONE)
 3. **Image Studio**: Ongoing ticket `d45ceb53` — next phase (lux video or manga improvements)

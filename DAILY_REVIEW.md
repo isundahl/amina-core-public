@@ -1,3 +1,64 @@
+# Review - 2026-05-08 (One Hundred and Eighty-Second Review)
+
+## Summary
+
+Desktop Agent V2: workspace checkbox for desktop takeover mode, ESC kill switch via WebSocket, and desktop_agent_enabled toggle in Settings.
+
+## Changes Made
+
+### 1. `src/interface/static/workspace.html` — Desktop Agent mode
+
+- Added `#desktop-agent-field` (hidden until `desktop_agent_enabled=true` in settings) containing a "Desktop Agent mode" checkbox.
+- `onDesktopModeChange()`: when checked, hides pi-specific fields (model, scope, ctx, server-row) and shows Goal textarea + Max Steps selector. Launch button becomes "Start Desktop Agent".
+- `launchDesktopAgent()`: POSTs to `/api/service/desktop_agent` with `action=start`, switches to `#agent-view`, and connects to the main Amina `/ws` WebSocket to receive live `desktop_agent` step events.
+- `#agent-view`: statusbar with step counter + "Stop (ESC)" button + live step log with thought/outcome per step. Color-coded done/error messages.
+- `connectAgentWS()`: opens a second WebSocket to `/ws` (separate from `/ws/pi`), filters `desktop_agent` events, updates log in real-time.
+- `stopDesktopAgent()`: sends `{"type": "abort_desktop_agent"}` via WebSocket (kill switch) + REST API call to `/api/service/desktop_agent action=stop` as backup; returns to config view after 1.5s.
+- **ESC key listener**: `document.addEventListener('keydown')` — when `_agentRunning` is true, ESC calls `stopDesktopAgent()` immediately.
+- `checkDesktopAgentEnabled()`: called during init — fetches user settings; shows the mode toggle only when `desktop_agent_enabled=true`.
+- `showConfig()` updated to also hide `#agent-view`.
+
+### 2. `src/interface/server.py` — WebSocket abort handler
+
+- `ws_endpoint` section B: now parses JSON text messages. When `{"type": "abort_desktop_agent"}` received, calls `stop_desktop_agent()` as an asyncio task. Silently ignores parse errors.
+
+### 3. `src/interface/static/settings.html` — desktop_agent_enabled toggle
+
+- Added "Desktop Agent" toggle row (hidden by default; shown only for privileged users after `/api/users` returns successfully).
+- Loaded in `loadSettings()` alongside other toggles.
+
+## Issues Found (Not Fixed)
+
+- Desktop Agent requires a loaded vision model (VisionSystem with `vision_model`). If vision is not running, the REST API will return an error and the workspace will display it in `launch-status`. No auto-load of vision in this ticket — that would be a future improvement.
+- The `#agent-view` doesn't persist a resume-session button the way the terminal does. If the user clicks "Config" during an agent run, the agent keeps running in the background; clicking "Start Desktop Agent" again would start a second one (blocked server-side by `is_agent_active()` check).
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **`e8056f46`** (Desktop Agent): V2 complete — workspace checkbox, ESC kill switch via WebSocket, settings toggle. Status remains `in-progress` for any future V3 work (e.g., auto-load vision, agent history panel).
+
+## Test Results
+
+```
+1466 passed, 9 deselected in 69.76s
+```
+
+## Watch Items
+
+- Desktop Agent requires vision model loaded. Ian must enable it in Settings and have vision running.
+- The `stopDesktopAgent()` sends abort both via WebSocket and REST API — the WebSocket path is the intended "ESC kill switch via WebSocket" from the NOTES.md request; REST API is the fallback for robustness.
+
+## Suggested Next Steps
+
+1. **Image Studio** (ticket `d45ceb53`): Next phase — lux video improvements or manga quality tweaks (Ian's #3 next step from NOTES.md)
+2. **sched001**: Still high-priority in-progress; V14.1 was the last fix — monitor if new issues surface
+3. **pub00001**: Ian asked to review requirements.txt completeness and update README before public fork push
+
+---
+
 # Review - 2026-05-07 (One Hundred and Eighty-First Review)
 
 ## Summary
