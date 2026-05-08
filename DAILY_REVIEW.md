@@ -1,3 +1,64 @@
+# Review - 2026-05-07 (One Hundred and Eighty-First Review)
+
+## Summary
+
+Story Mode V5: IPAdapter character reference pipeline for visual consistency across chapter illustrations.
+
+## Changes Made
+
+### 1. `src/tools/story_manager.py` — V5 IPAdapter pipeline
+
+- Added `_generate_character_references(plan, user, story_seed)` — new async function that pre-generates portrait reference images for each character listed in `plan["character_visuals"]` using the normal workflow. Returns `{char_name: absolute_path_str}`.
+- `generate_story()` now initializes `char_refs: dict = {}`. When `plan["use_ipadapter"]` is `True` and `image_gen` is running, it calls `_generate_character_references()` before the chapter loop and broadcasts a `generating_refs` progress event.
+- `_do_image()` closure updated: when `char_refs` is non-empty, picks the primary character's reference image for the chapter (falls back to first available), switches to `workflow_name="manga"` (IPAdapter), and passes `input_image_path=ref_path`. Falls back to `workflow_name="normal"` (no change) when no refs are available.
+
+### 2. `src/interface/routes/story.py` — Fix character_visuals pass-through
+
+- `api_story_generate()` now extracts `character_visuals` and `use_ipadapter` from the request body and includes them in the plan dict. Previously `character_visuals` was silently dropped, meaning `_build_character_context()` always received an empty dict.
+
+### 3. `src/interface/static/story_studio.html` — Character Consistency toggle
+
+- Added "Character Consistency (IPAdapter)" checkbox to the toggle-row in the design form. Has tooltip explaining it requires Image Studio running. `startGeneration()` now includes `use_ipadapter` in the request body.
+
+### 4. `tests/test_story_manager.py` — 10 new tests
+
+- `TestGenerateCharacterReferences`: empty plan, missing key, successful generation with file mock, error handling (exception + error dict)
+- `TestGenerateStoryIPAdapter`: ipadapter disabled by default (refs not called), refs called when enabled + image_gen available, refs skipped when image_gen missing
+- `TestStoryRouteIPAdapter`: character_visuals passed to plan, use_ipadapter defaults false
+
+## Issues Found (Not Fixed)
+
+- **IPAdapter uses manga/anime style**: The manga workflow (NovaAnimeXL) generates anime-style illustrations. If users want realistic story images with character consistency, a new IPAdapter-enabled realistic workflow would be needed. For now, IPAdapter mode is opt-in via the checkbox, and the default (unchecked) continues to use the normal workflow.
+- **Single reference per chapter**: IPAdapter takes one reference image. When a chapter has multiple characters, only the first matching character's portrait is used. A future improvement could blend or cycle references.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **`196e6813`** (Story mode): V5 complete — IPAdapter character reference pipeline. Characters from `character_visuals` (generated during planning) get portrait images pre-generated; chapter illustrations use them as IPAdapter reference via the manga workflow. Ian noted Story V5 as the #1 next step in NOTES.md. Ticket remains `in-progress` for any future V6.
+
+## Test Results
+
+```
+1466 passed, 9 deselected in 67.82s
+```
+
+## Watch Items
+
+- IPAdapter portrait pre-generation adds latency before chapter 1 starts (one image per character via ComfyUI). For 2-3 characters this is ~10-30s.
+- If ComfyUI is not running when IPAdapter is enabled, `_generate_character_references()` returns empty and generation falls back to normal workflow silently.
+
+## Suggested Next Steps
+
+1. **Desktop agent V2** (ticket `e8056f46`): ESC kill switch via WebSocket, workspace checkbox — Ian's #2 next step from NOTES.md
+2. **Image Studio next phase** (ticket `d45ceb53`): lux video or manga improvements — Ian's #3
+3. **pub00001**: Check `src/requirements.txt` completeness and update README as Ian noted — he wants to confirm before public fork push
+4. **Live personality reload**: After character switch, push new system prompt to running brain without re-auth (medium complexity follow-up to V180's character switching)
+
+---
+
 # Review - 2026-05-07 (One Hundred and Eightieth Review)
 
 ## Summary
