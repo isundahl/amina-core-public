@@ -1,3 +1,91 @@
+# Review - 2026-05-08 (One Hundred and Eighty-Third Review)
+
+## Summary
+
+OmniVoice migration bug fix: DJ intro synthesis (playlist) and story chapter narration (story mode) were silently broken because two source files still used the old `cosyvoice_manager` deps key and `/tts/synthesize` endpoint after the OmniVoice migration.
+
+## Changes Made
+
+### 1. `src/tools/playlist_manager.py` — Fix DJ intro TTS
+- `deps.get('cosyvoice_manager')` → `deps.get('omnivoice_manager')`
+- Endpoint `/tts/synthesize` → `/generate`
+- Warning message updated to reference OmniVoice
+
+### 2. `src/tools/story_manager.py` — Fix story chapter TTS
+- `deps.get('cosyvoice_manager')` → `deps.get('omnivoice_manager')` (2 call sites: `_do_audio` function + fire-TTS conditional)
+- Endpoint `/tts/synthesize` → `/generate`
+
+### 3. `tests/test_playlist_v2.py` — Update mock deps
+- `_make_cosyvoice_deps()` helper now uses `omnivoice_manager` key and port 8998
+
+### 4. `tests/test_story_manager.py` — Update mock deps
+- `test_generate_story_with_cosyvoice`: deps dict updated to `omnivoice_manager`; mock URL port 8999 → 8998
+
+### 5. `tests/test_playlist_workshop.py` — Remove obsolete tests
+- Deleted `test_cosyvoice_reference_not_rainbow` and `test_cosyvoice_server_no_rainbow_default` — both tested the retired CosyVoice code that's no longer active
+
+### 6. `tests/test_workspace_v2.py` — Replace stale test
+- `test_cosyvoice_offline_env_vars` → `test_omnivoice_offline_env_vars` — same assertion but against OmniVoiceManager.start
+
+### 7. `tests/test_leaderboard.py` — Update comment
+- Comment `# No cosyvoice_manager in test deps` → `# No omnivoice_manager in test deps`
+
+### 8. `src/requirements.txt` — Update TTS section
+- TTS comment block updated to reference OmniVoice (port 8998) instead of CosyVoice
+- Legacy section updated: "Replaced by CosyVoice" → "Replaced by OmniVoice"
+
+### 9. `NOTES.md` — Address Ian's questions
+- Answered CosyVoice cleanup question with what was done + what remains (submodule removal, dead files)
+- Answered requirements.txt/README readiness question — codebase is push-ready, only SETUP.md OmniVoice section needs updating
+
+## Issues Found (Not Fixed)
+
+### CosyVoice dead files still present (Ian's manual step)
+Two source files are now unreferenced dead code since OmniVoice replaced CosyVoice:
+- `src/tools/cosyvoice_manager.py`
+- `scripts/cosyvoice_server.py`
+
+The `models/CosyVoice/` directory is a git submodule — cannot delete with a normal `git rm`. To fully remove:
+```
+git submodule deinit models/CosyVoice
+git rm models/CosyVoice
+rm -rf .git/modules/models/CosyVoice
+```
+Then delete `src/tools/cosyvoice_manager.py` and `scripts/cosyvoice_server.py`.
+
+### SETUP.md TTS section still references CosyVoice
+`SETUP.md` describes the CosyVoice conda setup. Before the public fork push, this should be rewritten to document OmniVoice (`omni_env`, `models/OmniVoice/fast_api.py`, port 8998). Skipped this session — larger documentation rewrite.
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+- **NOTES.md item 1** (CosyVoice cleanup): Fixed the active bug. Noted what's left for Ian.
+- **NOTES.md item 2** (requirements/README review): Requirements TTS section updated. Noted SETUP.md gap.
+
+## Test Results
+
+```
+1464 passed, 9 deselected in 68.47s
+```
+(1466 → 1464: removed 2 obsolete CosyVoice tests, replaced 1 with OmniVoice version, net −2)
+
+## Watch Items
+
+- `models/CosyVoice/` submodule and two dead Python files are still present — see Issues above
+- SETUP.md should be updated to document OmniVoice setup before public fork push
+
+## Suggested Next Steps
+
+1. **CosyVoice cleanup** (Ian manual): Remove the submodule and dead files per instructions above
+2. **SETUP.md OmniVoice** (medium): Update TTS setup section from CosyVoice to OmniVoice before fork push
+3. **sched001**: Still high-priority in-progress — monitor autonomous scheduling behavior
+4. **Image Studio** (ticket `d45ceb53`): Next phase — lux video improvements or manga quality
+
+---
+
 # Review - 2026-05-08 (One Hundred and Eighty-Second Review)
 
 ## Summary
