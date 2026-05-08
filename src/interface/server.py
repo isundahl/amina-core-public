@@ -536,7 +536,14 @@ async def ws_endpoint(ws: WebSocket):
 
             # B. HANDLE TEXT
             if "text" in data:
-                pass
+                try:
+                    msg = json.loads(data["text"])
+                    if msg.get("type") == "abort_desktop_agent":
+                        from src.tools.desktop_agent import stop_desktop_agent, is_agent_active
+                        if is_agent_active():
+                            asyncio.create_task(stop_desktop_agent())
+                except Exception:
+                    pass
 
     except WebSocketDisconnect:
         pass  # Client disconnected normally

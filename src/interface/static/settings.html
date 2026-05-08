@@ -654,6 +654,16 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
+      <div class="setting-row" id="desktopAgentRow" style="display:none">
+        <div>
+          <div class="setting-label">Desktop Agent</div>
+          <div class="setting-hint">Allow Amina to take over the mouse and keyboard to complete computer tasks. Privileged users only. Enable in Settings, then use from the Workspace page.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="desktopAgentToggle" onchange="saveSetting('desktop_agent_enabled', this.checked)">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
       <div class="setting-row" style="flex-wrap:wrap;gap:8px;">
         <div style="flex:1;min-width:200px;">
           <div class="setting-label">Telegram Bot Token</div>
@@ -853,6 +863,7 @@
       if (!usersData.error) {
         isPrivilegedUser = true;
         document.getElementById('ptab-users').style.display = '';
+        document.getElementById('desktopAgentRow').style.display = '';
       }
     } catch (e) {
       showToast('Failed to check auth status');
@@ -1039,6 +1050,7 @@
       document.getElementById('ttsToggle').checked = s.tts_enabled === true;
       document.getElementById('sttToggle').checked = s.stt_enabled === true;
       document.getElementById('encryptDataToggle').checked = s.encrypt_data === true;
+      document.getElementById('desktopAgentToggle').checked = s.desktop_agent_enabled === true;
       document.getElementById('telegramBotTokenInput').value = s.telegram_bot_token || '';
       document.getElementById('telegramChatIdInput').value = s.telegram_chat_id || '';
       document.getElementById('telegramAllowedIdsInput').value = s.telegram_allowed_ids || '';

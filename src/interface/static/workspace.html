@@ -159,6 +159,15 @@
     }
     .sb-reconfig:hover { background: rgba(255,255,255,0.05); color: var(--text); }
 
+    /* ── agent log entries ───────────────────────────────────────────── */
+    .agent-step { margin-bottom: 10px; }
+    .agent-step .step-num { color: var(--text-dim); }
+    .agent-step .step-thought { color: var(--accent2); white-space: pre-wrap; font-size: 11px; margin-left: 14px; }
+    .agent-step .step-outcome { color: var(--green); margin-left: 14px; }
+    .agent-step.error .step-outcome { color: var(--red); }
+    .agent-done { color: var(--green); font-size: 14px; font-weight: 600; margin-top: 10px; }
+    .agent-error { color: var(--red); font-size: 14px; font-weight: 600; margin-top: 10px; }
+
     /* ── resume button ───────────────────────────────────────────────── */
     .btn-resume {
       width: 100%; padding: 10px; border-radius: 9px; border: 1px solid var(--accent);
@@ -221,16 +230,52 @@
         <div class="model-meta" id="ctx-meta"></div>
       </div>
 
-      <!-- Extra instructions -->
+      <!-- Desktop Agent mode toggle -->
+      <div class="field" id="desktop-agent-field" style="display:none">
+        <label>Mode</label>
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border2);border-radius:8px;">
+          <input type="checkbox" id="desktop-agent-mode" onchange="onDesktopModeChange()" style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent)">
+          <div>
+            <div style="font-size:13px;color:var(--text);font-weight:500;">Desktop Agent mode</div>
+            <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">Amina takes over mouse &amp; keyboard to complete the goal. Vision model must be loaded. ESC to stop.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Extra instructions / Goal -->
       <div class="field">
-        <label>Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENTS.md in working dir, read by pi)</span></label>
+        <label id="notes-label">Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENTS.md in working dir, read by pi)</span></label>
         <textarea id="extra-notes" placeholder="e.g. Focus on the TTS pipeline. Do not touch server.py."></textarea>
+      </div>
+
+      <!-- Max steps (desktop agent only) -->
+      <div class="field" id="max-steps-field" style="display:none">
+        <label>Max Steps</label>
+        <select id="max-steps-select">
+          <option value="10">10 steps — quick task</option>
+          <option value="25" selected>25 steps — standard</option>
+          <option value="50">50 steps — complex task</option>
+        </select>
       </div>
 
       <button class="btn-resume" id="btn-resume" onclick="resumeSession()">← Resume Active Session</button>
       <button class="btn-launch" id="btn-launch" onclick="launchSession()">Launch pi Workspace</button>
       <div class="launch-status" id="launch-status"></div>
     </div>
+  </div>
+
+  <!-- ── Desktop Agent ── -->
+  <div id="agent-view" style="display:none;flex-direction:column;flex:1;overflow:hidden">
+    <div class="statusbar">
+      <div class="dot" id="agent-dot"></div>
+      <span id="agent-status-text">Desktop agent starting…</span>
+      <div class="statusbar-right">
+        <span id="agent-step-count" style="opacity:.5;font-size:11px"></span>
+        <button class="btn-small" style="border-color:var(--red);color:var(--red)" onclick="stopDesktopAgent()">&#9632; Stop (ESC)</button>
+        <button class="btn-small" onclick="showConfig()">&#9881; Config</button>
+      </div>
+    </div>
+    <div id="agent-log" style="flex:1;overflow-y:auto;padding:16px 20px;font-family:'Cascadia Code','Fira Code',monospace;font-size:12px;line-height:1.7;background:var(--bg)"></div>
   </div>
 
   <!-- ── Terminal ── -->
@@ -399,9 +444,13 @@
   window.showConfig = function () {
     configView.style.display = 'flex';
     termView.style.display = 'none';
+    document.getElementById('agent-view').style.display = 'none';
     // Show resume button if a session is currently active
-    btnResume.style.display = _sessionActive ? '' : 'none';
-    btnLaunch.textContent = _sessionActive ? 'Start New Session' : 'Launch pi Workspace';
+    const desktopMode = document.getElementById('desktop-agent-mode').checked;
+    btnResume.style.display = _sessionActive && !desktopMode ? '' : 'none';
+    if (!desktopMode) {
+      btnLaunch.textContent = _sessionActive ? 'Start New Session' : 'Launch pi Workspace';
+    }
     checkServerStatus();
   };
 
@@ -535,6 +584,10 @@
 
   // ── launch session ────────────────────────────────────────────────────────
   window.launchSession = async function () {
+    if (document.getElementById('desktop-agent-mode').checked) {
+      await launchDesktopAgent();
+      return;
+    }
     const model   = modelSelect.value;
     const scope   = scopeSelect.value;
     const ctx     = parseInt(ctxSelect.value, 10) || 16384;
@@ -712,11 +765,201 @@
 
   // ── utilities ──────────────────────────────────────────────────────────────
   function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // ── Desktop Agent ─────────────────────────────────────────────────────────
+  let _agentWS = null;
+  let _agentRunning = false;
+
+  window.onDesktopModeChange = function () {
+    const checked = document.getElementById('desktop-agent-mode').checked;
+    // Show/hide pi agent fields
+    document.querySelector('.server-row').style.display = checked ? 'none' : '';
+    document.getElementById('model-select').closest('.field').style.display = checked ? 'none' : '';
+    document.getElementById('scope-select').closest('.field').style.display = checked ? 'none' : '';
+    document.getElementById('ctx-select').closest('.field').style.display = checked ? 'none' : '';
+    // Show/hide desktop agent fields
+    document.getElementById('max-steps-field').style.display = checked ? '' : 'none';
+    btnResume.style.display = 'none';
+    // Update notes label and placeholder
+    const notesLabel = document.getElementById('notes-label');
+    const notesTa = document.getElementById('extra-notes');
+    if (checked) {
+      notesLabel.innerHTML = 'Goal <span style="font-weight:400;text-transform:none;letter-spacing:0">(what should Amina accomplish on the computer?)</span>';
+      notesTa.placeholder = 'e.g. Open Chrome, go to YouTube, and play the first jazz playlist.';
+      btnLaunch.textContent = 'Start Desktop Agent';
+    } else {
+      notesLabel.innerHTML = 'Session Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional — written to AGENTS.md in working dir, read by pi)</span>';
+      notesTa.placeholder = 'e.g. Focus on the TTS pipeline. Do not touch server.py.';
+      btnLaunch.textContent = _sessionActive ? 'Start New Session' : 'Launch pi Workspace';
+    }
+  };
+
+  async function checkDesktopAgentEnabled() {
+    try {
+      const tok = _token();
+      const hdr = tok ? { 'x-session-token': tok } : {};
+      const authR = await fetch('/api/auth/status', { headers: hdr });
+      const auth = await authR.json();
+      if (!auth.logged_in) return;
+      const setR = await fetch('/api/settings/' + encodeURIComponent(auth.user), { headers: hdr });
+      const sd = await setR.json();
+      if (sd.settings && sd.settings.desktop_agent_enabled) {
+        document.getElementById('desktop-agent-field').style.display = '';
+      }
+    } catch (e) { /* feature hidden by default */ }
+  }
+
+  async function launchDesktopAgent() {
+    const goal = document.getElementById('extra-notes').value.trim();
+    const maxSteps = parseInt(document.getElementById('max-steps-select').value, 10) || 25;
+
+    if (!goal) { launchStat.textContent = 'Enter a goal for the Desktop Agent.'; return; }
+
+    btnLaunch.disabled = true;
+    launchStat.textContent = 'Starting Desktop Agent…';
+
+    try {
+      const r = await fetch('/api/service/desktop_agent', {
+        method: 'POST',
+        headers: _headers(),
+        body: JSON.stringify({ action: 'start', goal, max_steps: maxSteps }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) {
+        launchStat.textContent = '✗ ' + (d.error || d.detail || 'Failed to start');
+        btnLaunch.disabled = false;
+        return;
+      }
+    } catch (e) {
+      launchStat.textContent = '✗ Network error: ' + e.message;
+      btnLaunch.disabled = false;
+      return;
+    }
+
+    launchStat.textContent = '';
+    btnLaunch.disabled = false;
+    _agentRunning = true;
+
+    // Show agent view
+    configView.style.display = 'none';
+    termView.style.display = 'none';
+    const agentView = document.getElementById('agent-view');
+    agentView.style.display = 'flex';
+
+    const agentLog = document.getElementById('agent-log');
+    agentLog.innerHTML = `<div style="color:var(--text-dim);margin-bottom:8px">Goal: ${escHtml(goal)}</div>`;
+    document.getElementById('agent-status-text').textContent = 'Desktop agent running';
+    document.getElementById('agent-dot').className = 'dot connected';
+    document.getElementById('agent-step-count').textContent = `0/${maxSteps}`;
+
+    connectAgentWS(maxSteps);
+  }
+
+  function connectAgentWS(maxSteps) {
+    if (_agentWS) { try { _agentWS.close(); } catch (e) {} }
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const url = `${proto}://${location.host}/ws?session_token=${encodeURIComponent(_token())}`;
+    _agentWS = new WebSocket(url);
+
+    _agentWS.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg.type !== 'desktop_agent') return;
+
+      const agentLog = document.getElementById('agent-log');
+      const { event, data } = msg;
+
+      if (event === 'step') {
+        document.getElementById('agent-step-count').textContent = `${data.step}/${maxSteps}`;
+        const el = document.createElement('div');
+        el.className = 'agent-step';
+        el.innerHTML =
+          `<span class="step-num">Step ${data.step}</span>` +
+          (data.thought ? `<div class="step-thought">${escHtml(data.thought.slice(0, 300))}</div>` : '') +
+          `<div class="step-outcome">${escHtml(data.outcome || '')}</div>`;
+        agentLog.appendChild(el);
+        agentLog.scrollTop = agentLog.scrollHeight;
+      } else if (event === 'complete') {
+        _agentRunning = false;
+        document.getElementById('agent-status-text').textContent = 'Goal complete';
+        const el = document.createElement('div');
+        el.className = 'agent-done';
+        el.textContent = `✓ Done in ${data.steps} step${data.steps !== 1 ? 's' : ''}.`;
+        agentLog.appendChild(el);
+        agentLog.scrollTop = agentLog.scrollHeight;
+        if (_agentWS) { _agentWS.close(); _agentWS = null; }
+      } else if (event === 'error' || event === 'max_steps') {
+        _agentRunning = false;
+        const label = event === 'max_steps'
+          ? `Max steps (${data.steps}) reached`
+          : `Error: ${escHtml(String(data))}`;
+        document.getElementById('agent-status-text').textContent = label;
+        document.getElementById('agent-dot').className = 'dot error';
+        const el = document.createElement('div');
+        el.className = 'agent-error';
+        el.innerHTML = label;
+        agentLog.appendChild(el);
+        agentLog.scrollTop = agentLog.scrollHeight;
+        if (_agentWS) { _agentWS.close(); _agentWS = null; }
+      }
+    };
+
+    _agentWS.onerror = () => {
+      document.getElementById('agent-status-text').textContent = 'WebSocket error';
+      document.getElementById('agent-dot').className = 'dot error';
+    };
+
+    _agentWS.onclose = () => {
+      if (_agentRunning) {
+        document.getElementById('agent-dot').className = 'dot error';
+      }
+    };
+  }
+
+  window.stopDesktopAgent = async function () {
+    _agentRunning = false;
+    // Kill switch via WebSocket (primary)
+    if (_agentWS && _agentWS.readyState === WebSocket.OPEN) {
+      _agentWS.send(JSON.stringify({ type: 'abort_desktop_agent' }));
+    }
+    // REST API as backup
+    try {
+      await fetch('/api/service/desktop_agent', {
+        method: 'POST',
+        headers: _headers(),
+        body: JSON.stringify({ action: 'stop' }),
+      });
+    } catch (e) {}
+
+    document.getElementById('agent-status-text').textContent = 'Agent stopped';
+    document.getElementById('agent-dot').className = 'dot';
+    const agentLog = document.getElementById('agent-log');
+    const el = document.createElement('div');
+    el.className = 'agent-error';
+    el.textContent = 'Stopped by user.';
+    agentLog.appendChild(el);
+
+    if (_agentWS) { try { _agentWS.close(); } catch (e) {} _agentWS = null; }
+    setTimeout(() => window.showConfig(), 1500);
+  };
+
+  // ESC key kill switch — stops desktop agent when agent-view is active
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && _agentRunning) {
+      e.preventDefault();
+      window.stopDesktopAgent();
+    }
+  });
 
   // ── init ───────────────────────────────────────────────────────────────────
   (async function init() {
     await loadModels();
     await checkServerStatus();
+    await checkDesktopAgentEnabled();
 
     // Restore last scope and ctx
     const savedScope = localStorage.getItem('ws_scope');
