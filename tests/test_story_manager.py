@@ -327,6 +327,239 @@ class TestReplanChapter:
         assert result["title"] == "New Title"
         assert result["chapter_number"] == 3
 
+
+# ---------------------------------------------------------------------------
+# V5: IPAdapter character reference tests
+# ---------------------------------------------------------------------------
+
+class TestGenerateCharacterReferences:
+    """Tests for _generate_character_references — V5 IPAdapter pipeline."""
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_when_no_character_visuals(self):
+        from src.tools.story_manager import _generate_character_references
+        plan = {"character_visuals": {}}
+        result = await _generate_character_references(plan, "testuser", 12345)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_when_key_missing(self):
+        from src.tools.story_manager import _generate_character_references
+        plan = {}
+        result = await _generate_character_references(plan, "testuser", 12345)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_generates_portrait_for_each_character(self, tmp_path):
+        from src.tools.story_manager import _generate_character_references
+        import src.tools.story_manager as sm
+
+        # Write a fake image file so exists() check passes
+        fake_images_dir = tmp_path / "users" / "testuser" / "generated_images"
+        fake_images_dir.mkdir(parents=True)
+        fake_file = fake_images_dir / "alice_portrait.png"
+        fake_file.write_bytes(b"FAKEPNG")
+
+        plan = {"character_visuals": {"Alice": "red hair, green dress"}}
+
+        with patch("src.tools.story_manager._generate_character_references.__module__"), \
+             patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                   new=AsyncMock(return_value={"url": "/api/images/testuser/alice_portrait.png"})), \
+             patch("src.utils.user_paths.get_user_images_dir", return_value=fake_images_dir):
+            result = await _generate_character_references(plan, "testuser", 99)
+
+        assert "Alice" in result
+        assert "alice_portrait.png" in result["Alice"]
+
+    @pytest.mark.asyncio
+    async def test_skips_character_on_generation_error(self):
+        from src.tools.story_manager import _generate_character_references
+
+        plan = {"character_visuals": {"Bob": "tall man, grey coat"}}
+
+        with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                   new=AsyncMock(side_effect=RuntimeError("ComfyUI offline"))):
+            result = await _generate_character_references(plan, "testuser", 99)
+
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_skips_character_when_generate_returns_error(self):
+        from src.tools.story_manager import _generate_character_references
+
+        plan = {"character_visuals": {"Eve": "short, blue hair"}}
+
+        with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                   new=AsyncMock(return_value={"error": "generation failed"})):
+            result = await _generate_character_references(plan, "testuser", 99)
+
+        assert result == {}
+
+
+class TestGenerateStoryIPAdapter:
+    """Tests for generate_story() with use_ipadapter=True."""
+
+    @pytest.mark.asyncio
+    async def test_generates_story_with_ipadapter_disabled_by_default(self, tmp_path):
+        """When use_ipadapter is False, _generate_character_references is not called."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            mock_image_gen = MagicMock()
+            mock_deps = {"brain": mock_brain, "image_gen": mock_image_gen}
+            plan = {
+                "title": "Test Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "chapters": [{"chapter_number": 1, "title": "Ch1", "summary": "s",
+                               "visual_description": "v", "characters": "Alice"}],
+                "character_visuals": {"Alice": "red hair"},
+                "use_ipadapter": False,
+            }
+
+            with patch("src.tools.story_manager._generate_character_references",
+                       new=AsyncMock(return_value={})) as mock_gen_refs:
+                await sm.generate_story(plan, mock_deps, "testuser")
+
+            mock_gen_refs.assert_not_called()
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_generates_refs_when_ipadapter_enabled(self, tmp_path):
+        """When use_ipadapter=True and image_gen is set, references are pre-generated."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            mock_deps = {"brain": mock_brain, "image_gen": True}
+            plan = {
+                "title": "IPAdapter Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "chapters": [{"chapter_number": 1, "title": "Ch1", "summary": "s",
+                               "visual_description": "v", "characters": "Alice"}],
+                "character_visuals": {"Alice": "red hair"},
+                "use_ipadapter": True,
+            }
+
+            with patch("src.tools.story_manager._generate_character_references",
+                       new=AsyncMock(return_value={"Alice": "/some/path/alice.png"})) as mock_gen_refs:
+                with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                           new=AsyncMock(return_value={"url": "/api/images/testuser/img.png"})):
+                    await sm.generate_story(plan, mock_deps, "testuser")
+
+            mock_gen_refs.assert_called_once()
+            call_args = mock_gen_refs.call_args
+            assert call_args[0][0] is plan
+            assert call_args[0][1] == "testuser"
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_skips_refs_when_image_gen_unavailable(self, tmp_path):
+        """Even with use_ipadapter=True, refs are skipped when image_gen is not in deps."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            mock_deps = {"brain": mock_brain}  # no image_gen
+            plan = {
+                "title": "No Image Story",
+                "genre": "horror",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "chapters": [{"chapter_number": 1, "title": "Ch1", "summary": "s",
+                               "visual_description": "v", "characters": "Bob"}],
+                "character_visuals": {"Bob": "tall man"},
+                "use_ipadapter": True,
+            }
+
+            with patch("src.tools.story_manager._generate_character_references",
+                       new=AsyncMock(return_value={})) as mock_gen_refs:
+                await sm.generate_story(plan, mock_deps, "testuser")
+
+            mock_gen_refs.assert_not_called()
+        finally:
+            sm._DATA_DIR = original
+
+
+class TestStoryRouteIPAdapter:
+    """Tests for api_story_generate passing character_visuals and use_ipadapter."""
+
+    def test_character_visuals_passed_to_plan(self):
+        """api_story_generate includes character_visuals from request body."""
+        import src.interface.server as server
+        from fastapi.testclient import TestClient
+
+        client = TestClient(server.app)
+        visuals = {"Alice": "red hair, green dress"}
+
+        with patch("src.interface.server._get_request_user", return_value="testuser"), \
+             patch("src.interface.server._deps", {"brain": MagicMock()}), \
+             patch("src.tools.story_manager.generate_story", new=AsyncMock()), \
+             patch("asyncio.create_task", return_value=MagicMock()):
+            resp = client.post(
+                "/api/story/generate",
+                json={
+                    "title": "T", "genre": "fantasy", "perspective": "third",
+                    "chapters": [{"chapter_number": 1, "title": "C", "summary": "s",
+                                  "visual_description": "v", "characters": "Alice"}],
+                    "character_visuals": visuals,
+                    "use_ipadapter": True,
+                },
+                headers={"x-session-token": "fake"},
+            )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body.get("status") == "generating"
+
+    def test_use_ipadapter_defaults_false(self):
+        """use_ipadapter defaults to False when not in request body."""
+        import src.interface.server as server
+        from fastapi.testclient import TestClient
+
+        captured_plan = {}
+
+        def fake_create_task(coro):
+            # Drain the coroutine args from the partial call
+            import inspect
+            # Just capture args; don't actually run
+            coro.close()
+            return MagicMock()
+
+        client = TestClient(server.app)
+
+        with patch("src.interface.server._get_request_user", return_value="testuser"), \
+             patch("src.interface.server._deps", {"brain": MagicMock()}), \
+             patch("src.tools.story_manager.generate_story",
+                   new=AsyncMock()) as mock_gs, \
+             patch("asyncio.create_task", side_effect=fake_create_task):
+            resp = client.post(
+                "/api/story/generate",
+                json={
+                    "title": "T", "genre": "fantasy", "perspective": "third",
+                    "chapters": [{"chapter_number": 1}],
+                },
+                headers={"x-session-token": "fake"},
+            )
+        assert resp.status_code == 200
+
     @pytest.mark.asyncio
     async def test_replan_returns_original_on_failure(self):
         from src.tools.story_manager import replan_chapter

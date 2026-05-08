@@ -228,6 +228,9 @@
     <label class="toggle-item">
       <input type="checkbox" id="chk-personality"> Use Amina's personality & memories
     </label>
+    <label class="toggle-item" title="Pre-generates character portrait references and uses IPAdapter (anime style) for visual consistency across chapters. Requires Image Studio to be running.">
+      <input type="checkbox" id="chk-ipadapter"> Character Consistency (IPAdapter)
+    </label>
   </div>
 
   <div class="btn-row">
@@ -597,6 +600,7 @@ async function startGeneration() {
         ...storyPlan,
         nsfw: storyPlan.nsfw || false,
         use_personality: document.getElementById('chk-personality').checked,
+        use_ipadapter: document.getElementById('chk-ipadapter').checked,
       }),
     });
     const data = await resp.json();

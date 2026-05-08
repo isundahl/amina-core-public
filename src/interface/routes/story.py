@@ -120,6 +120,8 @@ async def api_story_generate(request: Request):
         "nsfw": bool(data.get("nsfw", False)),
         "personality": personality,
         "chapters": chapters,
+        "character_visuals": data.get("character_visuals") or {},
+        "use_ipadapter": bool(data.get("use_ipadapter", False)),
     }
 
     from src.tools import story_manager as sm

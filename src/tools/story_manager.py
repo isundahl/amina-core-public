@@ -429,6 +429,45 @@ def _concatenate_wavs(wav_paths: list[Path], output_path: Path):
             log.error(f"Failed to write concatenated wav: {e}")
 
 
+async def _generate_character_references(plan: dict, user: str,
+                                          story_seed: int) -> dict:
+    """Pre-generate a portrait reference image for each named character.
+
+    Returns {char_name: absolute_path_str} for characters that got a reference.
+    Called before the chapter loop when use_ipadapter=True so every chapter
+    illustration can use IPAdapter for visual consistency.
+    """
+    from src.tools.comfyui.comfy_image import generate_image_studio
+    from src.utils.user_paths import get_user_images_dir
+
+    char_visuals: dict = plan.get("character_visuals", {})
+    if not char_visuals:
+        return {}
+
+    refs: dict = {}
+    for char_name, char_desc in char_visuals.items():
+        portrait_prompt = (
+            f"portrait of {char_desc}, face and upper body, "
+            "clean simple background, detailed illustration, character reference"
+        )
+        try:
+            result = await generate_image_studio(
+                portrait_prompt, workflow_name="normal", user=user, seed=story_seed
+            )
+            if result and not result.get("error"):
+                url = result.get("url", "")
+                filename = url.rsplit("/", 1)[-1]
+                if filename:
+                    file_path = get_user_images_dir(user) / filename
+                    if file_path.exists():
+                        refs[char_name] = str(file_path)
+                        log.info("Character reference generated: %s → %s", char_name, filename)
+        except Exception as e:
+            log.warning("Failed to generate reference for '%s': %s", char_name, e)
+
+    return refs
+
+
 async def _plan_character_visuals(brain, title: str, genre: str, chapters: list,
                                    description: str = "", personality: str = "") -> dict:
     """Ask the LLM for a stable visual description per named character.
@@ -561,6 +600,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     char_ctx = _build_character_context(plan)
     # Fixed seed for the whole story — biases diffusion toward consistent character appearance
     story_seed = random.randint(1, 10_000_000_000)
+    char_refs: dict = {}  # populated below after nested functions are defined (V5 IPAdapter)
 
     async def _broadcast(payload):
         if broadcast_fn:
@@ -594,7 +634,26 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             prompt_parts = [p for p in [char_ctx, visual,
                                         f"{genre} style, cinematic lighting, detailed illustration"] if p]
             image_prompt = ", ".join(prompt_parts)
-            result = await generate_image_studio(image_prompt, workflow_name="normal", user=user, seed=story_seed)
+
+            # V5: use IPAdapter (manga workflow) when character references are available
+            ref_path = None
+            workflow = "normal"
+            if char_refs:
+                # Prefer the first character from this chapter that has a reference
+                chapter_chars = [c.strip() for c in chapter.get("characters", "").split(",") if c.strip()]
+                for char in chapter_chars:
+                    if char in char_refs:
+                        ref_path = char_refs[char]
+                        break
+                # Fall back to any available reference
+                if ref_path is None:
+                    ref_path = next(iter(char_refs.values()))
+                workflow = "manga"
+
+            result = await generate_image_studio(
+                image_prompt, workflow_name=workflow, user=user,
+                input_image_path=ref_path, seed=story_seed,
+            )
             if result and not result.get("error"):
                 image_url = result.get("url")
                 if image_url:
@@ -637,6 +696,17 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         except Exception as e:
             log.error("Chapter %d narration failed: %s", c_num, e, exc_info=True)
         return None
+
+    # V5: Pre-generate character portrait reference images for IPAdapter consistency.
+    # Placed here (after nested function defs) so _broadcast is available.
+    if plan.get("use_ipadapter") and deps.get('image_gen') is not None:
+        await _broadcast({"type": "story_progress", "story": title,
+                          "status": "generating_refs", "current": 0, "total": total})
+        char_refs = await _generate_character_references(plan, user, story_seed)
+        if char_refs:
+            log.info("IPAdapter character references ready: %s", list(char_refs.keys()))
+        else:
+            log.info("No character references generated — falling back to text-only prompts")
 
     await _broadcast({"type": "story_progress", "story": title, "status": "starting", "current": 0, "total": total})
 
