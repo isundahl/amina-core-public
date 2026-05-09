@@ -307,16 +307,17 @@ class AsyncMemoryManager:
         _migrate_user_files(self.data_dir, self.current_user)
         # Per-user directory: data/users/{user}/
         udir = user_data_dir(self.data_dir, self.current_user)
-        # Profile and chats are user-level (shared across all characters)
-        self.profile_file = os.path.join(udir, "profile.json")
+        # Chats index is always user-level (shared across all characters)
         self.chats_index_file = os.path.join(udir, "chats.json")
-        # Character-specific paths for recent history and journal
+        # Profile, recent history, and journal are per-character for non-Amina characters
         if self.current_character and self.current_character != "Amina":
             char_dir = os.path.join(udir, "characters", self.current_character)
             os.makedirs(char_dir, exist_ok=True)
+            self.profile_file = os.path.join(char_dir, "profile.json")
             self.recent_file = os.path.join(char_dir, "recent.json")
             self.journal_file = os.path.join(char_dir, "journal.json")
         else:
+            self.profile_file = os.path.join(udir, "profile.json")
             self.recent_file = os.path.join(udir, "recent.json")
             self.journal_file = os.path.join(udir, "journal.json")
 

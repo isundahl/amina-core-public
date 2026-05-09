@@ -284,9 +284,13 @@ def _personality_path(user: str, character: str = None) -> Path:
 
 
 def _load_personality(user: str, character: str = None) -> str:
-    path = _personality_path(user, character)
+    resolved = character if character is not None else _active_character_for_user(user)
+    path = _personality_path(user, resolved)
     if path.exists():
         return path.read_text(encoding="utf-8").strip()
+    # Custom characters without a personality file must not inherit Amina's identity
+    if resolved and resolved != "Amina":
+        return f"You are {resolved}. Respond naturally and helpfully."
     if user in PROTECTED_USERS:
         return DEFAULT_PERSONALITY
     return DEFAULT_PERSONALITY_GENERIC

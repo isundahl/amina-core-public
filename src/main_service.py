@@ -492,11 +492,17 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             user_block += f"\n{dev_context}"
         user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
 
-        # Load per-user personality and prepend to dynamic system prompt
+        # Load per-user personality using memory's live current_character (authoritative)
         from src.interface.server import _load_personality
-        personality = _load_personality(user)
+        active_char = None
+        if deps.get('memory') and hasattr(deps['memory'], 'current_character'):
+            active_char = deps['memory'].current_character
+        personality = _load_personality(user, character=active_char)
         if user.lower() not in personality.lower():
             personality = f"Your current user is {user}.\n\n{personality}"
+        # Sync brain's stored system_prompt so _inject_system_prompt doesn't prepend stale identity
+        if deps.get('brain'):
+            deps['brain'].system_prompt = personality
         chat_system_prompt = _build_chat_system_prompt(deps, user=user)
         system_prompt = f"{personality}\n\n{chat_system_prompt}"
 
@@ -888,13 +894,17 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         await asyncio.sleep(0.05)
     await asyncio.sleep(0.5)
 
-def get_welcome_message(user_name):
+def get_welcome_message(user_name, character=None):
     """
     Returns a custom system prompt to guide the first greeting.
     """
-    # Formats time as "1:53 AM" (strips leading zero on hour)
     current_time = time.strftime("%I:%M %p").lstrip("0")
-    
+    if character and character != "Amina":
+        # Avoid "Greet Ian" when the character IS Ian — causes identity confusion/echo
+        return (
+            f"System: The current local time is {current_time}. "
+            f"Greet the user naturally based on this time. Keep it brief (max 1 sentence)."
+        )
     return (
         f"System: The user {user_name} has just logged in. "
         f"The current local time is {current_time}. "
@@ -1782,8 +1792,9 @@ async def run_amina():
             # before streaming the welcome greeting (prevents first-token loss)
             await asyncio.sleep(0.5)
 
-            # Welcome message
-            welcome_prompt = get_welcome_message(authenticated_user)
+            # Welcome message — pass active character to avoid greeting identity confusion
+            char_for_greeting = getattr(deps.get('memory'), 'current_character', 'Amina')
+            welcome_prompt = get_welcome_message(authenticated_user, character=char_for_greeting)
             await execute_brain_cycle(welcome_prompt, source=source, user=authenticated_user)
             # Reset conversation timer so stray voice after login requires a wake word,
             # but keep it recent enough that the idle_timeout_watcher (30min) doesn't

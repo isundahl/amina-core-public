@@ -1,7 +1,7 @@
 """Tests for the character management system.
 
-Characters give users separate journal/recent_history per personality,
-while sharing a single profile.json across all characters.
+Non-Amina characters have separate journal, recent history, and profile per personality.
+The Amina character (default) uses the user-root data files.
 """
 import json
 import sys
@@ -169,6 +169,24 @@ def test_personality_reflects_active_character(char_client):
     assert "Zara" in data["personality"]
 
 
+def test_personality_no_file_does_not_inherit_amina(char_client):
+    """Custom character without a personality file should not return Amina's identity."""
+    client, data_dir, token = char_client
+    import src.interface.routes.memory as memory_mod
+
+    # Create character without a personality
+    client.post("/api/characters/TestUser", json={"name": "Rex"}, headers=_h(token))
+
+    with patch("src.interface.routes.memory._srv") as mock_srv:
+        mock_srv._get_request_user = lambda req: "TestUser"
+        mock_srv._memory_manager = None
+        client.post("/api/characters/TestUser/switch", json={"character": "Rex"}, headers=_h(token))
+
+    personality = memory_mod._load_personality("TestUser", character="Rex")
+    assert "Amina" not in personality
+    assert "Rex" in personality
+
+
 # --- Character deletion ---
 
 def test_delete_character(char_client):
@@ -238,7 +256,7 @@ def test_memory_manager_default_paths(tmp_path):
 
 
 def test_memory_manager_character_paths(tmp_path):
-    """Memory manager uses characters/ subdirectory for non-Amina characters."""
+    """Memory manager uses characters/ subdirectory for all data for non-Amina characters."""
     from unittest.mock import MagicMock
     from src.memory.memory_manager import AsyncMemoryManager
 
@@ -253,7 +271,25 @@ def test_memory_manager_character_paths(tmp_path):
     assert "Luna" in mm.recent_file
     assert "characters" in mm.journal_file
     assert "Luna" in mm.journal_file
-    # Profile stays at user root
+    # Profile is per-character for non-Amina characters
+    assert "characters" in mm.profile_file
+    assert "Luna" in mm.profile_file
+
+
+def test_memory_manager_amina_paths_at_user_root(tmp_path):
+    """Amina (default character) keeps data files at the user root, not in characters/."""
+    from unittest.mock import MagicMock
+    from src.memory.memory_manager import AsyncMemoryManager
+
+    mm = AsyncMemoryManager(MagicMock(), data_dir=str(tmp_path / "data"))
+    mm.current_user = "Ian"
+    mm.current_character = "Amina"
+    import os; os.makedirs(str(tmp_path / "data" / "users" / "Ian"), exist_ok=True)
+    (tmp_path / "data" / "users" / "Ian" / ".migrated").write_text("ok")
+    mm._refresh_paths()
+
+    assert "characters" not in mm.recent_file
+    assert "characters" not in mm.journal_file
     assert "characters" not in mm.profile_file
 
 
