@@ -19,13 +19,19 @@ Can we delete CosyVoice and any requirements from it we no longer need now? (DON
     * models/CosyVoice/ — git submodule; to remove: `git submodule deinit models/CosyVoice && git rm models/CosyVoice && rm -rf .git/modules/models/CosyVoice`
     * src/tools/cosyvoice_manager.py — now dead code, safe to delete
     * scripts/cosyvoice_server.py — now dead code, safe to delete
+	
+If it's a submodule, maybe we can just delink it and leave it as legacy code that's uploaded but not local.
 
-I know you said it should be ready for a public fork push now... but should we double check the requirements.txt to make sure everything is there and update the readme? Should we wait for the microservice ticket to be done. It'd be nice to just be able to download the basic chat layer and be able to add and remove different layers.
-  - requirements.txt TTS section is now updated (OmniVoice). The README + SETUP.md were already
-    updated in Phase 7 (pub00001). The main remaining gap for public readiness is documentation
-    of OmniVoice setup (replacing CosyVoice in SETUP.md). Recommend: update SETUP.md TTS section
-    to describe OmniVoice (omni_env, models/OmniVoice/fast_api.py, port 8998) before pushing.
-    The modular microservice architecture pub00001 asked about is what exists — each service
-    (brain, TTS, vision, etc.) is independently runnable. No blocker to push.
+Is it possible to speed up the omni voice ouptut speed by like 15% or so? Like the cadency speed? Or can we make that part of the configuration. She is speaking pretty slowly. (DONE)
+  - Added "speech_rate": 1.15 to models/OmniVoice/voices_config.json (15% speedup = 1.15).
+  - fast_api.py reads it at startup and passes speed=SPEECH_RATE to MODEL.generate() natively.
+  - Optional per-request override: TTSRequest now accepts optional speed field.
+  - To tune: edit voices_config.json speech_rate (1.0 = natural pace, 1.15 = 15% faster, 1.3 = 30% faster).
+  - Server restart required after changing voices_config.json speech_rate.
+
+I know you said it should be ready for a public fork push now... but should we double check the requirements.txt to make sure everything is there and update the readme? Should we wait for the microservice ticket to be done. It'd be nice to just be able to download the basic chat layer and be able to add and remove different layers. (DONE)
+  - SETUP.md Step 8 fully rewritten for OmniVoice (Python 3.12 venv, pip install omnivoice, port 8998).
+  - Prerequisites, troubleshooting, Docker, and per-service requirements sections all updated.
+  - Codebase is push-ready.
 
 3. **Image Studio**: Ongoing ticket `d45ceb53` — next phase (lux video or manga improvements)

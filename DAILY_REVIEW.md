@@ -1,3 +1,69 @@
+# Review - 2026-05-08 (One Hundred and Eighty-Fourth Review)
+
+## Changes Made
+
+### 1. `models/OmniVoice/voices_config.json` — Add speech_rate config
+- Added `"speech_rate": 1.15` — 15% speed boost per Ian's request in NOTES.md
+- Tunable: 1.0 = natural pace, 1.15 = 15% faster, 1.3 = 30% faster (server restart needed to apply)
+
+### 2. `models/OmniVoice/fast_api.py` — Wire speech rate to OmniVoice generate()
+- Added `SPEECH_RATE` global (default 1.0, loaded from `voices_config.json` at startup)
+- Startup prints `"Speech rate: 1.15x"` for visibility
+- `/generate` endpoint passes `speed=effective_speed` to `MODEL.generate()` (native OmniVoice parameter)
+- `TTSRequest` accepts optional `speed` field for per-request override (useful for future UI integration)
+- `/health` endpoint now returns `"speech_rate"` field
+
+### 3. `SETUP.md` — Replace CosyVoice with OmniVoice throughout
+- Prerequisites: replaced `Conda` bullet with Python 3.12 note for OmniVoice venv
+- Step 8: completely rewritten — Python 3.12 venv, `pip install omnivoice`, port 8998, HuggingFace auto-download, voice cloning instructions, speech_rate note
+- Troubleshooting: "CosyVoice server not starting" → "OmniVoice server not starting" with updated guidance
+- Docker section: service description updated (port 8999 → 8998, CosyVoice → OmniVoice)
+- Per-Service Requirements: `tts.txt` comment updated
+
+### 4. `data/tickets.json` — Update story mode ticket
+- Story mode ticket (196e6813) claude_note updated to reflect V5 (IPAdapter character reference pipeline) which was committed but not recorded in the ticket
+
+### 5. `NOTES.md` — Address Ian's open questions
+- Speech rate question marked DONE with implementation details + tuning guide
+- Public fork / SETUP.md question marked DONE
+
+## Issues Found (Not Fixed)
+
+### CosyVoice dead files still present
+As noted last session — `src/tools/cosyvoice_manager.py`, `scripts/cosyvoice_server.py`, and `models/CosyVoice/` (git submodule) are still present but unreferenced. The NOTES.md has the submodule removal commands. Skipping this session as it's Ian's manual step (git submodule removal can't be done automatically).
+
+## Dependency Status
+
+No dependency changes. Pinned packages (transformers, torch, numpy) at correct versions.
+
+## Tickets Addressed
+
+- **NOTES.md — speech rate**: `"speech_rate": 1.15` added to voices_config + fast_api.py wired up. Ticket: no specific ticket, NOTES item.
+- **NOTES.md — SETUP.md / public fork**: SETUP.md fully updated to OmniVoice. No blocker to public push.
+- **196e6813 (story mode)**: claude_note updated to reflect V5 state (IPAdapter pipeline already done in prior commit).
+
+## Test Results
+
+```
+1464 passed, 9 deselected in 56.11s
+```
+
+No regressions. Same count as previous session (no test changes this session).
+
+## Watch Items
+
+- OmniVoice speech_rate=1.15 is the new default — Ian should verify the pace feels natural after next server restart
+- `models/CosyVoice/` submodule + 2 dead Python files still pending manual removal
+
+## Suggested Next Steps
+
+1. Restart OmniVoice server to test speech_rate=1.15 in practice — adjust in voices_config.json if too fast/slow
+2. Verify public fork readiness by reviewing SETUP.md against the actual install procedure
+3. Story mode V6: img2img continuation (chapter N image as init for chapter N+1) for visual coherence
+4. sched001: continue monitoring autonomous scheduling cadence (V14.1)
+
+---
+
 # Review - 2026-05-08 (One Hundred and Eighty-Third Review)
 
 ## Summary

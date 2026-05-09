@@ -11,7 +11,7 @@ This guide walks you through setting up Amina from scratch on a Windows machine 
 - **NVIDIA GPU** — 8+ GB VRAM. RTX 3090/4090/5090 tested. sm_120 (Blackwell) supported.
 - **CUDA Toolkit 12.8+** — [developer.nvidia.com/cuda-downloads](https://developer.nvidia.com/cuda-downloads)
   - For RTX 5090 (CUDA 13.x driver): install the 12.8 toolkit alongside your driver — ctranslate2 requires it.
-- **Conda** — [docs.conda.io](https://docs.conda.io/) (for CosyVoice TTS environment)
+- **Python 3.12** — also needed for the OmniVoice TTS venv (separate from the main Python 3.13 venv)
 - **7-Zip** — [7-zip.org](https://www.7-zip.org/) (optional — for user data encryption)
 - **ffmpeg** — must be on `PATH` ([ffmpeg.org](https://ffmpeg.org/))
 
@@ -143,29 +143,32 @@ Place the `*-mmproj-*.gguf` file alongside the brain model. The code auto-detect
 
 ---
 
-## Step 8 — Set Up CosyVoice TTS (Optional but Recommended)
+## Step 8 — Set Up OmniVoice TTS (Optional but Recommended)
 
-CosyVoice runs in a **separate conda environment** (Python 3.11) as a microservice on port 8999.
+OmniVoice runs in a **separate Python 3.12 virtual environment** (`models/OmniVoice/omni_env/`) as a FastAPI microservice on port 8998.
 
 ```bash
-# Create the env
-conda create -n amina_voice python=3.11
-conda activate amina_voice
+# Create the venv inside the OmniVoice directory
+cd models/OmniVoice
+python -m venv omni_env
+omni_env\Scripts\activate
 
-# Install PyTorch (CosyVoice requires 2.x cu128, NOT the nightly)
-pip install torch==2.5.1 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+# Install PyTorch (cu128 for RTX 3090/4090; cu130 nightly for RTX 5090)
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 
-# Install CosyVoice deps
-pip install -r models/CosyVoice/requirements.txt
+# Install OmniVoice and server dependencies
+pip install omnivoice fastapi uvicorn soundfile accelerate
 
-# Test it works
-python scripts/cosyvoice_server.py
-# Should print: "CosyVoice server running on port 8999"
+# Test the server starts (model downloads from HuggingFace on first run — ~1 GB)
+python -m uvicorn fast_api:app --port 8998
+# Should print: "Amina TTS Engine Online and Warmed Up."
 ```
 
-**Voice cloning:** Place your reference WAV file at `models/CosyVoice/amina_reference.wav`. CosyVoice will clone this voice for TTS output.
+**Voice cloning:** Place your reference WAV (10–30 seconds of clear speech) at `models/OmniVoice/amina_trimmed_reference.wav` and update the `transcript` field in `models/OmniVoice/voices_config.json` with the exact text spoken in that clip.
 
-The main service auto-starts the CosyVoice server as a subprocess on startup. If it fails to start, TTS is disabled and Amina responds via text only.
+**Speech rate:** The `speech_rate` field in `voices_config.json` controls playback speed (default `1.15` — 15% faster than the model's natural pace). Adjust as needed.
+
+The main service auto-starts the OmniVoice server as a subprocess on startup (managed by `src/tools/omnivoice_manager.py`). If it fails to start, TTS is disabled and Amina responds via text only.
 
 ---
 
@@ -207,8 +210,8 @@ The STT engine (faster-whisper) uses ctranslate2 which bundles an older cublas D
 **llama-cpp-python crashes on first inference:**
 Usually a CUDA architecture mismatch. Rebuild with the correct `DCMAKE_CUDA_ARCHITECTURES` for your GPU (sm_89 = RTX 4090, sm_120 = RTX 5090).
 
-**CosyVoice server not starting:**
-Check that the `amina_voice` conda environment exists and `models/CosyVoice/` contains the model files. The startup log will show the exact error.
+**OmniVoice server not starting:**
+Check that `models/OmniVoice/omni_env/Scripts/python.exe` exists and that the OmniVoice package is installed in that venv. On first run, the model downloads from HuggingFace (~1 GB) — ensure internet access and HuggingFace reachability. The startup log will show the exact error.
 
 **Brain model not loading:**
 Verify the model file is in `models/` and matches a supported format (chatml, harmony, gemma). The format is auto-detected from the filename; if detection fails, set it explicitly in Settings > Model.
@@ -227,7 +230,7 @@ docker compose build --build-arg CUDA_ARCH=120
 docker compose up
 ```
 
-The compose file defines two services: `amina` (main service, port 8000) and `amina-tts` (CosyVoice microservice, port 8999). Both require NVIDIA GPU passthrough (`nvidia-docker2` or Docker Desktop with WSL2 GPU support).
+The compose file defines two services: `amina` (main service, port 8000) and `amina-tts` (OmniVoice TTS microservice, port 8998). Both require NVIDIA GPU passthrough (`nvidia-docker2` or Docker Desktop with WSL2 GPU support).
 
 ---
 
@@ -238,7 +241,7 @@ For Docker Compose or partial installs, per-service requirement files are in `re
 ```
 requirements/core.txt        # FastAPI server + brain
 requirements/stt.txt         # faster-whisper + VAD
-requirements/tts.txt         # CosyVoice client
+requirements/tts.txt         # OmniVoice client (HTTP to port 8998)
 requirements/vision.txt      # llama-cpp-python vision
 requirements/music.txt       # yt-dlp + pygame
 requirements/search.txt      # Brave API client

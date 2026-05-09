@@ -7,6 +7,7 @@ import soundfile as sf
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
+from typing import Optional
 from pydantic import BaseModel
 from omnivoice import OmniVoice
 
@@ -19,6 +20,7 @@ EARS_DIR = CONFIG_DIR / "ears_dataset"
 MODEL = None
 ACTIVE_VOICE = "amina"
 VOICE_CACHE = {}
+SPEECH_RATE = 1.0  # loaded from voices_config.json at startup
 
 
 def _load_voices_config() -> dict:
@@ -52,11 +54,13 @@ def _list_all_voices(config: dict) -> dict:
 
 @app.on_event("startup")
 async def load_engine():
-    global MODEL, ACTIVE_VOICE, VOICE_CACHE
+    global MODEL, ACTIVE_VOICE, VOICE_CACHE, SPEECH_RATE
     print("Initializing OmniVoice to RTX 5090 VRAM...")
     MODEL = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=torch.float16)
 
     config = _load_voices_config()
+    SPEECH_RATE = float(config.get("speech_rate", 1.0))
+    print(f"Speech rate: {SPEECH_RATE}x")
     all_voices = _list_all_voices(config)
     default_voice = config.get("default_voice", "amina")
 
@@ -71,12 +75,13 @@ async def load_engine():
         print("WARNING: No reference voice found — voice cloning disabled.")
 
     # Warm-up pass to compile CUDA graphs
-    _ = MODEL.generate("System online.", voice_clone_prompt=VOICE_CACHE.get("current"), num_step=16)
+    _ = MODEL.generate("System online.", voice_clone_prompt=VOICE_CACHE.get("current"), num_step=16, speed=SPEECH_RATE)
     print("Amina TTS Engine Online and Warmed Up.")
 
 
 class TTSRequest(BaseModel):
     text: str
+    speed: Optional[float] = None  # overrides voices_config speech_rate if set
 
 
 class VoiceSetRequest(BaseModel):
@@ -85,7 +90,7 @@ class VoiceSetRequest(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "voice": ACTIVE_VOICE, "model_loaded": MODEL is not None}
+    return {"status": "ok", "voice": ACTIVE_VOICE, "model_loaded": MODEL is not None, "speech_rate": SPEECH_RATE}
 
 
 @app.get("/voices")
@@ -132,11 +137,13 @@ async def generate_speech(request: TTSRequest):
     if MODEL is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
 
+    effective_speed = request.speed if request.speed is not None else SPEECH_RATE
     with torch.inference_mode():
         audio = MODEL.generate(
             text=request.text,
             voice_clone_prompt=VOICE_CACHE.get("current"),
             num_step=16,
+            speed=effective_speed,
         )
 
     # Convert to 16-bit PCM for broad client compatibility

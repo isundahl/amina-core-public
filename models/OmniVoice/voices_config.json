@@ -1,10 +1,11 @@
 {
   "default_voice": "amina",
+  "speech_rate": 1.15,
   "ears_transcript": "That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight.",
   "custom_voices": {
     "amina": {
       "wav": "amina_trimmed_reference.wav",
-      "transcript": "enter transcript here",
+      "transcript": "[Laughter] Really, I don't need to get off or anything. I just... I just enjoyed seeing you feel so good. Want to be at least right? And puppies don't speak, do they? mmm mmm, no they don't. So instead...",
       "description": null
     },
     "ian": {
