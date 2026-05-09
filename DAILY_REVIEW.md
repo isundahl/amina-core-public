@@ -1,3 +1,71 @@
+# Review - 2026-05-09 (One Hundred and Eighty-Fifth Review)
+
+## Changes Made
+
+### 1. `src/interface/routes/memory.py` — Fix personality fallback for custom characters
+- `_load_personality()` now resolves the character explicitly before path lookup
+- Custom characters (non-Amina) without a `personality.txt` now return `"You are {name}. Respond naturally and helpfully."` instead of falling back to Amina's `DEFAULT_PERSONALITY`
+- This was silently overwriting character identities with Amina's full persona on every chat turn
+
+### 2. `src/main_service.py` — Fix personality sync in `execute_brain_cycle`
+- `execute_brain_cycle` now reads `deps['memory'].current_character` (in-memory, authoritative) as the character source, not just the disk fallback
+- After loading personality, syncs `deps['brain'].system_prompt` so `_inject_system_prompt()` doesn't prepend the stale Amina identity over the character's personality
+- This was the core cause of "dropped back to Amina after greeting"
+
+### 3. `src/main_service.py` — Fix greeting identity confusion
+- `get_welcome_message()` now accepts an optional `character` parameter
+- For non-Amina characters, the greeting prompt no longer says "Greet {user}" — it says "Greet the user naturally" (avoids identity confusion when character name == user name, e.g. "Ian" character for Ian)
+- Call site in the auth loop passes `memory.current_character` to the greeting
+
+### 4. `src/memory/memory_manager.py` — Per-character profile memories
+- `_refresh_paths()` now puts `profile.json` in `characters/{name}/` for non-Amina characters, matching the existing per-character pattern for `recent.json` and `journal.json`
+- Amina (default) still uses user-root `profile.json` — no existing data affected
+- Per Ian's request in NOTES.md
+
+### 5. `tests/test_characters.py` — Update and extend tests
+- Updated `test_memory_manager_character_paths` — asserts profile IS in characters/ for non-Amina characters (was asserting opposite)
+- Added `test_memory_manager_amina_paths_at_user_root` — verifies Amina's data stays at user root
+- Added `test_personality_no_file_does_not_inherit_amina` — verifies custom characters without personality.txt don't get Amina's identity
+- Updated docstring to reflect new per-character profile behaviour
+
+## Issues Found (Not Fixed)
+
+### Character personality file not auto-created on character creation
+When Ian creates a character without typing a personality, no `personality.txt` is saved — the fallback now works correctly, but the character will have a minimal `"You are {name}. Respond naturally."` personality until Ian edits it via Settings > Personality. This is expected behaviour; to give a character a rich personality, switch to it and edit in the Personality box in Settings.
+
+### CosyVoice dead files
+`src/tools/cosyvoice_manager.py`, `scripts/cosyvoice_server.py`, `models/CosyVoice/` (git submodule) still present. Ian can remove manually as documented in NOTES.md.
+
+## Dependency Status
+
+No dependency changes this session.
+
+## Tickets Addressed
+
+- **NOTES.md — character personality not loading**: Fixed 3 root causes. Custom characters no longer inherit Amina's identity. Per-character profiles added.
+
+## Test Results
+
+```
+1466 passed, 9 deselected in 79.90s
+```
+
+2 new tests added. No regressions.
+
+## Watch Items
+
+- After restarting Amina, Ian should test the "Ian" character again — the greeting should now be character-agnostic, and chat turns should correctly use the "Ian" character fallback personality (or whatever was saved via Settings > Personality)
+- Per-character profiles are empty on first switch for existing characters — Amina's user-root profile is unaffected
+
+## Suggested Next Steps
+
+1. Test the Ian character after next restart — verify greeting doesn't echo system prompt and chat maintains character identity
+2. Edit the "Ian" character's personality via Settings > Personality (while that character is active) to give it a proper description
+3. Story mode V6: img2img chapter-to-chapter visual continuity (existing ticket 196e6813)
+4. Video generator V3 (existing ticket f8807bb4)
+
+---
+
 # Review - 2026-05-08 (One Hundred and Eighty-Fourth Review)
 
 ## Changes Made
