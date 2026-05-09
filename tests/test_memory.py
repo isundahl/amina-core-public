@@ -171,6 +171,68 @@ async def test_extract_facts_rejects_template_keys(mock_brain, temp_data_dir):
         assert mgr.get_fact_value("Favorite Color") == "Blue"
 
 
+@pytest.mark.asyncio
+async def test_extract_facts_prompt_excludes_ai_text(mock_brain, temp_data_dir):
+    """Extraction prompt must contain the rule that only the user's own words count."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        captured_prompts = []
+
+        async def fake_chat(messages, **kwargs):
+            captured_prompts.append(messages[0]["content"])
+            return "{}"
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.profile = {}
+
+        await mgr._extract_facts("Ian", "I like volleyball", "I enjoy coffee myself")
+
+        assert len(captured_prompts) == 1
+        prompt = captured_prompts[0]
+        # Prompt must instruct the LLM to ignore Amina's lines
+        assert "ONLY extract facts" in prompt or "only" in prompt.lower()
+        assert "Amina" in prompt
+
+
+@pytest.mark.asyncio
+async def test_synthesize_facts_prompt_excludes_ai_lines(mock_brain, temp_data_dir):
+    """Synthesis prompt must instruct LLM to ignore 'Amina:' lines."""
+    import datetime
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        captured_prompts = []
+
+        async def fake_chat(messages, **kwargs):
+            captured_prompts.append(messages[0]["content"])
+            return "{}"
+
+        mock_brain.chat_text = fake_chat
+
+        mgr = AsyncMemoryManager(mock_brain, data_dir=temp_data_dir)
+        mgr.profile_file = os.path.join(temp_data_dir, "profile.json")
+        mgr.recent_file = os.path.join(temp_data_dir, "recent.json")
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.profile = {}
+        mgr._session_turn_count = mgr.fact_review_interval  # trigger synthesis
+        now = datetime.datetime.now(datetime.timezone.utc)
+        mgr.recent = [
+            {"timestamp": now.isoformat(), "user": "I love volleyball", "ai": "I enjoy coffee."},
+        ]
+
+        await mgr._synthesize_session_facts("Ian")
+
+        assert len(captured_prompts) == 1
+        prompt = captured_prompts[0]
+        assert "ONLY extract" in prompt or "only" in prompt.lower()
+        assert "Amina:" in prompt  # Amina's lines are present but ruled out
+
+
 # --- SESSION BOUNDARY TESTS ---
 
 @pytest.mark.asyncio

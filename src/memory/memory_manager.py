@@ -1116,6 +1116,7 @@ Already known (update ONLY if the exchange contradicts or adds detail):
 {chr(10).join(f'- {k}: {v}' for k, v in list(filled_slots.items())[:15]) if filled_slots else '(nothing yet)'}
 
 RULES:
+- ONLY extract facts that {user_id} stated about themselves. What Amina says reveals nothing about {user_id}.
 - Use EXACT slot names from above when possible (e.g. "Favorite Animal", "Location").
 - Values should be descriptive phrases, not single words (e.g. "Electronic music, especially trance and house" not just "Electronic").
 - Only add a NEW custom key if it truly doesn't fit any existing slot. Custom keys should be 2-5 word labels.
@@ -1207,6 +1208,7 @@ Already known (update only if contradicted):
 {chr(10).join(f'- {k}: {v}' for k, v in list(filled.items())[:15]) if filled else '(nothing)'}
 
 RULES:
+- ONLY extract facts from "User:" lines. "Amina:" lines are the AI's own voice and reveal NOTHING about {user_id}.
 - Use EXACT slot names when possible. Only add custom keys for truly novel facts.
 - Values should be descriptive (not single words).
 - NEVER use a person's name as a key.
