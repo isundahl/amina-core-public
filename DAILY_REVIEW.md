@@ -1,3 +1,58 @@
+# Review - 2026-05-09 (One Hundred and Eighty-Sixth Review)
+
+## Changes Made
+
+### 1. `src/memory/memory_manager.py` — Fix profile contamination from Amina's dialogue
+- Added explicit rule to `_extract_facts()` prompt: "ONLY extract facts that {user_id} stated about themselves. What Amina says reveals nothing about {user_id}."
+- Added equivalent rule to `_synthesize_session_facts()` prompt: "ONLY extract facts from 'User:' lines. 'Amina:' lines are the AI's own voice and reveal NOTHING about {user_id}."
+- Root cause: both prompts included Amina's response text in context but had no guard against the LLM treating her statements as user facts. This is why "Favorite Food: coffee" ended up in Ian's profile (extracted from Amina saying "I enjoy coffee").
+
+### 2. `tests/test_memory.py` — 2 new tests
+- `test_extract_facts_prompt_excludes_ai_text`: verifies that `_extract_facts()` prompt contains an explicit rule about ignoring Amina's lines
+- `test_synthesize_facts_prompt_excludes_ai_lines`: verifies that `_synthesize_session_facts()` prompt contains the same filter
+
+### 3. `NOTES.md` — Address profile memory confusion item
+- Marked Ian's note about profile confusion as DONE with explanation
+- "Two entries per fact" suggestion (user profile vs character profile) noted as future enhancement
+
+## Issues Found (Not Fixed)
+
+### Profile "two entries" design
+Ian suggested having separate entries for "Ian's favorite food" vs "Amina's favorite food." The prompt fix prevents cross-contamination, but Amina still doesn't have her own separate profile store. Her self-facts (preferences, personality traits) live only in `personality.txt`. This could be extended in a future session if Ian wants Amina to maintain her own evolving self-model distinct from the user profile.
+
+### CosyVoice dead files
+Still present — Ian's manual work (git submodule removal, then deleting `cosyvoice_manager.py` + `cosyvoice_server.py`).
+
+## Dependency Status
+
+No dependency changes this session.
+
+## Tickets Addressed
+
+- **NOTES.md — Profile memory confusion**: Fixed extraction prompts to exclude AI dialogue from user fact extraction. 2 new tests.
+
+## Test Results
+
+```
+1468 passed, 9 deselected in 69.77s
+```
+
+2 new tests added. No regressions.
+
+## Watch Items
+
+- After next restart, watch whether profile extraction improves — specifically whether things Amina says about herself (food preferences, hobbies) stop appearing in Ian's profile facts
+- The existing profile data (e.g., "Favorite Food: coffee") is already stored and won't be auto-corrected by this fix — Ian can manually clear/edit incorrect profile facts via Settings > Memory
+
+## Suggested Next Steps
+
+1. Check Settings > Memory after next Amina session — if "Favorite Food: coffee" is still there from before, delete it manually
+2. Story mode V6: img2img chapter-to-chapter visual continuity (ticket 196e6813)
+3. Video generator V3 — continued work on ticket f8807bb4
+4. Multiple character mode (ticket 1705ee92) — low priority backlog
+
+---
+
 # Review - 2026-05-09 (One Hundred and Eighty-Fifth Review)
 
 ## Changes Made
