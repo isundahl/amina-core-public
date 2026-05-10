@@ -20,7 +20,7 @@ Can we delete CosyVoice and any requirements from it we no longer need now? (DON
     * src/tools/cosyvoice_manager.py — now dead code, safe to delete
     * scripts/cosyvoice_server.py — now dead code, safe to delete
 	
-If it's a submodule, maybe we can just delink it and leave it as legacy code that's uploaded but not local. Can we just de-initialize it locally?
+If it's a submodule, maybe we can just delink it and leave it as legacy code that's uploaded but not local. Can we just de-initialize it locally? (DONE — models/CosyVoice/ is NOT a git submodule; it's just an untracked directory (.gitmodules doesn't exist). Nothing to deinitialize. Also deleted the dead Python files: src/tools/cosyvoice_manager.py and scripts/cosyvoice_server.py. The models/CosyVoice/ folder remains locally but is ignored by git — you can delete it manually if you want to reclaim disk space.)
 
 There is an issue with the profile memory where Amina seems confused about whether it's her "profile" or mine. Meaning like for favorite food, she wrote coffee as her favorite food. But for past hobbies, she put playing volleyball, which is something I've done. Maybe we should have two entries to each profile fact, for herself or whatever characters self and for the main user. (DONE — added explicit rule to both _extract_facts and _synthesize_session_facts: "ONLY extract facts from the user's own statements; Amina's lines reveal nothing about the user." This prevents Amina's self-references from polluting Ian's profile. The "two entries" idea (user profile vs character profile) is a bigger schema change that can be revisited as a future enhancement.)
 
