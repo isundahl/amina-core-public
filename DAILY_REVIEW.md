@@ -1,3 +1,57 @@
+# Review - 2026-05-10 (One Hundred and Eighty-Ninth Review)
+
+## Changes Made
+
+### 1. `src/main_service.py` — Fix character identity (NOTES.md issue)
+
+**Problem**: When a custom character (not Amina) was active, the AI still identified itself as "Amina" when asked "Who is this?". The log showed Gemma responding "It's Amina. I thought we just established that?" even with a different character selected.
+
+**Root Cause**: Four hardcoded "Amina" references in `main_service.py` were overriding the correctly-loaded character personality file:
+
+1. `_build_chat_system_prompt()` opened with `"You are Amina. You are an advanced AI helper."` — this directly contradicted the character's personality file every brain cycle.
+2. All 14 example response lines labelled the AI as `'Amina: "..."'` — the LLM used these as a format guide and adopted the "Amina" identity.
+3. **The direct Gemma cause** — Harmony format pre-fill said `"I will respond naturally as Amina."` This assistant-role injection explicitly anchored the model to the name "Amina" even when the personality said otherwise.
+4. Autonomous wake-up prompt hardcoded `"You are Amina."`.
+
+**Fix**:
+- Added `char_name: str = "Amina"` parameter to `_build_chat_system_prompt()`
+- Removed the "You are Amina" opener (identity is already set by the personality block that precedes the tool prompt)
+- Replaced all 14 `'Amina: "...'` example labels with `f'{char_name}: "...'`
+- Added `_resolved_char` resolution from `memory.current_character` before the `is_autonomous` check (so it's available in both branches)
+- Fixed autonomous wake-up and harmony prefill to use `_resolved_char`
+
+## Issues Found (Not Fixed)
+
+None new.
+
+## Dependency Status
+
+Same as previous review. Pinned packages unchanged.
+
+## Tickets Addressed
+
+- **NOTES.md (character identity issue)**: Fixed. Character now uses `memory.current_character` name throughout all system prompt layers. Marked "(DONE)" in NOTES.md.
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 54.84s
+```
+
+No regressions.
+
+## Watch Items
+
+- Monitor character switching in live use — the personality file path and `memory.current_character` must stay in sync when switching characters. If a character switch happens mid-session, `_resolved_char` re-reads from `current_character` on each cycle, so it should pick up the change immediately.
+
+## Suggested Next Steps
+
+1. **Verify character fix live** — switch to a custom character and ask "Who is this?" to confirm the model now responds with the correct name
+2. **Story mode V6** (ticket 196e6813) — img2img visual continuity; needs ComfyUI live test
+3. **Video generator V3** (ticket f8807bb4) — V2 done; check for UI/quality improvements
+
+---
+
 # Review - 2026-05-10 (One Hundred and Eighty-Eighth Review)
 
 ## Changes Made
