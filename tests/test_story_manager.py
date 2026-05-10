@@ -1131,6 +1131,64 @@ class TestDirectDialoguePrompt:
         prompt_content = call_args[0][0][0]["content"]
         assert "skilled narrator" in prompt_content
 
+    @pytest.mark.asyncio
+    async def test_previously_block_appears_for_chapter_3_plus(self):
+        """Chapter 3+ should include a 'STORY SO FAR' recap of earlier chapters."""
+        from src.tools.story_manager import _generate_chapter_text
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="Chapter three text.")
+        plan = {"title": "Epic Tale", "genre": "fantasy"}
+        chapter = {"chapter_number": 3, "title": "The Climax", "summary": "The hero fights.", "characters": "Alice"}
+        prior = [
+            {"chapter_number": 1, "title": "The Beginning", "summary": "Alice arrives."},
+            {"chapter_number": 2, "title": "The Journey", "summary": "Alice travels."},
+        ]
+
+        await _generate_chapter_text(brain, plan, chapter, 3, 5, "Previous chapter text.", "third",
+                                     prior_chapters=prior)
+
+        prompt_content = brain.chat_text.call_args[0][0][0]["content"]
+        assert "STORY SO FAR" in prompt_content
+        assert "The Beginning" in prompt_content
+        assert "Alice arrives" in prompt_content
+
+    @pytest.mark.asyncio
+    async def test_previously_block_absent_for_chapter_2(self):
+        """Chapter 2 should NOT have a 'STORY SO FAR' block (only one prior chapter, covered by context_block)."""
+        from src.tools.story_manager import _generate_chapter_text
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="Chapter two text.")
+        plan = {"title": "Epic Tale", "genre": "fantasy"}
+        chapter = {"chapter_number": 2, "title": "The Journey", "summary": "Alice travels.", "characters": "Alice"}
+        prior = [{"chapter_number": 1, "title": "The Beginning", "summary": "Alice arrives."}]
+
+        await _generate_chapter_text(brain, plan, chapter, 2, 5, "Previous chapter text.", "third",
+                                     prior_chapters=prior)
+
+        prompt_content = brain.chat_text.call_args[0][0][0]["content"]
+        assert "STORY SO FAR" not in prompt_content
+
+    @pytest.mark.asyncio
+    async def test_previously_block_absent_in_direct_mode(self):
+        """Direct (conversational) mode should NOT include the 'STORY SO FAR' block."""
+        from src.tools.story_manager import _generate_chapter_text
+        brain = AsyncMock()
+        brain.chat_text = AsyncMock(return_value="Continuing the conversation.")
+        plan = {"title": "Epic Tale", "genre": "fantasy"}
+        chapter = {"chapter_number": 3, "title": "Part 3", "summary": "They talk.", "characters": ""}
+        prior = [
+            {"chapter_number": 1, "title": "Part 1", "summary": "Intro."},
+            {"chapter_number": 2, "title": "Part 2", "summary": "Middle."},
+        ]
+
+        await _generate_chapter_text(brain, plan, chapter, 3, 5, "Previous text.", "direct",
+                                     prior_chapters=prior)
+
+        # In direct mode, chat_text is called twice (bridge + main); check both calls
+        for call in brain.chat_text.call_args_list:
+            content = str(call)
+            assert "STORY SO FAR" not in content
+
 
 class TestDirectPlannerPrompt:
     """Direct mode planner should NOT say 'creative story planner'."""

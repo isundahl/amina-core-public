@@ -74,7 +74,7 @@ class AsyncScheduler:
             return f"I could not understand the time '{time_str}'."
 
         event = {
-            "id": datetime.datetime.now().strftime("%Y%m%d%H%M%S%f"),
+            "id": datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M%S%f"),
             "subject": subject,
             "time": iso_time,
             "type": task_type,     # distinguish speech vs action

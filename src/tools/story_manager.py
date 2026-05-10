@@ -741,6 +741,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             chapter_text = await _generate_chapter_text(
                 brain, plan, chapter, chapter_num, total, previous_text, perspective,
                 nsfw=nsfw, personality=personality, user=user,
+                prior_chapters=chapters[:i],
             )
         except RuntimeError as e:
             log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)
@@ -806,11 +807,15 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                                  previous_text, perspective,
-                                 nsfw=False, personality="", user="User"):
+                                 nsfw=False, personality="", user="User",
+                                 prior_chapters=None):
     """Generate the narrative text for a single chapter or conversational turn.
 
     previous_text is the FULL text of the preceding step so the narrator
     can continue seamlessly from where it left off.
+    prior_chapters is the list of already-planned (not yet generated) chapter
+    outlines for chapters before this one — used to build a "Previously:" recap
+    for chapter 3+ so the LLM maintains continuity across the full story.
     """
     perspective_label = _perspective_label(perspective)
     title = plan.get("title", "Untitled")
@@ -828,6 +833,22 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
             f"{tail}\n"
             f"--- END OF {prev_label} ---\n"
         )
+
+    # For chapter 3+, include a lightweight recap of earlier chapters (plan summaries only).
+    # Chapter 2 already has the full tail of chapter 1 above; earlier chapters need a recap.
+    previously_block = ""
+    if not is_dir and prior_chapters and chapter_num >= 3:
+        earlier = prior_chapters[:-1]  # all except the immediately previous one (which is in context_block)
+        if earlier:
+            recap_lines = [
+                f"  Ch{c.get('chapter_number', i+1)}: {c.get('title', '')} — {c.get('summary', '')}"
+                for i, c in enumerate(earlier)
+            ]
+            previously_block = (
+                "\n--- STORY SO FAR (chapters before the previous one) ---\n"
+                + "\n".join(recap_lines)
+                + "\n--- END STORY SO FAR ---\n"
+            )
 
     nsfw_rule = (
         "This story is NSFW and uncensored. Write mature, explicit content as the story requires. "
@@ -900,6 +921,7 @@ async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
                 f"Chapter title: {chapter.get('title', '')}\n"
                 f"Chapter objective: {chapter.get('summary', '')}\n"
                 f"Characters: {chapter.get('characters', '')}\n"
+                f"{previously_block}"
                 f"{context_block}\n"
                 "IMPORTANT: Write a LONG, detailed chapter — at least 800 words, ideally 1200-1500 words.\n"
                 "Continue EXACTLY from where the previous chapter left off. Do not recap or repeat.\n"
