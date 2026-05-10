@@ -1,3 +1,66 @@
+# Review - 2026-05-10 (One Hundred and Eighty-Eighth Review)
+
+## Changes Made
+
+### 1. `src/tools/scheduler.py` — UTC timezone consistency fix
+- Line 77: task ID was using naive `datetime.now()` while `created_at` on the same event used `datetime.now(datetime.timezone.utc)`
+- Fixed: both now use UTC so IDs and timestamps are consistent if ever compared or sorted
+
+### 2. `src/tools/story_manager.py` — Chapter continuity "STORY SO FAR" recap (story V5.1)
+- **Problem**: when generating chapter N, the LLM only saw the tail of the immediately preceding chapter (last 2000 chars). For chapter 5 of a 10-chapter story, chapters 1–3 were invisible.
+- **Fix**: `_generate_chapter_text()` now accepts `prior_chapters` (list of plan outlines for all chapters before the previous one). For chapter 3+, a lightweight "STORY SO FAR" block is prepended — just plan summaries (title + one-liner), not full generated text.
+- Direct/conversational mode is unaffected (recap only relevant for narrative chapters).
+- Called from `generate_story()` which passes `chapters[:i]` as prior context.
+
+### 3. `tests/test_story_manager.py` — 3 new tests
+- `test_previously_block_appears_for_chapter_3_plus`: verifies the STORY SO FAR block is present in chapter 3+ prompts
+- `test_previously_block_absent_for_chapter_2`: verifies chapter 2 does NOT include it (already covered by context_block from chapter 1)
+- `test_previously_block_absent_in_direct_mode`: verifies direct/conversational mode is unaffected
+
+## Issues Found (Not Fixed)
+
+### AsyncMock warning in story tests
+Intermittent `RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited` in story endpoint tests. Root cause: fixture sets up `AsyncMock` on `brain.chat_text`, but some test paths exit the endpoint early (e.g. empty feedback → return immediately) before the mock is ever awaited. Python GC notices the unawaited coroutine object. Not a real bug — tests pass and the warning is harmless. Would require restructuring test fixtures to fix cleanly; not worth it.
+
+### Story mode V6 (img2img continuity) still deferred
+Requires creating a new ComfyUI workflow JSON (`NovaAnimeXL_img2img.json`) — needs Ian to test ComfyUI live.
+
+## Dependency Status
+
+Notable safe upgrades available (not applied — waiting for Ian's discretion):
+- `aiohttp` 3.13.3 → 3.13.5 (minor patch)
+- `certifi` 2026.2.25 → 2026.4.22 (security certs update — safe)
+- `fastapi` 0.135.3 → 0.136.1 (minor)
+- `cryptography` 46.0.6 → 48.0.0 (major jump — check for breaking changes before upgrading)
+
+Pinned — do NOT upgrade: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **196e6813 (Story mode)**: V5.1 — chapter continuity improvement. Chapters 3+ now include a "STORY SO FAR" recap from earlier chapter plan summaries, preventing LLM from forgetting events from non-adjacent chapters.
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 65.77s
+```
+
+3 new tests added (all pass). No regressions.
+
+## Watch Items
+
+- sched001 monitoring — watch if Amina's autonomous scheduling is 8-24h intervals (V14.1 fix from 2026-04-25)
+- Story mode chapter continuity — now improved; watch if longer stories feel more coherent
+
+## Suggested Next Steps
+
+1. **Story mode V6** (ticket 196e6813) — img2img chapter-to-chapter visual continuity; needs ComfyUI live test
+2. **Video generator V3** (ticket f8807bb4) — V2 done; check if there are UI/quality improvements
+3. **certifi upgrade** — `pip install --upgrade certifi` is safe (just SSL certs), won't break anything
+4. **sched001** — still high priority; if scheduling behavior seems off after V14.1, revisit the fast-path window logic
+
+---
+
 # Review - 2026-05-09 (One Hundred and Eighty-Seventh Review)
 
 ## Changes Made
