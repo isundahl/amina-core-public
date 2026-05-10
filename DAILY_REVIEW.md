@@ -1,3 +1,65 @@
+# Review - 2026-05-09 (One Hundred and Eighty-Seventh Review)
+
+## Changes Made
+
+### 1. `src/tools/cosyvoice_manager.py` — Deleted (dead code)
+- Replaced by `src/tools/omnivoice_manager.py` since the OmniVoice migration (2026-05-06)
+- No imports remained; safe to remove
+
+### 2. `scripts/cosyvoice_server.py` — Deleted (dead code)
+- Replaced by `models/OmniVoice/fast_api.py` since OmniVoice migration
+- Was only referenced by the now-deleted cosyvoice_manager.py
+
+### 3. `NOTES.md` — Addressed CosyVoice submodule question
+- `models/CosyVoice/` is NOT a git submodule — there is no `.gitmodules` file
+- It's just an untracked local directory (won't be committed to git)
+- Ian can delete `models/CosyVoice/` manually if he wants to reclaim disk space
+- No git deinit steps needed
+
+## Issues Found (Not Fixed)
+
+### Story mode V6 — chapter-to-chapter img2img continuity
+Analyzed feasibility: true img2img requires adding `VAEEncode` + `ImpactConditionalBranch` nodes to the NovaAnimeXL.json workflow (similar to how `ace_workflow_ref.json` handles music remix with `denoise=0.55`). The main `comfy_manager.py` already does this for music. For story mode it would mean:
+1. Create `NovaAnimeXL_img2img.json` workflow with VAEEncode node
+2. Add `denoise_strength` param to `comfy_image.py::_run_image_job()`
+3. In `story_manager.py`, track previous chapter's local image path and pass it as continuation ref for chapter 2+
+
+Deferred: requires creating a new ComfyUI workflow JSON — best done when Ian can test ComfyUI live.
+
+### Pre-existing uncommitted changes
+- `scripts/generate_finetune_data.py` and `scripts/train_amina_gemma4.py` — modified but not committed (Ian's work, not touched)
+- `temp_web_audio.webm` — modified binary file (not touched)
+
+## Dependency Status
+
+No dependency changes this session.
+
+## Tickets Addressed
+
+None formally advanced. CosyVoice cleanup was from NOTES.md guidance.
+
+## Test Results
+
+```
+1468 passed, 9 deselected in 75.25s
+```
+
+No regressions. Same count as previous review.
+
+## Watch Items
+
+- After Ian deletes `models/CosyVoice/` folder (optional, disk space only), confirm nothing else breaks
+- sched001 still in monitoring phase — watch whether Amina schedules 8-24h wakes correctly post-V14.1
+
+## Suggested Next Steps
+
+1. **Story mode V6** (ticket 196e6813) — chapter-to-chapter img2img continuity; needs ComfyUI live testing to create workflow
+2. **Image Studio** (ticket d45ceb53) — Ian noted "lux video or manga improvements" in NOTES.md; Lux video tab exists in V2 but may need polish
+3. **sched001 monitoring** — high priority; if Amina is still messaging too frequently, check the fast-path window reduction (72h→50h, done in 2026-04-29)
+4. Ian can manually delete `models/CosyVoice/` folder to reclaim disk space
+
+---
+
 # Review - 2026-05-09 (One Hundred and Eighty-Sixth Review)
 
 ## Changes Made
