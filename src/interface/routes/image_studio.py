@@ -101,10 +101,10 @@ async def api_image_studio_generate_video(request: Request):
         return {"error": "Prompt is required"}
 
     ref_path = body.get("ref_path")
-    # Auto-select i2v workflow when reference image is provided
-    workflow = body.get("workflow", "t2v")
-    if ref_path and workflow == "t2v":
-        workflow = "i2v"
+    # Resolve workflow: explicit "t2v"/"i2v" beats auto; auto picks i2v when ref is provided
+    workflow = body.get("workflow", "auto")
+    if workflow == "auto" or not workflow:
+        workflow = "i2v" if ref_path else "t2v"
 
     from src.tools.comfyui import comfy_ltx
     result = await comfy_ltx.generate_video_studio(
@@ -112,6 +112,7 @@ async def api_image_studio_generate_video(request: Request):
         neg_prompt=body.get("negative", ""),
         workflow_name=workflow,
         input_image_path=ref_path,
+        use_distilled=body.get("use_distilled", True),
         width=body.get("width", 768),
         height=body.get("height", 512),
         duration_seconds=body.get("duration", 9),
