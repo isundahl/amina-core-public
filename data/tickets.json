@@ -196,10 +196,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V0.7 (2026-04-01): Fixed blank image bug \u00e2\u20ac\u201d IPAdapter nodes (14, 15, 18, 19, 20, 21, 33) now removed from NovaAnimeXL workflow when ip_weight=0 or no reference image. ComfyUI was failing because hardcoded LoadImage filenames didn't exist. Fixed in both _run_manga_panel_job() and _run_image_job() manga paths. 2 new tests. Previous V0.6: manga page assembly.",
+    "claude_note": "V0.8 (2026-05-10): Video tab improvements \u2014 added workflow selector (Auto/t2v/i2v dropdown) and distilled model checkbox to image_studio.html. Backend generate-video endpoint now reads use_distilled and resolves 'auto' workflow to i2v/t2v based on ref image presence. Both params wired through to generate_video_studio(). Previous V0.7 (2026-04-01): Fixed blank image bug \u2014 IPAdapter nodes (14, 15, 18, 19, 20, 21, 33) now removed from NovaAnimeXL workflow when ip_weight=0 or no reference image.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
-    "updated": "2026-03-26T12:00:00.000000"
+    "updated": "2026-05-10T00:00:00.000000"
   },
   {
     "id": "d4ac3b13",

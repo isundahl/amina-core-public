@@ -1,3 +1,62 @@
+# Review - 2026-05-10 (One Hundred and Ninetieth Review)
+
+## Changes Made
+
+### 1. Image Studio video tab — workflow selector + distilled model toggle (ticket d45ceb53)
+
+**NOTES.md guidance**: "Image Studio: Ongoing ticket d45ceb53 — next phase (lux video or manga improvements)"
+
+**What was missing**: The LTX-2.3 video backend already supported three workflows (t2v / i2v / i2v_audio) and a `use_distilled` flag, but the UI exposed neither — users couldn't control workflow selection and the model was always locked to distilled mode.
+
+**Changes**:
+- `src/interface/static/image_studio.html`:
+  - Added **Workflow dropdown** in the video options section: Auto (i2v when ref provided) / Text-to-Video / Image-to-Video
+  - Added **Distilled model checkbox** (default: on) with label "Distilled model (faster)"
+  - `generateVideo()` now sends `workflow` and `use_distilled` in the request body
+- `src/interface/routes/image_studio.py`:
+  - `api_image_studio_generate_video()` now reads `use_distilled` from body (default `True`)
+  - Workflow resolution: explicit `t2v`/`i2v` from UI overrides; `auto` (or missing) falls back to existing behavior (i2v if ref image provided, else t2v)
+  - `use_distilled` passed through to `comfy_ltx.generate_video_studio()`
+
+**Why distilled matters**: The distilled LTX model is significantly faster with comparable quality. Exposing the toggle lets Ian test the dev (full) model when quality is more important than speed.
+
+## Issues Found (Not Fixed)
+
+- `i2v_audio` (audio-reactive video) workflow is not yet exposed in the UI — it's a rarer feature that requires an audio upload which the UI doesn't support. Leaving for a future pass.
+
+## Dependency Status
+
+Same as previous reviews. Notable safe upgrades still available:
+- `certifi` 2026.2.25 → 2026.4.22 (cert update — safe)
+- `aiohttp` 3.13.3 → 3.13.5 (minor patch)
+- `fastapi` 0.135.3 → 0.136.1 (minor)
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **d45ceb53 (Image Studio)**: V0.8 — video tab workflow selector + distilled model toggle. Still in-progress (manga storyboard compose and img2img continuity deferred to next pass).
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 83.74s
+```
+
+No regressions.
+
+## Watch Items
+
+- **i2v_audio workflow**: To expose it, need audio file upload widget in the video tab + backend route change. Medium effort, low urgency.
+- **Manga compose-prompt**: The Compose Prompt button only optimizes the single prompt textarea, not per-panel prompts in storyboard mode. Would need a "Compose All Panels" pass that calls the endpoint once per panel card.
+
+## Suggested Next Steps
+
+1. **Test video workflow selector live** — try t2v vs i2v, distilled on/off, and verify LTX generates correctly for each mode
+2. **Story mode V6** (ticket 196e6813) — img2img visual continuity; needs ComfyUI live test
+3. **Manga storyboard compose** — extend compose-prompt to batch-optimize all panel prompts
+
+---
+
 # Review - 2026-05-10 (One Hundred and Eighty-Ninth Review)
 
 ## Changes Made
