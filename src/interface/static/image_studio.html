@@ -836,6 +836,8 @@
     } else {
       neg.placeholder = 'Things to avoid (optional)';
     }
+    // Compose button not useful in video mode
+    document.getElementById('btnCompose').style.display = mode === 'video' ? 'none' : '';
   }
 
   function setStyle(style) {
@@ -851,6 +853,7 @@
       b.classList.toggle('active', b.dataset.pagemode === mode);
     });
     document.getElementById('storyboardSection').classList.toggle('visible', mode === 'storyboard');
+    document.getElementById('btnCompose').textContent = mode === 'storyboard' ? 'Compose All Panels' : 'Compose Prompt';
     if (mode === 'storyboard') {
       buildPanelCards();
     }
@@ -1030,6 +1033,11 @@
   }
 
   async function composePrompt() {
+    if (currentMode === 'manga' && pageMode === 'storyboard') {
+      await composeAllPanels();
+      return;
+    }
+
     const prompt = document.getElementById('prompt').value.trim();
     if (!prompt) return;
 
@@ -1064,6 +1072,50 @@
 
     btn.disabled = false;
     btn.textContent = 'Compose Prompt';
+  }
+
+  async function composeAllPanels() {
+    const btn = document.getElementById('btnCompose');
+    btn.disabled = true;
+
+    let composed = 0;
+    let failed = 0;
+    for (let i = 0; i < panelCount; i++) {
+      const ta = document.getElementById(`panelPrompt${i}`);
+      const prompt = ta ? ta.value.trim() : '';
+      if (!prompt) continue;
+
+      btn.textContent = `Composing ${i + 1}/${panelCount}...`;
+      showStatus(`Composing panel ${i + 1} of ${panelCount}...`);
+
+      try {
+        const resp = await fetch('/api/image-studio/compose-prompt', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-session-token': sessionToken,
+          },
+          body: JSON.stringify({ prompt, mode: 'manga', style: currentStyle }),
+        });
+
+        const data = await resp.json();
+        if (data.error) {
+          failed++;
+        } else {
+          ta.value = data.composed_prompt || prompt;
+          composed++;
+        }
+      } catch (e) {
+        failed++;
+      }
+    }
+
+    const msg = failed
+      ? `Composed ${composed} panels (${failed} failed). Review and generate.`
+      : `All ${composed} panel prompts composed. Review and generate.`;
+    showStatus(msg, 5000);
+    btn.disabled = false;
+    btn.textContent = 'Compose All Panels';
   }
 
   function showStatus(text, hideAfter) {

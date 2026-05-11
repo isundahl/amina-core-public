@@ -196,7 +196,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V0.8 (2026-05-10): Video tab improvements \u2014 added workflow selector (Auto/t2v/i2v dropdown) and distilled model checkbox to image_studio.html. Backend generate-video endpoint now reads use_distilled and resolves 'auto' workflow to i2v/t2v based on ref image presence. Both params wired through to generate_video_studio(). Previous V0.7 (2026-04-01): Fixed blank image bug \u2014 IPAdapter nodes (14, 15, 18, 19, 20, 21, 33) now removed from NovaAnimeXL workflow when ip_weight=0 or no reference image.",
+    "claude_note": "V0.9 (2026-05-11): Manga storyboard compose-all-panels. In storyboard mode, the Compose Prompt button becomes Compose All Panels and iterates through each panel textarea calling the compose endpoint sequentially, showing panel-by-panel progress. Compose button hidden in video mode. V0.8 (2026-05-10): Video tab \u2014 workflow selector + distilled toggle.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
     "updated": "2026-05-10T00:00:00.000000"
@@ -404,7 +404,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V5.1 (2026-05-10): Chapter continuity improvement — _generate_chapter_text() now passes prior_chapters to build a 'STORY SO FAR' recap block for chapter 3+. Earlier chapters (1 through N-2) were not visible when generating chapter N — LLM only saw the tail of the immediately preceding chapter. Now the plan summaries of all earlier chapters appear as a lightweight context block. Direct/conversational mode is unaffected. 3 new tests. V5 (2026-05-08): IPAdapter character reference pipeline. Next possible V6: chapter-to-chapter image continuation (img2img with low denoise from prior chapter).",
+    "claude_note": "V5.1 (2026-05-10): Chapter continuity improvement \u2014 _generate_chapter_text() now passes prior_chapters to build a 'STORY SO FAR' recap block for chapter 3+. Earlier chapters (1 through N-2) were not visible when generating chapter N \u2014 LLM only saw the tail of the immediately preceding chapter. Now the plan summaries of all earlier chapters appear as a lightweight context block. Direct/conversational mode is unaffected. 3 new tests. V5 (2026-05-08): IPAdapter character reference pipeline. Next possible V6: chapter-to-chapter image continuation (img2img with low denoise from prior chapter).",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
     "updated": "2026-05-10T00:00:00.000000"
