@@ -1,3 +1,67 @@
+# Review - 2026-05-11 (One Hundred and Ninety-Second Review)
+
+## Changes Made
+
+### 1. Public fork — modular microservice feature flags (pub00001 Phase 8)
+
+**NOTES.md guidance**: "I deleted the CosyVoice module. I'm ready for the public fork. But I want the public fork to be able to pull down just parts of our repo. Like the barebones chat and settings is the standard. Then you can add each microservice."
+
+**What changed**:
+
+- **`.env.example`**: Replaced stale `COSYVOICE_HOST`/`COSYVOICE_PORT` vars with `OMNIVOICE_HOST`/`OMNIVOICE_PORT`. Added new `ENABLE_*` section with 10 feature flags (TTS, music, image_gen, video_gen, vision, story, personaplex, scheduler, email, desktop_agent). Added prose explaining "core vs optional" and linking each flag to its purpose.
+
+- **`SETUP.md`**: Added "optional service flags" table in Step 5 (Configure Environment). Lists all 10 `ENABLE_*` flags with their defaults and what each controls. Added "Minimal install" note. Also added credential-per-service table that maps `OMNIVOICE_HOST/PORT`, email, Telegram, Hue, and Brave to the service they belong to.
+
+- **`CLAUDE.md`**: Updated Tech Stack bullet (CosyVoice 3.0 → OmniVoice, port 8999 → 8998). Updated Key Directories `tts_engine.py` description. Rewrote TTS Configuration section to reflect OmniVoice (port 8998, omni_env venv, voices_config.json, 24000 Hz).
+
+- **`src/requirements.txt`**: Updated TTS section header and separate-environments comment from "CosyVoice TTS: conda env amina_voice" to "OmniVoice TTS: venv at models/OmniVoice/omni_env".
+
+- **`src/main_service.py`**: Fixed comment "STT and TTS (CosyVoice)" → "STT and TTS (OmniVoice)".
+
+- **`src/tools/playlist_manager.py`**: Updated both DJ intro failure warnings from "check CosyVoice TTS availability" to "check OmniVoice TTS availability".
+
+- **`NOTES.md`**: Marked both addressed items as DONE — manga compose-prompt (done 2026-05-11) and the public fork / modular microservice note.
+
+## Issues Found (Not Fixed)
+
+- **Feature flag enforcement in code** — the `ENABLE_*` env vars are documented in `.env.example` and SETUP.md but not yet wired into startup checks. A Phase 9 could add conditional loading: skip importing optional modules when their flag is `false`. Left for a future pass since most services are already lazy-loaded (only started on user request), so the flags mainly add documentation/intent value for now.
+
+## Dependency Status
+
+Same as previous reviews. Safe upgrades still available (not applied):
+- `certifi` 2026.2.25 → 2026.4.22
+- `aiohttp` 3.13.3 → 3.13.5
+- `fastapi` 0.135.3 → 0.136.1
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **pub00001 (Public fork)**: Phase 8 — modular microservice feature flags. Still open/recurring.
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 54.78s
+```
+
+No regressions.
+
+## Watch Items
+
+- **Gemma E4B**: Needs llama-cpp-python rebuild with newer llama.cpp commit for `shared_kv_layers` support.
+- **pub00001 Phase 9**: Wire `ENABLE_*` env flags into actual conditional loading in service_manager.py/main_service.py so disabled services are truly skipped at startup.
+- **sched001**: Still in monitoring phase; V14.1 appears stable at 8-24h wake cadence.
+- **Story mode V6**: img2img visual continuity (chapter N image uses chapter N-1 as reference) — needs ComfyUI img2img workflow.
+- **i2v_audio**: Audio-reactive video workflow — needs audio upload widget in video tab.
+
+## Suggested Next Steps
+
+1. **pub00001 Phase 9** — wire `ENABLE_*` flags into startup: check flags in `run_amina()` and `service_manager.py` to skip loading disabled services
+2. **Story mode V6** — img2img visual continuity
+3. **Gemma E4B fix** — rebuild llama-cpp-python when upstream supports `shared_kv_layers`
+
+---
+
 # Review - 2026-05-11 (One Hundred and Ninety-First Review)
 
 ## Changes Made

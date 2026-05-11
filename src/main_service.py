@@ -1566,7 +1566,7 @@ async def run_amina():
     global _service_state, _activating
 
     # 1. Hardware Initialization (lightweight — no brain yet)
-    # STT (mic) and TTS (CosyVoice) are OFF by default to save VRAM.
+    # STT (mic) and TTS (OmniVoice) are OFF by default to save VRAM.
     # They can be enabled via /api/service/stt and /api/service/tts toggle endpoints,
     # or via the Settings page. Without STT, login is web-only.
     deps['mic'] = None

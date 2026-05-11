@@ -87,7 +87,22 @@ Edit `.env` with your values. Required fields:
 | `AMINA_DEFAULT_USER` | Must match a key in `user_registry.json` (default: `admin`) |
 | `AMINA_MUSIC_DIR` | Path to your music library root |
 
-Optional fields (each enables a specific tool):
+**Optional service flags** — set to `false` to disable a microservice entirely (skips startup and hides its UI):
+
+| Variable | Default | Controls |
+|----------|---------|----------|
+| `ENABLE_TTS` | `true` | OmniVoice voice synthesis |
+| `ENABLE_MUSIC` | `true` | Music player + playlist studio |
+| `ENABLE_IMAGE_GEN` | `true` | Image generation (ComfyUI) |
+| `ENABLE_VIDEO_GEN` | `true` | Video generation (ComfyUI LTX) |
+| `ENABLE_VISION` | `true` | Screen/camera visual analysis |
+| `ENABLE_STORY` | `true` | Story mode (needs TTS + image gen) |
+| `ENABLE_PERSONAPLEX` | `true` | Voice-to-voice (needs separate heavy venv) |
+| `ENABLE_SCHEDULER` | `true` | Autonomous wake + Telegram messaging |
+| `ENABLE_EMAIL` | `true` | Email tool |
+| `ENABLE_DESKTOP_AGENT` | `true` | Computer control via desktop agent |
+
+**Optional credential fields** — only needed when the corresponding service is enabled:
 
 | Variable | Tool |
 |----------|------|
@@ -95,6 +110,9 @@ Optional fields (each enables a specific tool):
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_ALLOWED_IDS` | Autonomous Telegram messaging |
 | `HUE_BRIDGE_IP` / `HUE_USERNAME` | Philips Hue lighting |
 | `BRAVE_API_KEY` | Web search (Brave Search API) |
+| `OMNIVOICE_HOST` / `OMNIVOICE_PORT` | OmniVoice TTS microservice address |
+
+> **Minimal install (core only):** Set all `ENABLE_*` to `false` except the ones you want. The core — web UI, chat, memory, settings — runs without any microservices.
 
 ---
 

@@ -9,7 +9,7 @@
 - **Brain Model:** Configurable per-user via /settings (global default: OpenAI-20B-NEO-Uncensored2-Q5_1.gguf, harmony format; Default user: Qwen3.5-27B, chatml)
 - **Vision Model:** Configurable, default Qwen3-VL-4B-Instruct-MAX. Auto-detects handler: Gemma 3/4, Qwen3.5, Magidonia/Mistral, Qwen3-VL, fallback Qwen2.5-VL
 - **Speech-to-Text:** faster-whisper with Silero VAD
-- **Text-to-Speech:** CosyVoice 3.0 subprocess microservice (Port 8999, ~150ms latency, zero-shot voice cloning)
+- **Text-to-Speech:** OmniVoice subprocess microservice (Port 8998, models/OmniVoice/omni_env)
 - **GPU:** NVIDIA RTX 5090 (sm_120 / Blackwell)
 - **PyTorch:** Nightly 2.11+cu130 (required for RTX 5090 CUDA support)
 - **Music:** yt-dlp + ffmpeg + pygame
@@ -22,7 +22,7 @@
 - `scripts/` - Debug/test utilities, old kokoro scripts
 - `src/brain/` - LLM client, orchestrator, service manager, hw monitor
 - `src/inputs/` - microphone.py (Silero VAD + faster-whisper)
-- `src/outputs/` - tts_engine.py (CosyVoice HTTP client), router.py
+- `src/outputs/` - tts_engine.py (OmniVoice HTTP client), router.py
 - `src/interface/` - FastAPI server, static web UI, state management
 - `src/memory/` - memory_manager.py (Tri-Store: short-term, episodic, semantic)
 - `src/tools/` - scheduler, music, email, web search, vision, atmosphere, comfyui
@@ -37,13 +37,12 @@
 - Output Router: Dispatches to TTS (voice), WebSocket (UI cards), or Email based on context
 
 ## TTS Configuration (IMPORTANT)
-- Model: CosyVoice 3.0 (Fun-CosyVoice3-0.5B-2512) — runs in separate conda env (amina_voice, Python 3.11, torch 2.10+cu128)
-- Architecture: Subprocess microservice on port 8999; src/outputs/tts_engine.py is HTTP client wrapper
-- Server: scripts/cosyvoice_server.py, lifecycle managed by src/tools/cosyvoice_manager.py
-- Voice: Zero-shot cloning from amina_reference.wav (custom female voice)
-- Output: 22050 Hz PCM WAV
-- Latency: ~150ms (significant improvement over previous Qwen3-TTS 2-4s first-token)
-- Previous system (Qwen3-TTS): replaced, qwen-tts package can be uninstalled
+- Model: OmniVoice — runs in separate venv (models/OmniVoice/omni_env, Python 3.12)
+- Architecture: Subprocess microservice on port 8998; src/outputs/tts_engine.py is HTTP client wrapper
+- Server: models/OmniVoice/fast_api.py, lifecycle managed by src/tools/omnivoice_manager.py
+- Voice: Zero-shot cloning; voices configured in models/OmniVoice/voices_config.json (amina default + ears_dataset speakers)
+- Output: 24000 Hz PCM WAV
+- Previous system (CosyVoice 3.0): replaced; cosyvoice_manager.py deleted
 
 ## Dependency Warnings
 - transformers PINNED (currently 4.57.6) - do NOT upgrade freely (qwen-tts/nemo dep chain)

@@ -17,7 +17,7 @@
 #   - llama-cpp-python: JamePeng fork, rebuild manually (CUDA sm_120)
 #
 # SEPARATE ENVIRONMENTS (not in this file):
-#   - CosyVoice TTS: conda env "amina_voice" (Python 3.11, torch 2.10+cu128)
+#   - OmniVoice TTS:  venv at models/OmniVoice/omni_env (Python 3.12)
 #   - PersonaPlex:    venv at models/personaplex/venv (Python 3.12, torch<2.5)
 #   - Fine-tune:      venv at amina_trainer_venv (unsloth, peft, bitsandbytes, trl)
 
@@ -53,7 +53,7 @@ PyAudio>=0.2.14
 # torch                       # MANUAL: nightly cu130 — see install note above
 
 # ============================================================
-# TTS — Text-to-Speech client (CosyVoice runs in separate env)
+# TTS — Text-to-Speech client (OmniVoice runs in separate venv)
 # ============================================================
 soundfile>=0.12
 # Note: tts_engine.py is an HTTP client to the OmniVoice microservice (port 8998)

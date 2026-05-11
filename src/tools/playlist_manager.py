@@ -771,7 +771,7 @@ Output ONLY the lines, nothing else."""}]
             mix_parts.append(track["path"])
         logger.info(f"DJ intros: generated {intro_count}/{len(generated)} intros")
         if intro_count == 0:
-            logger.warning("All DJ intros failed — check CosyVoice TTS availability")
+            logger.warning("All DJ intros failed — check OmniVoice TTS availability")
 
         # Concatenate all parts (intros + tracks) into one file
         concat_filename = f"{safe_name} (Full Mix).mp3"
@@ -1036,7 +1036,7 @@ Output ONLY the lines, nothing else."""}]
                 mix_parts.append(track["path"])
             logger.info(f"DJ intros: generated {intro_count}/{len(generated)} intros")
             if intro_count == 0:
-                logger.warning("All DJ intros failed — check CosyVoice TTS availability")
+                logger.warning("All DJ intros failed — check OmniVoice TTS availability")
         else:
             logger.info("DJ intros disabled for this playlist")
             mix_parts = [track["path"] for track in generated]
