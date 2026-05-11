@@ -1,3 +1,65 @@
+# Review - 2026-05-11 (One Hundred and Ninety-First Review)
+
+## Changes Made
+
+### 1. Image Studio — manga storyboard "Compose All Panels" (ticket d45ceb53)
+
+**Problem**: In manga storyboard mode (multiple panels), the "Compose Prompt" button only optimized the single main prompt textarea — it ignored the per-panel textareas entirely.
+
+**Changes** (`src/interface/static/image_studio.html`):
+- `setPageMode()`: updates button label to **"Compose All Panels"** when entering storyboard, **"Compose Prompt"** when leaving
+- `setMode()`: hides the compose button entirely in **video mode** (compose has no effect on video generation)
+- `composePrompt()`: early-return to `composeAllPanels()` when in manga+storyboard mode
+- New `composeAllPanels()`: iterates `panelPrompt0`…`panelPromptN` sequentially; calls `/api/image-studio/compose-prompt` for each non-empty panel; shows per-panel progress ("Composing 2/3…"); reports final success/failure count
+
+**No backend changes needed** — the compose endpoint already handles one prompt at a time.
+
+## Issues Found (Not Fixed)
+
+### Gemma-4-E4B-Heretic model fails to load
+
+NOTES.md shows this error log: the model loads metadata fine (59 KV pairs, including `gemma4.attention.shared_kv_layers u32 = 18`) but then `llama_model_load_from_file_impl` returns NULL.
+
+**Root cause**: The `shared_kv_layers = 18` feature is unique to Gemma 4 E4B (Edge 4B). It shares KV cache across layers to reduce memory usage. This feature requires a llama.cpp version that explicitly supports it. Our JamePeng fork may be on an older commit that doesn't implement this.
+
+**Why the 26B/31B Gemma 4 models work but E4B doesn't**: The 26B A4B is a MoE model and the 31B is standard dense — neither uses `shared_kv_layers`. E4B is the first Gemma 4 model to use this architecture optimization.
+
+**Fix**: Ian needs to rebuild `llama-cpp-python` with a newer llama.cpp commit that adds Gemma E4B `shared_kv_layers` support. Until then, the E4B model will fail to load and fall back to retry attempts.
+
+## Dependency Status
+
+Safe upgrades available (not applied — policy to be conservative):
+- `certifi` 2026.2.25 → 2026.4.22 (cert bundle update)
+- `aiohttp` 3.13.3 → 3.13.5 (minor patch)
+- `fastapi` 0.135.3 → 0.136.1 (minor)
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **d45ceb53 (Image Studio)**: V0.9 — manga storyboard compose-all-panels. Still in-progress (img2img continuity for story mode deferred).
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 67.02s
+```
+
+No regressions.
+
+## Watch Items
+
+- **Gemma E4B**: Needs llama-cpp-python rebuild with newer llama.cpp commit for `shared_kv_layers` support.
+- **Story mode V6** (img2img visual continuity): Deferred — needs a ComfyUI workflow with multi-image IPAdapter or img2img denoise pass. Complex without live ComfyUI testing.
+- **i2v_audio workflow**: To expose it, need audio file upload widget in the video tab + backend route change.
+
+## Suggested Next Steps
+
+1. **Gemma E4B fix** — rebuild llama-cpp-python with a llama.cpp commit after May 2026 that has Gemma E4B `shared_kv_layers` support
+2. **Story mode V6** — img2img visual continuity (chapter N image uses chapter N-1 image as reference)
+3. **sched001 monitoring** — still in monitoring phase; V14.1 appears stable at 8-24h wake cadence
+
+---
+
 # Review - 2026-05-10 (One Hundred and Ninetieth Review)
 
 ## Changes Made
