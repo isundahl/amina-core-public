@@ -10,4 +10,4 @@ Ian will clear out addressed notes periodically.
 ---
 
 1. **pub00001 Phase 9** — wire `ENABLE_*` flags into startup: check flags in `run_amina()` and `service_manager.py` to skip loading disabled services (DONE)
-2. **Story mode V6** — img2img visual continuity
+2. **Story mode V6** — img2img visual continuity (DONE)

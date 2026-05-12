@@ -404,10 +404,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V5.1 (2026-05-10): Chapter continuity improvement \u2014 _generate_chapter_text() now passes prior_chapters to build a 'STORY SO FAR' recap block for chapter 3+. Earlier chapters (1 through N-2) were not visible when generating chapter N \u2014 LLM only saw the tail of the immediately preceding chapter. Now the plan summaries of all earlier chapters appear as a lightweight context block. Direct/conversational mode is unaffected. 3 new tests. V5 (2026-05-08): IPAdapter character reference pipeline. Next possible V6: chapter-to-chapter image continuation (img2img with low denoise from prior chapter).",
+    "claude_note": "V6 (2026-05-12): img2img visual continuity. New 'Visual Continuity (img2img)' checkbox in Story Studio. When enabled, each chapter's image uses the previous chapter's finished image as an init image (65% denoise) \u2014 keeps lighting, palette, and scene feel consistent. comfy_image.py dynamically injects LoadImage+VAEEncode nodes into the normal workflow at runtime; no new workflow JSON needed. _do_image chains asyncio.Tasks so each chapter awaits the prior one before starting. IPAdapter (V5) takes priority when char_refs are available. V5.1 (2026-05-10): 'STORY SO FAR' recap block for chapter 3+ continuity. V5 (2026-05-08): IPAdapter character reference pipeline.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
-    "updated": "2026-05-10T00:00:00.000000"
+    "updated": "2026-05-12T00:00:00.000000"
   },
   {
     "id": "baec8464",

@@ -1,3 +1,86 @@
+# Review - 2026-05-12 (One Hundred and Ninety-Fourth Review)
+
+## Changes Made
+
+### 1. Story mode V6 — img2img visual continuity (NOTES.md item #2)
+
+**Guidance**: NOTES.md item #2 — "Story mode V6 — img2img visual continuity"
+
+**What changed**:
+
+- **`src/tools/comfyui/comfy_image.py`**:
+  - Added `"img2img"` entry to `WORKFLOWS` dict — reuses `zimage_api.json` with a `"denoise": 0.65` config key.
+  - In `_run_image_job`: when `workflow_name="img2img"` and `uploaded_image_name` is available, dynamically injects two new nodes into the workflow dict:
+    - `"_img2img_load"`: `LoadImage` node with the uploaded init image
+    - `"_img2img_enc"`: `VAEEncode` node using the LoadImage pixels + existing VAELoader
+  - Patches KSampler `latent_image` input to point to the VAEEncode output and sets `denoise=0.65`.
+  - Falls back to normal txt2img silently if upload fails (prev image missing or ComfyUI error).
+  - Fixed LoadImage injection so it doesn't conflict with the existing IPAdapter path (separate `elif` branch).
+
+- **`src/tools/story_manager.py`**:
+  - `_do_image` closure now accepts `prev_task: asyncio.Task | None` parameter.
+  - Awaits `prev_task` at the start to get the previous chapter's `Path | None` result.
+  - Selects `workflow="img2img"` and sets `init_path=str(prev_image_path)` when:
+    - `plan.get("use_img2img")` is True
+    - `c_num > 1` (chapter 1 always uses normal txt2img)
+    - No IPAdapter char_refs are active (IPAdapter takes priority)
+  - Returns the generated image `Path` (instead of `None`) so the next chapter can chain it.
+  - Added `prev_image_task = None` variable in `generate_story`; updated to `prev_image_task = img_task` after each chapter's image task is created.
+
+- **`src/interface/routes/story.py`**:
+  - Passes `"use_img2img": bool(data.get("use_img2img", False))` into the plan dict alongside existing `use_ipadapter`.
+
+- **`src/interface/static/story_studio.html`**:
+  - Added "Visual Continuity (img2img)" checkbox (id `chk-img2img`) right after the IPAdapter checkbox.
+  - Tooltip explains 65% denoise keeps lighting, color palette, and scene feel consistent.
+  - `use_img2img` wired into the `/api/story/generate` payload.
+
+- **`tests/test_story_manager.py`**:
+  - 3 new tests in `TestGenerateStoryImg2Img`:
+    - `test_img2img_not_triggered_when_disabled` — verifies `img2img` workflow never used when flag is False
+    - `test_img2img_used_for_chapter_2_when_enabled` — verifies chapter 2 switches to `img2img` when flag is True and chapter 1 image file exists on disk
+    - `test_img2img_skipped_for_chapter_1` — verifies chapter 1 always uses `normal` regardless of flag
+
+## Issues Found (Not Fixed)
+
+- **IPAdapter + img2img combined**: The two modes are mutually exclusive per chapter — if IPAdapter char_refs are active, img2img is skipped for that chapter. A future phase could chain them (img2img init + IPAdapter style overlay), but that would require a custom ComfyUI workflow.
+- **ENABLE_STORY guard**: The `use_img2img` / `use_ipadapter` flags in the plan are not checked at the ENABLE_STORY level (story mode still has no guard against `ENABLE_STORY=false`). Deferred.
+
+## Dependency Status
+
+Same as previous reviews. Safe upgrades available (not applied):
+- `certifi` 2026.2.25 → 2026.4.22
+- `aiohttp` 3.13.3 → 3.13.5
+- `fastapi` 0.135.3 → 0.136.1
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **Story mode (196e6813)**: V6 complete — img2img visual continuity. Still in-progress (more V6+ phases possible).
+
+## Test Results
+
+```
+1474 passed, 9 deselected, 1 warning in 66.83s
+```
+
+3 new tests added, no regressions.
+
+## Watch Items
+
+- **Gemma E4B**: Still needs llama-cpp-python rebuild with newer llama.cpp for `shared_kv_layers`.
+- **sched001**: V14.1 appears stable.
+- **Story V6 tuning**: The 65% denoise value is a reasonable default but Ian may want to adjust it via a slider in the UI in a future pass.
+
+## Suggested Next Steps
+
+1. **ENABLE_STORY guard** — add a check in the orchestrator/story_manager so `[STORY]` tag respects the ENABLE_STORY flag (quick win)
+2. **Story V6 denoise slider** — let Ian tune the img2img denoise amount (0.4–0.85) from the UI
+3. **sched001 monitoring** — verify 8-24h wake cadence remains stable
+4. **pub00001 Phase 10** — next public fork phase (Docker Compose, containerization of microservices)
+
+---
+
 # Review - 2026-05-11 (One Hundred and Ninety-Third Review)
 
 ## Changes Made
