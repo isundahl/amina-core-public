@@ -530,6 +530,11 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         repetition_override = _detect_repetition(deps['memory'].recent)
         if repetition_override:
             logger.warning("Repetition loop detected — injecting override")
+            # Purge most recent duplicate turn so the model doesn't immediately re-enter the loop
+            recent = deps['memory'].recent
+            if len(recent) >= 2:
+                recent.pop()
+                logger.info("Purged duplicate turn from context to break loop cycle")
 
     chat_messages = [
         {"role": "system", "content": system_prompt + repetition_override},

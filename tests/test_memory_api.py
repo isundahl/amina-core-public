@@ -866,9 +866,10 @@ def test_magidonia_model_has_custom_params():
 
 
 def test_gemma4_model_has_custom_params():
-    """Gemma 4 should have custom inference params via pattern matching."""
+    """Gemma 4 dense models should have custom inference params via pattern matching."""
     from src.interface.server import get_model_params
-    params = get_model_params("gemma-4-26b-a4b-it-heretic.q5_k_s.gguf")
+    # Dense Gemma (31B-it): uses repeat_penalty=1.25 to prevent spirals
+    params = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
     assert params["temperature"] == 0.8
     assert params["repeat_penalty"] == 1.25
     assert params.get("max_recent_turns") == 8, "Gemma uses explicit max_recent_turns=8 (documented)"
@@ -937,10 +938,33 @@ def test_clean_reply_strips_schedule_metadata():
 
 
 def test_gemma_repeat_penalty_bumped():
-    """Gemma models should have repeat_penalty=1.25 (bumped from 1.1 to fix spirals)."""
+    """Gemma dense models should have repeat_penalty=1.25 (bumped to fix spirals).
+    Gemma 4 MoE A4B/E4B variants use 1.05 to prevent off-rails output from sparse activations."""
     from src.interface.server import get_model_params
-    params = get_model_params("gemma-4-26B-A4B-it-heretic.gguf")
-    assert params["repeat_penalty"] == 1.25, "Gemma repeat_penalty must be 1.25 to prevent spirals"
+    # Dense Gemma: 1.25 to prevent spirals
+    params_dense = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
+    assert params_dense["repeat_penalty"] == 1.25, "Dense Gemma repeat_penalty must be 1.25 to prevent spirals"
+    # MoE A4B: 1.05 — high penalty causes off-rails output on sparse-activation models
+    params_moe = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
+    assert params_moe["repeat_penalty"] == 1.05, "Gemma 4 A4B MoE repeat_penalty must be 1.05"
+
+
+def test_gemma4_moe_lower_repeat_penalty():
+    """Gemma 4 MoE A4B and E4B models should use repeat_penalty=1.05.
+    High penalty (1.25) on sparse-activation MoE models causes off-rails unrelated output."""
+    from src.interface.server import get_model_params
+    # 26B A4B heretic (Ian's main model)
+    params = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
+    assert params["repeat_penalty"] == 1.05
+    assert params.get("n_ctx") == 16384
+    assert params.get("max_recent_turns") == 8
+    # E4B tiny MoE heretic
+    params_e4b = get_model_params("Gemma-4-E4B-Heretic.i1-Q5_K_M.gguf")
+    assert params_e4b["repeat_penalty"] == 1.05
+    assert params_e4b.get("n_ctx") == 16384
+    # Dense 31B still uses 1.25
+    params_31b = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
+    assert params_31b["repeat_penalty"] == 1.25
 
 
 # --- USER DATA DIRECTORY TESTS ---
@@ -1224,10 +1248,15 @@ def test_share_media_copies_file(tmp_path):
 def test_gemma_model_params_include_n_ctx():
     """Gemma model params should include n_ctx=16384 via pattern matching."""
     from src.interface.server import get_model_params
-    params = get_model_params("gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_S.gguf")
+    # Dense Gemma 31B: n_ctx=16384 to save VRAM, repeat_penalty=1.25
+    params = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
     assert params.get("n_ctx") == 16384
     assert params["temperature"] == 0.8
     assert params["repeat_penalty"] == 1.25
+    # Gemma 4 A4B MoE: also gets n_ctx=16384, but repeat_penalty=1.05
+    params_moe = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
+    assert params_moe.get("n_ctx") == 16384
+    assert params_moe["repeat_penalty"] == 1.05
 
 
 def test_non_gemma_model_params_no_n_ctx():

@@ -652,7 +652,11 @@ _MODEL_PARAMS = {
 # Pattern-based model params — checked when model not in _MODEL_PARAMS
 # max_recent_turns defaults to 8 in memory_manager.py if not set here.
 _PARAMS_PATTERNS: list[tuple[str, dict]] = [
-    # Gemma: smaller 16k context window, keep recent turns moderate
+    # Gemma 4 MoE A4B/E4B variants: sparse activations make high repeat_penalty cause off-rails output.
+    # More specific patterns must come before the generic "gemma" entry (first match wins).
+    ("gemma-4-26b-a4b", {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 8}),
+    ("gemma-4-e4b",     {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 6}),
+    # Gemma dense (31B, etc.): 1.25 penalty prevents spirals; smaller 16k context to save VRAM
     ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "max_recent_turns": 8}),
     # Qwen 3.x MoE / dense: large context (32k+), can hold more recent turns for better coherence
     # "qwen3" matches qwen3, qwen3.5, qwen3.6, etc.

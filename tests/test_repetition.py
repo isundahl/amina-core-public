@@ -64,6 +64,31 @@ def test_detect_repetition_three_identical():
     assert "REPETITION OVERRIDE" in result
 
 
+def test_repetition_context_purge_breaks_cycle():
+    """When repetition detected, popping most recent turn leaves a clean context.
+
+    This mirrors the loop-breaking behaviour in execute_brain_cycle: after detecting
+    a duplicate, we pop the latest turn so the model doesn't re-enter the same state
+    on the very next cycle.
+    """
+    from src.main_service import _detect_repetition
+    msg = "I cannot help with that."
+    turns = [
+        {"user": "q1", "ai": "Sure, let me help."},
+        {"user": "q2", "ai": msg},
+        {"user": "q3", "ai": msg},  # duplicate — triggers override
+    ]
+    # Detect repetition
+    override = _detect_repetition(turns)
+    assert "REPETITION OVERRIDE" in override
+    # Purge the most recent duplicate (as execute_brain_cycle does)
+    turns.pop()
+    # Now only 2 turns, last AI response is the first repeat occurrence (not doubled)
+    assert len(turns) == 2
+    # Repetition detection should no longer fire (no two identical consecutive responses)
+    assert _detect_repetition(turns) == ""
+
+
 # --- _is_repetitive_response (main_service helper) ---
 
 def test_is_repetitive_exact():
