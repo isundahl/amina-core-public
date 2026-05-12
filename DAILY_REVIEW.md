@@ -1,3 +1,68 @@
+# Review - 2026-05-11 (One Hundred and Ninety-Third Review)
+
+## Changes Made
+
+### 1. Public fork — ENABLE_* flags wired into startup (pub00001 Phase 9)
+
+**NOTES.md guidance**: "pub00001 Phase 9 — wire ENABLE_* flags into startup: check flags in run_amina() and service_manager.py to skip loading disabled services"
+
+**What changed**:
+
+- **`src/main_service.py`**: 
+  - `run_amina()` now loads `.env` at the very top (before any service init) so `ENABLE_*` vars are available.
+  - Defines `_env_bool()` helper and calls `FLAGS.update(...)` to populate all 11 `ENABLE_*` keys: `enable_tts`, `enable_music`, `enable_image_gen`, `enable_video_gen`, `enable_vision`, `enable_story`, `enable_personaplex`, `enable_scheduler`, `enable_email`, `enable_desktop_agent`, `enable_speaker_id`.
+  - Logs which flags are disabled at startup.
+  - `MusicPlayer` + `PlaylistManager` creation gated on `FLAGS["enable_music"]` — sets `deps['music']=None` and `deps['playlist']=None` when disabled.
+  - `TTSEngine()` creation gated on `FLAGS["enable_tts"]` — passes `tts=None` to `OutputRouter` when disabled.
+  - Scheduler heartbeat + `ensure_wake_task_exists()` gated on `FLAGS["enable_scheduler"]`.
+  - Telegram init block gated on `FLAGS["enable_scheduler"]` — sets `deps['telegram_bot']=None` when disabled.
+  - Removed the duplicate `load_dotenv` call that was inside the Telegram block (now handled at the top of run_amina).
+
+- **`src/brain/service_manager.py`**:
+  - Added `_SERVICE_FLAGS` class-level dict mapping service names → FLAG key (covers: tts/voice→enable_tts, music/composer/studio→enable_music, image/image_gen→enable_image_gen, video/video_gen→enable_video_gen, vision→enable_vision, personaplex→enable_personaplex, scheduler→enable_scheduler, email→enable_email, desktop_agent→enable_desktop_agent).
+  - `_start_service()` checks `_SERVICE_FLAGS` at the top — blocks the service with a user-facing message and returns early if the flag is `false`. Runs before the VRAM check.
+  - `activate_services_from_response()` — the email, music, and scheduler paths that bypass `_start_service()` now also check `self.flags.get("enable_*", True)` before auto-activating.
+
+## Issues Found (Not Fixed)
+
+- **Story mode V6** (img2img visual continuity) — still pending. Requires a ComfyUI img2img workflow. Deferred to next session.
+- **ENABLE_STORY** flag — the flag is read and passed to ServiceManager, but story mode isn't triggered via `_start_service()` (it's invoked directly from the orchestrator). A future phase could add a guard in `story_manager.py` or the orchestrator's `[STORY]` tag handler.
+
+## Dependency Status
+
+Same as previous reviews. Safe upgrades still available (not applied):
+- `certifi` 2026.2.25 → 2026.4.22
+- `aiohttp` 3.13.3 → 3.13.5
+- `fastapi` 0.135.3 → 0.136.1
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **pub00001 (Public fork)**: Phase 9 complete — ENABLE_* flags wired into startup. Still open/recurring.
+
+## Test Results
+
+```
+1471 passed, 9 deselected, 1 warning in 74.60s
+```
+
+No regressions.
+
+## Watch Items
+
+- **Story mode V6**: img2img visual continuity (chapter N image uses chapter N-1 as reference) — needs ComfyUI img2img workflow.
+- **ENABLE_STORY enforcement**: currently only documented; could add orchestrator-level guard when `[STORY]` tag fires.
+- **sched001**: V14.1 appears stable.
+- **Gemma E4B**: Still needs llama-cpp-python rebuild with newer llama.cpp for `shared_kv_layers`.
+
+## Suggested Next Steps
+
+1. **Story mode V6** — img2img visual continuity (NOTES.md item #2)
+2. **ENABLE_STORY guard** — add check in orchestrator/story_manager so story can't start when disabled
+3. **sched001 monitoring** — verify 8-24h wake cadence remains stable
+
+---
+
 # Review - 2026-05-11 (One Hundred and Ninety-Second Review)
 
 ## Changes Made
