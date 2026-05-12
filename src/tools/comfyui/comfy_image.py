@@ -44,6 +44,14 @@ WORKFLOWS = {
         "negative_node": "7",
         "size_node": "5",
     },
+    # img2img: reuses the normal workflow but dynamically injects VAEEncode from an init image.
+    # KSampler denoise < 1.0 blends the init image with the new prompt for visual continuity.
+    "img2img": {
+        "file": os.path.join(CURRENT_DIR, "zimage_api.json"),
+        "prompt_node": "85",
+        "seed_node": "81",
+        "denoise": 0.65,
+    },
 }
 
 
@@ -219,8 +227,26 @@ def _run_image_job(positive_text, output_name="amina_image", workflow_name="norm
         if height:
             workflow[size_node]["inputs"]["height"] = height
 
-    # Inject reference image into all LoadImage nodes in the workflow
-    if uploaded_image_name:
+    # img2img mode: inject LoadImage → VAEEncode nodes and rewire KSampler
+    if wf_config.get("denoise") and uploaded_image_name:
+        workflow["_img2img_load"] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": uploaded_image_name, "upload": "image"},
+            "_meta": {"title": "Load Init Image"},
+        }
+        workflow["_img2img_enc"] = {
+            "class_type": "VAEEncode",
+            "inputs": {"pixels": ["_img2img_load", 0], "vae": ["86", 0]},
+            "_meta": {"title": "VAE Encode Init"},
+        }
+        workflow[wf_config["seed_node"]]["inputs"]["latent_image"] = ["_img2img_enc", 0]
+        workflow[wf_config["seed_node"]]["inputs"]["denoise"] = wf_config["denoise"]
+    elif workflow_name == "img2img":
+        # img2img requested but upload failed — fall back to normal txt2img silently
+        pass
+
+    # Inject reference image into all LoadImage nodes in the workflow (IPAdapter path)
+    if uploaded_image_name and not wf_config.get("denoise"):
         for node_id, node_data in workflow.items():
             if isinstance(node_data, dict) and node_data.get("class_type") == "LoadImage":
                 node_data["inputs"]["image"] = uploaded_image_name

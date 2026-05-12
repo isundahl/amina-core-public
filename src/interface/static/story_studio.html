@@ -231,6 +231,9 @@
     <label class="toggle-item" title="Pre-generates character portrait references and uses IPAdapter (anime style) for visual consistency across chapters. Requires Image Studio to be running.">
       <input type="checkbox" id="chk-ipadapter"> Character Consistency (IPAdapter)
     </label>
+    <label class="toggle-item" title="Uses each chapter's finished image as the starting point for the next chapter's image generation (img2img, 65% denoise). Keeps lighting, color palette and scene feel consistent across chapters. Requires Image Studio to be running.">
+      <input type="checkbox" id="chk-img2img"> Visual Continuity (img2img)
+    </label>
   </div>
 
   <div class="btn-row">
@@ -601,6 +604,7 @@ async function startGeneration() {
         nsfw: storyPlan.nsfw || false,
         use_personality: document.getElementById('chk-personality').checked,
         use_ipadapter: document.getElementById('chk-ipadapter').checked,
+        use_img2img: document.getElementById('chk-img2img').checked,
       }),
     });
     const data = await resp.json();

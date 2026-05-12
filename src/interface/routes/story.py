@@ -122,6 +122,7 @@ async def api_story_generate(request: Request):
         "chapters": chapters,
         "character_visuals": data.get("character_visuals") or {},
         "use_ipadapter": bool(data.get("use_ipadapter", False)),
+        "use_img2img": bool(data.get("use_img2img", False)),
     }
 
     from src.tools import story_manager as sm

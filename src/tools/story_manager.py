@@ -594,6 +594,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     previous_text = ""
     audio_tasks: list[asyncio.Task] = []
     image_tasks: list[asyncio.Task] = []
+    prev_image_task = None  # V6: chained for img2img — each chapter awaits the previous
     _meta_lock = asyncio.Lock()  # guards concurrent saves from image/audio background tasks
 
     # Pre-build character context once so all image tasks use the same string
@@ -624,12 +625,28 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             meta_path = story_dir / "story_meta.json"
             meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    async def _do_image(c_num: int, chapter: dict, meta_ref: dict):
-        """Generate image for one chapter in background; broadcasts image_ready when done."""
+    async def _do_image(c_num: int, chapter: dict, meta_ref: dict,
+                        prev_task=None) -> "Path | None":
+        """Generate image for one chapter in background; broadcasts image_ready when done.
+
+        V6: if prev_task is given, awaits it to get the previous chapter's image file path,
+        then uses it as an img2img init image for visual continuity (when no IPAdapter refs).
+        Returns the generated image file path for chaining to the next chapter.
+        """
         if cancel.is_set():
-            return
+            return None
+
+        # V6: get previous chapter's image path for img2img continuity
+        prev_image_path = None
+        if prev_task is not None:
+            try:
+                prev_image_path = await prev_task
+            except Exception:
+                pass
+
         try:
             from src.tools.comfyui.comfy_image import generate_image_studio
+            from src.utils.user_paths import get_user_images_dir
             visual = chapter.get("visual_description", chapter.get("title", ""))
             prompt_parts = [p for p in [char_ctx, visual,
                                         f"{genre} style, cinematic lighting, detailed illustration"] if p]
@@ -637,6 +654,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
             # V5: use IPAdapter (manga workflow) when character references are available
             ref_path = None
+            init_path = None
             workflow = "normal"
             if char_refs:
                 # Prefer the first character from this chapter that has a reference
@@ -649,10 +667,14 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
                 if ref_path is None:
                     ref_path = next(iter(char_refs.values()))
                 workflow = "manga"
+            elif prev_image_path and plan.get("use_img2img") and c_num > 1:
+                # V6: use previous chapter's image as init for visual continuity
+                init_path = str(prev_image_path)
+                workflow = "img2img"
 
             result = await generate_image_studio(
                 image_prompt, workflow_name=workflow, user=user,
-                input_image_path=ref_path, seed=story_seed,
+                input_image_path=ref_path or init_path, seed=story_seed,
             )
             if result and not result.get("error"):
                 image_url = result.get("url")
@@ -660,8 +682,14 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
                     meta_ref["image_url"] = image_url
                     await _save_current_meta()
                     await _broadcast({"type": "image_ready", "chapter": c_num, "image_url": image_url})
+                    # Return file path so the next chapter can use it for img2img
+                    filename = image_url.rsplit("/", 1)[-1]
+                    file_path = get_user_images_dir(user) / filename
+                    if file_path.exists():
+                        return file_path
         except Exception as e:
             log.warning("Chapter %d image generation failed: %s", c_num, e)
+        return None
 
     async def _do_audio(c_num: int, c_text: str, meta_ref: dict):
         """Synthesize TTS for one chapter in background; broadcasts audio_ready when done."""
@@ -772,8 +800,11 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
         # 4. Fire image generation in background (overlaps with next chapter's text gen)
         if deps.get('image_gen') is not None:
-            img_task = asyncio.create_task(_do_image(chapter_num, chapter, ch_meta))
+            img_task = asyncio.create_task(
+                _do_image(chapter_num, chapter, ch_meta, prev_image_task)
+            )
             image_tasks.append(img_task)
+            prev_image_task = img_task  # V6: chain so next chapter waits for this one
 
         # 5. Fire TTS in background
         if deps.get('omnivoice_manager'):

@@ -499,6 +499,137 @@ class TestGenerateStoryIPAdapter:
             sm._DATA_DIR = original
 
 
+class TestGenerateStoryImg2Img:
+    """Tests for Story V6 img2img visual continuity feature."""
+
+    @pytest.mark.asyncio
+    async def test_img2img_not_triggered_when_disabled(self, tmp_path):
+        """When use_img2img=False, img2img workflow is never passed to generate_image_studio."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            called_workflows = []
+
+            async def fake_gen(prompt, workflow_name="normal", **kwargs):
+                called_workflows.append(workflow_name)
+                return {"url": f"/api/images/testuser/ch_{len(called_workflows)}.png"}
+
+            plan = {
+                "title": "Continuity Test",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "use_img2img": False,
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                    {"chapter_number": 2, "title": "Ch2", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+                "character_visuals": {},
+            }
+            deps = {"brain": mock_brain, "image_gen": True}
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                       side_effect=fake_gen):
+                await sm.generate_story(plan, deps, "testuser")
+
+            assert "img2img" not in called_workflows
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_img2img_used_for_chapter_2_when_enabled(self, tmp_path):
+        """Chapter 1 uses normal workflow; chapter 2 uses img2img after chapter 1 image exists."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            called_workflows = []
+
+            # Simulate chapter 1 image file being saved to disk
+            img_dir = tmp_path / "users" / "testuser" / "generated_images"
+            img_dir.mkdir(parents=True, exist_ok=True)
+            ch1_img = img_dir / "ch_1.png"
+            ch1_img.write_bytes(b"fake png data")
+
+            call_count = 0
+
+            async def fake_gen(prompt, workflow_name="normal", **kwargs):
+                nonlocal call_count
+                call_count += 1
+                called_workflows.append(workflow_name)
+                return {"url": f"/api/images/testuser/ch_{call_count}.png"}
+
+            plan = {
+                "title": "Continuity Test",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "use_img2img": True,
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                    {"chapter_number": 2, "title": "Ch2", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+                "character_visuals": {},
+            }
+
+            import src.utils.user_paths as up
+            with patch.object(up, "get_user_images_dir", return_value=img_dir), \
+                 patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                       side_effect=fake_gen):
+                await sm.generate_story(plan, {"brain": mock_brain, "image_gen": True}, "testuser")
+
+            assert called_workflows[0] == "normal"
+            assert called_workflows[1] == "img2img"
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_img2img_skipped_for_chapter_1(self, tmp_path):
+        """Chapter 1 always uses normal workflow regardless of use_img2img flag."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            mock_brain = AsyncMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter text.")
+            called_workflows = []
+
+            async def fake_gen(prompt, workflow_name="normal", **kwargs):
+                called_workflows.append(workflow_name)
+                return {"url": "/api/images/testuser/img.png"}
+
+            plan = {
+                "title": "One Chapter Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "use_img2img": True,
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+                "character_visuals": {},
+            }
+            with patch("src.tools.comfyui.comfy_image.generate_image_studio",
+                       side_effect=fake_gen):
+                await sm.generate_story(plan, {"brain": mock_brain, "image_gen": True}, "testuser")
+
+            assert called_workflows == ["normal"]
+        finally:
+            sm._DATA_DIR = original
+
+
 class TestStoryRouteIPAdapter:
     """Tests for api_story_generate passing character_visuals and use_ipadapter."""
 
