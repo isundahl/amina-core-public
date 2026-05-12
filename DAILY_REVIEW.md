@@ -1,3 +1,78 @@
+# Review - 2026-05-13 (One Hundred and Ninety-Fifth Review)
+
+## Changes Made
+
+### 1. Gemma 4 MoE — lower repeat_penalty to fix "unrelated messages"
+
+**NOTES.md item**: "Gemma 26 A4B Heretic is completely broken, sending unrelated messages."
+
+**Investigation**: The model IS correctly detected as Gemma format — `_infer_chat_format("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")` returns `"gemma"`. The startup log should confirm this: look for `Brain model: gemma-4-26b-a4b-heretic.Q5_K_M.gguf (format: gemma, ...)`.
+
+**Root cause theory**: The generic Gemma pattern uses `repeat_penalty=1.25`, which was set to prevent spirals on dense Gemma models (31B). However, the 26B-A4B is a **MoE (Mixture of Experts)** model — only 4B parameters are active per forward pass. High repeat_penalty on sparse-activation MoE models can cause the sampler to suppress all likely continuations, forcing the model to generate unrelated text to satisfy the penalty constraint.
+
+**Fix** (`src/interface/server.py` — `_PARAMS_PATTERNS`):
+- Added `("gemma-4-26b-a4b", {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 8})` as a more specific pattern that fires BEFORE the generic `"gemma"` entry (first match wins)
+- Added `("gemma-4-e4b", ...)` with the same params for the tiny E4B Heretic model
+- Dense Gemma 31B: unchanged at 1.25
+
+**What this means**: Next time Ian loads the 26B-A4B Heretic or E4B Heretic, it will use `repeat_penalty=1.05` instead of 1.25. If "unrelated messages" was caused by over-aggressive penalty → this should fix it. If the issue is something else (wrong template, VRAM, etc.) → it won't get worse (1.05 is the safe default).
+
+### 2. Magidonia repetition loop — context purge on loop detection
+
+**NOTES.md item**: "Magidonia is still repeating the same message after 7 or 8 messages. Now it seems to break that death loop instead of sticking in it forever. But the cycle is still happening."
+
+**Fix** (`src/main_service.py` — `execute_brain_cycle`):
+When `_detect_repetition` fires (the loop-break override injection), we now also call `deps['memory'].recent.pop()` to remove the most recent duplicate turn from context.
+
+**Why this helps**: The repetition override injection tells the model "stop repeating." But without clearing the context, the next cycle still sees the duplicate turns as the most recent history. By removing the duplicate, the model gets a cleaner slate:
+- Before: model sees [repeat-A, repeat-A, override-response] → tends to drift back into the pattern
+- After: model sees [repeat-A, override-response] → no doubled signal to lock onto
+
+**New tests added**:
+- `test_gemma4_moe_lower_repeat_penalty` — verifies A4B/E4B get 1.05, dense 31B keeps 1.25
+- `test_repetition_context_purge_breaks_cycle` — verifies popping the duplicate leaves a clean context state
+
+## Issues Found (Not Fixed)
+
+- **Gemma 26B A4B — if not repeat_penalty**: If the model is still "completely broken" after this fix, the issue may be in the Gemma chat format implementation in llama-cpp-python 0.3.34 vs the Gemma 4 MoE template. Specific symptoms to watch for: if the model echoes user input or leaks `<start_of_turn>` tokens, the format is wrong and the model might need `chatml` override in `_MODEL_CHAT_FORMATS`. Report what the output looks like if 1.05 doesn't fix it.
+- **Magidonia repetition at root**: Lowering the repeat count doesn't fix why Magidonia enters the loop in the first place (attention saturation on Mistral thinking models, possibly journal context accumulation). The purge is a corrective measure, not a root-cause fix.
+
+## Dependency Status
+
+Same as previous reviews. Safe upgrades not applied:
+- `certifi` 2026.2.25 → 2026.4.22
+- `aiohttp` 3.13.3 → 3.13.5
+- `fastapi` 0.135.3 → 0.136.1
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+No tickets addressed this session (NOTES.md model issues took priority over ticket queue).
+
+## Test Results
+
+```
+1476 passed, 9 deselected, 1 warning in 73.00s
+```
+
+2 new tests added, no regressions. +2 vs previous (1474 → 1476).
+
+## Watch Items
+
+- **Gemma 26B A4B Heretic**: Needs Ian to test after this fix. Check startup log for `format: gemma` confirmation and whether output quality improved.
+- **Magidonia cycle**: Monitor whether the combined approach (repetition override + context purge) breaks the 7-8 message loop permanently.
+- **Gemma E4B**: Tiny MoE model, also gets the 1.05 fix. Ian can try this if the 26B is still problematic.
+
+## Suggested Next Steps
+
+1. **Test Gemma 26B A4B** — verify fix; report what the model outputs if still broken
+2. **Test Magidonia** — does the repetition cycle stop reoccurring?
+3. **ENABLE_STORY guard** — add check in story_manager so `[STORY]` tag respects the ENABLE_STORY flag
+4. **Story V6 denoise slider** — let Ian tune the img2img denoise amount from the UI
+5. **pub00001 Phase 10** — Docker Compose / containerization
+
+---
+
 # Review - 2026-05-12 (One Hundred and Ninety-Fourth Review)
 
 ## Changes Made
