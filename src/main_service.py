@@ -128,7 +128,19 @@ deps = {}
 FLAGS = {
     "audio": True,
     "services": True,
-    "text_loop": False
+    "text_loop": False,
+    # ENABLE_* feature flags — populated from .env at run_amina() startup
+    "enable_tts": True,
+    "enable_music": True,
+    "enable_image_gen": True,
+    "enable_video_gen": True,
+    "enable_vision": True,
+    "enable_story": True,
+    "enable_personaplex": True,
+    "enable_scheduler": True,
+    "enable_email": True,
+    "enable_desktop_agent": True,
+    "enable_speaker_id": True,
 }
 LAST_INTERACTION = 0
 CONVERSATION_TIMEOUT = 10
@@ -1565,13 +1577,48 @@ def mic_producer_thread(loop):
 async def run_amina():
     global _service_state, _activating
 
+    # Load .env early so ENABLE_* flags are available before service init
+    try:
+        from dotenv import load_dotenv as _load_dotenv
+        _load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
+    except ImportError:
+        pass
+
+    # Populate ENABLE_* feature flags from environment (default: all enabled)
+    def _env_bool(key, default=True):
+        return os.environ.get(key, "true" if default else "false").lower() not in ("false", "0", "no")
+
+    FLAGS.update({
+        "enable_tts": _env_bool("ENABLE_TTS"),
+        "enable_music": _env_bool("ENABLE_MUSIC"),
+        "enable_image_gen": _env_bool("ENABLE_IMAGE_GEN"),
+        "enable_video_gen": _env_bool("ENABLE_VIDEO_GEN"),
+        "enable_vision": _env_bool("ENABLE_VISION"),
+        "enable_story": _env_bool("ENABLE_STORY"),
+        "enable_personaplex": _env_bool("ENABLE_PERSONAPLEX"),
+        "enable_scheduler": _env_bool("ENABLE_SCHEDULER"),
+        "enable_email": _env_bool("ENABLE_EMAIL"),
+        "enable_desktop_agent": _env_bool("ENABLE_DESKTOP_AGENT"),
+        "enable_speaker_id": _env_bool("ENABLE_SPEAKER_ID"),
+    })
+    _disabled = [k for k, v in FLAGS.items() if k.startswith("enable_") and not v]
+    if _disabled:
+        logger.info(f"Feature flags disabled: {', '.join(_disabled)}")
+
     # 1. Hardware Initialization (lightweight — no brain yet)
     # STT (mic) and TTS (OmniVoice) are OFF by default to save VRAM.
     # They can be enabled via /api/service/stt and /api/service/tts toggle endpoints,
     # or via the Settings page. Without STT, login is web-only.
     deps['mic'] = None
-    deps['music'] = MusicPlayer()
-    deps['playlist'] = PlaylistManager(deps['music'])
+
+    if FLAGS["enable_music"]:
+        deps['music'] = MusicPlayer()
+        deps['playlist'] = PlaylistManager(deps['music'])
+    else:
+        deps['music'] = None
+        deps['playlist'] = None
+        logger.info("Music service disabled (ENABLE_MUSIC=false).")
+
     # SpeakerVerifier (TitaNet) deferred until STT is actually enabled — saves VRAM when mic is off
     deps['speaker_verifier'] = None
 
@@ -1581,12 +1628,16 @@ async def run_amina():
         logger.info(f"Interceptor Hook Registered: {func.__name__}")
     deps['set_interceptor'] = set_interceptor
 
-    # OmniVoice manager is always created (for API status checks) but NOT started
+    # OmniVoice manager always created (for API status checks) but NOT started
     omnivoice_mgr = OmniVoiceManager()
     deps['omnivoice_manager'] = omnivoice_mgr
-    logger.info("STT and TTS are OFF by default (saves VRAM). Enable via Settings or API.")
 
-    tts = TTSEngine()
+    if FLAGS["enable_tts"]:
+        logger.info("STT and TTS are OFF by default (saves VRAM). Enable via Settings or API.")
+        tts = TTSEngine()
+    else:
+        logger.info("TTS disabled (ENABLE_TTS=false). Voice output will be silent.")
+        tts = None
     deps['router'] = OutputRouter(tts, None, music_player=deps['music'])
 
     # 2. Security Registry (JSON Persistence)
@@ -1657,71 +1708,70 @@ async def run_amina():
     idle_task.add_done_callback(_background_tasks.discard)
 
     # 6. Auto-start scheduler (runs in BACKGROUND + ACTIVE — needed for wake-up tasks)
-    from src.tools.scheduler import AsyncScheduler
-    deps['scheduler'] = AsyncScheduler()
-    sched_task = asyncio.create_task(service_mgr.scheduler_heartbeat())
-    service_mgr.tasks['scheduler'] = sched_task
-    _background_tasks.add(sched_task)
-    sched_task.add_done_callback(_background_tasks.discard)
-    logger.info("Scheduler auto-started (background poll active).")
+    if FLAGS["enable_scheduler"]:
+        from src.tools.scheduler import AsyncScheduler
+        deps['scheduler'] = AsyncScheduler()
+        sched_task = asyncio.create_task(service_mgr.scheduler_heartbeat())
+        service_mgr.tasks['scheduler'] = sched_task
+        _background_tasks.add(sched_task)
+        sched_task.add_done_callback(_background_tasks.discard)
+        logger.info("Scheduler auto-started (background poll active).")
 
-    # 6b. Ensure at least one wake-up task exists (auto-schedule if none)
-    await service_mgr.ensure_wake_task_exists()
+        # 6b. Ensure at least one wake-up task exists (auto-schedule if none)
+        await service_mgr.ensure_wake_task_exists()
+    else:
+        logger.info("Scheduler disabled (ENABLE_SCHEDULER=false). Autonomous wake-up inactive.")
 
     # 7. Initialize Telegram bot (send + receive messages)
-    # Load .env for telegram credentials — user settings may be encrypted in BACKGROUND
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
-    except ImportError:
-        pass
+    if FLAGS["enable_scheduler"]:
+        try:
+            from src.tools.telegram_bot import AminaTelegramBot
+            from src.interface.server import _load_user_settings, PROTECTED_USERS
 
-    try:
-        from src.tools.telegram_bot import AminaTelegramBot
-        from src.interface.server import _load_user_settings, PROTECTED_USERS
+            # Collect telegram config from all user settings (first non-empty wins)
+            # Settings may be empty if user data is encrypted — .env provides fallback
+            tg_token = ""
+            tg_default_chat = ""
+            tg_allowed = ""
+            user_chat_map = {}
+            for u in list(PROTECTED_USERS) + ["Default"]:
+                settings = _load_user_settings(u)
+                if not tg_token:
+                    tg_token = settings.get("telegram_bot_token", "")
+                if not tg_allowed:
+                    tg_allowed = settings.get("telegram_allowed_ids", "")
+                chat_id = settings.get("telegram_chat_id", "")
+                if chat_id:
+                    user_chat_map[u] = chat_id
+                    if not tg_default_chat:
+                        tg_default_chat = chat_id
 
-        # Collect telegram config from all user settings (first non-empty wins)
-        # Settings may be empty if user data is encrypted — .env provides fallback
-        tg_token = ""
-        tg_default_chat = ""
-        tg_allowed = ""
-        user_chat_map = {}
-        for u in list(PROTECTED_USERS) + ["Default"]:
-            settings = _load_user_settings(u)
-            if not tg_token:
-                tg_token = settings.get("telegram_bot_token", "")
-            if not tg_allowed:
-                tg_allowed = settings.get("telegram_allowed_ids", "")
-            chat_id = settings.get("telegram_chat_id", "")
-            if chat_id:
-                user_chat_map[u] = chat_id
-                if not tg_default_chat:
-                    tg_default_chat = chat_id
+            # AminaTelegramBot.__init__ falls back to env vars (TELEGRAM_BOT_TOKEN, etc.)
+            # if settings are empty — which they will be when user data is encrypted
+            tg_bot = AminaTelegramBot(
+                bot_token=tg_token,
+                default_chat_id=tg_default_chat,
+                allowed_ids=tg_allowed,
+            )
 
-        # AminaTelegramBot.__init__ falls back to env vars (TELEGRAM_BOT_TOKEN, etc.)
-        # if settings are empty — which they will be when user data is encrypted
-        tg_bot = AminaTelegramBot(
-            bot_token=tg_token,
-            default_chat_id=tg_default_chat,
-            allowed_ids=tg_allowed,
-        )
+            # Build per-user chat ID map from user settings
+            if tg_bot.available:
+                if user_chat_map:
+                    tg_bot.set_user_chat_ids(user_chat_map)
+                    logger.info(f"Telegram user map: {user_chat_map}")
 
-        # Build per-user chat ID map from user settings
-        if tg_bot.available:
-            if user_chat_map:
-                tg_bot.set_user_chat_ids(user_chat_map)
-                logger.info(f"Telegram user map: {user_chat_map}")
+                # Start Telegram receive loop (polls for incoming messages)
+                tg_recv_task = asyncio.create_task(service_mgr.telegram_receive_loop())
+                service_mgr.tasks['telegram_receive'] = tg_recv_task
+                _background_tasks.add(tg_recv_task)
+                tg_recv_task.add_done_callback(_background_tasks.discard)
+                logger.info("Telegram receive loop started (2-way messaging active).")
 
-            # Start Telegram receive loop (polls for incoming messages)
-            tg_recv_task = asyncio.create_task(service_mgr.telegram_receive_loop())
-            service_mgr.tasks['telegram_receive'] = tg_recv_task
-            _background_tasks.add(tg_recv_task)
-            tg_recv_task.add_done_callback(_background_tasks.discard)
-            logger.info("Telegram receive loop started (2-way messaging active).")
-
-        deps['telegram_bot'] = tg_bot
-    except Exception as e:
-        logger.warning(f"Telegram bot init failed (non-critical): {e}")
+            deps['telegram_bot'] = tg_bot
+        except Exception as e:
+            logger.warning(f"Telegram bot init failed (non-critical): {e}")
+            deps['telegram_bot'] = None
+    else:
         deps['telegram_bot'] = None
 
     # === MAIN STATE LOOP ===

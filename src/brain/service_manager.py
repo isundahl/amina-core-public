@@ -320,7 +320,34 @@ class ServiceManager:
                             mode=source
                         )
 
+    # Maps service names → FLAGS key for ENABLE_* guard
+    _SERVICE_FLAGS = {
+        "tts": "enable_tts",
+        "voice": "enable_tts",
+        "music": "enable_music",
+        "composer": "enable_music",
+        "studio": "enable_music",
+        "image": "enable_image_gen",
+        "image_gen": "enable_image_gen",
+        "video": "enable_video_gen",
+        "video_gen": "enable_video_gen",
+        "vision": "enable_vision",
+        "personaplex": "enable_personaplex",
+        "scheduler": "enable_scheduler",
+        "email": "enable_email",
+        "desktop_agent": "enable_desktop_agent",
+    }
+
     async def _start_service(self, name, source=None):
+        # --- ENABLE_* feature flag guard ---
+        flag_key = self._SERVICE_FLAGS.get(name)
+        if flag_key and not self.flags.get(flag_key, True):
+            logger.info(f"Service '{name}' blocked: {flag_key}=false in environment.")
+            await self.router.dispatch(
+                f"{name.capitalize()} is disabled via environment configuration.", mode=source
+            )
+            return
+
         # --- VRAM availability check for heavy services ---
         if name in self.VRAM_SERVICES or name in ("vision", "voice"):
             try:
@@ -564,21 +591,22 @@ class ServiceManager:
                 activated.append("Vision")
 
         if "email" in resp_lower:
-            if self.flags.get("services", True):
+            if self.flags.get("services", True) and self.flags.get("enable_email", True):
                 # Ensure we don't double-start
                 if 'email' not in self.tasks:
                      self.tasks['email'] = asyncio.create_task(self.email_heartbeat())
                      activated.append("Email")
 
         if "music" in resp_lower or "player" in resp_lower:
-            if 'music' not in self.deps:
+            if self.flags.get("enable_music", True) and 'music' not in self.deps:
                 self.deps['music'] = MusicPlayer()
                 activated.append("Music Player")
 
         if "scheduler" in resp_lower or "calendar" in resp_lower:
-            if 'scheduler' not in self.tasks or self.tasks['scheduler'].done():
-                self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
-                activated.append("Scheduler")
+            if self.flags.get("enable_scheduler", True):
+                if 'scheduler' not in self.tasks or self.tasks['scheduler'].done():
+                    self.tasks['scheduler'] = asyncio.create_task(self.scheduler_heartbeat())
+                    activated.append("Scheduler")
 
         if "composer" in resp_lower or "studio" in resp_lower or "make music" in resp_lower:
             if not self.deps.get('composer'):
