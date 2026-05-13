@@ -1,3 +1,99 @@
+# Review - 2026-05-14 (One Hundred and Ninety-Sixth Review)
+
+## Changes Made
+
+### 1. Strip `<end_turn>` and `<start_of_turn>` tags (Ian explicit request)
+
+**NOTES.md item**: "And can we also get rid of these tags from appearing in the conversation `<end_turn>` + `<start_of_turn>`"
+
+Both tokens now stripped at 4 layers:
+- `strip_llm_thinking()` in `llm_client.py` — catches them in any text summary path
+- Sentence buffer cleaner in `main_service.py` — prevents them reaching TTS mid-stream
+- `clean_reply` section — final output cleanup
+- `stream_token` broadcast filter — prevents them rendering in the UI
+
+Additionally, `<start_of_turn>user...` pattern now **truncates the reply** at that point (the model was generating a fake next user turn and appending it to its response — e.g., Gemma hallucinating a multi-turn dialogue).
+
+### 2. Stream abort on `<start_of_turn>user` (fake user turn generation)
+
+The stream abort previously only triggered on `<end_of_turn>` and `<|eot_id|>`. Extended to also abort when `<start_of_turn>user` appears in the recent buffer (multi-token check against `full_buffer[-100:]`). `<end_turn>` also added to abort pattern.
+
+**What this prevents**: Gemma generating a complete fake back-and-forth exchange as its response. The model was generating its answer, then hallucinating a follow-up user message, then generating a reply to that. The stream now cuts cleanly at the first EOS/new-user-turn signal.
+
+### 3. Qwen thinking mode suppression when `thinking_mode=False`
+
+Ian noted: "This is supposed to be tied to the 'Thinking Mode' flag in settings. But I don't think it is."
+
+**Root cause**: When `thinking_mode=False`, the system only suppressed the explicit `<think>` instruction but Qwen3.x models default to thinking even without being asked. `chat_template_kwargs={"enable_thinking": false}` (the CLI flag Ian mentioned) is not accessible via our llama-cpp-python API (`create_chat_completion` parameter list).
+
+**Fix**: When `thinking_mode=False` AND the current model is a Qwen3.x model (detected by filename pattern `qwen3?[._-]`), the system prompt now includes:
+> "IMPORTANT: Do not use `<think>...</think>` blocks or any reasoning/thinking tokens. Answer directly without internal reasoning."
+
+This is best-effort — the system prompt instruction vs. the model's native template flag. Should substantially reduce thinking when disabled. `strip_llm_thinking()` catches any leakage.
+
+**Note for Pi Workspace**: Ian also mentioned `--chat-template-kwargs '{"enable_thinking":false}'` for the llama-server CLI when using Pi. This affects the Pi workspace script, not the in-process brain. Added to watch items.
+
+### 4. Stronger "don't hallucinate actions" instruction
+
+Ian noted: "Both Magidonia and Gemma also like to hallucinate actions they can't do."
+
+When `action_narration=False` (default), the system prompt now also includes:
+> "Do NOT claim to be performing actions or accessing systems you cannot actually use. Do not say 'running diagnostics', 'checking your calendar', 'running benchmarks', or similar unless you have an active tool tag for it."
+
+This is added to the existing asterisk-action prohibition.
+
+## Issues Found (Not Fixed)
+
+- **Gemma 26B A4B full degeneration at long context**: Ian saw complete gibberish ("Adamant-e-ess, Döer, Name/Name/Name...") after ~12K tokens of context. The stream abort will now cut this off earlier (first EOS token), but it doesn't prevent the context degradation. Possible causes: sliding-window attention on MoE at high context, or the specific Q4_K_M quant (Ian mentioned `gemma-4-26B-A4B-it-heretic-Q4_K_M.gguf` in the breakdown — this is a lower-quality quant than the Q5_K_M). If it persists, try limiting `max_recent_turns` further for the A4B model.
+
+- **Gemma hallucinated system vitals**: Gemma was generating fake `[SYSTEM CHECK]` blocks with made-up CPU/GPU stats. This is a format confusion issue — the system context block includes real system stats, and Gemma is pattern-matching on the format to generate a similar-looking response. Possible fix: wrap system status in a different format for Gemma models. Deferred (risky restructuring).
+
+- **Magidonia identity confusion**: Ian reports Magidonia said "I'm Amina" on first message when the "Ian" character was active, then correctly said "I'm Ian" on the third. Likely cause: stale journal entries or personality context loaded before the character switch was fully applied. Did not investigate root cause this session.
+
+- **Scheduler "NoneType" error**: `ERROR:Amina.Scheduler:Time parsing error: Parser must be a string or character stream, not NoneType` — triggered when Magidonia called `[SCHEDULE]` with `action=list, task_type=reminder`. Suggests a missing field in the schedule args. Needs investigation of scheduler's `_parse_time()` handling when `time` arg is absent.
+
+- **Pi Workspace thinking mode**: `--chat-template-kwargs '{"enable_thinking":false}'` should be added to the Pi llama-server launch command when thinking_mode=False. This requires changes to the workspace launch script. Deferred — need to understand how Pi reads settings.
+
+- **Output Dispatch missing from UI**: Ian noted one message didn't appear in the UI: `"Yeah, all green across the board. The test suite i..."`. No visible errors. This is intermittent and may be a WebSocket timing issue. Cannot reproduce without live environment.
+
+## Dependency Status
+
+Same as previous reviews. Safe upgrades not applied:
+- `certifi` 2026.2.25 → 2026.4.22
+- `aiohttp` 3.13.3 → 3.13.5
+- `fastapi` 0.135.3 → 0.136.1
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+No tickets addressed this session — NOTES.md model issue fixes took priority.
+
+## Test Results
+
+```
+1479 passed, 9 deselected, 1 warning in 52.44s
+```
+
+3 new tests added (`test_strip_llm_thinking_gemma_turn_tokens`, `test_qwen_thinking_suppression_in_system_prompt`, `test_qwen_thinking_suppression_off_when_enabled`), no regressions. +3 vs previous (1476 → 1479).
+
+## Watch Items
+
+- **Gemma A4B stream abort**: Does the new `<start_of_turn>user` abort prevent the long fake-dialogue generation? Check if context length is now bounded.
+- **Qwen thinking suppression**: Does the system prompt instruction substantially reduce `<think>` blocks when thinking_mode=False for the default user?
+- **Scheduler NoneType**: Is this a one-off model error (Magidonia hallucinating wrong args), or a real bug in the scheduler when `time` field is omitted?
+- **Pi Workspace thinking mode**: Wire `enable_thinking` based on `thinking_mode` setting in the Pi llama-server launch.
+
+## Suggested Next Steps
+
+1. **Test Gemma A4B** with the new stream abort — does the fake user turn cut properly?
+2. **Test Qwen (default user)** with thinking_mode=False — are `<think>` blocks gone or reduced?
+3. **Investigate scheduler NoneType** — check if `[SCHEDULE]` with `action=list` and no `time` field is handled gracefully
+4. **Pi Workspace thinking mode** — add `--chat-template-kwargs` to llama-server launch based on thinking_mode setting
+5. **Story V6 denoise slider** — add UI control for img2img denoise amount
+6. **pub00001 Phase 10** — Docker Compose / containerization
+
+---
+
 # Review - 2026-05-13 (One Hundred and Ninety-Fifth Review)
 
 ## Changes Made
