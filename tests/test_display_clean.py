@@ -425,3 +425,59 @@ def test_vision_no_cpu_fallback():
     code = (Path(__file__).parent.parent / "src" / "tools" / "vision.py").read_text(encoding="utf-8")
     load_section = code[code.find("def _load_vision_model"):]
     assert "n_gpu_layers=0" not in load_section, "vision model should NOT have CPU fallback"
+
+
+def test_strip_llm_thinking_gemma_turn_tokens():
+    """strip_llm_thinking should remove Gemma turn tokens and truncate at fake user turns."""
+    from src.brain.llm_client import strip_llm_thinking
+
+    # <end_of_turn> stripped
+    assert strip_llm_thinking("Hello there.<end_of_turn>") == "Hello there."
+    # <end_turn> stripped (variant Ian reported)
+    assert strip_llm_thinking("Hello.<end_turn>") == "Hello."
+    # <start_of_turn>user truncates (model generating fake next user message)
+    result = strip_llm_thinking("Good answer.<start_of_turn>user\nTell me more.<start_of_turn>model\nOk.")
+    assert "Good answer." in result
+    assert "<start_of_turn>" not in result
+    assert "Tell me more" not in result
+    # Bare <start_of_turn> stripped
+    assert "<start_of_turn>" not in strip_llm_thinking("Nice.<start_of_turn>")
+
+
+def test_qwen_thinking_suppression_in_system_prompt():
+    """When thinking_mode=False and model is Qwen, system prompt should suppress thinking."""
+    import src.main_service as ms
+    from unittest.mock import patch
+
+    class FakeBrain:
+        model_name = "Qwen3.5-9B-Uncensored-Q6_K.gguf"
+        chat_format = "chatml"
+        system_prompt = None
+
+    fake_deps = {"brain": FakeBrain(), "music": None, "scheduler": None, "email": None}
+    mock_settings = {"thinking_mode": False, "free_use_tools": True, "concise_speech": True, "action_narration": False}
+
+    with patch("src.interface.server._load_user_settings", return_value=mock_settings):
+        prompt = ms._build_chat_system_prompt(fake_deps, user="test")
+
+    assert "Do not use <think>" in prompt, "Should suppress thinking for Qwen when thinking_mode=False"
+
+
+def test_qwen_thinking_suppression_off_when_enabled():
+    """When thinking_mode=True, the no-think instruction should NOT appear for Qwen."""
+    import src.main_service as ms
+    from unittest.mock import patch
+
+    class FakeBrain:
+        model_name = "Qwen3.5-9B-Uncensored-Q6_K.gguf"
+        chat_format = "chatml"
+        system_prompt = None
+
+    fake_deps = {"brain": FakeBrain(), "music": None, "scheduler": None, "email": None}
+    mock_settings = {"thinking_mode": True, "free_use_tools": True, "concise_speech": True, "action_narration": False}
+
+    with patch("src.interface.server._load_user_settings", return_value=mock_settings):
+        prompt = ms._build_chat_system_prompt(fake_deps, user="test")
+
+    assert "Do not use <think>" not in prompt
+    assert "<think>" in prompt  # think instruction should be present

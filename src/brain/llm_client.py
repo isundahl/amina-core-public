@@ -39,6 +39,12 @@ def strip_llm_thinking(text):
     # 4. Gemma 4 untagged thinking — "thought" prefix before actual content
     # Gemma leaks internal analysis as plain text starting with "thought" keyword
     text = re.sub(r'^(?:thought\s*)+', '', text, flags=re.IGNORECASE | re.MULTILINE)
+    # 5. Gemma turn tokens leaked as literal text
+    # Truncate at <start_of_turn>user — model generating a fake next user message
+    text = re.sub(r'<start_of_turn>\s*user.*', '', text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r'<start_of_turn>', '', text, flags=re.IGNORECASE)
+    text = re.sub(r'<end_of_turn>', '', text, flags=re.IGNORECASE)
+    text = re.sub(r'<end_turn>', '', text, flags=re.IGNORECASE)
     return text
 
 

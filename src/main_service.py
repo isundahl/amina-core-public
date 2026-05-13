@@ -380,12 +380,20 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None, char_name: st
     # Action narration control
     if not settings.get("action_narration", False):
         lines.append("IMPORTANT: Do NOT use action narration or roleplay actions (e.g. *smiles*, *tilts head*, *eyes flicker*). Respond in direct speech only. No asterisk actions.")
+        lines.append("Do NOT claim to be performing actions or accessing systems you cannot actually use. Do not say 'running diagnostics', 'checking your calendar', 'running benchmarks', or similar unless you have an active tool tag for it. Speak naturally about what you know.")
         lines.append("")
 
     # Thinking mode — model reasons before answering (output suppressed from TTS/display)
     if settings.get("thinking_mode", False):
         lines.append("Before answering, reason through your response inside <think>...</think> tags. Your thinking is private and won't be shown to the user. After the closing </think> tag, write your actual response.")
         lines.append("")
+    else:
+        # For Qwen3 models, explicitly suppress thinking — they think by default
+        brain = active_deps.get('brain')
+        model_name = getattr(brain, 'model_name', '') if brain else ''
+        if isinstance(model_name, str) and re.search(r'qwen3?[._\-]', model_name, re.IGNORECASE):
+            lines.append("IMPORTANT: Do not use <think>...</think> blocks or any reasoning/thinking tokens. Answer directly without internal reasoning.")
+            lines.append("")
 
     return "\n".join(lines)
 
@@ -638,11 +646,13 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             full_buffer += token
             sentence_buffer += token
 
-            # Detect literal <end_of_turn> or <|eot_id|> token leak (model looping/hallucinating).
-            # These EOS tokens sometimes appear as plain text mid-stream in fine-tuned Gemma models.
-            # Break early once we have some content — don't let the model continue looping.
-            if full_buffer.strip() and re.search(r'<end_of_turn>|<\|eot_id\|>', token, re.IGNORECASE):
-                logger.warning("Stream abort: literal EOS token detected mid-stream (model loop)")
+            # Detect EOS tokens or model generating a fake user turn (hallucinating next message).
+            # Check a sliding window of the buffer for multi-token patterns.
+            if full_buffer.strip() and re.search(
+                r'<end_of_turn>|<end_turn>|<\|eot_id\|>|<start_of_turn>\s*user',
+                full_buffer[-100:], re.IGNORECASE
+            ):
+                logger.warning("Stream abort: EOS token or fake user turn detected mid-stream")
                 break
 
             # Detect <think> / </think> boundaries — BEFORE search detection so that
@@ -675,9 +685,10 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
             # Stream tokens to web UI in real-time (for text, web_voice, and telegram sources)
             # Suppress after search tag — orchestrator result will come through as a new message
             if source in ("text", "web_voice", "telegram") and not in_think_block and not in_channel_block:
-                # Don't stream tool tags to the UI
+                # Don't stream tool tags or Gemma turn tokens to the UI
                 if not re.match(r'(?i)\[\s*(music|tool|atmosphere|search|schedule|vision|lighting|composer|generate|playlist|image|video|watch|email)\s*\]', token.strip()):
-                    await broadcast_event({"type": "stream_token", "token": token}, user=user)
+                    if not re.match(r'(?i)<(?:end_of_turn|end_turn|start_of_turn)>', token.strip()):
+                        await broadcast_event({"type": "stream_token", "token": token}, user=user)
 
             # Send completed sentences to TTS instantly (skip think blocks and search triggers)
             if any(p in token for p in ".!?") and not in_think_block:
@@ -694,6 +705,10 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 clean_chunk = re.sub(r'<\|channel>.*?<channel\|>', '', clean_chunk, flags=re.DOTALL)
                 clean_chunk = re.sub(r'<\|channel>', '', clean_chunk)
                 clean_chunk = re.sub(r'<channel\|>', '', clean_chunk)
+                # Strip Gemma turn tokens (leaked as literal text)
+                clean_chunk = re.sub(r'<start_of_turn>.*', '', clean_chunk, flags=re.DOTALL | re.IGNORECASE)
+                clean_chunk = re.sub(r'<end_of_turn>', '', clean_chunk, flags=re.IGNORECASE)
+                clean_chunk = re.sub(r'<end_turn>', '', clean_chunk, flags=re.IGNORECASE)
                 clean_chunk = clean_chunk.strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
@@ -855,8 +870,12 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     clean_reply = re.sub(r'\[SCHEDULE\]\s*task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply, flags=re.IGNORECASE).strip()
     clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?\s*time\s*[:=]\s*["\']?[\d\-: T]+["\']?', '', clean_reply).strip()
     clean_reply = re.sub(r'task_type\s*[:=]\s*["\']?\w+["\']?', '', clean_reply).strip()
-    # Strip Gemma/model EOS tokens that leak as literal text
+    # Strip Gemma/model EOS and turn tokens that leak as literal text
+    # Truncate at <start_of_turn>user — model generated a fake next user message
+    clean_reply = re.sub(r'<start_of_turn>\s*user.*', '', clean_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+    clean_reply = re.sub(r'<start_of_turn>', '', clean_reply, flags=re.IGNORECASE).strip()
     clean_reply = re.sub(r'<end_of_turn>', '', clean_reply, flags=re.IGNORECASE).strip()
+    clean_reply = re.sub(r'<end_turn>', '', clean_reply, flags=re.IGNORECASE).strip()
     clean_reply = re.sub(r'<\|eot_id\|>', '', clean_reply).strip()
     # Strip "Amina's choice is A)" preambles — model thinking leaked into response
     clean_reply = re.sub(
