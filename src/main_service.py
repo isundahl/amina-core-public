@@ -380,7 +380,6 @@ def _build_chat_system_prompt(active_deps: dict, user: str = None, char_name: st
     # Action narration control
     if not settings.get("action_narration", False):
         lines.append("IMPORTANT: Do NOT use action narration or roleplay actions (e.g. *smiles*, *tilts head*, *eyes flicker*). Respond in direct speech only. No asterisk actions.")
-        lines.append("Do NOT claim to be performing actions or accessing systems you cannot actually use. Do not say 'running diagnostics', 'checking your calendar', 'running benchmarks', or similar unless you have an active tool tag for it. Speak naturally about what you know.")
         lines.append("")
 
     # Thinking mode — model reasons before answering (output suppressed from TTS/display)

@@ -95,7 +95,8 @@ TOOL_REGISTRY = {
    news headlines, sports scores, product prices, exchange rates, recent events,
    or any fact that may have changed since the model's training cutoff.
    When in doubt, search — stale data is worse than a search call.
-   args: "query" (concise search term)."""
+   args: "query" (concise search term).
+   IMPORTANT: Do NOT search for explicit, adult, or uncensored content."""
     },
     "music": {
         "check": "music",
