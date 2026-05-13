@@ -1,3 +1,80 @@
+# Review - 2026-05-13 (One Hundred and Ninety-Eighth Review)
+
+## Changes Made
+
+### 1. Search censorship in chat model's tool description (NOTES.md request)
+
+Ian asked: "Can we put that small prompt addition into the chat tool description for search, so the chat model doesn't try to search for illegal or unsavory things."
+
+Added to `TOOL_DEFS` entry in `src/main_service.py`:
+> `Do NOT use for illegal, explicit, or harmful topics.`
+
+This is the model-facing description that appears in the system prompt, so the chat model sees the censorship rule before deciding whether to append `[SEARCH]`. The orchestrator already has its own version of this rule.
+
+### 2. GPT-OSS search amnesia fix — harmony context now includes tool turns
+
+**Root cause**: For harmony/GPT-OSS models, `memory_manager.py` was injecting an empty `active_window = []` for the recent conversation block (since regular chat turns conflict with the harmony format's single-turn structure). This meant search results written by the orchestrator as tool-sourced turns were never visible to the brain on follow-up questions.
+
+**Fix**: Changed `memory_manager.py` line 691 to include the last 2 tool-sourced turns (`source == "tool"`) in the harmony context window. Regular chat turns remain excluded. Format is identical — they appear as `[RECENT CONVERSATION]` entries. This means after a search, the next turn sees:
+
+```
+[RECENT CONVERSATION]
+[12:01] User: Can you look up open source image models?
+[12:01] Amina: The articles highlight 2025-2026 as a boom period for open-source image models...
+```
+
+**Also fixed**: The orchestrator's memory write for search results was `_fire_and_forget`, creating a race condition where the user's follow-up could outrun the write. Changed to `await` so the result is guaranteed in `self.recent` before the orchestrator returns.
+
+### 3. Magidonia max_recent_turns 3→5
+
+Ian reported Magidonia "very frequently repeats most of the same phrasing from the previous response. Like the same opening and same questions at the end."
+
+Root cause: Only 3 turns of context gave the model fewer examples of its own prior phrasing to avoid. Increasing to 5 turns gives the repeat_penalty more prior text to penalize against, reducing template openings/closings.
+
+Total context increase is ~400 chars (5 turns × ~200 chars average), well within the 32k context budget. `journal_max=6` cap unchanged.
+
+The remaining "template behavior" (canned greetings/closings baked into model weights) is not fixable via repeat_penalty alone — would require `frequency_penalty` support in `llm_client.py`, deferred to a future session.
+
+### 4. Updated tests
+
+- `tests/test_memory.py`: Renamed `test_harmony_model_skips_recent_context` → `test_harmony_model_skips_chat_turns_but_includes_tool_turns`. Test now asserts regular chat turns are excluded AND tool turns are included.
+- `tests/test_memory_api.py`: Updated Magidonia assertion from `max_recent_turns == 3` to `== 5`.
+
+## Issues Found (Not Fixed)
+
+- **GPT-OSS amnesia (partial)**: The harmony tool-turn injection helps significantly, but if the user responds *before* TTS finishes playing the search result, the orchestrator's `await add_turn` may not have completed. This is a narrow edge case (responding during TTS playback). No further action taken.
+- **Magidonia template behavior**: Canned openings ("Hey there!") and closings ("Is there anything else I can help you with?") are in the model weights. Fixing these would require `frequency_penalty` in `llm_client.py` (new instance variable + pass-through in all 3 `create_chat_completion` calls). Deferred — Magidonia is not Ian's primary model.
+
+## Dependency Status
+
+- No new outdated packages since last review
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+None this session — NOTES.md items took priority.
+
+## Test Results
+
+```
+1479 passed, 9 deselected, 1 warning in 53.80s
+```
+
+No regressions. Same count as last session.
+
+## Watch Items
+
+- GPT-OSS search context: monitor whether the tool-turn injection is enough for real-world use; if amnesia persists, consider injecting a `[SEARCH RESULT]` section in the system prompt (requires architecture change)
+- Magidonia template repetition: if still problematic, add `frequency_penalty`/`presence_penalty` to `llm_client.py`
+
+## Suggested Next Steps
+
+1. **sched001**: Monitor autonomous scheduling — V14.1 deployed, watch for 8-24h wake intervals
+2. **frequency_penalty support**: Add `frequency_penalty`/`presence_penalty` instance vars to `AsyncLlamaCPP` + pass-through in `create_chat_completion` for models that need it (Magidonia)
+3. **Tickets**: d45ceb53 (Manga Mode), 196e6813 (Story Mode), e8056f46 (Desktop Agent) all have pending in-progress work
+
+---
+
 # Review - 2026-05-15 (One Hundred and Ninety-Seventh Review)
 
 ## Changes Made
