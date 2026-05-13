@@ -1,3 +1,69 @@
+# Review - 2026-05-15 (One Hundred and Ninety-Seventh Review)
+
+## Changes Made
+
+### 1. Removed negative action-hallucination prompt (Ian NOTES.md request)
+
+Ian: "I hate this solution, remove this prompt. We should avoid negative prompting as much as possible."
+
+Removed the line from `main_service.py` (line 383): *"Do NOT claim to be performing actions or accessing systems you cannot actually use. Do not say 'running diagnostics', 'checking your calendar'..."*
+
+Verified that the existing TOOL DISPATCH section already handles this positively: *"You are a CHAT + PASS TO TOOL system. You CANNOT execute tools yourself. You can only REQUEST a tool by appending a tag."* No additional text needed.
+
+### 2. Search censorship guard (Ian NOTES.md request)
+
+Ian: "Can you add to the orchestrator prompt for searches to not search for anything explicit or uncensored."
+
+Added to `src/brain/orchestrator.py` search tool prompt:
+> `IMPORTANT: Do NOT search for explicit, adult, or uncensored content.`
+
+This constrains the orchestrator's query selection before the search is dispatched.
+
+### 3. NOTES.md housekeeping
+
+Marked 4 items as DONE:
+- Pi workspace `--chat-template-kwargs` note (Ian: "Forget about this")
+- Section 4 hallucinate-actions prompt (removed + DONE)
+- Magidonia identity confusion (Ian: "Close this one, I think we are okay")
+- Output dispatch missing from UI (Ian: "Okay" — monitoring only)
+
+## Issues Found (Not Fixed)
+
+- **GPT-OSS context loss after search**: Gemini's analysis (in NOTES.md) identified that the search trigger turn is suppressed from memory, and the orchestrator's `add_turn` is fire-and-forgotten — if the user responds quickly, the search result may not be in context for the next brain cycle. This is a real race condition. Fix would require awaiting `add_turn` before returning in the orchestrator, or injecting the result as a system message. Deferred — subtle async change, needs careful testing.
+
+## Dependency Status
+
+- `certifi` 2026.2.25 → 2026.4.22 (safe, skip)
+- `aiohttp` 3.13.3 → 3.13.5 (safe, skip)
+- `fastapi` 0.135.3 → 0.136.1 (safe, skip)
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+None this session — NOTES.md items took priority.
+
+## Test Results
+
+```
+1479 passed, 9 deselected, 1 warning in 71.89s
+```
+
+No regressions. Same count as last session.
+
+## Watch Items
+
+- GPT-OSS context-after-search race condition (see Issues above)
+- Pi workspace thinking mode flag: `--chat-template-kwargs '{"enable_thinking":false}'` — Ian said forget about this, dropping from watch
+- sched001 autonomous scheduling: still in-progress, no blockers noted
+
+## Suggested Next Steps
+
+1. **sched001** (high priority): Review current V14.1 state and look for remaining scheduler issues (NoneType error when `[SCHEDULE]` action=list was noted in last review)
+2. **GPT-OSS search race condition**: Await `add_turn` in orchestrator before returning for search results, or use a lock/event to ensure context is written before next cycle
+3. **Tickets**: desktop_agent (e8056f46), story mode (196e6813) both have actionable next steps
+
+---
+
 # Review - 2026-05-14 (One Hundred and Ninety-Sixth Review)
 
 ## Changes Made
