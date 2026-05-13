@@ -738,8 +738,8 @@ async def test_extract_facts_prompt_shows_slots(mock_brain, temp_data_dir):
 # --- HARMONY MODEL RECENT CONTEXT TESTS ---
 
 @pytest.mark.asyncio
-async def test_harmony_model_skips_recent_context(mock_brain, temp_data_dir):
-    """Harmony models should skip the [RECENT CONVERSATION] block."""
+async def test_harmony_model_skips_chat_turns_but_includes_tool_turns(mock_brain, temp_data_dir):
+    """Harmony models skip regular chat turns but include tool-sourced turns (search results)."""
     import datetime
     with patch("src.memory.memory_manager.HardwareMonitor"):
         from src.memory.memory_manager import AsyncMemoryManager
@@ -753,17 +753,23 @@ async def test_harmony_model_skips_recent_context(mock_brain, temp_data_dir):
         mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
         mgr.profile = {"Name": {"value": "Ian", "pinned": True}}
 
-        # Add recent turns
         now = datetime.datetime.now(datetime.timezone.utc)
         mgr.recent = [
-            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi there!"},
-            {"timestamp": (now + datetime.timedelta(minutes=1)).isoformat(), "user": "What's up?", "ai": "Not much!"},
+            # Regular chat turns — should NOT appear in harmony context
+            {"timestamp": now.isoformat(), "user": "Hello", "ai": "Hi there!", "source": "text"},
+            {"timestamp": (now + datetime.timedelta(minutes=1)).isoformat(), "user": "What's up?", "ai": "Not much!", "source": "text"},
+            # Tool turn (search result) — SHOULD appear in harmony context
+            {"timestamp": (now + datetime.timedelta(minutes=2)).isoformat(),
+             "user": "Can you look up image models?", "ai": "Here are the latest image models: ...", "source": "tool"},
         ]
 
         context = await mgr.get_context("Ian")
-        # Recent conversation should be empty for harmony
-        assert "Hello" not in context or "[RECENT CONVERSATION]" in context
-        # But profile facts should still be present
+        # Regular chat turns should not appear
+        assert "Hi there!" not in context
+        assert "Not much!" not in context
+        # Tool turn (search result) should appear so follow-up questions have context
+        assert "Here are the latest image models" in context
+        # Profile facts should still be present
         assert "Name: Ian" in context
 
 

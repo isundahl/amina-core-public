@@ -684,11 +684,17 @@ class AsyncMemoryManager:
             vision_block = f"=== 👁️ LIVE SCREEN CONTEXT ===\n{self.visual_context}\n=============================="
         
         # --- 3. RECENT HISTORY (with session boundaries) ---
-        # Harmony models (GPT-OSS-20B) have their own KV cache that conflicts with
-        # injected recent context — per Ian's feedback, skip it entirely for these models.
+        # Harmony models (GPT-OSS-20B): regular conversation history conflicts with the
+        # harmony format's single-turn structure — per Ian's feedback, exclude it.
+        # However, tool-sourced turns (search results) must be included so follow-up
+        # questions have access to data that was just retrieved (fixes search amnesia).
         is_harmony = getattr(self.brain, 'chat_format', None) == "harmony"
         recent_text = ""
-        active_window = self.recent[-self.max_recent_turns:] if not is_harmony else []
+        if is_harmony:
+            # Only include the last 2 tool-sourced turns (e.g. search results)
+            active_window = [t for t in self.recent[-self.max_recent_turns:] if t.get('source') == 'tool'][-2:]
+        else:
+            active_window = self.recent[-self.max_recent_turns:]
         if active_window:
             # Split into current session vs prior session based on time gaps
             current_session = []

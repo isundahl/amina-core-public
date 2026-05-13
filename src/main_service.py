@@ -180,7 +180,7 @@ TOOL_DEFS = [
     ("[IMAGE]",      "generate/draw/create an image",                         ["image_gen"],   "Draw me a cat in a spacesuit.", "I'll create that for you. [IMAGE]"),
     ("[VIDEO]",      "generate a short video from a text description",       ["video_gen"],   "Make a video of a cat playing piano.", "I'll generate that video. [VIDEO]"),
     ("[ATMOSPHERE]", "change room lighting",                                  [],              "Turn the lights to sunset.", "Setting the mood. [ATMOSPHERE]"),
-    ("[SEARCH]",     "search for current/live data (stocks, news, weather, prices, recent events)", [], None, None),
+    ("[SEARCH]",     "search for current/live data (stocks, news, weather, prices, recent events). Do NOT use for illegal, explicit, or harmful topics.", [], None, None),
     ("[VISION]",     "look at webcam / describe what you see",                ["vision"],      None, None),
     ("[WATCH]",      "start/stop continuous vision monitoring",               ["vision"],      None, None),
     ("[DESKTOP]",    "take over the desktop to accomplish a task autonomously", ["desktop_agent"], "Open Chrome and search for the weather.", "I'll take control and do that. [DESKTOP]"),

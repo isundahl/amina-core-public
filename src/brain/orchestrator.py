@@ -582,4 +582,4 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
         final_summary = await deps['brain'].chat_text(summary_messages, inject_persona=False, max_tokens=256)
 
         await deps['router'].dispatch(final_summary, mode=source)
-        _fire_and_forget(deps['memory'].add_turn(user, user_input, final_summary, source="tool"))
+        await deps['memory'].add_turn(user, user_input, final_summary, source="tool")

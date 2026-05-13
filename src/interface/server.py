@@ -646,7 +646,7 @@ _MODEL_PARAMS = {
     # Magistral-Small-2509 (Mistral architecture) — high repeat_penalty causes off-rails behavior
     # on thinking models; 1.05 matches original working config. Context limits (max_recent_turns=3,
     # journal_max=6) remain to prevent attention collapse from Memory Phase 9 + search expansion.
-    "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.05, "max_recent_turns": 3, "journal_max": 6},
+    "Magidonia-24B-v4.3-Q5_K_M.gguf": {"temperature": 0.8, "repeat_penalty": 1.05, "max_recent_turns": 5, "journal_max": 6},
     # Other models use defaults (temperature=1.0, repeat_penalty=1.05)
 }
 # Pattern-based model params — checked when model not in _MODEL_PARAMS

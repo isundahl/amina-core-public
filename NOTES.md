@@ -9,24 +9,6 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-**Note for Pi Workspace**: Ian also mentioned `--chat-template-kwargs '{"enable_thinking":false}'` for the llama-server CLI when using Pi. This affects the Pi workspace script, not the in-process brain. Added to watch items.
-
-Forget about this. (DONE)
-
-### 4. Stronger "don't hallucinate actions" instruction (DONE)
-
-Ian noted: "Both Magidonia and Gemma also like to hallucinate actions they can't do."
-
-When `action_narration=False` (default), the system prompt now also includes:
-> "Do NOT claim to be performing actions or accessing systems you cannot actually use. Do not say 'running diagnostics', 'checking your calendar', 'running benchmarks', or similar unless you have an active tool tag for it."
-
-This is added to the existing asterisk-action prohibition.
-
-I hate this solution, remove this prompt. We should avoid negative prompting as much as possible. ESPECIALLY negative prompting about specific actions. 
-
-So back out this change, and then just make sure that the prompt says something like "you can only perform actions through the tools listed". I think we already have something like that in, but just making sure. 
-
-(DONE 2026-05-15) — Removed the specific action prohibition. The existing TOOL DISPATCH line ("You are a CHAT + PASS TO TOOL system. You CANNOT execute tools yourself.") already covers this positively.
 
 (PARTIAL 2026-05-14) — GPT-OSS Harmony format verified: stop tokens are ["<|end|>", "<|start|>"], format template is correct. The Harmony chat format implementation looks accurate. No code change needed. If loops still occur with GPT-OSS, they are likely model quality issues, not format errors.
 
@@ -213,12 +195,8 @@ Temperature & Top_P: The GPT-OSS models are prone to repeating themselves if the
 
 Repetition Penalties: Make sure you are passing a slight frequency and presence penalty in your llama.cpp launch arguments to mathematically force the model away from repeating its own CoT or prior responses.
 
-STILL OPEN — Magidonia "I'm Amina" identity confusion: possibly stale journal/memory. Ian: try wiping the "Ian" character memory (clear journal/profile files for that character) and see if it reoccurs.
-
-Close this one. Don't address it. I think we are okay. (DONE — closed, no action taken)
-
-STILL OPEN — Output Dispatch missing from UI: one message didn't appear. No visible error. Likely a WebSocket timing edge case. Let me know if this recurs consistently.
-
-Okay. (DONE — acknowledged, monitoring for recurrence)
-
 Can you add to the orchestrator prompt for searches to not search for anything explicit or uncensored. I don't want the search preforming "risque" searches. (DONE 2026-05-15 — added "Do NOT search for explicit, adult, or uncensored content." to the search tool prompt in orchestrator.py)
+
+Can we put that small prompt addition into the chat tool description for search, so the chat model doesn't try to search for illegal or unsavory things. (DONE 2026-05-13 — added censorship note to [SEARCH] entry in TOOL_DEFS in main_service.py)
+
+We are still also running into the repeating responses issue with Magidonia and the death spiral from the GPT-OSS model. The Magidonia model no longer endlessly repeats the same response, but it will randomly repeat a response from a few turns ago even if it doesn't apply. And it very frequently repeats most of the same phrasing from the previous response. Like the same opening and same questions at the end. (PARTIAL 2026-05-13 — GPT-OSS search amnesia: harmony context now includes last 2 tool-sourced turns so search results stay in context for follow-ups. Orchestrator memory write is now awaited instead of fire-and-forget. Magidonia max_recent_turns increased 3→5 to give model more varied context and reduce template phrasing repetition. Template openings/closings are model-weight behavior — deeper fix would require frequency_penalty support in llm_client.py, deferred.)
