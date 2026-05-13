@@ -1,3 +1,60 @@
+# Review - 2026-05-13 (One Hundred and Ninety-Ninth Review)
+
+## Changes Made
+
+### 1. GPT-OSS search amnesia — proximity injection fix (NOTES.md)
+
+Ian's log showed the GPT-OSS/harmony model completely forgetting search results on follow-up turns despite the previous session's [RECENT CONVERSATION] filter fix. Root cause analysis:
+
+The harmony model packs all context into one 6000-char user message. The search result via `[RECENT CONVERSATION]` was buried ~3000 chars before `User Input:`. The model (small 20B, single-turn Q&A design) was not reliably parsing embedded context blocks at that depth.
+
+**Fix** (`src/main_service.py`): In the non-autonomous branch of `execute_brain_cycle`, after building `context_str`, detect any tool-sourced turns in `deps['memory'].recent[-3:]` and inject them directly into `user_block` as `[MOST RECENT SEARCH RESULT]: ...` immediately before `User Input: ...`. This puts the search result within ~10 tokens of the user's follow-up question, making it impossible for the model to miss.
+
+This is a belt-and-suspenders addition — the `get_context` tool-turn filter (from the previous session) still runs and includes the result in `[RECENT CONVERSATION]`. The proximity injection doubles down for models that struggle with long embedded context.
+
+### 2. Fixed `add_turn` self-compare bug causing fact extraction to always be skipped
+
+**Root cause**: `add_turn()` appended the new turn to `self.recent` at line 821, then called `_is_ai_response_repetitive(ai_text)` at line 840. The function checked `self.recent[-2:]` — which now included the newly appended turn. The new turn's `ai` field is `ai_text` (the exact value being checked), so the function always found an exact match and returned True. Result: **fact extraction was skipped on every single response** in production.
+
+**Fix** (`src/memory/memory_manager.py`): Moved the `_is_ai_response_repetitive(ai_text)` call to BEFORE `self.recent.append(turn)`. Now the function correctly compares the new text against the 2 prior turns (not itself).
+
+This fix means fact extraction will now run properly for real new responses (non-repetitive ones), which means the profile memory system should start accumulating facts again.
+
+## Issues Found (Not Fixed)
+
+- **Magidonia template behavior**: Canned openings/closings ("Hey there!", "Anything else?") are baked into model weights. `frequency_penalty` support in `llm_client.py` would help but is not yet implemented.
+- **GPT-OSS complete context wipe at turn ~8** (from Ian's log): After several turns, model said "Hey there! How can I help you today?" — suggesting something deeper than just search amnesia. May be hitting the 8-turn harmony context exclusion boundary or a model weight issue with long sessions. Monitor after the proximity injection fix.
+
+## Dependency Status
+
+- No new outdated packages
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+None this session — NOTES.md items took priority (GPT-OSS follow-up).
+
+## Test Results
+
+```
+1479 passed, 9 deselected, 1 warning in 62.18s
+```
+
+No regressions. All existing tests pass with both fixes.
+
+## Watch Items
+
+- GPT-OSS proximity injection: watch Ian's next session with GPT-OSS — does "Which one would you go with?" now receive the correct search result?
+- Fact extraction: now actually running. Profile should start accumulating facts from Ian's conversations.
+
+## Suggested Next Steps
+
+1. **GPT-OSS monitoring**: Confirm search context fix works in real use. If model still loses context after several turns, may need to look at broader harmony context strategy.
+2. **Magidonia frequency_penalty**: If template repetition still bothers Ian, add `frequency_penalty` instance var to `AsyncLlamaCPP` and pass-through in all 3 `create_chat_completion` call sites.
+3. **Tickets**: d45ceb53 (Manga), 196e6813 (Story), e8056f46 (Desktop Agent), sched001 (Scheduling) all have in-progress work.
+
+---
+
 # Review - 2026-05-13 (One Hundred and Ninety-Eighth Review)
 
 ## Changes Made

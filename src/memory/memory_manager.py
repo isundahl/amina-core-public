@@ -818,6 +818,10 @@ class AsyncMemoryManager:
             "ai": ai_text,
             "source": source,
         }
+
+        # Check repetition BEFORE appending — otherwise the new turn matches itself (self-compare bug)
+        is_repetitive = self._is_ai_response_repetitive(ai_text)
+
         self.recent.append(turn)
 
         # Update chat's timestamp in index
@@ -837,7 +841,6 @@ class AsyncMemoryManager:
         t1.add_done_callback(self._background_tasks.discard)
 
         # Fact Extraction (Disabled for Guest, skip for repetitive responses)
-        is_repetitive = self._is_ai_response_repetitive(ai_text)
         if is_repetitive:
             logger.info("🔁 Skipping fact extraction — repetitive AI response detected")
         if len(user_text.split()) > 3 and not self.guest_mode and not is_repetitive:

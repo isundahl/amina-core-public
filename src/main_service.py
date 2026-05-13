@@ -515,7 +515,20 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         user_block = f"System Status: [{system_status_block}]"
         if dev_context:
             user_block += f"\n{dev_context}"
-        user_block += f"\nContext:\n{context_str}\n\nUser Input: {input_text}"
+        user_block += f"\nContext:\n{context_str}"
+
+        # Harmony models pack everything into one user message. The model can miss
+        # search results buried in a 6000-char context block. Inject the most recent
+        # tool result (search summary) right before the user question for maximum salience.
+        if getattr(deps.get('brain'), 'chat_format', None) == "harmony":
+            mem = deps.get('memory')
+            if mem and hasattr(mem, 'recent') and mem.recent:
+                recent_tools = [t for t in mem.recent[-3:] if t.get('source') == 'tool']
+                if recent_tools:
+                    last_tool = recent_tools[-1]
+                    user_block += f"\n\n[MOST RECENT SEARCH RESULT]: {last_tool['ai']}"
+
+        user_block += f"\n\nUser Input: {input_text}"
 
         # Load per-user personality using memory's live current_character (authoritative)
         from src.interface.server import _load_personality
