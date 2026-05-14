@@ -1,3 +1,55 @@
+# Review - 2026-05-14 (Two Hundred and Second Review)
+
+## Changes Made
+
+### 1. Bare-except debug logging — story_manager.py + image_studio.py
+
+Three `except: pass` blocks that were silently swallowing errors now log at DEBUG level:
+
+- **`story_manager.py` — `_broadcast()`**: Broadcast failures during story generation were completely invisible. Now: `log.debug("Story broadcast failed: %s", e)`.
+- **`story_manager.py` — `generate_story()`**: When fetching the previous chapter's image for img2img continuity fails (e.g. ComfyUI blip), the exception was dropped silently. Now: `log.debug("Previous chapter image task failed: %s", e)`.
+- **`image_studio.py` — `_cleanup_old_references()`**: Stale reference image cleanup failures were lost. Now: `logger.debug("Reference image cleanup failed: %s", e)`.
+
+All three remain non-fatal (continue execution) — only the logging was missing.
+
+## Issues Found (Not Fixed)
+
+- **Manga character consistency**: Still blocked on Ian specifying a LoRA.
+- **sched001**: Still in monitoring phase — no new data.
+- **TTS startup log**: `tts_engine.py` catches a connection error on init and logs at INFO rather than WARNING — this is intentional (OmniVoice starts on demand), left as-is.
+
+## Dependency Status
+
+- Same as last review (no new outdated packages surfaced since this morning).
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4).
+
+## Tickets Addressed
+
+- None advanced — no new user tickets; in-progress tickets are either monitoring (sched001) or blocked (manga LoRA). Code quality improvements applied under sys00003.
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 65.60s
+```
+
+No regressions. Same count as 201st review.
+
+## Watch Items
+
+- **Magidonia frequency_penalty=0.3**: Still monitoring.
+- **GPT-OSS search amnesia**: Proximity injection in place; monitoring.
+- **sched001**: Monitoring wake scheduling reliability.
+
+## Suggested Next Steps
+
+1. **Manga LoRA**: Ian needs to specify which LoRA to use — once known, integrate into storyboard workflow.
+2. **sched001 closure**: If wake scheduling is confirmed working after 2+ weeks, close or downgrade.
+3. **Safe dep upgrades**: `certifi`, `aiohttp`, `fastapi` — safe bumps whenever Ian wants them.
+4. **Video seed control**: Add optional seed input to image studio video tab (currently always random).
+
+---
+
 # Review - 2026-05-14 (Two Hundred and First Review)
 
 ## Changes Made
