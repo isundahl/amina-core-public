@@ -236,13 +236,19 @@ class ServiceManager:
             success = await asyncio.to_thread(comfy_image.stop_service, self.deps)
             if 'image_gen' in self.deps:
                 del self.deps['image_gen']
-            await self.router.dispatch("Image generation service stopped.", mode=source)
+            if success:
+                await self.router.dispatch("Image generation service stopped.", mode=source)
+            else:
+                await self.router.dispatch("Forced shutdown of Image generation service.", mode=source)
 
         elif name in ["video", "video_gen"]:
             success = await asyncio.to_thread(comfy_ltx.stop_service, self.deps)
             if 'video_gen' in self.deps:
                 del self.deps['video_gen']
-            await self.router.dispatch("Video generation service stopped.", mode=source)
+            if success:
+                await self.router.dispatch("Video generation service stopped.", mode=source)
+            else:
+                await self.router.dispatch("Forced shutdown of Video generation service.", mode=source)
 
         elif name == "voice":
             if self.router.tts:

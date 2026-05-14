@@ -638,13 +638,20 @@ class TestStoryRouteIPAdapter:
         import src.interface.server as server
         from fastapi.testclient import TestClient
 
+        async def _noop(*a, **kw):
+            pass
+
+        def fake_create_task(coro):
+            coro.close()
+            return MagicMock()
+
         client = TestClient(server.app)
         visuals = {"Alice": "red hair, green dress"}
 
         with patch("src.interface.server._get_request_user", return_value="testuser"), \
              patch("src.interface.server._deps", {"brain": MagicMock()}), \
-             patch("src.tools.story_manager.generate_story", new=AsyncMock()), \
-             patch("asyncio.create_task", return_value=MagicMock()):
+             patch("src.tools.story_manager.generate_story", new=_noop), \
+             patch("asyncio.create_task", side_effect=fake_create_task):
             resp = client.post(
                 "/api/story/generate",
                 json={
@@ -665,12 +672,10 @@ class TestStoryRouteIPAdapter:
         import src.interface.server as server
         from fastapi.testclient import TestClient
 
-        captured_plan = {}
+        async def _noop(*a, **kw):
+            pass
 
         def fake_create_task(coro):
-            # Drain the coroutine args from the partial call
-            import inspect
-            # Just capture args; don't actually run
             coro.close()
             return MagicMock()
 
@@ -678,8 +683,7 @@ class TestStoryRouteIPAdapter:
 
         with patch("src.interface.server._get_request_user", return_value="testuser"), \
              patch("src.interface.server._deps", {"brain": MagicMock()}), \
-             patch("src.tools.story_manager.generate_story",
-                   new=AsyncMock()) as mock_gs, \
+             patch("src.tools.story_manager.generate_story", new=_noop), \
              patch("asyncio.create_task", side_effect=fake_create_task):
             resp = client.post(
                 "/api/story/generate",
@@ -1780,3 +1784,83 @@ class TestV2HTML:
         html_path = Path("src/interface/static/story_studio.html")
         content = html_path.read_text(encoding="utf-8")
         assert '(generating image)' not in content
+
+
+class TestDeleteStory:
+    def test_delete_story_removes_directory(self, tmp_path):
+        """delete_story() removes the story folder and returns True."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            user_dir = tmp_path / "users" / "testuser" / "generated_stories"
+            story_dir = user_dir / "my_story_folder"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text('{"title":"Test"}', encoding="utf-8")
+
+            result = sm.delete_story("testuser", "my_story_folder")
+            assert result is True
+            assert not story_dir.exists()
+        finally:
+            sm._DATA_DIR = original
+
+    def test_delete_story_returns_false_when_missing(self, tmp_path):
+        """delete_story() returns False when folder does not exist."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.delete_story("testuser", "nonexistent_folder")
+            assert result is False
+        finally:
+            sm._DATA_DIR = original
+
+    def test_delete_story_path_traversal_blocked(self, tmp_path):
+        """delete_story() blocks path traversal attempts."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.delete_story("testuser", "../../../etc")
+            assert result is False
+        finally:
+            sm._DATA_DIR = original
+
+    def test_delete_story_route_exists(self):
+        """DELETE /api/story/{folder} route is registered."""
+        import src.interface.server as server
+        routes = [r.path for r in server.app.routes]
+        assert "/api/story/{story_folder}" in routes
+
+    def test_delete_story_route_returns_deleted(self, tmp_path):
+        """DELETE /api/story/{folder} returns status=deleted for valid story."""
+        import src.interface.server as server
+        from fastapi.testclient import TestClient
+        from src.tools import story_manager as sm
+
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            user_dir = tmp_path / "users" / "testuser" / "generated_stories"
+            story_dir = user_dir / "test_folder"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text('{}', encoding="utf-8")
+
+            client = TestClient(server.app)
+            with patch("src.interface.server._get_request_user", return_value="testuser"):
+                resp = client.delete(
+                    "/api/story/test_folder",
+                    headers={"x-session-token": "fake"},
+                )
+            assert resp.status_code == 200
+            assert resp.json().get("status") == "deleted"
+            assert not story_dir.exists()
+        finally:
+            sm._DATA_DIR = original
+
+    def test_delete_story_html_has_delete_button(self):
+        """Story studio past-story cards should have a delete button."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'deleteStory' in content
+        assert 'psc-delete' in content

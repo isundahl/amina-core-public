@@ -1060,6 +1060,20 @@ def list_stories(user: str) -> list:
     return stories
 
 
+def delete_story(user: str, story_folder: str) -> bool:
+    """Delete a story folder entirely. Returns True on success, False if not found or unsafe."""
+    import shutil
+    safe_folder = Path(story_folder).name
+    user_dir = _get_user_stories_dir(user)
+    story_path = (user_dir / safe_folder).resolve()
+    if not str(story_path).startswith(str(user_dir.resolve())):
+        return False
+    if not story_path.is_dir():
+        return False
+    shutil.rmtree(story_path)
+    return True
+
+
 def get_story_chapter_audio(user: str, story_folder: str, filename: str) -> Path | None:
     """Get the path to a chapter audio file, with path traversal protection."""
     safe_folder = Path(story_folder).name

@@ -779,18 +779,41 @@ async function loadPastStories() {
       list.innerHTML = '<p style="color:#555; font-size:13px;">No stories yet.</p>';
       return;
     }
+    const storyIndex = {};
     data.stories.forEach(story => {
+      storyIndex[story.folder] = story;
       const card = document.createElement('div');
       card.className = 'past-story-card';
-      card.onclick = () => loadPastStory(story);
+      card.style.position = 'relative';
+      card.dataset.folder = story.folder;
       const date = story.created ? new Date(story.created * 1000).toLocaleDateString() : '';
       card.innerHTML = `
-        <div class="psc-title">${escapeHTML(story.title || story.folder)}</div>
+        <div class="psc-title" style="cursor:pointer;">${escapeHTML(story.title || story.folder)}</div>
         <div class="psc-meta">${escapeHTML(story.genre || '')} | ${story.total_chapters || 0} chapters${date ? ' | ' + date : ''}${story.in_progress ? ' | In Progress' : ''}</div>
+        <button class="btn btn-small btn-danger psc-delete" style="position:absolute;top:6px;right:6px;padding:2px 8px;font-size:11px;" title="Delete story">✕</button>
       `;
+      card.querySelector('.psc-title').addEventListener('click', () => loadPastStory(story));
+      card.querySelector('.psc-delete').addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteStory(story.folder);
+      });
       list.appendChild(card);
     });
   } catch {}
+}
+
+async function deleteStory(folder) {
+  if (!confirm('Delete this story? This cannot be undone.')) return;
+  try {
+    const resp = await fetch('/api/story/' + encodeURIComponent(folder), {
+      method: 'DELETE', headers: _authHeaders()
+    });
+    const data = await resp.json();
+    if (data.error) { alert('Delete failed: ' + data.error); return; }
+    loadPastStories();
+  } catch (e) {
+    alert('Delete failed: ' + e);
+  }
 }
 
 async function loadPastStory(story) {

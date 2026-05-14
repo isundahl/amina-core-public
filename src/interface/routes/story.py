@@ -153,6 +153,18 @@ def api_story_list(request: Request):
     from src.tools.story_manager import list_stories
     return {"stories": list_stories(user)}
 
+@router.delete("/api/story/{story_folder}")
+def api_story_delete(story_folder: str, request: Request):
+    """Delete a past story and all its files."""
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    from src.tools.story_manager import delete_story
+    ok = delete_story(user, story_folder)
+    if not ok:
+        return {"error": "Story not found"}
+    return {"status": "deleted"}
+
 @router.get("/api/story/chapter-text/{story_folder}/{chapter_num}")
 def api_story_chapter_text(story_folder: str, chapter_num: int, request: Request):
     """Retrieve the text content of a specific chapter from a past story."""
