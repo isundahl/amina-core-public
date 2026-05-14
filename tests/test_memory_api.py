@@ -907,6 +907,40 @@ def test_llm_client_default_repeat_penalty():
         assert brain.repeat_penalty == 1.05
 
 
+def test_llm_client_stores_frequency_penalty():
+    """AsyncLlamaCPP should store frequency_penalty as an instance attribute."""
+    from unittest.mock import patch, MagicMock
+    with patch("src.brain.llm_client.Llama") as MockLlama:
+        MockLlama.return_value = MagicMock()
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = AsyncLlamaCPP("fake_path.gguf", frequency_penalty=0.3)
+        assert brain.frequency_penalty == 0.3
+
+
+def test_llm_client_default_frequency_penalty():
+    """AsyncLlamaCPP should default to frequency_penalty=0.0."""
+    from unittest.mock import patch, MagicMock
+    with patch("src.brain.llm_client.Llama") as MockLlama:
+        MockLlama.return_value = MagicMock()
+        from src.brain.llm_client import AsyncLlamaCPP
+        brain = AsyncLlamaCPP("fake_path.gguf")
+        assert brain.frequency_penalty == 0.0
+
+
+def test_magidonia_has_frequency_penalty():
+    """Magidonia should have frequency_penalty=0.3 to suppress canned openings/closings."""
+    from src.interface.server import get_model_params
+    params = get_model_params("Magidonia-24B-v4.3-Q5_K_M.gguf")
+    assert params.get("frequency_penalty") == 0.3, "Magidonia needs frequency_penalty=0.3"
+
+
+def test_default_params_include_frequency_penalty():
+    """Default model params should include frequency_penalty=0.0."""
+    from src.interface import server as server_mod
+    assert "frequency_penalty" in server_mod._DEFAULT_MODEL_PARAMS
+    assert server_mod._DEFAULT_MODEL_PARAMS["frequency_penalty"] == 0.0
+
+
 def test_strip_llm_thinking_gemma_thought_prefix():
     """strip_llm_thinking should strip Gemma 4 'thought' prefix leaks."""
     from src.brain.llm_client import strip_llm_thinking

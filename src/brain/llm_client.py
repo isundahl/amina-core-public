@@ -109,7 +109,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, repeat_penalty=1.05, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
+    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, repeat_penalty=1.05, frequency_penalty=0.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
 
@@ -133,6 +133,7 @@ class AsyncLlamaCPP:
             self.model_name = os.path.basename(model_path)
             self.temperature = temperature
             self.repeat_penalty = repeat_penalty
+            self.frequency_penalty = frequency_penalty
             self.chat_format = chat_format
             logger.info(f"Brain Loaded Successfully: {self.model_name} (format={chat_format})")
         except Exception as e:
@@ -215,6 +216,7 @@ class AsyncLlamaCPP:
                         "top_p": 0.9,
                         "min_p": 0.1,
                         "repeat_penalty": self.repeat_penalty,
+                        "frequency_penalty": self.frequency_penalty,
                     }
                     if max_tokens is not None:
                         kwargs["max_tokens"] = max_tokens
@@ -253,6 +255,7 @@ class AsyncLlamaCPP:
                     "messages": messages,
                     "temperature": 0.2,
                     "repeat_penalty": self.repeat_penalty,
+                    "frequency_penalty": self.frequency_penalty,
                     "max_tokens": 1024,
                 }
                 # Use grammar if available; fall back to response_format hint
@@ -279,6 +282,7 @@ class AsyncLlamaCPP:
                     messages=messages,
                     temperature=0.6,
                     repeat_penalty=self.repeat_penalty,
+                    frequency_penalty=self.frequency_penalty,
                     top_p=0.9,
                     min_p=0.1,
                     max_tokens=max_tokens

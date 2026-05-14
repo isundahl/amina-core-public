@@ -1174,7 +1174,7 @@ async def transition_to_active(user: str, source: str = "voice"):
     n_ctx = model_params.pop("n_ctx", 32768)
     _max_recent_turns = model_params.pop("max_recent_turns", None)
     _journal_max = model_params.pop("journal_max", None)
-    logger.info(f"   Brain model: {model_name} (format: {chat_format}, n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']})")
+    logger.info(f"   Brain model: {model_name} (format: {chat_format}, n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}, freq_penalty={model_params.get('frequency_penalty', 0.0)})")
 
     async with _brain_lock:
         for attempt in range(3):
@@ -1189,6 +1189,7 @@ async def transition_to_active(user: str, source: str = "voice"):
                     verbose=False,
                     temperature=model_params['temperature'],
                     repeat_penalty=model_params['repeat_penalty'],
+                    frequency_penalty=model_params.get('frequency_penalty', 0.0),
                 )
                 break
             except Exception as e:
@@ -1430,7 +1431,7 @@ async def swap_brain_model(user: str):
     n_ctx = model_params.pop("n_ctx", 32768)
     _max_recent_turns_swap = model_params.pop("max_recent_turns", None)
     _journal_max_swap = model_params.pop("journal_max", None)
-    logger.info(f"Brain swap params: n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}")
+    logger.info(f"Brain swap params: n_ctx={n_ctx}, temp={model_params['temperature']}, repeat_penalty={model_params['repeat_penalty']}, freq_penalty={model_params.get('frequency_penalty', 0.0)}")
 
     # Verify model file exists before unloading current brain
     if not os.path.isfile(model_path):
@@ -1468,6 +1469,7 @@ async def swap_brain_model(user: str):
                     verbose=False,
                     temperature=model_params['temperature'],
                     repeat_penalty=model_params['repeat_penalty'],
+                    frequency_penalty=model_params.get('frequency_penalty', 0.0),
                 )
                 # Verify the new brain is functional
                 healthy = await _brain_health_check(deps['brain'])
