@@ -34,8 +34,8 @@ def _cleanup_old_references():
         for f in _REFERENCE_IMAGE_DIR.iterdir():
             if f.is_file() and f.stat().st_mtime < cutoff:
                 f.unlink(missing_ok=True)
-    except Exception:
-        pass  # Non-critical cleanup
+    except Exception as e:
+        logger.debug("Reference image cleanup failed: %s", e)
 
 
 @router.post("/api/image-studio/upload-reference")

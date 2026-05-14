@@ -607,8 +607,8 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         if broadcast_fn:
             try:
                 await broadcast_fn(payload, user)
-            except Exception:
-                pass
+            except Exception as e:
+                log.debug("Story broadcast failed: %s", e)
 
     async def _save_current_meta():
         """Save story metadata incrementally; protected by _meta_lock."""
@@ -641,8 +641,8 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         if prev_task is not None:
             try:
                 prev_image_path = await prev_task
-            except Exception:
-                pass
+            except Exception as e:
+                log.debug("Previous chapter image task failed: %s", e)
 
         try:
             from src.tools.comfyui.comfy_image import generate_image_studio
