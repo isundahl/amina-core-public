@@ -404,7 +404,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V6 (2026-05-12): img2img visual continuity. New 'Visual Continuity (img2img)' checkbox in Story Studio. When enabled, each chapter's image uses the previous chapter's finished image as an init image (65% denoise) \u2014 keeps lighting, palette, and scene feel consistent. comfy_image.py dynamically injects LoadImage+VAEEncode nodes into the normal workflow at runtime; no new workflow JSON needed. _do_image chains asyncio.Tasks so each chapter awaits the prior one before starting. IPAdapter (V5) takes priority when char_refs are available. V5.1 (2026-05-10): 'STORY SO FAR' recap block for chapter 3+ continuity. V5 (2026-05-08): IPAdapter character reference pipeline.",
+    "claude_note": "V6.1 (2026-05-14): Story delete. Added delete_story() backend (path-traversal protected shutil.rmtree), DELETE /api/story/{folder} route, and \u2715 delete button on each past-story card in Story Studio UI. V6 (2026-05-12): img2img visual continuity. V5.1: 'STORY SO FAR' recap block. V5: IPAdapter character reference pipeline.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
     "updated": "2026-05-12T00:00:00.000000"

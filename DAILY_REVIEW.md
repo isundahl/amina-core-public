@@ -1,3 +1,67 @@
+# Review - 2026-05-14 (Two Hundred and First Review)
+
+## Changes Made
+
+### 1. Story delete — Story Studio V6.1
+
+**Backend** (`src/tools/story_manager.py`): Added `delete_story(user, folder)`. Uses `Path(story_folder).name` to strip path components (traversal-safe), resolves and bounds-checks against the user's stories dir, then `shutil.rmtree`. Returns `True` on success, `False` if not found or unsafe.
+
+**Route** (`src/interface/routes/story.py`): `DELETE /api/story/{story_folder}` — auth-gated, calls `delete_story()`, returns `{"status": "deleted"}` or `{"error": "Story not found"}`.
+
+**UI** (`src/interface/static/story_studio.html`): Past-story cards now have an `✕` delete button (top-right, absolutely positioned). Click opens `confirm()` dialog then calls the delete endpoint and refreshes the list. Title click still loads the story.
+
+**Tests**: 6 new tests — `delete_story()` removes dir, returns False for missing, blocks path traversal; route exists, returns `status=deleted`, re-checks folder is gone.
+
+### 2. service_manager.py — dead code fix
+
+Image gen and video gen stop handlers had `success = await ...` assigned but never checked. Now dispatches different messages on success vs forced-shutdown, matching the composer stop handler pattern (`service_manager.py` lines ~236–245).
+
+### 3. test_story_manager.py — AsyncMock "never awaited" warning fixes
+
+Two sync tests (`test_character_visuals_passed_to_plan`, `test_use_ipadapter_defaults_false`) were using `new=AsyncMock()` with `asyncio.create_task`. AsyncMock's internal `_execute_mock_call` coroutine was created but never awaited, causing a `RuntimeWarning` on every full test run. Fixed both by replacing `AsyncMock` with a plain `async def _noop` and changing `return_value=MagicMock()` to `side_effect=fake_create_task` (which calls `coro.close()` before discarding). Zero warnings now.
+
+## Issues Found (Not Fixed)
+
+- **sched001 monitoring**: Still in monitoring phase — V14.1 scheduler wake timing appears correct in code but requires real-use observation. No new data since last session.
+- **Manga character consistency**: Needs Ian to specify which LoRA to use (IPAdapter didn't work per ticket). Blocked on Ian input.
+
+## Dependency Status
+
+- `aiohttp`: 3.13.3 → 3.13.5 (safe patch)
+- `fastapi`: 0.135.3 → 0.136.1 (safe minor)
+- `certifi`: 2026.2.25 → 2026.4.22 (security certs — safe)
+- `accelerate`: 1.12.0 → 1.13.0 (defer — transformers dep chain)
+- `cryptography`: 46.0.6 → 48.0.0 (major jump — defer)
+- `diffusers`: 0.36.0 → 0.38.0 (defer — could affect ComfyUI)
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+- **196e6813** (Story mode): Story delete implemented. Updated to V6.1.
+
+## Test Results
+
+```
+1489 passed, 9 deselected, 0 warnings in 54.42s
+```
+
+6 new tests added. No regressions. Warnings that appeared in the previous 10 runs are now gone.
+
+## Watch Items
+
+- **Magidonia frequency_penalty=0.3**: Still monitoring effectiveness against canned openings.
+- **GPT-OSS long-session reset**: Proximity injection in place; watch if "Hey there!" reset persists beyond 10 turns.
+- **sched001**: Does Amina reliably schedule 8-24h wakes? Monitoring.
+
+## Suggested Next Steps
+
+1. **Safe dep upgrades**: `certifi`, `aiohttp`, `fastapi` — all are safe bumps if Ian wants them.
+2. **Manga LoRA**: Ian needs to specify which LoRA to use for character consistency. Once specified, integrate into manga storyboard workflow.
+3. **sched001 closure**: If monitoring shows wake scheduling is working correctly for 2+ weeks, consider closing sched001 or downgrading to medium priority.
+4. **Video generator improvements**: V2 has the basic tab. Possible improvements: negative prompt field, seed control, image-to-video using current image studio selection.
+
+---
+
 # Review - 2026-05-13 (Two Hundredth Review)
 
 ## Changes Made
