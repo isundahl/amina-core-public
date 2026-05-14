@@ -1,3 +1,71 @@
+# Review - 2026-05-13 (Two Hundredth Review)
+
+## Changes Made
+
+### 1. frequency_penalty support in AsyncLlamaCPP
+
+Added `frequency_penalty` (float, default 0.0) as a first-class parameter to `AsyncLlamaCPP.__init__`, stored as `self.frequency_penalty`, and passed through all 3 inference paths:
+- `stream_chat` (streaming generation)
+- `chat_json` (tool/grammar-constrained calls)
+- `chat_text` (summary/journal calls)
+
+**Why**: Magidonia (Magistral-Small-2509) opens every response with "Hey there!" and closes with "Anything else?" due to fine-tuning. `repeat_penalty` works against recent token repetition in-context, but can't suppress tokens that are baked-in as opening moves. `frequency_penalty` penalizes tokens based on how frequently they've appeared in the current conversation — so after "Hey there!" appears 2-3 times across turns, the model is discouraged from using it again.
+
+**Config** (`server.py`):
+- `_DEFAULT_MODEL_PARAMS`: added `"frequency_penalty": 0.0` (no change for other models)
+- `Magidonia-24B-v4.3-Q5_K_M.gguf`: `"frequency_penalty": 0.3` (mild suppression)
+
+**Brain load** (`main_service.py`): Both initial load and brain-swap now pass `frequency_penalty=model_params.get('frequency_penalty', 0.0)` to `AsyncLlamaCPP`. Log lines updated to include `freq_penalty=` for diagnostics.
+
+**Tests** (`test_memory_api.py`): 4 new tests:
+- `test_llm_client_stores_frequency_penalty` — instance attr stored correctly
+- `test_llm_client_default_frequency_penalty` — defaults to 0.0
+- `test_magidonia_has_frequency_penalty` — Magidonia gets 0.3
+- `test_default_params_include_frequency_penalty` — default dict updated
+
+## Issues Found (Not Fixed)
+
+- **GPT-OSS context wipe at turn ~8**: Still in monitoring state after proximity injection fix from last session. The model occasionally resets to "Hey there! How can I help you today?" after many turns — likely the harmony model losing track of the conversation without regular turns in context. Monitor in real use. If still occurring: consider including the last 1 non-tool turn in harmony context as an anchor (risky — Ian specifically excluded regular turns).
+- **Magidonia frequency_penalty**: 0.3 is an untested value — if it causes over-suppression (model avoids common English words) or doesn't help enough, adjust in server.py.
+
+## Dependency Status
+
+Several outdated packages (not upgraded — pinned packages not touched):
+- `aiohttp`: 3.13.3 → 3.13.5 (safe patch)
+- `fastapi`: 0.135.3 → 0.136.1 (safe minor)
+- `certifi`: 2026.2.25 → 2026.4.22 (security cert update — safe)
+- `accelerate`: 1.12.0 → 1.13.0 (minor — defer; in transformers dep chain)
+- `cryptography`: 46.0.6 → 48.0.0 (major jump — defer)
+- `diffusers`: 0.36.0 → 0.38.0 (defer — could affect ComfyUI workflows)
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130), numpy (<2.4)
+
+## Tickets Addressed
+
+None this session — NOTES.md was empty (no guidance from Ian). frequency_penalty improvement was taken from the "Issues Found / Suggested Next Steps" of the previous review.
+
+## Test Results
+
+```
+1483 passed, 9 deselected, 1 warning in 70.47s
+```
+
+4 new tests added. No regressions.
+
+## Watch Items
+
+- **Magidonia frequency_penalty=0.3**: Does it visibly reduce "Hey there!" openings? If too aggressive, drop to 0.1.
+- **GPT-OSS context after many turns**: Proximity injection (last session) should help with search amnesia; the "Hey there!" reset is a separate problem. Watch for pattern.
+- **Fact extraction now running**: Fixed last session. Profile should be accumulating facts.
+
+## Suggested Next Steps
+
+1. **Magidonia observation**: Monitor whether frequency_penalty=0.3 helps with canned openings. If not: try `presence_penalty` (called `present_penalty` in llama-cpp-python) which penalizes tokens that have appeared AT ALL in the context, not just by frequency.
+2. **GPT-OSS long-session reset**: If "Hey there!" at turn ~8 persists after proximity injection, consider including last 1 regular turn in harmony context window (in addition to tool-source turns).
+3. **Tickets**: d45ceb53 (Manga), 196e6813 (Story), e8056f46 (Desktop Agent), sched001 (Scheduling) all have in-progress work.
+4. **Safe dep upgrades**: `certifi`, `aiohttp`, `fastapi` are safe patch/minor bumps if Ian wants them.
+
+---
+
 # Review - 2026-05-13 (One Hundred and Ninety-Ninth Review)
 
 ## Changes Made
