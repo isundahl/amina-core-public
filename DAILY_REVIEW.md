@@ -1,3 +1,75 @@
+# Review - 2026-05-15 (Two Hundred and Fifth Review)
+
+## Changes Made
+
+### 1. Committed Ian's fine-tune script updates
+
+`scripts/generate_finetune_data.py` — three meaningful changes:
+- **Privilege generalization**: replaced "Ian and Maia" with "privileged users" concept throughout the system prompt training text, so the fine-tuned model handles any future privileged users correctly
+- **`[User: name]` prefix**: all 211 human-turn training examples now include a `[User: Ian]` prefix to train the model to respect the per-user context format used at runtime
+- **Tool agency rule**: tightened system prompt to say "Append a tag ONLY when YOU decide an action is appropriate" — prevents the model from tool-calling just because the user mentions something
+
+`scripts/train_amina_gemma4.py` — VRAM optimization:
+- `MAX_SEQ_LENGTH` halved 4096 → 2048 (saves activation memory)
+- `BATCH_SIZE` reduced 2 → 1, `GRADIENT_ACCUMULATION` doubled 4 → 8 (same effective batch)
+- `use_gradient_checkpointing` reverted from `"unsloth"` → `True` (standard PyTorch checkpointing)
+
+### 2. README.md TTS reference updated
+
+`README.md` line 15 still said "CosyVoice 3.0 (port 8999)" — updated to "OmniVoice (port 8998)" to match the actual TTS stack.
+
+### 3. Deleted stray `nul` file
+
+A zero-content `nul` device file (75 bytes, created by a Windows shell redirect) was sitting in the repo root. Deleted.
+
+## Issues Found (Not Fixed)
+
+### pub00001 — hardcoded personal usernames in src/
+
+Three locations that should be abstracted for a public fork:
+
+1. **`src/interface/routes/leaderboard.py:53`** — `_RATER_WEIGHTS = {"Ian": 3, "Maia": 3, ...}` — should derive privileged-user weights from user_registry.json at startup instead of hardcoding names.
+
+2. **`src/interface/server.py:666-670`** — `_USER_DEFAULT_BRAIN = {"Ian": "OpenAI-20B-...", "Maia": "OpenAI-20B-..."}` — per-user brain defaults hardcode user names. Could be moved to a settings field populated at user creation.
+
+3. **`src/memory/memory_manager.py:760-761`** — admin-mode journal search hardcodes `override_user="Ian"` and `override_user="Maia"`. Should use the actual list of registered users from user_registry.
+
+None of these cause runtime bugs today (they're just non-portable), so leaving them for Ian to decide approach.
+
+## Dependency Status
+
+- No changes from last session.
+- Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2 (JamePeng fork constraint)
+- Safe deferred: aiohttp 3.13.5, fastapi 0.136.1, certifi
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring): Found 3 hardcoded-username locations worth abstracting for Phase 10 (leaderboard rater weights, user default brain, admin journal search). Not changed this session — documenting as next Phase 10 work items. Status: open (recurring).
+- **`sched001`** (high, in-progress): No code changes — still in monitoring mode. V14.1 has been stable since 2026-04-25. The core question remains open: are wake intervals consistently 8-24h? Ian is best placed to confirm from observed behavior.
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 70.99s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: Monitor autonomous message frequency. If Ian confirms 8-24h spacing is consistent, this can be marked done.
+- **pub00001 Phase 10**: 3 hardcoded username locations identified above — need Ian's decision on approach (e.g., derive from user_registry vs. env var vs. settings field).
+- **`d45ceb53` (manga LoRA)**: Still waiting for Ian to specify which LoRA for character consistency — can't proceed without that info.
+
+## Suggested Next Steps
+
+1. **Ian: confirm sched001 wake intervals** — if 8-24h is working, close the ticket.
+2. **pub00001 Phase 10**: abstract the 3 hardcoded-username locations (small, low-risk changes).
+3. **manga LoRA (`d45ceb53`)**: tell me which LoRA to use for character consistency and I'll wire it up.
+4. **Fine-tune run**: `scripts/generate_finetune_data.py` + `scripts/train_amina_gemma4.py` are now ready — Ian can run the full pipeline when ready.
+
+---
+
 # Review - 2026-05-15 (Two Hundred and Fourth Review)
 
 ## Changes Made
