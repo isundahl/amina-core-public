@@ -32,13 +32,13 @@ MODEL_NAME = "unsloth/gemma-4-31B-it"  # or local path
 DATASET_PATH = "data/amina_finetune_dataset.json"
 OUTPUT_DIR = "models/amina-gemma4-finetune"
 GGUF_OUTPUT = "models/amina-gemma4-31B-finetune"
-MAX_SEQ_LENGTH = 4096
+MAX_SEQ_LENGTH = 2048      # Halved to save activation memory
+BATCH_SIZE = 1             # Reduced to minimum
+GRADIENT_ACCUMULATION = 8  # Doubled to maintain your effective batch of 8
 LORA_RANK = 16
 LORA_ALPHA = 32
 LORA_DROPOUT = 0.05
 LEARNING_RATE = 2e-4
-BATCH_SIZE = 2
-GRADIENT_ACCUMULATION = 4
 MAX_STEPS = 120  # Adjust based on dataset size
 WARMUP_STEPS = 10
 QUANT_METHOD = "q5_k_m"  # q4_k_m, q5_k_m, q8_0, UD-Q4_K_XL
@@ -88,7 +88,7 @@ def load_and_prepare_model():
         lora_alpha=LORA_ALPHA,
         lora_dropout=LORA_DROPOUT,
         bias="none",
-        use_gradient_checkpointing="unsloth",  # 30% VRAM savings
+        use_gradient_checkpointing=True,
         random_state=3407,
     )
 
@@ -111,41 +111,43 @@ def load_dataset_sharegpt():
 
 
 def format_dataset(dataset, tokenizer):
-    """Apply chat template to convert ShareGPT to model input format.
-
-    Maps ShareGPT roles (system/human/gpt) to Gemma 4 roles (system/user/model).
-    """
     from unsloth.chat_templates import standardize_sharegpt, get_chat_template
 
     # Standardize to Unsloth format
     dataset = standardize_sharegpt(dataset)
 
-    # Apply the Gemma 4 non-thinking template
+    # Apply the Gemma 4 template
     tokenizer = get_chat_template(
         tokenizer,
-        chat_template="gemma-4",  # Standard non-thinking variant
+        chat_template="gemma-4", 
     )
 
     def apply_template(examples):
-        convos = examples["conversations"]
         texts = []
-        for convo in convos:
-            # Map ShareGPT roles to Gemma roles
-            mapped = []
-            for turn in convo:
-                role = turn["from"]
-                if role == "human":
+        for convo in examples["conversations"]:
+            cleaned_convo = []
+            
+            for msg in convo:
+                role = msg["role"]
+                content = msg["content"]
+
+                # Gemma strictly rejects 'system' roles; fold them into 'user'
+                if role == "system":
                     role = "user"
-                elif role == "gpt":
-                    role = "model"
-                mapped.append({"role": role, "content": turn["value"]})
+
+                # Merge consecutive messages from the same role to maintain alternation
+                if cleaned_convo and cleaned_convo[-1]["role"] == role:
+                    cleaned_convo[-1]["content"] += "\n\n" + content
+                else:
+                    cleaned_convo.append({"role": role, "content": content})
 
             text = tokenizer.apply_chat_template(
-                mapped,
+                cleaned_convo,
                 tokenize=False,
                 add_generation_prompt=False,
             )
             texts.append(text)
+            
         return {"text": texts}
 
     dataset = dataset.map(apply_template, batched=True)
@@ -232,6 +234,7 @@ def export_gguf(model, tokenizer):
 
 
 def main():
+    global DATASET_PATH, MAX_STEPS, QUANT_METHOD
     parser = argparse.ArgumentParser(description="Fine-tune Gemma 4 31B for Amina")
     parser.add_argument("--export-only", action="store_true",
                         help="Skip training, just export existing checkpoint to GGUF")
@@ -243,7 +246,6 @@ def main():
                         help=f"GGUF quantization method (default: {QUANT_METHOD})")
     args = parser.parse_args()
 
-    global DATASET_PATH, MAX_STEPS, QUANT_METHOD
     DATASET_PATH = args.dataset
     MAX_STEPS = args.steps
     QUANT_METHOD = args.quant

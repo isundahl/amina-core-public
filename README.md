@@ -12,7 +12,7 @@ Amina replaces the standard request-response cycle with a continuous **event loo
 
 - **Brain (llama-cpp-python):** Runs GGUF models locally. Produces inline tags (`[MUSIC]`, `[SEARCH]`, `[SCHEDULE]`, ...) for tool dispatch. Supports vision via multimodal mmproj files.
 - **Ears (faster-whisper + Silero VAD):** Non-blocking microphone listener. Hardware VAD detects speech endpoints with ~10ms precision.
-- **Voice (CosyVoice 3.0):** Separate TTS microservice (port 8999). Zero-shot voice cloning from a reference WAV. ~150ms first-audio latency.
+- **Voice (OmniVoice):** Separate TTS microservice (port 8998). Zero-shot voice cloning from a reference WAV. ~150ms first-audio latency.
 - **Output Router:** Dispatches to TTS (voice), WebSocket (UI cards), or SMTP (email reply) based on context.
 - **Memory (Tri-Store):** Short-term ring buffer → Episodic journal (semantic search) → Semantic profile (self-correcting facts).
 
