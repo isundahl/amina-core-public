@@ -1,3 +1,59 @@
+# Review - 2026-05-15 (Two Hundred and Fourth Review)
+
+## Changes Made
+
+### 1. Gemma 4 vision now uses Gemma4ChatHandler
+
+Ian successfully rebuilt the JamePeng fork (0.3.38) which restored all vision chat handlers. With 0.3.38 also comes a new `Gemma4ChatHandler` (distinct from `Gemma3ChatHandler`) that uses the MTMD API and Gemma 4's native token format (`<|image>`, `<image|>`, `<|channel>`, etc.).
+
+Updated `_select_chat_handler()` in `src/tools/vision.py` to:
+- Detect Gemma 4 models via `r"gemma[-_.]?4"` → use `Gemma4ChatHandler(clip_model_path=..., enable_thinking=False, verbose=False)`
+- Fall through to `Gemma3ChatHandler` for generic Gemma (Gemma 3) models
+
+`enable_thinking=False` suppresses `<|channel>thought...<channel|>` tokens at the handler level (cleaner than post-hoc stripping). Also updated `tests/test_vision.py::test_select_chat_handler_gemma4` to expect the new handler and signature.
+
+Note: `Gemma4ChatHandler.enable_thinking` only works on 31B and 26BA4B models — E4B/E2B models don't support thinking toggle per handler docs.
+
+### 2. Verified numpy 2.3.2 compatibility
+
+The JamePeng fork requires `numpy<=2.3.2` (pinned in its metadata), downgrading from 2.3.5. Verified numba 0.63.1 is fully compatible with numpy 2.3.2 — no TitaNet/speaker ID regression.
+
+## Issues Found (Not Fixed)
+
+- None new.
+
+## Dependency Status
+
+- **llama-cpp-python**: 0.3.38 (JamePeng fork, CUDA sm_120) — restored from vanilla 0.3.23
+- **numpy**: 2.3.2 (was 2.3.5; downgraded by JamePeng fork metadata constraint `<=2.3.2`) — still < 2.4, numba compatible
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130)
+- Safe deferred: aiohttp 3.13.5, fastapi 0.136.1, certifi
+
+## Tickets Addressed
+
+- None advanced this session — environment improvements only (vision handler upgrade).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 54.06s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: High-priority autonomous scheduling ticket remains in-progress, monitoring reliability.
+- **numpy constraint**: JamePeng fork pins `numpy<=2.3.2`. If we need numpy 2.3.3-2.3.5 for other reasons, may need to override after install.
+
+## Suggested Next Steps
+
+1. **Manga LoRA (d45ceb53)**: Specify which LoRA for character consistency — once known, easy to integrate.
+2. **sched001**: If wake scheduling has been reliable, consider closing or downgrading.
+3. **Safe dep upgrades**: certifi, aiohttp, fastapi whenever Ian wants.
+
+---
+
 # Review - 2026-05-14 (Two Hundred and Third Review)
 
 ## Changes Made
