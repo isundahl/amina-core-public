@@ -1,3 +1,75 @@
+# Review - 2026-05-14 (Two Hundred and Third Review)
+
+## Changes Made
+
+### 1. numpy downgrade: 2.4.4 → 2.3.5
+
+The llama-cpp-python reinstall (NOTES.md) pulled in numpy 2.4.4, which broke numba and consequently TitaNet speaker ID:
+
+```
+ERROR:Amina.SpeakerID:Failed to load TitaNet: Numba needs NumPy 2.3 or less. Got NumPy 2.4.
+```
+
+Downgraded via `pip install "numpy<2.4"` (resolved to 2.3.5). CLAUDE.md explicitly mandates `numpy < 2.4`. Speaker ID is restored.
+
+### 2. Cleaned up corrupted huggingface-hub artifacts
+
+Pip's transaction model temporarily renames packages to `~packagename` while uninstalling. The llama-cpp reinstall left behind `~uggingface_hub/` and `~uggingface_hub-1.10.1.dist-info/` in site-packages. These caused the startup warning:
+
+```
+WARNING: Ignoring invalid distribution ~uggingface-hub (...)
+```
+
+Deleted both directories. No functional change — the real `huggingface_hub 0.36.2` was already working.
+
+## Issues Found (Not Fixed)
+
+### Vision handlers lost — JamePeng fork replaced by vanilla 0.3.23
+
+The llama-cpp reinstall swapped the JamePeng fork (0.3.34, had Gemma3/Qwen35/Qwen3VL handlers) for vanilla 0.3.23. The following handlers are now missing:
+
+- `Gemma3ChatHandler` — Gemma 4 vision
+- `Qwen35ChatHandler` — Qwen3.5 vision
+- `Qwen3VLChatHandler` — Qwen3-VL vision
+
+Vision degrades gracefully (logs warnings, falls back to `Qwen25VLChatHandler`) but output for Gemma 4 and Qwen3.5 vision models will be wrong. Magidonia vision is unaffected (uses `Llava15ChatHandler`, which is available in vanilla 0.3.23).
+
+**Fix requires rebuilding from the JamePeng fork** (see NOTES.md for commands). No code changes possible from my side.
+
+## Dependency Status
+
+- **numpy**: fixed 2.4.4 → 2.3.5 (this session)
+- **llama-cpp-python**: 0.3.23 (vanilla) — was 0.3.34 (JamePeng fork). Vision handlers degraded.
+- Pinned: transformers (4.57.6), torch/torchvision/torchaudio (nightly cu130)
+- Safe but deferred: aiohttp 3.13.5, fastapi 0.136.1, certifi 2026.4.22
+
+## Tickets Addressed
+
+- None advanced — environment fixes only (numpy + huggingface-hub cleanup). In-progress tickets (sched001, manga LoRA) remain blocked/monitoring.
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 80.97s
+```
+
+No regressions.
+
+## Watch Items
+
+- **Vision handlers**: Gemma 4 + Qwen3.5 vision degraded. Needs JamePeng fork rebuild.
+- **sched001**: Still monitoring wake scheduling reliability.
+- **Manga LoRA**: Blocked on Ian specifying a LoRA.
+
+## Suggested Next Steps
+
+1. **Vision fix (high)**: Rebuild JamePeng llama-cpp fork to restore Gemma3/Qwen35/Qwen3VL handlers. Instructions in NOTES.md.
+2. **Manga LoRA**: Specify which LoRA for character consistency — once known, easy to integrate.
+3. **sched001 closure**: If wakes are reliable after 2+ weeks, close or downgrade ticket.
+4. **Safe dep upgrades**: `certifi`, `aiohttp`, `fastapi` safe bumps whenever Ian wants.
+
+---
+
 # Review - 2026-05-14 (Two Hundred and Second Review)
 
 ## Changes Made
