@@ -122,15 +122,25 @@ def _select_chat_handler(model_path: str, mmproj_path: str):
     """Auto-detect the correct chat handler based on model filename.
 
     Handler selection order (regex on filename, case-insensitive):
-      1. Gemma 4 / Gemma 3 → Gemma3ChatHandler (clip_model_path)
-      2. Qwen3.5           → Qwen35ChatHandler (early-fusion ViT, image_min/max_tokens)
-      3. Magidonia / Mistral-Small-3.2 → Llava15ChatHandler (pixtral-style CLIP)
-      4. Qwen3-VL          → Qwen3VLChatHandler
-      5. Fallback           → Qwen25VLChatHandler (broadest compat)
+      1. Gemma 4             → Gemma4ChatHandler (MTMD, enable_thinking=False)
+      2. Gemma 3             → Gemma3ChatHandler (clip_model_path)
+      3. Qwen3.5           → Qwen35ChatHandler (early-fusion ViT, image_min/max_tokens)
+      4. Magidonia / Mistral-Small-3.2 → Llava15ChatHandler (pixtral-style CLIP)
+      5. Qwen3-VL          → Qwen3VLChatHandler
+      6. Fallback           → Qwen25VLChatHandler (broadest compat)
     """
     model_name = os.path.basename(model_path).lower()
 
-    # --- Gemma 4 / Gemma 3 ---
+    # --- Gemma 4 (MTMD-based, distinct token format from Gemma 3) ---
+    if _re.search(r"gemma[-_.]?4", model_name):
+        try:
+            from llama_cpp.llama_chat_format import Gemma4ChatHandler
+            logger.info(f"Using Gemma4 Handler for '{os.path.basename(model_path)}' with mmproj: {mmproj_path}")
+            return Gemma4ChatHandler(clip_model_path=mmproj_path, enable_thinking=False, verbose=False)
+        except ImportError:
+            logger.warning("Gemma4ChatHandler not available — falling through to Gemma3")
+
+    # --- Gemma 3 ---
     if _re.search(r"gemma", model_name):
         try:
             from llama_cpp.llama_chat_format import Gemma3ChatHandler

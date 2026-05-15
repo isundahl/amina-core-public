@@ -290,15 +290,17 @@ def test_select_chat_handler_magidonia():
 
 
 def test_select_chat_handler_gemma4():
-    """_select_chat_handler picks Gemma3ChatHandler for Gemma 4 models."""
+    """_select_chat_handler picks Gemma4ChatHandler for Gemma 4 models."""
     from src.tools.vision import _select_chat_handler
     mock_handler_cls = MagicMock()
-    with patch("llama_cpp.llama_chat_format.Gemma3ChatHandler", mock_handler_cls, create=True):
+    with patch("llama_cpp.llama_chat_format.Gemma4ChatHandler", mock_handler_cls, create=True):
         _select_chat_handler(
             r"models\gemma-4-26b-a4b-it-heretic.i1-q6_k.gguf",
             r"models\mmproj.gguf"
         )
-    mock_handler_cls.assert_called_once_with(clip_model_path=r"models\mmproj.gguf", verbose=False)
+    mock_handler_cls.assert_called_once_with(
+        clip_model_path=r"models\mmproj.gguf", enable_thinking=False, verbose=False
+    )
 
 
 def test_vision_html_has_auth_headers():
