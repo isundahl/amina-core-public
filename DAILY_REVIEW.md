@@ -1,3 +1,61 @@
+# Review - 2026-05-16 (Two Hundred and Seventh Review)
+
+## Changes Made
+
+### pub00001 Phase 11 — Remove hardcoded personal absolute paths (3 files)
+
+**`src/tools/vision.py`**
+- `VISION_MODEL_PATH` and `VISION_MMPROJ_PATH` module-level constants were hardcoded to `C:\Users\Ian\Desktop\amina-core\models\...`
+- Now use `os.environ.get("AMINA_VISION_MODEL_PATH", "")` pattern
+- No runtime impact: `service_manager._start_service()` always passes the actual model path from user settings; these constants only ever acted as last-resort fallbacks
+
+**`src/interface/routes/workspace.py`**
+- `_LLAMA_SERVER_BINS` fallback entries pointed to `C:\Users\Ian\.unsloth\...` and `C:\Users\Ian\.docker\...`
+- Replaced with `Path.home() / ".unsloth" / ...` and `Path.home() / ".docker" / ...`
+- `Path` was already imported; `LLAMA_SERVER_PATH` env var still takes priority as before
+
+**`src/tools/comfyui/comfy_manga.py`**
+- `output_dir` was hardcoded in two functions (`assemble_manga_page`, `generate_inked_panels`)
+- Added module-level `_COMFYUI_OUTPUT_DIR` constant using `os.environ.get("COMFYUI_OUTPUT_DIR", relative-path-fallback)`
+- `SERVER_ADDRESS` also made configurable via `COMFYUI_ADDRESS` env var (was always `127.0.0.1:8188`)
+- Note: this file is a standalone script (not imported by main app); relative path fallback works out-of-the-box
+
+**`.env.example`**
+- Added 4 new documented env vars: `AMINA_VISION_MODEL_PATH`, `AMINA_VISION_MMPROJ_PATH`, `LLAMA_SERVER_PATH`, `COMFYUI_OUTPUT_DIR`
+
+## Issues Found (Not Fixed)
+
+None this session.
+
+## Dependency Status
+
+- No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 11 complete — 3 files with hardcoded absolute personal paths abstracted to env vars or `Path.home()`. Commit: `992fa3a`. Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 58.73s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: Monitoring mode. V14.1 stable since 2026-04-25.
+- **`d45ceb53` (manga LoRA)**: Awaiting Ian's LoRA selection for character consistency.
+
+## Suggested Next Steps
+
+1. **`user_registry.json` `_privileged` key**: Ian and Maia not yet in `_privileged` — run `PUT /api/users/Ian/privileged {"privileged": true}` (as Admin) to activate dynamic leaderboard weights and admin journal search.
+2. **manga LoRA (`d45ceb53`)**: Tell me which LoRA to wire in and I'll finish V1.0.
+3. **sched001**: Confirm wake intervals are 8-24h; close ticket if stable.
+
+---
+
 # Review - 2026-05-15 (Two Hundred and Sixth Review)
 
 ## Changes Made
