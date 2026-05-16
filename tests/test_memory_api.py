@@ -741,11 +741,13 @@ def test_openai_neo_is_agentic_model():
     assert "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf" in server_mod._AGENTIC_MODELS
 
 
-def test_openai_neo_default_for_ian_and_maia():
-    """OpenAI-20B-NEO should be the default brain for Ian and Maia."""
+def test_openai_neo_global_default_brain():
+    """OpenAI-20B-NEO should be the global default brain (users without an explicit entry use it)."""
     from src.interface import server as server_mod
-    assert server_mod._USER_DEFAULT_BRAIN["Ian"] == "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"
-    assert server_mod._USER_DEFAULT_BRAIN["Maia"] == "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"
+    assert server_mod._DEFAULT_SETTINGS["brain_model"] == "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf"
+    # Named users should not be hardcoded — they fall back to the global default
+    assert "Ian" not in server_mod._USER_DEFAULT_BRAIN
+    assert "Maia" not in server_mod._USER_DEFAULT_BRAIN
 
 
 def test_concise_speech_setting_in_defaults():

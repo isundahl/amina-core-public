@@ -662,11 +662,10 @@ _PARAMS_PATTERNS: list[tuple[str, dict]] = [
     # "qwen3" matches qwen3, qwen3.5, qwen3.6, etc.
     ("qwen3", {"temperature": 1.0, "repeat_penalty": 1.05, "max_recent_turns": 12}),
 ]
-# Per-user default brain overrides — used when a user has no brain_model setting yet
+# Per-user default brain overrides — used when a user has no brain_model setting yet.
+# Only add entries here when a user's default should differ from _DEFAULT_SETTINGS["brain_model"].
 _USER_DEFAULT_BRAIN = {
     "Default": "Qwen3.5-27B-HauhauCS-Aggressive-Q5_K_M.gguf",
-    "Ian": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
-    "Maia": "OpenAI-20B-NEO-Uncensored2-Q5_1.gguf",
 }
 
 

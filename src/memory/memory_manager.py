@@ -756,9 +756,9 @@ class AsyncMemoryManager:
         recalled_memories = ""
         if len(current_input.split()) > 3:
             if self.admin_mode:
-                # Admin searches EVERYONE'S journals
-                recalled_memories += await self._search_journal(current_input, override_user="Ian")
-                recalled_memories += await self._search_journal(current_input, override_user="Maia")
+                # Admin searches journals of all privileged users
+                for _u in AsyncMemoryManager.privileged_users:
+                    recalled_memories += await self._search_journal(current_input, override_user=_u)
             else:
                 recalled_memories = await self._search_journal(current_input)
         elif not self.guest_mode and not self.admin_mode:

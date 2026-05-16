@@ -300,16 +300,22 @@ def test_leaderboard_excludes_intro_files(lb_client, monkeypatch, tmp_path):
 # ── V2 tests ──────────────────────────────────────────────────────────────
 
 def test_leaderboard_multi_rater_scoring():
-    """Weighted average: Ian/Maia weight 3, Amina/Default weight 1."""
+    """Weighted average: privileged users weight 3, all others weight 1."""
     from src.interface.server import _compute_weighted_rating
-    # Ian rates 5, Maia rates 3 → weighted avg = (5*3 + 3*3) / (3+3) = 4.0
-    assert _compute_weighted_rating({"Ian": 5, "Maia": 3}) == 4.0
-    # Ian rates 5, Default rates 1 → (5*3 + 1*1) / (3+1) = 4.0
-    assert _compute_weighted_rating({"Ian": 5, "Default": 1}) == 4.0
-    # Empty ratings
-    assert _compute_weighted_rating({}) == 0.0
-    # Single rater
-    assert _compute_weighted_rating({"Amina": 3}) == 3.0
+    from src.memory.memory_manager import AsyncMemoryManager
+    orig = AsyncMemoryManager.privileged_users
+    AsyncMemoryManager.privileged_users = ["Ian", "Maia"]
+    try:
+        # Ian rates 5, Maia rates 3 → weighted avg = (5*3 + 3*3) / (3+3) = 4.0
+        assert _compute_weighted_rating({"Ian": 5, "Maia": 3}) == 4.0
+        # Ian rates 5, Default rates 1 → (5*3 + 1*1) / (3+1) = 4.0
+        assert _compute_weighted_rating({"Ian": 5, "Default": 1}) == 4.0
+        # Empty ratings
+        assert _compute_weighted_rating({}) == 0.0
+        # Single rater (not privileged)
+        assert _compute_weighted_rating({"Amina": 3}) == 3.0
+    finally:
+        AsyncMemoryManager.privileged_users = orig
 
 
 def test_leaderboard_per_user_rating(lb_client, populated_library, monkeypatch):
@@ -318,6 +324,9 @@ def test_leaderboard_per_user_rating(lb_client, populated_library, monkeypatch):
     monkeypatch.setenv("AMINA_MUSIC_DIR", str(populated_library))
 
     import src.interface.server as server_mod
+    from src.memory.memory_manager import AsyncMemoryManager
+    orig_privileged = AsyncMemoryManager.privileged_users
+    AsyncMemoryManager.privileged_users = ["Ian"]
     # Create second user session
     server_mod.PROTECTED_USERS.add("Ian")
     token_ian = server_mod.create_session("Ian")
@@ -346,6 +355,7 @@ def test_leaderboard_per_user_rating(lb_client, populated_library, monkeypatch):
 
     # Cleanup
     server_mod.PROTECTED_USERS.discard("Ian")
+    AsyncMemoryManager.privileged_users = orig_privileged
 
 
 def test_leaderboard_singles_capped_at_10(lb_client, monkeypatch, tmp_path):
@@ -580,7 +590,10 @@ def test_rate_track_programmatic():
     """rate_track_programmatic() rates a track without HTTP request."""
     import src.interface.server as server_mod
     import src.interface.routes.leaderboard as lb_mod
+    from src.memory.memory_manager import AsyncMemoryManager
     original_lb = lb_mod._LEADERBOARD_PATH
+    orig_privileged = AsyncMemoryManager.privileged_users
+    AsyncMemoryManager.privileged_users = ["Ian"]
 
     import tempfile
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w") as f:
@@ -599,12 +612,13 @@ def test_rate_track_programmatic():
         result2 = server_mod.rate_track_programmatic("test123", 5, "Ian")
         assert result2["ok"] is True
         assert result2["ratings"]["Ian"] == 5
-        # Weighted: (4*1 + 5*3) / (1+3) = 19/4 = 4.75
+        # Weighted: Ian is privileged (weight 3), Amina is not (weight 1): (4*1 + 5*3) / (1+3) = 19/4 = 4.75
         assert result2["rating"] == 4.75
     finally:
         lb_mod._LEADERBOARD_PATH = original_lb
         server_mod._LEADERBOARD_PATH = original_lb
         temp_lb.unlink(missing_ok=True)
+        AsyncMemoryManager.privileged_users = orig_privileged
 
 
 def test_rate_track_programmatic_validation():

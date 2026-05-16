@@ -49,8 +49,6 @@ _ACCOLADE_POOL = [
     {"text": "No Skip Zone", "type": "legendary"},
 ]
 
-# Rating weight: Ian and Maia count most, then Amina, then Default
-_RATER_WEIGHTS = {"Ian": 3, "Maia": 3, "Amina": 1, "Default": 1}
 
 # Max duration in seconds for singles (4 minutes)
 _MAX_SINGLE_DURATION_S = 240
@@ -92,14 +90,16 @@ def _get_mp3_duration(filepath: str) -> float:
 def _compute_weighted_rating(ratings: dict) -> float:
     """Compute weighted average rating from per-user ratings.
 
-    Ian and Maia have weight 3 each, Amina and Default have weight 1.
+    Privileged users have weight 3; all others have weight 1.
     """
     if not ratings:
         return 0.0
+    from src.memory.memory_manager import AsyncMemoryManager
+    privileged = set(AsyncMemoryManager.privileged_users)
     total_weight = 0
     total_score = 0.0
     for user, score in ratings.items():
-        weight = _RATER_WEIGHTS.get(user, 1)
+        weight = 3 if user in privileged else 1
         total_weight += weight
         total_score += score * weight
     return round(total_score / total_weight, 2) if total_weight > 0 else 0.0
