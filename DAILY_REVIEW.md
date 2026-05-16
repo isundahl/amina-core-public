@@ -1,3 +1,61 @@
+# Review - 2026-05-15 (Two Hundred and Sixth Review)
+
+## Changes Made
+
+### pub00001 Phase 10 — Remove hardcoded usernames (3 locations)
+
+All three items noted in NOTES.md and flagged in last session's review are now resolved:
+
+**`src/interface/routes/leaderboard.py`**
+- Removed static `_RATER_WEIGHTS = {"Ian": 3, "Maia": 3, ...}` dict
+- `_compute_weighted_rating()` now derives weight dynamically: `3` if user is in `AsyncMemoryManager.privileged_users`, else `1`
+- Any new privileged user added via the UI automatically gets leaderboard weight 3
+
+**`src/interface/server.py`**
+- Removed `"Ian"` and `"Maia"` entries from `_USER_DEFAULT_BRAIN` (both were identical to `_DEFAULT_SETTINGS["brain_model"]` — OpenAI-20B-NEO — so removing them is a no-op at runtime)
+- Only the `"Default"` user override remains (Default gets Qwen3.5 instead of the global default)
+
+**`src/memory/memory_manager.py`**
+- Admin-mode journal search at line 760 replaced hardcoded `override_user="Ian"` / `override_user="Maia"` with `for _u in AsyncMemoryManager.privileged_users:` loop
+- Matches the pattern already used on line 659 for profile/facts retrieval in admin mode
+
+**Tests updated**
+- `test_leaderboard.py`: 3 tests now set `AsyncMemoryManager.privileged_users = ["Ian"]` / `["Ian", "Maia"]` before exercising weighted-rating logic
+- `test_memory_api.py`: `test_openai_neo_default_for_ian_and_maia` renamed to `test_openai_neo_global_default_brain` — now verifies the global default and asserts Ian/Maia are NOT hardcoded in `_USER_DEFAULT_BRAIN`
+
+## Issues Found (Not Fixed)
+
+None this session.
+
+## Dependency Status
+
+- No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 10 complete — 3 hardcoded-username locations abstracted. Commit: `5605f1b`. Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 53.59s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: Monitoring mode. V14.1 stable since 2026-04-25. Ian to confirm wake intervals are 8-24h.
+- **`d45ceb53` (manga LoRA)**: Still awaiting Ian's LoRA selection for character consistency.
+
+## Suggested Next Steps
+
+1. **Ian: confirm sched001 wake intervals** — close ticket if 8-24h is working.
+2. **manga LoRA (`d45ceb53`)**: tell me which LoRA to use and I'll wire it in.
+3. **user_registry.json `_privileged` key**: Ian and Maia are not in `_privileged` yet — the new dynamic leaderboard weights and admin journal search won't activate until they're added. Run `PUT /api/users/Ian/privileged {"privileged": true}` (as Admin) to set it.
+
+---
+
 # Review - 2026-05-15 (Two Hundred and Fifth Review)
 
 ## Changes Made
