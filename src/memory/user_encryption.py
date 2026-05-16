@@ -17,8 +17,7 @@ logger = logging.getLogger("Amina.Encryption")
 
 _ARCHIVE_EXT = ".7z"
 
-# Native 7z.exe path — Ian confirmed location
-_SEVEN_ZIP_EXE = r"C:\Program Files\7-Zip\7z.exe"
+_SEVEN_ZIP_EXE = os.environ.get("SEVEN_ZIP_EXE", r"C:\Program Files\7-Zip\7z.exe")
 
 
 def _find_7z_exe() -> str | None:

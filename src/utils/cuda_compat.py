@@ -15,8 +15,8 @@ import importlib.util
 
 _applied = False
 
-CUDA_12_TOOLKIT_BIN = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin"
-CUDA_13_TOOLKIT_BIN = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin"
+CUDA_12_TOOLKIT_BIN = os.environ.get("CUDA_12_TOOLKIT_BIN", r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin")
+CUDA_13_TOOLKIT_BIN = os.environ.get("CUDA_13_TOOLKIT_BIN", r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin")
 
 
 def ensure_cuda_dlls() -> None:

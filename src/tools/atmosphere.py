@@ -82,8 +82,7 @@ You can set each bulb to one color, or use gradients and contrast to create scen
 }
 """
 
-# --- UPDATED PATH ---
-OPENRGB_PATH = r"C:\Program Files\OpenRGB\OpenRGB.exe" 
+OPENRGB_PATH = os.environ.get("OPENRGB_PATH", r"C:\Program Files\OpenRGB\OpenRGB.exe")
 
 class AtmosphereManager:
     def __init__(self):

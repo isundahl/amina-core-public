@@ -42,7 +42,7 @@ try:
 
     _llama_logger = logging.getLogger("llama.cpp")
     # Messages containing these substrings are silenced (DEBUG-only)
-    _LLAMA_NOISE = (b"find_slot", b"non-consecutive token", b"slot ", b"KV cache", b"CUDA graph warmup")
+    _LLAMA_NOISE = (b"find_slot", b"non-consecutive token", b"slot ", b"KV cache", b"CUDA graph warmup", b"CUDA Graph id")
 
     @ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p)
     def _llama_log_callback(level, text, user_data):
@@ -86,8 +86,7 @@ from src.tools.omnivoice_manager import OmniVoiceManager
 
 INPUT_QUEUE = asyncio.Queue()
 
-# Update to v13.1
-CUDA_PATH = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin"
+CUDA_PATH = os.environ.get("CUDA_TOOLKIT_BIN", r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin")
 if os.path.exists(CUDA_PATH):
     os.environ["PATH"] += os.pathsep + CUDA_PATH
     print(f"✅ Injected CUDA Path: {CUDA_PATH}")

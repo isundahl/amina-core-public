@@ -115,7 +115,7 @@ python src\main_service.py
 | LLM inference | llama-cpp-python with local GGUF models |
 | Vision | llama-cpp-python multimodal (mmproj) |
 | Speech-to-Text | faster-whisper + Silero VAD |
-| Text-to-Speech | CosyVoice 3.0 microservice (port 8999) |
+| Text-to-Speech | OmniVoice microservice (port 8998) |
 | Music gen | ACE-Step via ComfyUI |
 | Image gen | ComfyUI (NovaAnimeXL / SDXL) |
 | Lighting | Philips Hue REST API |
@@ -141,3 +141,51 @@ scripts/          Utilities, fine-tune scripts
 tests/            pytest test suite (~1430 tests)
 requirements/     Per-service requirements files (for Docker Compose)
 ```
+
+---
+
+## Creating a Public Fork
+
+To publish amina-core as a separate public repo (different from your private repo):
+
+```bash
+# 1. Create a new repo on GitHub (e.g. amina-core-public), then:
+git remote add public https://github.com/your-username/amina-core-public.git
+
+# 2. Audit for personal data before first push (the pub00001 ticket tracks this):
+#    - No hardcoded usernames / absolute personal paths
+#    - .env not committed (already in .gitignore)
+#    - user_registry.json excluded or replaced with a template
+
+# 3. Push to the public remote:
+git push public main
+```
+
+**Keeping the repos in sync:**
+```bash
+# After each private commit, push clean changes to public:
+git push public main
+```
+
+**Letting users pull only one module (e.g. the chat interface):**
+
+Option A — `git sparse-checkout` (simplest, standard Git):
+```bash
+git clone --filter=blob:none --sparse https://github.com/your-username/amina-core-public.git
+cd amina-core-public
+git sparse-checkout set src/interface src/memory   # pull only chat + memory
+```
+
+Option B — `git subtree split` (creates a standalone branch per module):
+```bash
+# One-time: create a branch containing only the interface module
+git subtree split --prefix=src/interface -b module-chat
+git push public module-chat:main   # push to a separate amina-chat repo
+```
+
+Option C — Docker Compose services (cleanest for end users):
+Each service in `docker-compose.yml` is already an independent container. Users who only want the chat interface can run:
+```bash
+docker compose up amina-core   # core chat/brain only, no ComfyUI/music/etc.
+```
+Feature flags in `.env` (`ENABLE_MUSIC=false`, `ENABLE_IMAGE_GEN=false`, etc.) let users disable any optional module without touching the code.

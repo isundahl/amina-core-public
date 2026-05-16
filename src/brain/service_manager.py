@@ -1210,7 +1210,7 @@ class ServiceManager:
                         if not amina_user:
                             # Unknown user — use default mapping or skip
                             if chat_id == telegram_bot.default_chat_id:
-                                amina_user = "Ian"  # Default owner
+                                amina_user = os.environ.get("AMINA_DEFAULT_USER", "Ian")
                             else:
                                 logger.warning(f"Telegram message from unmapped chat_id {chat_id}, skipping")
                                 continue
