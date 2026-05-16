@@ -74,8 +74,9 @@ _LLAMA_SERVER_BINS = [
         if "LLAMA_SERVER_PATH" in os.environ
         else []
     ),
-    r"C:\Users\Ian\.unsloth\llama.cpp\build\bin\Release\llama-server.exe",
-    r"C:\Users\Ian\.docker\bin\inference\llama-server.exe",
+    # Common install locations relative to the user's home directory
+    str(Path.home() / ".unsloth" / "llama.cpp" / "build" / "bin" / "Release" / "llama-server.exe"),
+    str(Path.home() / ".docker" / "bin" / "inference" / "llama-server.exe"),
 ]
 
 # Default context sizes per model family.

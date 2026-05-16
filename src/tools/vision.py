@@ -16,9 +16,9 @@ from llama_cpp import Llama
 
 logger = logging.getLogger("Amina.Vision")
 
-# Default vision model — Qwen3 4B VL Unredacted MAX
-VISION_MODEL_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-MAX.i1-Q6_K.gguf"
-VISION_MMPROJ_PATH = r"C:\Users\Ian\Desktop\amina-core\models\Qwen3-VL-4B-Instruct-MAX.mmproj-f16.gguf"
+# Default vision model paths — override via env vars or pass model_path to VisionSystem()
+VISION_MODEL_PATH = os.environ.get("AMINA_VISION_MODEL_PATH", "")
+VISION_MMPROJ_PATH = os.environ.get("AMINA_VISION_MMPROJ_PATH", "")
 
 # VRAM threshold in GB — model needs ~5.2GB + KV cache (~1.4GB at n_ctx=8192)
 VISION_VRAM_THRESHOLD_GB = 6.5
