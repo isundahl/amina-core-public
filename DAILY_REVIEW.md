@@ -1,3 +1,69 @@
+# Review - 2026-05-16 (Two Hundred and Eighth Review)
+
+## Changes Made
+
+### pub00001 Phase 12 — CUDA Graph spam fix + env-var Windows paths
+
+**`src/main_service.py`** (2 changes)
+- Added `b"CUDA Graph id"` to `_LLAMA_NOISE` — the "CUDA Graph id XX reused" messages Ian was seeing are now fully suppressed. These come from the llama.cpp C library every time it reuses a compiled CUDA Graph (which happens on every token). Harmless but very spammy; the existing callback just needed this substring added to the filter list.
+- `CUDA_PATH` (CUDA toolkit bin directory injected into PATH at startup) now reads from `CUDA_TOOLKIT_BIN` env var with the `v13.1` path as default.
+
+**`src/utils/cuda_compat.py`**
+- `CUDA_12_TOOLKIT_BIN` and `CUDA_13_TOOLKIT_BIN` now read from `CUDA_12_TOOLKIT_BIN` / `CUDA_13_TOOLKIT_BIN` env vars with standard Windows paths as defaults.
+
+**`src/brain/service_manager.py`**
+- Telegram default owner mapping replaced `"Ian"` hardcode with `os.environ.get("AMINA_DEFAULT_USER", "Ian")` — consistent with how `USER_ID` is already set in `main_service.py`.
+
+**`src/tools/atmosphere.py`**
+- `OPENRGB_PATH` now reads from `OPENRGB_PATH` env var with standard install path as default.
+
+**`src/memory/user_encryption.py`**
+- `_SEVEN_ZIP_EXE` now reads from `SEVEN_ZIP_EXE` env var with standard install path as default. `_find_7z_exe()` still falls back to searching PATH if neither env var nor default path is found.
+
+**`.env.example`**
+- Added "WINDOWS-SPECIFIC PATHS" section documenting all 5 new env vars: `CUDA_12_TOOLKIT_BIN`, `CUDA_13_TOOLKIT_BIN`, `CUDA_TOOLKIT_BIN`, `SEVEN_ZIP_EXE`, `OPENRGB_PATH`.
+
+**`NOTES.md`**
+- Answered Ian's three questions: CUDA Graph warnings explained + suppressed, wake interval confirmed (yes, Amina can still schedule whenever she wants — 8-24h is just the preferred hint), public fork guidance answered.
+
+**`README.md`**
+- Added "Creating a Public Fork" section with three options: `git sparse-checkout` (simplest), `git subtree split` (standalone per-module repos), Docker Compose feature flags (cleanest for end users).
+- Fixed TTS entry in Tech Stack table (was still showing CosyVoice 3.0, updated to OmniVoice port 8998).
+
+## Issues Found (Not Fixed)
+
+None this session.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 12 complete — CUDA Graph spam suppressed, 5 Windows-specific paths abstracted to env vars, README public fork guide added. Commit: `b2fa1a5`. Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 76.62s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: Monitoring mode. V14.1 stable. Ian confirmed 8-24h wake range is correct. CUDA Graph spam will be gone after restart.
+- **`d45ceb53` (manga LoRA)**: Awaiting Ian's LoRA selection for character consistency.
+
+## Suggested Next Steps
+
+1. **Restart Amina** — the CUDA Graph spam fix only takes effect after a restart (`.\run.bat`).
+2. **`user_registry.json` `_privileged` key**: Ian and Maia not yet in `_privileged` — run `PUT /api/users/Ian/privileged {"privileged": true}` (as Admin) to activate dynamic leaderboard weights and admin journal search.
+3. **manga LoRA (`d45ceb53`)**: Tell me which LoRA to wire in and I'll finish V1.0.
+4. **pub00001**: A few more hardcoded items remain in the codebase — next audit should look at scripts/ directory which hasn't been scanned yet.
+
+---
+
 # Review - 2026-05-16 (Two Hundred and Seventh Review)
 
 ## Changes Made

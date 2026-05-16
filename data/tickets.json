@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 9 (2026-05-11): ENABLE_* env flags now wired into startup. run_amina() loads .env early, reads all 11 ENABLE_* flags into FLAGS dict, and conditionally skips MusicPlayer/PlaylistManager (ENABLE_MUSIC=false), TTSEngine (ENABLE_TTS=false), scheduler heartbeat (ENABLE_SCHEDULER=false), and Telegram init (ENABLE_SCHEDULER=false). service_manager._start_service() checks _SERVICE_FLAGS map and blocks disabled services with a user-facing message. activate_services_from_response() also checks flags for email/music/scheduler auto-activation paths. Phase 8 (2026-05-11): Modular microservice feature flags \u2014 .env.example now has ENABLE_* flags for all 10 optional services (TTS, music, image_gen, video_gen, vision, story, personaplex, scheduler, email, desktop_agent) + OMNIVOICE_HOST/PORT vars; SETUP.md updated with core-vs-optional table and minimal-install note; all stale CosyVoice references updated to OmniVoice across CLAUDE.md, requirements.txt, main_service.py, playlist_manager.py.",
+    "claude_note": "Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. (1) src/main_service.py \u2014 added b\"CUDA Graph id\" to _LLAMA_NOISE (suppresses 'CUDA Graph id XX reused' spam); CUDA_PATH now uses CUDA_TOOLKIT_BIN env var. (2) src/utils/cuda_compat.py \u2014 CUDA_12/13_TOOLKIT_BIN use env vars CUDA_12_TOOLKIT_BIN/CUDA_13_TOOLKIT_BIN. (3) src/brain/service_manager.py \u2014 Telegram default owner uses os.environ.get('AMINA_DEFAULT_USER') instead of hardcoded 'Ian'. (4) src/tools/atmosphere.py \u2014 OPENRGB_PATH uses OPENRGB_PATH env var. (5) src/memory/user_encryption.py \u2014 _SEVEN_ZIP_EXE uses SEVEN_ZIP_EXE env var. (6) .env.example \u2014 Windows-specific path section added. (7) README.md \u2014 'Creating a Public Fork' section with sparse-checkout, subtree split, Docker Compose options. Phase 11 (2026-05-16): src/tools/vision.py, src/interface/routes/workspace.py, src/tools/comfyui/comfy_manga.py. Phase 10 (2026-05-15): 3 hardcoded-username locations. Phase 9 (2026-05-11): ENABLE_* env flags wired. Phase 8: Modular feature flags.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-11T20:06:34.037136"
+    "updated": "2026-05-16T10:00:00.000000"
   },
   {
     "id": "e8056f46",
