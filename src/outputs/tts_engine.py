@@ -9,6 +9,7 @@ Replaces the previous CosyVoice TTS engine.
 
 import io
 import logging
+import os
 import queue
 import threading
 
@@ -18,7 +19,9 @@ import sounddevice as sd
 
 logger = logging.getLogger(__name__)
 
-OMNIVOICE_URL = "http://localhost:8998"
+_host = os.environ.get("OMNIVOICE_HOST", "localhost")
+_port = os.environ.get("OMNIVOICE_PORT", "8998")
+OMNIVOICE_URL = f"http://{_host}:{_port}"
 REQUEST_TIMEOUT = 30  # seconds
 
 

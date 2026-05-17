@@ -1,14 +1,14 @@
-# Amina Core — Docker Compose Skeleton
+# Amina Core — Docker Compose
 #
 # Services:
 #   amina      — Main FastAPI service (brain + memory + interface). Port 8000.
-#   amina-tts  — CosyVoice 3.0 TTS microservice (Python 3.11 env). Port 8999.
+#   amina-tts  — OmniVoice TTS microservice (Python 3.12 omni_env). Port 8998.
 #
 # Prerequisites:
 #   - NVIDIA Container Toolkit (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)
 #   - .env file with secrets (TELEGRAM_BOT_TOKEN, EMAIL_*, HUE_USERNAME, etc.)
 #   - models/ directory containing GGUF model files
-#   - amina_reference.wav in project root (for TTS voice cloning)
+#   - models/OmniVoice/ containing the OmniVoice server and omni_env
 #
 # RTX 5090 / Blackwell (sm_120) users:
 #   - Build with: docker compose build --build-arg CUDA_ARCH="120"
@@ -32,7 +32,7 @@ services:
     container_name: amina
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${AMINA_PORT:-8000}:${AMINA_PORT:-8000}"
     volumes:
       # Model files — mount read-only; models are large and should not live in the image
       - ./models:/app/models:ro
@@ -45,15 +45,24 @@ services:
     environment:
       PYTHONUTF8: "1"
       KMP_DUPLICATE_LIB_OK: "TRUE"
-      # Override defaults via .env or shell env
+      # Web server bind address and port
+      AMINA_HOST: "${AMINA_HOST:-0.0.0.0}"
+      AMINA_PORT: "${AMINA_PORT:-8000}"
+      # Default user and music directory
       AMINA_DEFAULT_USER: "${AMINA_DEFAULT_USER:-admin}"
       AMINA_MUSIC_DIR: "/music"
-      # TTS microservice address — points to the sibling container
-      COSYVOICE_HOST: "amina-tts"
-      COSYVOICE_PORT: "8999"
+      # TTS microservice — points to the sibling container
+      OMNIVOICE_HOST: "amina-tts"
+      OMNIVOICE_PORT: "${OMNIVOICE_PORT:-8998}"
+      # ComfyUI server address (image/video generation)
+      COMFYUI_SERVER: "${COMFYUI_SERVER:-host-gateway:8188}"
+      # llama-server base URL (Workspace page)
+      LLAMA_SERVER_URL: "${LLAMA_SERVER_URL:-http://host-gateway:8080}"
     depends_on:
       amina-tts:
         condition: service_healthy
+    extra_hosts:
+      - "host-gateway:host-gateway"
     deploy:
       resources:
         reservations:
@@ -62,13 +71,17 @@ services:
               count: 1
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/status"]
+      test: ["CMD", "curl", "-f", "http://localhost:${AMINA_PORT:-8000}/api/status"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
 
   amina-tts:
+    # NOTE: Dockerfile.tts is a placeholder — the OmniVoice TTS service is designed
+    # to run natively in models/OmniVoice/omni_env (Python 3.12 venv with specific
+    # GPU-accelerated dependencies). A proper Docker image for OmniVoice requires
+    # replicating that venv install. For now, TTS can be run outside Docker on the host.
     build:
       context: .
       dockerfile: Dockerfile.tts
@@ -76,17 +89,13 @@ services:
     container_name: amina-tts
     restart: unless-stopped
     ports:
-      - "8999:8999"
+      - "${OMNIVOICE_PORT:-8998}:${OMNIVOICE_PORT:-8998}"
     volumes:
-      # CosyVoice model weights — mount from models/ subdirectory
-      - ./models/CosyVoice:/app/CosyVoice:ro
-      # Reference voice for zero-shot cloning
-      - ./amina_reference.wav:/app/amina_reference.wav:ro
+      # OmniVoice model weights and server
+      - ./models/OmniVoice:/app/OmniVoice:ro
     environment:
       PYTHONUTF8: "1"
-      MODELSCOPE_OFFLINE: "True"
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
+      OMNIVOICE_PORT: "${OMNIVOICE_PORT:-8998}"
     deploy:
       resources:
         reservations:
@@ -95,7 +104,7 @@ services:
               count: 1
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8999/tts/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:${OMNIVOICE_PORT:-8998}/health"]
       interval: 30s
       timeout: 10s
       retries: 5

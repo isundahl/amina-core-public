@@ -20,8 +20,8 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
 OMNIVOICE_DIR = PROJECT_ROOT / "models" / "OmniVoice"
 OMNIVOICE_PYTHON = OMNIVOICE_DIR / "omni_env" / "Scripts" / "python.exe"
 
-OMNIVOICE_PORT = 8998
-OMNIVOICE_HOST = "localhost"
+OMNIVOICE_PORT = int(os.environ.get("OMNIVOICE_PORT", "8998"))
+OMNIVOICE_HOST = os.environ.get("OMNIVOICE_HOST", "localhost")
 
 
 class OmniVoiceManager:

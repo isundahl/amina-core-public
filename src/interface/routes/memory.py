@@ -38,7 +38,8 @@ def _load_profile(user: str) -> dict:
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except Exception as e:
+        logger.debug(f"_load_profile({user}): {e}")
         return {}
 
 
@@ -255,8 +256,8 @@ def _load_characters_index(user: str) -> list:
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"_load_characters_index({user}): {e}")
     return [{"name": "Amina", "public": True, "is_default": True}]
 
 
