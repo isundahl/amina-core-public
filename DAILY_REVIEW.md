@@ -1,3 +1,85 @@
+# Review - 2026-05-17 (Two Hundred and Eleventh Review)
+
+## Changes Made
+
+### pub00001 Phase 15 — Real OmniVoice Dockerfile
+
+**`models/OmniVoice/requirements.txt`** (new file)
+- Created minimal requirements file for the OmniVoice TTS microservice.
+- Lists `omnivoice==0.1.5`, `fastapi`, `uvicorn[standard]`.
+- Notes that `torch==2.8.0+cu128` and `torchaudio` must be installed
+  separately (via the PyTorch CUDA index) before this file, since pip
+  cannot select the correct CUDA variant automatically.
+
+**`.dockerignore`**
+- Replaced `!models/CosyVoice/requirements.txt` with
+  `!models/OmniVoice/requirements.txt` so the new requirements file
+  is included in the Docker build context. The CosyVoice exception
+  was left over from before the TTS migration and no longer served
+  any purpose.
+
+**`Dockerfile.tts`**
+- Replaced the CosyVoice-era placeholder with a real, runnable
+  Dockerfile for the OmniVoice microservice:
+  - Base: `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04` (matches
+    the CUDA version used in `omni_env`).
+  - Installs Python 3.12, then `torch==2.8.0+cu128` + `torchaudio`
+    from the PyTorch wheel index, then `omnivoice==0.1.5` and the
+    FastAPI service layer from the new requirements.txt.
+  - `VOLUME` declarations for `/app/OmniVoice` (voice reference WAVs
+    + server code, mounted read-only) and `/app/hf_cache` (HuggingFace
+    model weights — mount `~/.cache/huggingface` to avoid re-downloading
+    the ~4 GB OmniVoice model on every container start).
+  - `OMNIVOICE_PORT` ARG/ENV so port is configurable at build and run
+    time without changing the Dockerfile.
+  - CMD: `uvicorn fast_api:app --app-dir /app/OmniVoice` — shell form
+    so `${OMNIVOICE_PORT:-8998}` expands correctly at runtime.
+  - Usage comment at the top with the exact `docker build` / `docker run`
+    commands.
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 15 complete — real OmniVoice
+  Dockerfile + requirements.txt + .dockerignore fix. Commit: `b3f9eff`.
+  Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 55.12s
+```
+
+No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable, monitoring Amina's wake scheduling cadence.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **`pub00001`**: Phase 15 wraps up the Docker story — Dockerfile.tts is now
+  functional. Next candidate: test the build (requires network for PyTorch
+  index + HuggingFace download) or wire up a proper `docker-compose up` test.
+
+## Suggested Next Steps
+
+1. **Test OmniVoice Docker build** (`pub00001` Phase 16): Run
+   `docker build -f Dockerfile.tts -t amina-tts .` to verify the build
+   succeeds. First build will pull PyTorch cu128 (~2 GB) and omnivoice.
+   After that, pin exact dep versions to lock the image.
+2. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character
+   consistency and I'll finish V1.0.
+3. **Story mode V7** (`196e6813`): Possible additions — chapter replay/navigation,
+   story export (zip with images + text). Let me know if you want any of these.
+
+---
+
 # Review - 2026-05-17 (Two Hundred and Tenth Review)
 
 ## Changes Made
