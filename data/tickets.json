@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. (1) src/tools/comfyui/comfy_image.py, comfy_manager.py, comfy_ltx.py \u2014 COMFY_SERVER now reads from COMFYUI_SERVER env var (default 127.0.0.1:8188). (2) src/interface/routes/workspace.py \u2014 _LLAMA_SERVER_URL reads from LLAMA_SERVER_URL env var (default http://127.0.0.1:8080); applied to both health check and pi models.json baseUrl. (3) src/main_service.py \u2014 AMINA_HOST + AMINA_PORT env vars control uvicorn bind address/port (defaults 0.0.0.0:8000). (4) .env.example \u2014 added AMINA_HOST, AMINA_PORT, COMFYUI_SERVER, LLAMA_SERVER_URL under GENERAL section. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11: src/tools/vision.py, workspace.py, comfy_manga.py. Phase 10: 3 hardcoded-username locations. Phase 9: ENABLE_* env flags wired. Phase 8: Modular feature flags.",
+    "claude_note": "Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. (1) src/outputs/tts_engine.py \u2014 OMNIVOICE_URL now reads OMNIVOICE_HOST/PORT env vars (default localhost:8998). (2) src/tools/omnivoice_manager.py \u2014 OMNIVOICE_PORT/HOST read from env vars, matching .env.example. (3) docker-compose.yml \u2014 replaced stale CosyVoice service (port 8999) with OmniVoice (port 8998); wired in all Phase 13 env vars (AMINA_HOST, AMINA_PORT, COMFYUI_SERVER, LLAMA_SERVER_URL, OMNIVOICE_HOST/PORT); port mapping now dynamic; added host-gateway for ComfyUI/llama-server; healthcheck uses AMINA_PORT. (4) Dockerfile.tts \u2014 updated from CosyVoice to OmniVoice placeholder (Python 3.12 base, notes on containerisation path). Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-16T12:00:00.000000"
+    "updated": "2026-05-17T12:00:00.000000"
   },
   {
     "id": "e8056f46",

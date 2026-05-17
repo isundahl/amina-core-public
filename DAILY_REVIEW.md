@@ -1,3 +1,95 @@
+# Review - 2026-05-17 (Two Hundred and Tenth Review)
+
+## Changes Made
+
+### Fix: ace_workflow_ref.json missing comma (JSON syntax error)
+
+**`src/tools/comfyui/ace_workflow_ref.json`** (local file, gitignored)
+- Missing comma after the `"104"` (UNETLoader) object at line 114 caused
+  `json.JSONDecodeError` at load time. This broke 2 workflow tests locally:
+  `test_ace_workflow_has_required_text_encode_inputs` and
+  `test_ace_workflow_has_valid_generation_defaults`.
+- File is gitignored so the fix is local only; it won't regress in CI.
+
+### pub00001 Phase 14 — OmniVoice env vars + docker-compose refresh
+
+**`src/outputs/tts_engine.py`**
+- `OMNIVOICE_URL` now built from `OMNIVOICE_HOST` / `OMNIVOICE_PORT` env vars
+  (defaults `localhost` / `8998`). `.env.example` already documented these;
+  now the code honours them. Useful for Docker deployments where the TTS
+  service runs as a sibling container under a different hostname.
+
+**`src/tools/omnivoice_manager.py`**
+- `OMNIVOICE_PORT` and `OMNIVOICE_HOST` module-level constants now read from
+  the same env vars (were previously hardcoded integers/strings).
+
+**`docker-compose.yml`**
+- Replaced the stale `amina-tts` CosyVoice service definition (port 8999,
+  Python 3.11, CosyVoice volume mounts) with an OmniVoice service definition
+  (port 8998, `OMNIVOICE_PORT` variable, OmniVoice volume mount).
+- Wired in all Phase 13 env vars that were missing from the compose file:
+  `AMINA_HOST`, `AMINA_PORT`, `COMFYUI_SERVER`, `LLAMA_SERVER_URL`,
+  `OMNIVOICE_HOST`, `OMNIVOICE_PORT`.
+- Port mapping changed from hardcoded `"8000:8000"` to
+  `"${AMINA_PORT:-8000}:${AMINA_PORT:-8000}"`.
+- Added `extra_hosts: host-gateway` so ComfyUI/llama-server running on the
+  host machine are reachable from inside the container.
+- Healthcheck updated to use `AMINA_PORT` variable.
+
+**`Dockerfile.tts`**
+- Replaced CosyVoice-specific content with an OmniVoice placeholder.
+  Python 3.11 → 3.12 base. Header explains the containerisation path and
+  what a full OmniVoice Dockerfile would require.
+
+### Diagnostic: debug logging for silent profile/characters exceptions
+
+**`src/interface/routes/memory.py`**
+- `_load_profile` and `_load_characters_index` bare `except Exception: pass`
+  blocks now log at DEBUG level with the exception message. Corruption of
+  these JSON files previously went completely silent; now detectable with
+  `--log-level debug`.
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 14 complete — OmniVoice env vars +
+  docker-compose updated. Commit: `1bb91ab`. Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 54.97s
+```
+
+No regressions. The 2 previously-failing `ace_workflow_ref.json` tests now
+pass locally (file was gitignored so not tracked; fix is local only).
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable, monitoring Amina's wake scheduling cadence.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **`pub00001`**: Phase 14 wraps up env-var coverage for all service addresses. Next
+  candidate: a proper OmniVoice Dockerfile (needs omni_env dependency list).
+
+## Suggested Next Steps
+
+1. **OmniVoice Docker** (`pub00001` Phase 15): Build a real `Dockerfile.tts`
+   by inspecting `models/OmniVoice/omni_env/Lib/site-packages/` for the
+   installed packages. This would make the full Docker Compose stack functional.
+2. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character
+   consistency and I'll finish V1.0.
+3. **Story mode V7** (`196e6813`): Possible additions — chapter replay/navigation,
+   story export (zip with images + text). Let me know if you want any of these.
+
+---
+
 # Review - 2026-05-16 (Two Hundred and Ninth Review)
 
 ## Changes Made
