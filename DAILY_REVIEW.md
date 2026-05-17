@@ -1,3 +1,61 @@
+# Review - 2026-05-16 (Two Hundred and Ninth Review)
+
+## Changes Made
+
+### pub00001 Phase 13 — Abstract service ports/addresses to env vars
+
+**`src/tools/comfyui/comfy_image.py`**, **`comfy_manager.py`**, **`comfy_ltx.py`**
+- `COMFY_SERVER` now reads from `COMFYUI_SERVER` env var (default `127.0.0.1:8188`).
+  All three ComfyUI modules shared the same hardcoded address; now consistent and overridable.
+
+**`src/interface/routes/workspace.py`**
+- Added `_LLAMA_SERVER_URL = os.environ.get("LLAMA_SERVER_URL", "http://127.0.0.1:8080")`.
+  Used in both the health check (`/health`) and pi's `models.json` `baseUrl`. Previously
+  both were hardcoded, meaning non-standard llama-server ports required editing source code.
+
+**`src/main_service.py`**
+- `uvicorn.run()` now reads `AMINA_HOST` (default `0.0.0.0`) and `AMINA_PORT` (default `8000`)
+  from env vars. Useful for deployments where port 8000 is taken or bind address must change.
+
+**`.env.example`**
+- Added `AMINA_HOST`, `AMINA_PORT`, `COMFYUI_SERVER`, `LLAMA_SERVER_URL` under the GENERAL
+  section with their defaults documented.
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (recurring, low): Phase 13 complete — 4 hardcoded service addresses/ports
+  abstracted to env vars. Commit: `44e9148`. Status: open (recurring).
+
+## Test Results
+
+```
+1489 passed, 9 deselected in 57.06s
+```
+
+No regressions.
+
+## Watch Items
+
+- **sched001**: V14.1 stable, monitoring mode.
+- **`d45ceb53` (manga LoRA)**: Awaiting Ian's LoRA selection for character consistency.
+- **`pub00001`**: Hardcoded paths/ports scan appears complete for core src/. No Ian-specific paths remain.
+
+## Suggested Next Steps
+
+1. **Restart Amina** after the env-var changes if running (`.\run.bat`).
+2. **manga LoRA (`d45ceb53`)**: Tell me which LoRA to wire in and I'll finish V1.0.
+3. **pub00001**: Phase 13 wraps up the main hardcoded-address audit. Next could be Docker Compose wiring to use these env vars in the service definitions.
+
+---
+
 # Review - 2026-05-16 (Two Hundred and Eighth Review)
 
 ## Changes Made
