@@ -1,45 +1,63 @@
-# Amina TTS — OmniVoice Microservice (placeholder)
+# Amina TTS — OmniVoice Microservice
 #
-# OmniVoice runs in a dedicated Python 3.12 venv (models/OmniVoice/omni_env).
-# It serves models/OmniVoice/fast_api.py on port 8998 (OMNIVOICE_PORT).
+# Build:
+#   docker build -f Dockerfile.tts -t amina-tts .
 #
-# This Dockerfile is a work-in-progress. OmniVoice depends on a specific
-# GPU-accelerated package set built for the host CUDA version. The recommended
-# deployment is to run OmniVoice natively via the omni_env rather than inside
-# a container.
+# Run:
+#   docker run --gpus all -p 8998:8998 \
+#     -v ./models/OmniVoice:/app/OmniVoice:ro \
+#     -v ~/.cache/huggingface:/app/hf_cache \
+#     amina-tts
 #
-# When a containerised TTS becomes practical, the steps will be:
-#   1. Use the same base CUDA image as the main Dockerfile.
-#   2. Recreate omni_env: pip install -r models/OmniVoice/requirements.txt
-#   3. Copy models/OmniVoice/fast_api.py and support files.
-#   4. EXPOSE ${OMNIVOICE_PORT:-8998}
-#   5. CMD ["python", "fast_api.py", "--host", "0.0.0.0", "--port", ...]
-#
-# Expected volumes when running:
-#   /app/OmniVoice  — OmniVoice server code + model weights (models/OmniVoice/)
+# The OmniVoice model (~4 GB) is downloaded from HuggingFace on first start.
+# Mount ~/.cache/huggingface → /app/hf_cache to avoid re-downloading each run.
+# Set HF_HUB_OFFLINE=1 after the first run to block outbound network calls.
 
-FROM nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04
 
-ENV DEBIAN_FRONTEND=noninteractive
-ENV PYTHONUTF8=1
+ARG OMNIVOICE_PORT=8998
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUTF8=1 \
+    HF_HOME=/app/hf_cache \
+    PYTHONPATH="/app/OmniVoice" \
+    OMNIVOICE_PORT=${OMNIVOICE_PORT}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    software-properties-common curl wget git \
-    build-essential \
-    python3.12 python3.12-dev python3.12-venv \
-    ffmpeg \
+        software-properties-common \
+        curl \
+        git \
+        ffmpeg \
+        python3.12 \
+        python3.12-dev \
+        python3.12-venv \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3.12 -m ensurepip --upgrade && python3.12 -m pip install --upgrade pip
+RUN python3.12 -m ensurepip --upgrade && \
+    python3.12 -m pip install --upgrade pip
 
-# FastAPI + uvicorn for the microservice HTTP API
-RUN python3.12 -m pip install --no-cache-dir fastapi "uvicorn[standard]"
+# PyTorch must precede omnivoice so the CUDA-enabled build is picked up
+RUN python3.12 -m pip install --no-cache-dir \
+    torch==2.8.0+cu128 \
+    torchaudio==2.8.0+cu128 \
+    --index-url https://download.pytorch.org/whl/cu128
+
+# OmniVoice + FastAPI service layer
+COPY models/OmniVoice/requirements.txt /tmp/requirements.txt
+RUN python3.12 -m pip install --no-cache-dir -r /tmp/requirements.txt
 
 WORKDIR /app
 
-# OmniVoice source is mounted at /app/OmniVoice
-ENV PYTHONPATH="/app/OmniVoice"
+# Voice reference audio + server code are mounted at runtime:
+#   ./models/OmniVoice  →  /app/OmniVoice   (read-only)
+# HuggingFace model weights are mounted at runtime:
+#   ~/.cache/huggingface  →  /app/hf_cache
+VOLUME ["/app/OmniVoice", "/app/hf_cache"]
 
-EXPOSE ${OMNIVOICE_PORT:-8998}
+EXPOSE ${OMNIVOICE_PORT}
 
-CMD ["python3.12", "/app/OmniVoice/fast_api.py", "--host", "0.0.0.0", "--port", "8998"]
+# Shell form allows ${OMNIVOICE_PORT} expansion at container start
+CMD python3.12 -m uvicorn fast_api:app \
+    --host 0.0.0.0 \
+    --port ${OMNIVOICE_PORT:-8998} \
+    --app-dir /app/OmniVoice

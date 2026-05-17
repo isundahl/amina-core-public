@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. (1) src/outputs/tts_engine.py \u2014 OMNIVOICE_URL now reads OMNIVOICE_HOST/PORT env vars (default localhost:8998). (2) src/tools/omnivoice_manager.py \u2014 OMNIVOICE_PORT/HOST read from env vars, matching .env.example. (3) docker-compose.yml \u2014 replaced stale CosyVoice service (port 8999) with OmniVoice (port 8998); wired in all Phase 13 env vars (AMINA_HOST, AMINA_PORT, COMFYUI_SERVER, LLAMA_SERVER_URL, OMNIVOICE_HOST/PORT); port mapping now dynamic; added host-gateway for ComfyUI/llama-server; healthcheck uses AMINA_PORT. (4) Dockerfile.tts \u2014 updated from CosyVoice to OmniVoice placeholder (Python 3.12 base, notes on containerisation path). Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
+    "claude_note": "Phase 15 (2026-05-17): Real OmniVoice Dockerfile. (1) models/OmniVoice/requirements.txt \u2014 created with omnivoice==0.1.5, fastapi, uvicorn[standard]; note to install PyTorch cu128 first. (2) .dockerignore \u2014 swapped !models/CosyVoice/requirements.txt for !models/OmniVoice/requirements.txt. (3) Dockerfile.tts \u2014 replaced placeholder with fully functional Dockerfile: nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04 base; installs Python 3.12, torch==2.8.0+cu128 + torchaudio via PyTorch index, then omnivoice from requirements.txt; VOLUME mounts for /app/OmniVoice (code+voices) and /app/hf_cache (model weights); CMD uses uvicorn with --app-dir; OMNIVOICE_PORT ARG/ENV. Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-17T12:00:00.000000"
+    "updated": "2026-05-17T18:00:00.000000"
   },
   {
     "id": "e8056f46",

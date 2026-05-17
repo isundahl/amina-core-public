@@ -9,7 +9,7 @@ data/
 
 # Model files — large GGUF weights; mount as volumes at runtime
 models/
-!models/CosyVoice/requirements.txt
+!models/OmniVoice/requirements.txt
 
 # Reference voice (mounted at runtime)
 amina_reference.wav

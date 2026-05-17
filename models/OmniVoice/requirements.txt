@@ -1,0 +1,15 @@
+# OmniVoice TTS microservice requirements
+#
+# PyTorch (CUDA 12.8) must be installed BEFORE this file — see Dockerfile.tts:
+#   pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 \
+#       --index-url https://download.pytorch.org/whl/cu128
+#
+# Usage (after PyTorch):
+#   pip install -r requirements.txt
+
+# Core TTS model — pulls accelerate, transformers>=5.3, librosa, pydub, etc.
+omnivoice==0.1.5
+
+# HTTP microservice
+fastapi
+uvicorn[standard]
