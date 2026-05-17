@@ -2020,4 +2020,6 @@ if __name__ == "__main__":
     signal.signal(signal.SIGINT, nuclear_exit)
 
     set_startup_hook(run_amina)
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    _host = os.environ.get("AMINA_HOST", "0.0.0.0")
+    _port = int(os.environ.get("AMINA_PORT", "8000"))
+    uvicorn.run(app, host=_host, port=_port)

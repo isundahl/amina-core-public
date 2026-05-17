@@ -14,7 +14,7 @@ from mimetypes import guess_type
 logger = logging.getLogger("Amina.ImageGen")
 
 # --- CONFIGURATION ---
-COMFY_SERVER = "127.0.0.1:8188"
+COMFY_SERVER = os.environ.get("COMFYUI_SERVER", "127.0.0.1:8188")
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 WORKFLOW_FILE = os.path.join(CURRENT_DIR, "zimage_api.json")
 COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")

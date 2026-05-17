@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. (1) src/main_service.py \u2014 added b\"CUDA Graph id\" to _LLAMA_NOISE (suppresses 'CUDA Graph id XX reused' spam); CUDA_PATH now uses CUDA_TOOLKIT_BIN env var. (2) src/utils/cuda_compat.py \u2014 CUDA_12/13_TOOLKIT_BIN use env vars CUDA_12_TOOLKIT_BIN/CUDA_13_TOOLKIT_BIN. (3) src/brain/service_manager.py \u2014 Telegram default owner uses os.environ.get('AMINA_DEFAULT_USER') instead of hardcoded 'Ian'. (4) src/tools/atmosphere.py \u2014 OPENRGB_PATH uses OPENRGB_PATH env var. (5) src/memory/user_encryption.py \u2014 _SEVEN_ZIP_EXE uses SEVEN_ZIP_EXE env var. (6) .env.example \u2014 Windows-specific path section added. (7) README.md \u2014 'Creating a Public Fork' section with sparse-checkout, subtree split, Docker Compose options. Phase 11 (2026-05-16): src/tools/vision.py, src/interface/routes/workspace.py, src/tools/comfyui/comfy_manga.py. Phase 10 (2026-05-15): 3 hardcoded-username locations. Phase 9 (2026-05-11): ENABLE_* env flags wired. Phase 8: Modular feature flags.",
+    "claude_note": "Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. (1) src/tools/comfyui/comfy_image.py, comfy_manager.py, comfy_ltx.py \u2014 COMFY_SERVER now reads from COMFYUI_SERVER env var (default 127.0.0.1:8188). (2) src/interface/routes/workspace.py \u2014 _LLAMA_SERVER_URL reads from LLAMA_SERVER_URL env var (default http://127.0.0.1:8080); applied to both health check and pi models.json baseUrl. (3) src/main_service.py \u2014 AMINA_HOST + AMINA_PORT env vars control uvicorn bind address/port (defaults 0.0.0.0:8000). (4) .env.example \u2014 added AMINA_HOST, AMINA_PORT, COMFYUI_SERVER, LLAMA_SERVER_URL under GENERAL section. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11: src/tools/vision.py, workspace.py, comfy_manga.py. Phase 10: 3 hardcoded-username locations. Phase 9: ENABLE_* env flags wired. Phase 8: Modular feature flags.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-16T10:00:00.000000"
+    "updated": "2026-05-16T12:00:00.000000"
   },
   {
     "id": "e8056f46",

@@ -17,7 +17,7 @@ logger = logging.getLogger("Amina.ComfyManager")
 
 # --- CONFIGURATION ---
 _background_tasks = set()  # prevent GC of fire-and-forget tasks
-COMFY_SERVER = "127.0.0.1:8188"
+COMFY_SERVER = os.environ.get("COMFYUI_SERVER", "127.0.0.1:8188")
 CLIENT_ID = str(uuid.uuid4())
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 

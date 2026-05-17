@@ -68,6 +68,8 @@ async def api_workspace_rework(request=None):
 
 # ── llama-server management ──────────────────────────────────────────────────
 
+_LLAMA_SERVER_URL = os.environ.get("LLAMA_SERVER_URL", "http://127.0.0.1:8080")
+
 _LLAMA_SERVER_BINS = [
     *(
         [os.environ["LLAMA_SERVER_PATH"]]
@@ -111,11 +113,11 @@ def _default_ctx(model_name: str) -> int:
 
 
 async def _is_server_ready() -> bool:
-    """Return True if llama-server on :8080 is accepting requests."""
+    """Return True if llama-server is accepting requests."""
     try:
         import httpx
         async with httpx.AsyncClient() as client:
-            r = await client.get("http://127.0.0.1:8080/health", timeout=1.0)
+            r = await client.get(f"{_LLAMA_SERVER_URL}/health", timeout=1.0)
             return r.status_code == 200
     except Exception:
         return False
@@ -161,7 +163,7 @@ def _update_pi_models_json(ctx_size: int) -> None:
     config = {
         "providers": {
             "openai": {
-                "baseUrl": "http://127.0.0.1:8080/v1",
+                "baseUrl": f"{_LLAMA_SERVER_URL}/v1",
                 "apiKey": "none",
                 "models": [
                     {

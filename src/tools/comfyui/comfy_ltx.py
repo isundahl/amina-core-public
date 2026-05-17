@@ -13,7 +13,7 @@ from mimetypes import guess_type
 logger = logging.getLogger("Amina.VideoGen")
 
 # --- CONFIGURATION ---
-COMFY_SERVER = "127.0.0.1:8188"
+COMFY_SERVER = os.environ.get("COMFYUI_SERVER", "127.0.0.1:8188")
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 COMFY_ROOT = os.path.join(CURRENT_DIR, "ComfyUI_windows_portable")
 COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "ComfyUI", "output")
