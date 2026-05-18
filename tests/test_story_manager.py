@@ -1924,3 +1924,38 @@ class TestExportStoryZip:
         content = html_path.read_text(encoding="utf-8")
         assert 'exportStory' in content
         assert 'psc-export' in content
+
+
+class TestV8Thumbnails:
+    """V8 — story thumbnails and chapter dot navigation."""
+
+    def test_html_has_thumbnail_css(self):
+        """psc-thumb CSS class is present for story card thumbnails."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'psc-thumb' in content
+
+    def test_html_has_thumb_placeholder(self):
+        """Placeholder shown when story has no chapter image."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'psc-thumb-placeholder' in content
+
+    def test_html_has_chapter_dots_bar(self):
+        """Chapter dots navigation bar is present in reading phase."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'chapter-dots-bar' in content
+        assert 'updateChapterDots' in content
+
+    def test_html_card_click_loads_story(self):
+        """Card-level click handler calls loadPastStory (not just psc-title click)."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert "card.addEventListener('click', () => loadPastStory(story))" in content
+
+    def test_html_dot_has_has_image_class(self):
+        """Chapter dots mark chapters that have images with has-image class."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'has-image' in content
