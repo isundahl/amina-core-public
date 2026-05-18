@@ -1,0 +1,65 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # -----------------------------------------------------------------------
+  # Syntax check — runs on standard GitHub runners (no GPU needed).
+  # Verifies Python syntax and import structure without executing tests.
+  # -----------------------------------------------------------------------
+  syntax:
+    name: Syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check syntax (py_compile)
+        run: |
+          python -m py_compile \
+            src/brain/orchestrator.py \
+            src/brain/service_manager.py \
+            src/interface/server.py \
+            src/memory/memory_manager.py \
+            src/tools/story_manager.py \
+            src/outputs/tts_engine.py \
+            src/utils/user_paths.py \
+            src/utils/vram_monitor.py
+
+  # -----------------------------------------------------------------------
+  # Full test suite — requires a self-hosted runner with the full venv.
+  #
+  # Setup for self-hosted runner:
+  #   1. Install Python 3.13 + activate venv at amina-core/venv
+  #   2. pip install -r src/requirements.txt
+  #   3. Install MANUAL deps: torch (nightly cu130), llama-cpp-python (JamePeng fork)
+  #   4. Register GitHub Actions runner: https://github.com/<user>/<repo>/settings/actions/runners
+  #   5. Run: python -m pytest tests/ -m "not live" -v --tb=short
+  # -----------------------------------------------------------------------
+  test:
+    name: Test suite (self-hosted)
+    runs-on: self-hosted
+    if: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run test suite
+        shell: bash
+        run: |
+          venv/Scripts/python.exe -m pytest tests/ -m "not live" -v --tb=short \
+            --junitxml=test-results.xml
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml

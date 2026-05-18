@@ -202,8 +202,8 @@ class OmniVoiceManager:
                             data = await resp.json()
                             if data.get("status") == "ok":
                                 return True
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"OmniVoice health check pending: {e}")
             await asyncio.sleep(2)
         return False
 
@@ -219,5 +219,5 @@ class OmniVoiceManager:
                         logger.info(f"[OmniVoice {name}] {text}")
                     else:
                         logger.debug(f"[OmniVoice {name}] {text}")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"OmniVoice {name} stream ended: {e}")
