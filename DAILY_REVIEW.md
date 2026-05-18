@@ -1,3 +1,59 @@
+# Review - 2026-05-18 (Two Hundred and Fourteenth Review)
+
+## Changes Made
+
+### Code Quality (sys00003)
+
+**`src/outputs/tts_engine.py`**
+- Removed unused `import io` (module was never referenced in the file).
+
+**`src/tools/omnivoice_manager.py`**
+- `_wait_for_health()`: replaced `except Exception: pass` with `logger.debug(f"OmniVoice health check pending: {e}")` — connection-refused errors during startup are now visible at DEBUG level instead of being silently swallowed.
+- `_read_output()`: replaced `except Exception: pass` with `logger.debug(f"OmniVoice {name} stream ended: {e}")` — stream-EOF on process exit is now logged.
+
+### pub00001 Phase 16 — GitHub Actions CI
+
+**`.github/workflows/test.yml`** (new file)
+- **`syntax` job** (runs on `ubuntu-latest`, no GPU required): uses `python -m py_compile` to validate syntax on 8 core source files on every push/PR. Zero extra dependencies needed.
+- **`test` job** (runs on `self-hosted` runner, push only): executes `venv/Scripts/python.exe -m pytest tests/ -m "not live" -v --tb=short`, uploads JUnit XML artifact. Setup documentation embedded in workflow comments (Python 3.13 venv, pip install requirements, manual CUDA deps, runner registration URL).
+
+## Issues Found (Not Fixed)
+
+- `src/tools/comfyui/comfy_ltx.py:69` has `except Exception: pass` but it's a deliberate probe-check (testing if ComfyUI is already running before launching it) — left as-is, it's intentional.
+- `story_manager.py._concatenate_wavs()` has blocking `wave.open()` calls in a function called from async context. Low-risk (runs in background task, not on main loop hot path) — not fixed today, noted for future.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`pub00001`** (public fork, low, recurring): Phase 16 — GitHub Actions CI workflow. Status: open (recurring). Next phase candidates: (17) README setup guide for new contributors, (18) Docker Compose integration test.
+- **`sys00003`** (code quality, low, recurring): Removed unused import, added debug logging to 2 bare-except passes. Status: open (recurring).
+
+## Test Results
+
+```
+1499 passed, 9 deselected in 54.20s
+```
+
+No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable. Monitoring wake scheduling cadence.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **GitHub Actions CI**: `syntax` job will run on ubuntu-latest immediately. `test` job requires a self-hosted runner to be registered — Ian can set one up at the repo's Actions > Runners settings page when ready.
+
+## Suggested Next Steps
+
+1. **Register GitHub Actions self-hosted runner** on Ian's machine to get full CI running (follow setup docs in `.github/workflows/test.yml` comments).
+2. **Story mode V9**: Story-to-PDF export — install `fpdf2` (pure Python, no binary deps) and implement a formatted PDF with chapter text + images. Or simpler: HTML export with print CSS (zero new deps).
+3. **Video generator V3** (`f8807bb4`): Improve the video tab UI — add a preview frame selector (pick which frame to use as i2v seed), add a duration/fps display on the generated video card.
+4. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character consistency.
+
+---
+
 # Review - 2026-05-18 (Two Hundred and Thirteenth Review)
 
 ## Changes Made

@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 15 (2026-05-17): Real OmniVoice Dockerfile. (1) models/OmniVoice/requirements.txt \u2014 created with omnivoice==0.1.5, fastapi, uvicorn[standard]; note to install PyTorch cu128 first. (2) .dockerignore \u2014 swapped !models/CosyVoice/requirements.txt for !models/OmniVoice/requirements.txt. (3) Dockerfile.tts \u2014 replaced placeholder with fully functional Dockerfile: nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04 base; installs Python 3.12, torch==2.8.0+cu128 + torchaudio via PyTorch index, then omnivoice from requirements.txt; VOLUME mounts for /app/OmniVoice (code+voices) and /app/hf_cache (model weights); CMD uses uvicorn with --app-dir; OMNIVOICE_PORT ARG/ENV. Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
+    "claude_note": "Phase 16 (2026-05-18): GitHub Actions CI. .github/workflows/test.yml \u2014 two jobs: (1) syntax job on ubuntu-latest (no GPU needed): runs py_compile on core modules; (2) test job on self-hosted runner: runs full pytest suite with `not live` marker + uploads JUnit XML artifact. Setup docs embedded in workflow comments. Phase 15 (2026-05-17): Real OmniVoice Dockerfile. Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-17T18:00:00.000000"
+    "updated": "2026-05-18T18:00:00.000000"
   },
   {
     "id": "e8056f46",
