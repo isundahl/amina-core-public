@@ -1,3 +1,60 @@
+# Review - 2026-05-18 (Two Hundred and Thirteenth Review)
+
+## Changes Made
+
+### Story Mode V8 — Thumbnails + Chapter Dot Navigation
+
+**`src/interface/static/story_studio.html`**
+- Past-story cards restructured with `display:flex` to accommodate thumbnails.
+- `.psc-thumb` (56×74px cover image) renders first chapter's `image_url` from the story meta; shown alongside title/meta text.
+- `.psc-thumb-placeholder` (📖 emoji, same dimensions) shown when story has no chapter images yet.
+- Entire card is now clickable to load the story (was: only title text was clickable).
+- `.chapter-dots-bar` added below the reading toolbar — hidden for single-chapter stories, visible for multi-chapter. Each dot maps to one chapter; active dot is lit purple; dots with images are shown in medium purple to distinguish them.
+- `updateChapterDots()` function: rebuilds dot row on every chapter change. Each dot has a tooltip (`Ch N: title`) and jumps directly to that chapter on click.
+- `image_ready` WebSocket handler now calls `updateChapterDots()` so dots update live as images arrive during generation.
+
+**`tests/test_story_manager.py`**
+- Added `TestV8Thumbnails` class with 5 tests:
+  - `test_html_has_thumbnail_css` — `.psc-thumb` CSS present
+  - `test_html_has_thumb_placeholder` — `.psc-thumb-placeholder` present
+  - `test_html_has_chapter_dots_bar` — `chapter-dots-bar` + `updateChapterDots` present
+  - `test_html_card_click_loads_story` — card-level click handler registered
+  - `test_html_dot_has_has_image_class` — `has-image` class used for image-carrying dots
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`196e6813`** (story mode, medium, in-progress): V8 — thumbnails and chapter dot navigation. Status: in-progress (potential V9: story-to-PDF export using reportlab; chapter TTS replay with timestamp scrubbing).
+
+## Test Results
+
+```
+1499 passed, 9 deselected in 68.50s
+```
+
+5 new tests added (TestV8Thumbnails). No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **`pub00001`**: Phase 16 candidate — GitHub Actions CI. Note: heavy deps (llama_cpp, torch nightly) make standard runners impractical; a self-hosted runner or a lighter test-subset workflow would be needed.
+
+## Suggested Next Steps
+
+1. **Story mode V9** (`196e6813`): Story-to-PDF export using reportlab — embed chapter text + images into a formatted PDF for offline reading.
+2. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character consistency and I'll finish V1.0.
+3. **pub00001 Phase 16** (`pub00001`): GitHub Actions CI — self-hosted runner or a "no-GPU" test subset that mocks heavy deps.
+
+---
+
 # Review - 2026-05-17 (Two Hundred and Twelfth Review)
 
 ## Changes Made
