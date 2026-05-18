@@ -165,6 +165,27 @@ def api_story_delete(story_folder: str, request: Request):
         return {"error": "Story not found"}
     return {"status": "deleted"}
 
+@router.get("/api/story/{story_folder}/export")
+def api_story_export(story_folder: str, request: Request):
+    """Download a story as a zip archive (chapter text + images + metadata)."""
+    import io
+    from fastapi.responses import StreamingResponse
+
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    from src.tools.story_manager import export_story_zip
+    zip_bytes = export_story_zip(user, story_folder)
+    if zip_bytes is None:
+        return {"error": "Story not found"}
+    safe_name = story_folder.replace("/", "_").replace("\\", "_")
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.zip"'},
+    )
+
+
 @router.get("/api/story/chapter-text/{story_folder}/{chapter_num}")
 def api_story_chapter_text(story_folder: str, chapter_num: int, request: Request):
     """Retrieve the text content of a specific chapter from a past story."""

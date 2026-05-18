@@ -1074,6 +1074,50 @@ def delete_story(user: str, story_folder: str) -> bool:
     return True
 
 
+def export_story_zip(user: str, story_folder: str) -> bytes | None:
+    """Build a zip archive of a story: chapter text, images, and metadata.
+
+    Returns zip bytes on success, None if story not found or path-unsafe.
+    Images are pulled from the user's generated_images directory using the
+    image_url paths stored in story_meta.json.
+    """
+    import io
+    import zipfile
+
+    safe_folder = Path(story_folder).name
+    user_dir = _get_user_stories_dir(user)
+    story_path = (user_dir / safe_folder).resolve()
+    if not str(story_path).startswith(str(user_dir.resolve())):
+        return None
+    if not story_path.is_dir():
+        return None
+
+    from src.utils.user_paths import get_user_images_dir
+    images_dir = get_user_images_dir(user)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(story_path.iterdir()):
+            if f.suffix in (".txt", ".json") and f.is_file():
+                zf.write(f, f.name)
+
+        meta_path = story_path / "story_meta.json"
+        if meta_path.exists():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                for ch in meta.get("chapters", []):
+                    image_url = ch.get("image_url")
+                    if image_url:
+                        filename = image_url.rsplit("/", 1)[-1]
+                        img_path = images_dir / filename
+                        if img_path.exists():
+                            zf.write(img_path, f"images/{filename}")
+            except (json.JSONDecodeError, OSError):
+                pass
+
+    return buf.getvalue()
+
+
 def get_story_chapter_audio(user: str, story_folder: str, filename: str) -> Path | None:
     """Get the path to a chapter audio file, with path traversal protection."""
     safe_folder = Path(story_folder).name

@@ -791,11 +791,16 @@ async function loadPastStories() {
         <div class="psc-title" style="cursor:pointer;">${escapeHTML(story.title || story.folder)}</div>
         <div class="psc-meta">${escapeHTML(story.genre || '')} | ${story.total_chapters || 0} chapters${date ? ' | ' + date : ''}${story.in_progress ? ' | In Progress' : ''}</div>
         <button class="btn btn-small btn-danger psc-delete" style="position:absolute;top:6px;right:6px;padding:2px 8px;font-size:11px;" title="Delete story">✕</button>
+        <button class="btn btn-small psc-export" style="position:absolute;top:6px;right:36px;padding:2px 8px;font-size:11px;" title="Export story as zip">↓</button>
       `;
       card.querySelector('.psc-title').addEventListener('click', () => loadPastStory(story));
       card.querySelector('.psc-delete').addEventListener('click', (e) => {
         e.stopPropagation();
         deleteStory(story.folder);
+      });
+      card.querySelector('.psc-export').addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportStory(story.folder);
       });
       list.appendChild(card);
     });
@@ -813,6 +818,26 @@ async function deleteStory(folder) {
     loadPastStories();
   } catch (e) {
     alert('Delete failed: ' + e);
+  }
+}
+
+async function exportStory(folder) {
+  try {
+    const resp = await fetch('/api/story/' + encodeURIComponent(folder) + '/export', {
+      headers: _authHeaders()
+    });
+    if (!resp.ok) { alert('Export failed'); return; }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = folder + '.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert('Export failed: ' + e);
   }
 }
 

@@ -1,3 +1,65 @@
+# Review - 2026-05-17 (Two Hundred and Twelfth Review)
+
+## Changes Made
+
+### Story mode V7 — Story export (zip download)
+
+**`src/tools/story_manager.py`**
+- Added `export_story_zip(user, story_folder)` function after `delete_story()`.
+- Builds an in-memory zip containing all `.txt` and `.json` files from the story folder, plus any chapter images referenced in `story_meta.json` (pulled from `data/users/{user}/generated_images/`, stored under `images/` in the zip).
+- Path-traversal protected: uses `Path.name` on the folder arg and checks resolved path is inside user's stories dir; returns `None` if unsafe or missing.
+
+**`src/interface/routes/story.py`**
+- Added `GET /api/story/{story_folder}/export` endpoint.
+- Returns the zip as a `StreamingResponse` with `Content-Disposition: attachment` header. Falls back to JSON `{"error": ...}` if story not found.
+
+**`src/interface/static/story_studio.html`**
+- Added a download (`↓`) button on each past-story card alongside the existing delete (`✕`) button.
+- Added `exportStory(folder)` JS function: fetches the export endpoint with auth headers, converts response to a blob URL, and triggers a browser file-save with the story folder name as the filename.
+
+**`tests/test_story_manager.py`**
+- Added `import io` at the top.
+- Added `TestExportStoryZip` class with 5 tests:
+  - `test_export_returns_zip_bytes` — happy-path zip creation + content check
+  - `test_export_returns_none_for_missing_story` — missing folder → None
+  - `test_export_blocks_path_traversal` — `../../../etc` → None
+  - `test_export_route_exists` — `/api/story/{story_folder}/export` registered
+  - `test_export_story_html_has_export_button` — UI has `exportStory` + `psc-export`
+
+## Issues Found (Not Fixed)
+
+None.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`196e6813`** (story mode, medium, in-progress): V7 — story export zip feature added. Status: in-progress (more features possible — chapter replay/navigation would be a good V8).
+
+## Test Results
+
+```
+1494 passed, 9 deselected in 58.34s
+```
+
+5 new tests added (TestExportStoryZip). No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **`pub00001`**: Phase 15 wraps up the Docker story. Phase 16 candidate: write a GitHub Actions CI workflow for test-on-push.
+
+## Suggested Next Steps
+
+1. **Story mode V8** (`196e6813`): Chapter replay/navigation — clicking a past story could show a chapter-by-chapter viewer with images instead of just replaying the full TTS. Or story-to-PDF export using reportlab.
+2. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character consistency and I'll finish V1.0.
+3. **pub00001 Phase 16**: GitHub Actions CI workflow — auto-run `pytest -m "not live"` on every push. Simple to add and would catch regressions before they reach main.
+
+---
+
 # Review - 2026-05-17 (Two Hundred and Eleventh Review)
 
 ## Changes Made

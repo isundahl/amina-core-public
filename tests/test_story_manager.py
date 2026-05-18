@@ -1,5 +1,6 @@
 # tests/test_story_manager.py
 """Tests for Story Mode — story_manager.py backend + server endpoints."""
+import io
 import pytest
 import json
 import sys
@@ -1864,3 +1865,62 @@ class TestDeleteStory:
         content = html_path.read_text(encoding="utf-8")
         assert 'deleteStory' in content
         assert 'psc-delete' in content
+
+
+class TestExportStoryZip:
+    def test_export_returns_zip_bytes(self, tmp_path):
+        """export_story_zip() returns a valid zip for an existing story."""
+        import zipfile
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Chapter one text.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text('{"title":"T","chapters":[]}', encoding="utf-8")
+
+            result = sm.export_story_zip("testuser", "my_story")
+            assert result is not None
+            assert isinstance(result, bytes)
+            with zipfile.ZipFile(io.BytesIO(result)) as zf:
+                names = zf.namelist()
+            assert "chapter_01.txt" in names
+            assert "story_meta.json" in names
+        finally:
+            sm._DATA_DIR = original
+
+    def test_export_returns_none_for_missing_story(self, tmp_path):
+        """export_story_zip() returns None when story folder does not exist."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.export_story_zip("testuser", "nonexistent")
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_export_blocks_path_traversal(self, tmp_path):
+        """export_story_zip() returns None for path traversal attempts."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.export_story_zip("testuser", "../../../etc")
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_export_route_exists(self):
+        """GET /api/story/{story_folder}/export route is registered."""
+        import src.interface.server as server
+        routes = [r.path for r in server.app.routes]
+        assert "/api/story/{story_folder}/export" in routes
+
+    def test_export_story_html_has_export_button(self):
+        """Story studio past-story cards should have an export button."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'exportStory' in content
+        assert 'psc-export' in content
