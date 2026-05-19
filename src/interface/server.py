@@ -656,7 +656,13 @@ _PARAMS_PATTERNS: list[tuple[str, dict]] = [
     # More specific patterns must come before the generic "gemma" entry (first match wins).
     ("gemma-4-26b-a4b", {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 8}),
     ("gemma-4-e4b",     {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 6}),
-    # Gemma dense (31B, etc.): 1.25 penalty prevents spirals; smaller 16k context to save VRAM
+    # Gemma-4 dense 31B: 50 full-attention layers × 16k ctx = 12.5GB KV cache — exceeds VRAM budget
+    # after loading model weights (~17GB). Halving to 8k fits: 6.4GB KV + 17GB model ≈ 24GB.
+    # Two patterns needed: "gemma-4-31b" matches standard quantizations;
+    # "gemma-4-ortenzya" matches the Ortenzya fine-tune (filename: gemma-4-Ortenzya-31B-…).
+    ("gemma-4-31b", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 8192, "max_recent_turns": 8}),
+    ("gemma-4-ortenzya", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 8192, "max_recent_turns": 8}),
+    # Gemma dense (non-31B): 1.25 penalty prevents spirals; smaller 16k context to save VRAM
     ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "max_recent_turns": 8}),
     # Qwen 3.x MoE / dense: large context (32k+), can hold more recent turns for better coherence
     # "qwen3" matches qwen3, qwen3.5, qwen3.6, etc.

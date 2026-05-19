@@ -87,7 +87,7 @@ Song: "{track_title}" by {track_artist}
 Output ONLY the intro line, nothing else. No quotes around it."""}]
 
     try:
-        raw = await brain.chat_text(prompt)
+        raw = await brain.chat_text(prompt, inject_persona=False)
         intro = raw.strip().strip('"\'')
         # Take only first line if LLM rambles
         if '\n' in intro:
@@ -263,7 +263,7 @@ INSTRUCTIONS:
         }]
 
         try:
-            raw = await brain.chat_text(prompt)
+            raw = await brain.chat_text(prompt, inject_persona=False)
             # Parse comma-separated numbers
             numbers = re.findall(r'\d+', raw)
             selected = []
@@ -473,7 +473,7 @@ Example output:
 Output ONLY the lines, nothing else."""}]
 
         try:
-            raw = await brain.chat_text(plan_prompt)
+            raw = await brain.chat_text(plan_prompt, inject_persona=False)
             tracks = []
             seen_titles = set()
             # Determine expected field count based on what we asked for
@@ -640,7 +640,7 @@ Output ONLY the lines, nothing else."""}]
             name_prompt = [{"role": "system",
                             "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{request}'. Output ONLY the name, nothing else."}]
             try:
-                name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
+                name = (await brain.chat_text(name_prompt, inject_persona=False)).strip().strip('"\'')
             except Exception:
                 name = request[:30].title()
 
@@ -651,7 +651,7 @@ Output ONLY the lines, nothing else."""}]
         artist_prompt = [{"role": "system",
                           "content": f"Create 1-3 fictional artist/band names that fit this music style: '{request}'. Output ONLY the names, comma-separated. Nothing else."}]
         try:
-            artist_raw = (await brain.chat_text(artist_prompt)).strip().strip('"\'')
+            artist_raw = (await brain.chat_text(artist_prompt, inject_persona=False)).strip().strip('"\'')
             artist_names = [a.strip() for a in artist_raw.split(",") if a.strip()][:3]
         except Exception:
             artist_names = ["Amina"]
@@ -814,6 +814,22 @@ Output ONLY the lines, nothing else."""}]
         if concat_ok:
             summary += f" Full mix available for download."
         await router.dispatch(summary, mode=source)
+
+        if deps.get('memory') and generated:
+            user_id = deps.get('current_user_id', 'Guest')
+            titles_str = ", ".join(f"'{t['title']}' by {t['artist']}" for t in generated[:8])
+            if len(generated) > 8:
+                titles_str += f" (+{len(generated) - 8} more)"
+            vibes = "; ".join(dict.fromkeys(
+                t.get('style', '').split(',')[0].strip()[:40]
+                for t in generated[:6] if t.get('style')
+            ))
+            mem_text = (f"[Playlist] Composed '{safe_name}' ({len(generated)} tracks). "
+                        f"Request: {request[:200]}. "
+                        f"Artists: {', '.join(artist_names)}. "
+                        f"Tracks: {titles_str}. "
+                        f"Vibes: {vibes}.")
+            asyncio.ensure_future(deps['memory'].add_turn(user_id, request, mem_text, source="tool"))
 
         return {
             "name": safe_name,
@@ -1082,6 +1098,23 @@ Output ONLY the lines, nothing else."""}]
             summary += f" Full mix available for download."
         await router.dispatch(summary, mode=source)
 
+        if deps and deps.get('memory') and generated:
+            user_id = deps.get('current_user_id', 'Guest')
+            titles_str = ", ".join(f"'{t['title']}' by {t['artist']}" for t in generated[:8])
+            if len(generated) > 8:
+                titles_str += f" (+{len(generated) - 8} more)"
+            vibes = "; ".join(dict.fromkeys(
+                t.get('style', '').split(',')[0].strip()[:40]
+                for t in generated[:6] if t.get('style')
+            ))
+            mem_request = request or name
+            mem_text = (f"[Playlist] Composed '{safe_name}' ({len(generated)} tracks). "
+                        f"Request: {mem_request[:200]}. "
+                        f"Artists: {', '.join(artist_names)}. "
+                        f"Tracks: {titles_str}. "
+                        f"Vibes: {vibes}.")
+            asyncio.ensure_future(deps['memory'].add_turn(user_id, mem_request, mem_text, source="tool"))
+
         return {
             "name": safe_name,
             "path": playlist_dir,
@@ -1188,7 +1221,7 @@ Output ONLY the lines, nothing else."""}]
                     "content": f"Create a short, creative playlist name (2-4 words) for this music request: '{description}'. Output ONLY the name, nothing else."
                 }]
                 try:
-                    name = (await brain.chat_text(name_prompt)).strip().strip('"\'')
+                    name = (await brain.chat_text(name_prompt, inject_persona=False)).strip().strip('"\'')
                 except Exception:
                     name = description[:30].title()
 

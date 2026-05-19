@@ -343,9 +343,9 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
     ]
 
     try:
-        raw_text = await deps['brain'].chat_text(producer_prompt)
+        raw_text = await deps['brain'].chat_text(producer_prompt, inject_persona=False)
         plan = parse_block_response(raw_text)
-        
+
         title = plan.get("title", "Untitled")
         artist = plan.get("artist", "Amina")
         style = plan.get("style", "")
@@ -406,7 +406,14 @@ async def compose_and_play(full_context_str: str, deps: dict, source: str = "voi
                     await deps['router'].dispatch(f"Track ready: '{title}'.", mode=source)
                     from src.interface.server import broadcast_event
                     await broadcast_event({"type": "track_ready", "title": title, "artist": artist, "path": file_path})
-                # ==============================================
+
+                if deps.get('memory'):
+                    user_id = deps.get('current_user_id', 'Guest')
+                    lyrics_hint = lyrics[:100].replace('\n', ' ') if lyrics and lyrics != 'instrumental' else 'instrumental'
+                    mem_text = (f"[Music] Composed '{title}' by {artist}. "
+                                f"Style: {style[:150]}. "
+                                f"Lyrics: {lyrics_hint}.")
+                    asyncio.ensure_future(deps['memory'].add_turn(user_id, full_context_str[:100], mem_text, source="tool"))
             else:
                 await deps['router'].dispatch("Studio error.", mode=source)
 
@@ -759,7 +766,7 @@ async def generate_single_track(style_context: str, track_number: int, total_tra
     ]
 
     try:
-        raw_text = await deps['brain'].chat_text(producer_prompt)
+        raw_text = await deps['brain'].chat_text(producer_prompt, inject_persona=False)
         logger.info(f"🎹 PLAYLIST TRACK {track_number}/{total_tracks} RESPONSE:\n{raw_text}")
         plan = parse_block_response(raw_text)
 
