@@ -1,3 +1,66 @@
+# Review - 2026-05-19 (Two Hundred and Sixteenth Review)
+
+## Changes Made
+
+### Composer prompt persona leak fix
+
+**`src/tools/comfyui/comfy_manager.py`**
+- `compose_and_play()`: changed `brain.chat_text(producer_prompt)` to `brain.chat_text(producer_prompt, inject_persona=False)`. Prevents Amina's full personality/memory from being prepended to music producer prompts — was causing Gemma's thinking tokens to appear verbatim in the composer log.
+- `generate_single_track()`: same `inject_persona=False` fix for playlist track generation.
+- `_production_task()`: after a single track is generated, fires `deps['memory'].add_turn()` with a summary: `[Music] Composed '{title}' by {artist}. Style: ... Lyrics: ...`.
+
+**`src/tools/playlist_manager.py`**
+- All utility `brain.chat_text()` calls (name generation, artist names, plan tracklist, DJ intro generation, library selection) now pass `inject_persona=False`.
+- `generate_playlist()`: after completion, adds a memory turn summarizing the playlist — name, track count, request, artists, first 8 track titles, and leading vibes from style fields.
+- `generate_playlist_from_plan()`: same memory summary on completion.
+
+### Gemma-4 Ortenzya 31B OOM fix
+
+**`src/interface/server.py`**
+- Added two entries to `_PARAMS_PATTERNS` before the generic `"gemma"` fallback:
+  - `"gemma-4-31b"` → `n_ctx=8192` (catches `gemma-4-31b-it-Q5_K_M.gguf` and similar)
+  - `"gemma-4-ortenzya"` → `n_ctx=8192` (catches `gemma-4-Ortenzya-31B-it-heretic-Q4_K_M.gguf`)
+- Root cause: dense 31B Gemma has 50 full-attention layers. At `n_ctx=16384`, the KV cache alone is 12.8 GiB (12800 MiB). Combined with ~17.4 GiB model weights and compute buffers, this exceeds the RTX 5090's available VRAM budget (~30.9 GiB post-unload). Reducing to `n_ctx=8192` halves the KV to 6.4 GiB, total ~24 GiB — fits cleanly.
+
+**`tests/test_memory_api.py`**
+- Updated `test_gemma_model_params_include_n_ctx` to expect `n_ctx=8192` for `gemma-4-31b` and `gemma-4-Ortenzya` models; added explicit Ortenzya assertion.
+
+## Issues Found (Not Fixed)
+
+- `story_manager.py._concatenate_wavs()` still has blocking `wave.open()` calls in async context (low-risk, noted for future).
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`sched001`** (autonomous scheduling, high, in-progress): No changes this session — monitoring V14.1 stability.
+- NOTES.md items addressed: composer persona leak (DONE), Gemma-4-Ortenzya OOM (DONE).
+
+## Test Results
+
+```
+1506 passed, 9 deselected in 57.01s
+```
+
+No regressions. 1 test updated (n_ctx expectation for Gemma-4 31B models).
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable; watch for autonomous scheduling cadence (should be 8-24h after active use).
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **GitHub Actions CI**: `test` job requires self-hosted runner registration.
+
+## Suggested Next Steps
+
+1. **Test Ortenzya** — the n_ctx fix should allow it to load. Try switching to `gemma-4-Ortenzya-31B-it-heretic-Q4_K_M.gguf` in Settings.
+2. **Video generator V3** (`f8807bb4`): Preview frame selector for i2v seed, duration/fps display on generated video cards.
+3. **Story mode V10** (`196e6813`): Chapter TTS replay with timestamp scrubbing, or EPUB export.
+4. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character consistency.
+
+---
+
 # Review - 2026-05-18 (Two Hundred and Fifteenth Review)
 
 ## Changes Made
