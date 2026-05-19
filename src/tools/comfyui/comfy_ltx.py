@@ -1,4 +1,5 @@
 import json
+import subprocess
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -419,6 +420,30 @@ async def generate_video(prompt_text, deps, source="voice", user=None,
         return "Video generation failed."
 
 
+def _get_video_metadata(file_path: str) -> dict:
+    """Return duration_seconds and fps for an mp4 file using ffprobe. Returns {} on failure."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", file_path],
+            capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode != 0:
+            return {}
+        info = json.loads(result.stdout)
+        for stream in info.get("streams", []):
+            if stream.get("codec_type") == "video":
+                duration = round(float(stream.get("duration", 0)), 1)
+                fps_raw = stream.get("r_frame_rate", "")
+                fps = 0.0
+                if "/" in fps_raw:
+                    num, den = fps_raw.split("/")
+                    fps = round(float(num) / float(den), 2) if float(den) else 0.0
+                return {"duration": duration, "fps": fps}
+    except Exception:
+        pass
+    return {}
+
+
 async def generate_video_studio(prompt_text, neg_prompt="", workflow_name="t2v",
                                 input_image_path=None, use_distilled=True,
                                 width=768, height=512, duration_seconds=9,
@@ -440,6 +465,7 @@ async def generate_video_studio(prompt_text, neg_prompt="", workflow_name="t2v",
     if file_path and os.path.exists(file_path):
         filename = os.path.basename(file_path)
         video_url = f"/api/videos/{user}/{filename}" if user else f"/api/videos/{filename}"
-        return {"url": video_url, "filename": filename}
+        meta = _get_video_metadata(file_path)
+        return {"url": video_url, "filename": filename, **meta}
     else:
         return {"error": "Video generation failed"}

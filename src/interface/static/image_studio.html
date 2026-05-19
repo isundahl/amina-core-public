@@ -345,6 +345,15 @@
       display: block;
       cursor: pointer;
     }
+    .video-meta-badge {
+      display: block;
+      padding: 3px 8px;
+      font-size: 10px;
+      color: var(--text-dim);
+      background: rgba(0,0,0,0.3);
+      text-align: center;
+      letter-spacing: 0.03em;
+    }
 
     /* --- REFERENCE IMAGE --- */
     .ref-section {
@@ -783,6 +792,7 @@
   let pageMode = 'single';     // 'single' or 'storyboard'
   let panelCount = 3;
   let mangaFilter = 'none';
+  const _videoMetaCache = {};  // url → {duration, fps} for session-generated videos
 
   // Default panel presets (from comfy_manga.py storyboard)
   const PANEL_DEFAULTS = {
@@ -1228,6 +1238,7 @@
         showStatus('Error: ' + data.error, 4000);
       } else {
         showStatus('Done!', 2000);
+        if (data.duration != null) _videoMetaCache[data.url] = { duration: data.duration, fps: data.fps };
         if (currentMainUrl) {
           addToPastResults(currentMainUrl, document.getElementById(currentMainType === 'video' ? 'mainVideo' : 'mainImage').alt || 'result');
         }
@@ -1241,7 +1252,8 @@
     btn.textContent = 'Generate';
   }
 
-  function addToPastResults(url, filename) {
+  function addToPastResults(url, filename, meta) {
+    const resolvedMeta = meta || _videoMetaCache[url];
     const grid = document.getElementById('pastGrid');
     const card = document.createElement('div');
     card.className = 'result-card';
@@ -1252,16 +1264,53 @@
     const mediaEl = isVideo
       ? `<video src="${aUrl}" onclick="setMainDisplay('${safeUrl}', '${safeName}')" muted preload="metadata"></video>`
       : `<img src="${aUrl}" alt="${filename}" onclick="setMainDisplay('${safeUrl}', '${safeName}')">`;
+    const metaBadge = (isVideo && resolvedMeta && resolvedMeta.duration)
+      ? `<span class="video-meta-badge">&#9201; ${resolvedMeta.duration}s${resolvedMeta.fps ? ' • ' + resolvedMeta.fps + 'fps' : ''}</span>`
+      : '';
+    const seedBtn = !isVideo
+      ? `<button class="result-action" onclick="useAsI2vSeed('${safeUrl}')">i2v Seed</button>`
+      : '';
     card.innerHTML = `
       ${mediaEl}
+      ${metaBadge}
       <div class="result-card-actions">
         <button class="result-action" onclick="setMainDisplay('${safeUrl}', '${safeName}')">View</button>
+        ${seedBtn}
         <a class="result-action" href="${aUrl}" target="_blank">Open</a>
         <a class="result-action" href="${aUrl}" download="${filename}">Download</a>
       </div>
     `;
     grid.insertBefore(card, grid.firstChild);
     updatePastCount();
+  }
+
+  async function useAsI2vSeed(imgUrl) {
+    try {
+      showStatus('Setting image as i2v seed...', 2000);
+      const resp = await fetch(authUrl(imgUrl), { headers: _authHeaders() });
+      if (!resp.ok) { showStatus('Could not fetch image for seed', 3000); return; }
+      const blob = await resp.blob();
+      const filename = imgUrl.split('/').pop() || 'reference.png';
+      const file = new File([blob], filename, { type: blob.type });
+      const formData = new FormData();
+      formData.append('image', file);
+      const upResp = await fetch('/api/image-studio/upload-reference', {
+        method: 'POST',
+        headers: _authHeaders(),
+        body: formData,
+      });
+      const data = await upResp.json();
+      if (data.error) { showStatus('Seed upload failed: ' + data.error, 3000); return; }
+      refPath = data.path;
+      refSource = 'canvas';
+      document.getElementById('refCheckbox').checked = true;
+      updateRefUI();
+      setMode('video');
+      document.getElementById('vidWorkflow').value = 'i2v';
+      showStatus('Image set as i2v seed — select i2v workflow is ready', 2000);
+    } catch (e) {
+      showStatus('Failed to set seed: ' + e.message, 3000);
+    }
   }
 
   function updatePastCount() {
@@ -1385,7 +1434,8 @@
       const data = await resp.json();
       if (data.videos && data.videos.length > 0) {
         for (const vid of data.videos) {
-          addToPastResults(vid.url, vid.filename);
+          const meta = (vid.duration != null) ? { duration: vid.duration, fps: vid.fps } : undefined;
+          addToPastResults(vid.url, vid.filename, meta);
         }
       }
     } catch (e) { /* Video gallery load is optional */ }

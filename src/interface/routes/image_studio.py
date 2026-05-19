@@ -1,6 +1,7 @@
 """Image Studio, video gallery, media serving & streaming routes — extracted from server.py."""
 
 import os
+import subprocess
 import time
 import uuid
 import json as _json
@@ -19,6 +20,30 @@ from src.utils.user_paths import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _get_video_meta(file_path: str) -> dict:
+    """Return duration_seconds and fps from an mp4 via ffprobe. Returns {} on failure."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", str(file_path)],
+            capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode != 0:
+            return {}
+        info = _json.loads(result.stdout)
+        for stream in info.get("streams", []):
+            if stream.get("codec_type") == "video":
+                duration = round(float(stream.get("duration", 0)), 1)
+                fps_raw = stream.get("r_frame_rate", "")
+                fps = 0.0
+                if "/" in fps_raw:
+                    num, den = fps_raw.split("/")
+                    fps = round(float(num) / float(den), 2) if float(den) else 0.0
+                return {"duration": duration, "fps": fps}
+    except Exception:
+        pass
+    return {}
 
 
 # --- Reference image temp storage for Image Studio ---
@@ -136,30 +161,27 @@ async def api_gallery_videos(request: Request):
     if user_vid_dir.is_dir():
         for f in sorted(user_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if f.suffix.lower() == ".mp4":
-                results.append({
-                    "filename": f.name,
-                    "url": f"/api/videos/{user}/{f.name}",
-                })
+                entry = {"filename": f.name, "url": f"/api/videos/{user}/{f.name}"}
+                entry.update(_get_video_meta(f))
+                results.append(entry)
 
     # Legacy fallback: data/generated_videos/{user}/
     legacy_vid_dir = data_dir / "generated_videos" / user
     if legacy_vid_dir.is_dir():
         for f in sorted(legacy_vid_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if f.suffix.lower() == ".mp4":
-                results.append({
-                    "filename": f.name,
-                    "url": f"/api/videos/{user}/{f.name}",
-                })
+                entry = {"filename": f.name, "url": f"/api/videos/{user}/{f.name}"}
+                entry.update(_get_video_meta(f))
+                results.append(entry)
 
     # Root-level videos (legacy/default, accessible to all authenticated users)
     legacy_root = data_dir / "generated_videos"
     if legacy_root.is_dir():
         for f in sorted(legacy_root.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
             if f.is_file() and f.suffix.lower() == ".mp4":
-                results.append({
-                    "filename": f.name,
-                    "url": f"/api/videos/{f.name}",
-                })
+                entry = {"filename": f.name, "url": f"/api/videos/{f.name}"}
+                entry.update(_get_video_meta(f))
+                results.append(entry)
     return {"videos": results}
 
 

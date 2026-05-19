@@ -159,6 +159,114 @@ class TestCleanDisplayTextVideo:
         assert "[1, 2, 3]" not in result
 
 
+class TestVideoMetadata:
+    """Test _get_video_metadata helper."""
+
+    def test_returns_empty_on_missing_file(self):
+        from src.tools.comfyui.comfy_ltx import _get_video_metadata
+        result = _get_video_metadata("/nonexistent/video.mp4")
+        assert result == {}
+
+    def test_returns_empty_on_ffprobe_failure(self):
+        from src.tools.comfyui.comfy_ltx import _get_video_metadata
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="error")
+            result = _get_video_metadata("/some/video.mp4")
+        assert result == {}
+
+    def test_parses_duration_and_fps(self):
+        from src.tools.comfyui.comfy_ltx import _get_video_metadata
+        fake_output = '{"streams": [{"codec_type": "video", "duration": "9.08333", "r_frame_rate": "24/1"}]}'
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=fake_output)
+            result = _get_video_metadata("/some/video.mp4")
+        assert result["duration"] == 9.1
+        assert result["fps"] == 24.0
+
+    def test_skips_audio_streams(self):
+        from src.tools.comfyui.comfy_ltx import _get_video_metadata
+        fake_output = '{"streams": [{"codec_type": "audio", "duration": "9.0"}]}'
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=fake_output)
+            result = _get_video_metadata("/some/video.mp4")
+        assert result == {}
+
+    def test_handles_fractional_fps(self):
+        from src.tools.comfyui.comfy_ltx import _get_video_metadata
+        fake_output = '{"streams": [{"codec_type": "video", "duration": "5.0", "r_frame_rate": "30000/1001"}]}'
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=fake_output)
+            result = _get_video_metadata("/some/video.mp4")
+        assert result["fps"] == pytest.approx(29.97, abs=0.1)
+
+    @pytest.mark.asyncio
+    async def test_generate_video_studio_includes_metadata(self, tmp_path):
+        from src.tools.comfyui.comfy_ltx import generate_video_studio
+        fake_video = tmp_path / "amina_studio_video.mp4"
+        fake_video.write_bytes(b"\x00ftypisom")
+        with patch("src.tools.comfyui.comfy_ltx._ensure_server_running", return_value=True):
+            with patch("src.tools.comfyui.comfy_ltx._run_video_job", return_value=str(fake_video)):
+                with patch("src.tools.comfyui.comfy_ltx._get_video_metadata",
+                           return_value={"duration": 9.0, "fps": 24.0}):
+                    result = await generate_video_studio("A test prompt", user="ian")
+        assert "url" in result
+        assert result.get("duration") == 9.0
+        assert result.get("fps") == 24.0
+
+    @pytest.mark.asyncio
+    async def test_generate_video_studio_no_metadata_on_failure(self):
+        from src.tools.comfyui.comfy_ltx import generate_video_studio
+        with patch("src.tools.comfyui.comfy_ltx._ensure_server_running", return_value=True):
+            with patch("src.tools.comfyui.comfy_ltx._run_video_job", return_value=None):
+                result = await generate_video_studio("A test prompt")
+        assert "error" in result
+        assert "duration" not in result
+
+
+class TestGalleryVideoMetadata:
+    """Test that gallery videos endpoint includes metadata."""
+
+    def test_get_video_meta_returns_empty_on_failure(self):
+        from src.interface.routes.image_studio import _get_video_meta
+        result = _get_video_meta("/nonexistent/video.mp4")
+        assert result == {}
+
+    def test_get_video_meta_parses_ffprobe_output(self):
+        from src.interface.routes.image_studio import _get_video_meta
+        fake_output = '{"streams": [{"codec_type": "video", "duration": "12.5", "r_frame_rate": "30/1"}]}'
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=fake_output)
+            result = _get_video_meta("/some/video.mp4")
+        assert result["duration"] == 12.5
+        assert result["fps"] == 30.0
+
+
+class TestVideoStudioHtml:
+    """Test video studio HTML features."""
+
+    def test_video_meta_badge_style_defined(self):
+        html_path = __file__.replace("test_video_gen.py", "../src/interface/static/image_studio.html")
+        import os
+        full_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "../src/interface/static/image_studio.html"))
+        with open(full_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert ".video-meta-badge" in content
+
+    def test_use_as_i2v_seed_function_defined(self):
+        import os
+        full_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "../src/interface/static/image_studio.html"))
+        with open(full_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "useAsI2vSeed" in content
+
+    def test_video_meta_cache_defined(self):
+        import os
+        full_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "../src/interface/static/image_studio.html"))
+        with open(full_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "_videoMetaCache" in content
+
+
 class TestGenerateVideoAsync:
     """Test the async generate_video entry point."""
 

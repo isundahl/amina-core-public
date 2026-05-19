@@ -378,10 +378,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V2 (2026-03-24): Image Studio video player UI. (1) Added Video tab to Image Studio mode switcher (Image/Manga/Video). (2) Video options panel with width/height/duration controls. (3) HTML5 video element in main display viewport \u00e2\u20ac\u201d auto-detects image vs video content. (4) generateVideo() JS function calls new POST /api/image-studio/generate-video endpoint. (5) Past results show video thumbnails alongside images. (6) New GET /api/gallery/videos endpoint lists per-user generated videos. (7) WebSocket handler catches video_ready events. Previous V1: service integration, orchestrator, all 3 workflows.",
+    "claude_note": "V3 (2026-05-19): Duration/fps metadata on video cards + i2v seed selector. (1) comfy_ltx.py: added _get_video_metadata() using ffprobe \u2014 returns {duration, fps} for any MP4. generate_video_studio() now includes duration/fps in result dict. (2) image_studio.py: added _get_video_meta() helper, api_gallery_videos() now includes duration/fps from ffprobe for each listed video. (3) image_studio.html: addToPastResults() shows .video-meta-badge (e.g. '\u23f1 9.0s \u2022 24fps') on video cards; _videoMetaCache stores metadata for session-generated videos so badge appears when video moves to past results; added i2v Seed button on image cards \u2014 fetches the image, uploads it as reference, switches to Video tab, sets workflow to i2v; added useAsI2vSeed() function. 12 new tests. V2 (2026-03-24): Image Studio video player UI. V1: service integration, orchestrator, all 3 workflows.",
     "user_note": "",
     "created": "2026-03-23T02:27:16.363549",
-    "updated": "2026-03-24T18:00:00.000000"
+    "updated": "2026-05-19T00:00:00.000000"
   },
   {
     "id": "ad1ccc87",
