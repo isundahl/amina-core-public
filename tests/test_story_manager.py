@@ -1959,3 +1959,40 @@ class TestV8Thumbnails:
         html_path = Path("src/interface/static/story_studio.html")
         content = html_path.read_text(encoding="utf-8")
         assert 'has-image' in content
+
+
+class TestV9ReadAll:
+    """V9 — continuous read-all overlay with print/PDF support."""
+
+    def setup_method(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        self.html = html_path.read_text(encoding="utf-8")
+
+    def test_html_has_read_all_overlay(self):
+        """Read-all overlay element is present."""
+        assert 'id="read-all-overlay"' in self.html
+
+    def test_html_has_read_all_button(self):
+        """Read All button in story toolbar calls showReadAll."""
+        assert 'showReadAll()' in self.html
+
+    def test_html_has_print_function(self):
+        """printStory function is defined."""
+        assert 'function printStory()' in self.html
+
+    def test_html_has_print_media_query(self):
+        """Print media query CSS is present."""
+        assert '@media print' in self.html
+
+    def test_html_has_close_read_all(self):
+        """closeReadAll function is defined."""
+        assert 'function closeReadAll()' in self.html
+
+    def test_html_has_printing_story_class(self):
+        """printing-story body class used to gate print CSS."""
+        assert 'printing-story' in self.html
+
+    def test_html_has_show_read_all_function(self):
+        """showReadAll function renders all chapters into the overlay."""
+        assert 'function showReadAll()' in self.html
+        assert 'read-all-body' in self.html

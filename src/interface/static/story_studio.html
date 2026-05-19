@@ -193,6 +193,36 @@
     .caption-box { max-height: 40vh; }
     .story-toolbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
   }
+
+  /* Read-all overlay (V9) */
+  .read-all-overlay {
+    display: none; position: fixed; inset: 0; z-index: 900;
+    background: #0a0a0f; overflow-y: auto;
+  }
+  .read-all-overlay.open { display: block; }
+  .read-all-header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 20px; background: #111118ee; backdrop-filter: blur(6px);
+    border-bottom: 1px solid #222;
+  }
+  .read-all-title { flex: 1; font-size: 15px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .read-all-body { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px; }
+  .read-all-chapter { margin-bottom: 64px; }
+  .read-all-chapter-img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 8px; background: #000; display: block; margin-bottom: 24px; }
+  .read-all-chapter h2 { font-size: 22px; color: #bb86fc; margin-bottom: 16px; font-weight: 300; letter-spacing: 0.5px; }
+  .read-all-chapter .ra-text { font-size: 17px; line-height: 2; color: #ccc; font-family: Georgia, 'Times New Roman', serif; white-space: pre-wrap; word-wrap: break-word; }
+
+  @media print {
+    body.printing-story > *:not(#read-all-overlay) { display: none !important; }
+    body.printing-story #read-all-overlay { display: block !important; position: static !important; overflow: visible !important; background: #fff !important; }
+    body.printing-story .read-all-header { display: none !important; }
+    body.printing-story .read-all-body { max-width: 100% !important; padding: 0 !important; }
+    body.printing-story .read-all-chapter { page-break-inside: avoid; margin-bottom: 48px !important; }
+    body.printing-story .read-all-chapter-img { max-height: 45vh !important; page-break-after: avoid; }
+    body.printing-story .read-all-chapter h2 { color: #333 !important; }
+    body.printing-story .read-all-chapter .ra-text { color: #000 !important; font-size: 12pt !important; line-height: 1.8 !important; }
+  }
 </style>
 </head>
 <body>
@@ -306,6 +336,7 @@
       <span class="chapter-indicator" id="ch-indicator">Chapter 1 / 1</span>
       <button class="btn btn-small btn-secondary" id="btn-next-ch" onclick="nextChapter()">Next</button>
       <div class="audio-status" id="audio-status">Ready</div>
+      <button class="btn btn-small btn-secondary" onclick="showReadAll()">Read All</button>
       <button class="btn btn-small btn-secondary" id="btn-play-pause" onclick="toggleNarration()">Play</button>
       <button class="btn btn-small btn-danger" onclick="resetStory()">Exit</button>
     </div>
@@ -326,6 +357,16 @@
 </div>
 
 <audio id="narration-audio" style="display:none;"></audio>
+
+<!-- Read-all overlay (V9) -->
+<div id="read-all-overlay" class="read-all-overlay">
+  <div class="read-all-header">
+    <span class="read-all-title" id="read-all-title"></span>
+    <button class="btn btn-small btn-secondary" onclick="printStory()">Print / Save as PDF</button>
+    <button class="btn btn-small btn-secondary" onclick="closeReadAll()">Close</button>
+  </div>
+  <div class="read-all-body" id="read-all-body"></div>
+</div>
 
 <script>
 const SESSION_KEY = "amina_session";
@@ -935,6 +976,47 @@ async function loadPastStory(story) {
     showPhase('reading');
   }
 }
+
+// Read-all overlay (V9)
+function showReadAll() {
+  if (!generatedChapters.length) return;
+  const title = (storyPlan && storyPlan.title) ? storyPlan.title : 'Story';
+  document.getElementById('read-all-title').textContent = title;
+  const body = document.getElementById('read-all-body');
+  body.innerHTML = '';
+  generatedChapters.forEach(ch => {
+    const div = document.createElement('div');
+    div.className = 'read-all-chapter';
+    if (ch.image_url) {
+      const img = document.createElement('img');
+      img.className = 'read-all-chapter-img';
+      img.src = authUrl(ch.image_url);
+      img.alt = 'Chapter ' + ch.chapter + ' illustration';
+      div.appendChild(img);
+    }
+    const h2 = document.createElement('h2');
+    h2.textContent = 'Chapter ' + ch.chapter + ': ' + ch.title;
+    div.appendChild(h2);
+    const p = document.createElement('div');
+    p.className = 'ra-text';
+    p.textContent = ch.text;
+    div.appendChild(p);
+    body.appendChild(div);
+  });
+  const overlay = document.getElementById('read-all-overlay');
+  overlay.classList.add('open');
+  overlay.scrollTop = 0;
+}
+
+function closeReadAll() {
+  document.getElementById('read-all-overlay').classList.remove('open');
+}
+
+function printStory() {
+  document.body.classList.add('printing-story');
+  window.print();
+}
+window.addEventListener('afterprint', () => document.body.classList.remove('printing-story'));
 
 // Helpers
 function escapeHTML(s) {
