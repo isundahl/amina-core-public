@@ -1,3 +1,65 @@
+# Review - 2026-05-19 (Two Hundred and Seventeenth Review)
+
+## Changes Made
+
+### Video Generator V3 — Duration/FPS Display + i2v Seed Selector
+
+**`src/tools/comfyui/comfy_ltx.py`**
+- Added `_get_video_metadata(file_path)` — calls `ffprobe` with `-show_streams` JSON output, extracts `duration` (rounded to 1 decimal) and `fps` (parsed from `r_frame_rate` fraction, e.g. `24000/1001` → 29.97) from the video stream. Returns `{}` on any failure.
+- `generate_video_studio()`: after a successful generation, calls `_get_video_metadata()` and merges the result into the return dict so callers get `{url, filename, duration, fps}`.
+
+**`src/interface/routes/image_studio.py`**
+- Added `_get_video_meta(file_path)` — same ffprobe logic, scoped to the route module.
+- `api_gallery_videos()`: for each `.mp4` file in user dir / legacy dir / root dir, calls `_get_video_meta()` and merges the result into the response entry. Gallery response now includes `{filename, url, duration, fps}` for each video.
+
+**`src/interface/static/image_studio.html`**
+- Added `_videoMetaCache = {}` global — stores `{duration, fps}` keyed by URL for videos generated during the current session (so the badge appears when they're pushed to past results).
+- `generateVideo()`: caches `data.duration`/`data.fps` in `_videoMetaCache[data.url]` immediately after generation.
+- `addToPastResults(url, filename, meta)`: accepts optional `meta` parameter; falls back to `_videoMetaCache[url]` if not provided. Renders a `.video-meta-badge` `<span>` (e.g. `⏱ 9.0s • 24fps`) inside the card for videos with known duration. Adds `i2v Seed` button to **image** cards.
+- Added `useAsI2vSeed(imgUrl)` function: fetches the image via authenticated URL, uploads it as a reference image, sets `refPath`/`refSource`, checks the reference checkbox, calls `setMode('video')`, sets `vidWorkflow` to `i2v`, and shows a status message.
+- `loadGallery()`: passes `{duration, fps}` from the API response into `addToPastResults()` so badges appear on page load.
+- Added `.video-meta-badge` CSS class (dark transparent bar below video thumbnail, 10px text).
+
+**`tests/test_video_gen.py`**
+- `TestVideoMetadata` (6 tests): `_get_video_metadata` returns `{}` on missing file/ffprobe failure; parses duration+fps; skips audio streams; handles fractional fps; `generate_video_studio` includes metadata in result; no `duration` key in error response.
+- `TestGalleryVideoMetadata` (2 tests): `_get_video_meta` returns `{}` on failure; parses ffprobe output.
+- `TestVideoStudioHtml` (3 tests): `.video-meta-badge` CSS present; `useAsI2vSeed` function present; `_videoMetaCache` present.
+
+## Issues Found (Not Fixed)
+
+- NOTES.md has no new items for this session.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`f8807bb4`** (Video generator, medium, in-progress): V3 complete — duration/fps display on video cards, i2v seed selector. Status: still in-progress (could add audio-reactive i2v in a future session).
+
+## Test Results
+
+```
+1518 passed, 9 deselected in 71.58s
+```
+
+12 new tests added. No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable; watch for autonomous scheduling cadence.
+- **`d45ceb53`** (manga): V0.9 storyboard; could add per-panel progress feedback next.
+- **`f8807bb4`** (video): V3 done; remaining stretch goal: audio-reactive i2v workflow exposure.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.0** (`d45ceb53`): Add per-panel progress indicator — show which panel is generating during "Compose All Panels" run.
+2. **Video audio-reactive** (`f8807bb4`): Expose the `i2v_audio` workflow in the Video tab for audio-driven video generation.
+3. **Story mode V10** (`196e6813`): Chapter TTS replay with timestamp scrubbing, or EPUB export.
+4. **pub00001 Phase 17**: Add dependency audit script or badge to CI.
+
+---
+
 # Review - 2026-05-19 (Two Hundred and Sixteenth Review)
 
 ## Changes Made
