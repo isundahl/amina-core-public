@@ -1,3 +1,56 @@
+# Review - 2026-05-18 (Two Hundred and Fifteenth Review)
+
+## Changes Made
+
+### Story Mode V9 — Read-All Overlay + Print/Save as PDF
+
+**`src/interface/static/story_studio.html`**
+- Added `Read All` button to the story toolbar (between audio-status and Play).
+- Added `#read-all-overlay` full-screen overlay div: sticky header with title, "Print / Save as PDF" button, and "Close" button; scrollable body populated with all chapters in sequence.
+- `showReadAll()`: iterates `generatedChapters`, renders each as image (if present) + `Chapter N: Title` heading + chapter prose text in Georgia serif font. Opens overlay and scrolls to top.
+- `closeReadAll()`: removes `open` class from overlay.
+- `printStory()`: adds `printing-story` to `document.body`, then calls `window.print()`. `afterprint` event removes the class.
+- `@media print` CSS (gated on `.printing-story`): hides all body children except the overlay, renders white-page A4-style output — chapter images constrained to 45vh, text at 12pt/1.8 leading, chapter headings in dark gray.
+- Added CSS for `.read-all-overlay`, `.read-all-header`, `.read-all-body`, `.read-all-chapter`, `.read-all-chapter-img`, `.ra-text`.
+
+**`tests/test_story_manager.py`**
+- Added `TestV9ReadAll` class with 7 tests: overlay element present, Read All button wired, `printStory`/`showReadAll`/`closeReadAll` functions defined, `@media print` query present, `printing-story` class present, `read-all-body` container present.
+
+## Issues Found (Not Fixed)
+
+- `story_manager.py._concatenate_wavs()` has blocking `wave.open()` calls in async context (noted last review, still low-risk).
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`196e6813`** (story mode, medium, in-progress): V9 — continuous read-all overlay with print/PDF. Status: in-progress. Potential V10: story-to-ebook (EPUB) export, or chapter TTS replay with timestamp scrubbing.
+
+## Test Results
+
+```
+1506 passed, 9 deselected in 89.94s
+```
+
+7 new tests added (TestV9ReadAll). No regressions.
+
+## Watch Items
+
+- **`sched001`**: V14.1 stable.
+- **`d45ceb53`** (manga LoRA): Awaiting Ian's LoRA selection for character consistency.
+- **GitHub Actions CI**: `test` job requires a self-hosted runner on Ian's machine to run full pytest suite.
+
+## Suggested Next Steps
+
+1. **Video generator V3** (`f8807bb4`): Preview frame selector for i2v seed, duration/fps display on generated video cards.
+2. **Story mode V10** (`196e6813`): Chapter TTS replay with timestamp scrubbing (click a sentence to seek audio to that point), or EPUB export via zero-dep HTML packaging.
+3. **Manga LoRA** (`d45ceb53`): Tell me which LoRA to wire in for character consistency.
+4. **Register GitHub Actions self-hosted runner** to enable full CI on PRs.
+
+---
+
 # Review - 2026-05-18 (Two Hundred and Fourteenth Review)
 
 ## Changes Made
