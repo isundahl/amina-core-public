@@ -1,4 +1,37 @@
-# Review - 2026-05-20 (Two Hundred and Nineteenth Review)
+# Review - 2026-05-20 (Two Hundred and Nineteenth Review — Session 2)
+
+## Changes Made (Session 2)
+
+### Story Mode V10 — EPUB export
+
+**`src/tools/story_manager.py`**
+- Added `export_story_epub(user, story_folder)`: builds a valid EPUB 3 archive. Key spec compliance: `mimetype` entry is first and stored uncompressed (`ZIP_STORED`). Structure: `META-INF/container.xml`, `OEBPS/content.opf` (manifest + spine), `OEBPS/cover.xhtml`, `OEBPS/chapter_XX.xhtml` per chapter (title, inline image if present, text as `<p>` paragraphs), `OEBPS/style.css`. Images pulled from user's generated_images dir by URL basename. Path traversal protection mirrors `export_story_zip`.
+
+**`src/interface/routes/story.py`**
+- Added `GET /api/story/{story_folder}/export-epub` endpoint — returns `StreamingResponse` with `application/epub+zip` content type and `.epub` filename.
+
+**`src/interface/static/story_studio.html`**
+- Added book icon button (`psc-export-epub`) next to the existing zip download button on each past-story card.
+- Added `exportStoryEpub(folder)` JS function: fetches the new endpoint and triggers a browser download of the `.epub` file.
+
+**`tests/test_story_manager.py`**
+- `TestExportStoryEpub` — 8 tests: bytes returned, valid ZIP structure, mimetype stored (not deflated), None for missing story, path traversal blocked, route registered, HTML has button/function, chapter text appears in XHTML.
+
+## Test Results (Session 2)
+
+```
+1541 passed, 9 deselected in 57.51s
+```
+
+8 new tests added. No regressions.
+
+## Tickets Addressed (Session 2)
+
+- **196e6813** (Story mode): V10 — EPUB export complete. claude_note updated.
+
+---
+
+# Review - 2026-05-20 (Two Hundred and Nineteenth Review — Session 1)
 
 ## Changes Made
 
