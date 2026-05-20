@@ -186,6 +186,27 @@ def api_story_export(story_folder: str, request: Request):
     )
 
 
+@router.get("/api/story/{story_folder}/export-epub")
+def api_story_export_epub(story_folder: str, request: Request):
+    """Download a story as an EPUB 3 e-book (chapter text + images)."""
+    import io
+    from fastapi.responses import StreamingResponse
+
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    from src.tools.story_manager import export_story_epub
+    epub_bytes = export_story_epub(user, story_folder)
+    if epub_bytes is None:
+        return {"error": "Story not found"}
+    safe_name = story_folder.replace("/", "_").replace("\\", "_")
+    return StreamingResponse(
+        io.BytesIO(epub_bytes),
+        media_type="application/epub+zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.epub"'},
+    )
+
+
 @router.get("/api/story/chapter-text/{story_folder}/{chapter_num}")
 def api_story_chapter_text(story_folder: str, chapter_num: int, request: Request):
     """Retrieve the text content of a specific chapter from a past story."""

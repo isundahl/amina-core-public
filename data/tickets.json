@@ -404,7 +404,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V8 (2026-05-18): Thumbnails + chapter dot navigation. V9 (2026-05-18): Continuous read-all overlay. \"Read All\" button in story toolbar opens a full-screen overlay showing all chapters in sequence \u2014 image (if available), chapter title, and chapter text. \"Print / Save as PDF\" button sets printing-story body class and calls window.print(); @media print CSS hides all UI except the overlay and formats white-page A4-style output. 7 new tests in TestV9ReadAll. Story mode V9 done.",
+    "claude_note": "V10 (2026-05-20): EPUB export. export_story_epub() in story_manager.py builds a valid EPUB 3 archive: uncompressed mimetype entry (EPUB spec), META-INF/container.xml, OEBPS/content.opf, cover page, per-chapter XHTML with text and inline images, CSS styling. Route GET /api/story/{folder}/export-epub added to routes/story.py. story_studio.html: book icon button (psc-export-epub) next to zip button; exportStoryEpub() JS downloads .epub. 8 new tests in TestExportStoryEpub. V9 (2026-05-18): Continuous read-all overlay. V8 (2026-05-18): Thumbnails + chapter dots.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
     "updated": "2026-05-17T00:00:00.000000"

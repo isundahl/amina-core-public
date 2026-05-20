@@ -1926,6 +1926,130 @@ class TestExportStoryZip:
         assert 'psc-export' in content
 
 
+class TestExportStoryEpub:
+    """V10 — EPUB export."""
+
+    def test_epub_returns_bytes(self, tmp_path):
+        """export_story_epub() returns bytes for a valid story."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Once upon a time.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"My Story","genre":["Fantasy"],"chapters":[{"chapter_number":1,"title":"Prologue","image_url":null}]}',
+                encoding="utf-8"
+            )
+            result = sm.export_story_epub("testuser", "my_story")
+            assert result is not None
+            assert isinstance(result, bytes)
+        finally:
+            sm._DATA_DIR = original
+
+    def test_epub_valid_zip_structure(self, tmp_path):
+        """EPUB bytes contain required EPUB files."""
+        import zipfile
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Chapter text here.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"T","genre":[],"chapters":[{"chapter_number":1,"title":"Ch1","image_url":null}]}',
+                encoding="utf-8"
+            )
+            result = sm.export_story_epub("testuser", "my_story")
+            with zipfile.ZipFile(io.BytesIO(result)) as zf:
+                names = zf.namelist()
+            assert "mimetype" in names
+            assert "META-INF/container.xml" in names
+            assert "OEBPS/content.opf" in names
+            assert "OEBPS/cover.xhtml" in names
+            assert "OEBPS/chapter_01.xhtml" in names
+        finally:
+            sm._DATA_DIR = original
+
+    def test_epub_mimetype_is_stored(self, tmp_path):
+        """mimetype entry must be uncompressed (ZIP_STORED) per EPUB spec."""
+        import zipfile
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text('{"title":"T","genre":[],"chapters":[]}', encoding="utf-8")
+            result = sm.export_story_epub("testuser", "my_story")
+            with zipfile.ZipFile(io.BytesIO(result)) as zf:
+                info = zf.getinfo("mimetype")
+                assert info.compress_type == zipfile.ZIP_STORED
+                content = zf.read("mimetype")
+            assert content == b"application/epub+zip"
+        finally:
+            sm._DATA_DIR = original
+
+    def test_epub_returns_none_for_missing_story(self, tmp_path):
+        """Returns None when story folder does not exist."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.export_story_epub("testuser", "nonexistent")
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_epub_blocks_path_traversal(self, tmp_path):
+        """Returns None for path traversal attempts."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = sm.export_story_epub("testuser", "../../../etc")
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_epub_route_exists(self):
+        """GET /api/story/{story_folder}/export-epub route is registered."""
+        import src.interface.server as server
+        routes = [r.path for r in server.app.routes]
+        assert "/api/story/{story_folder}/export-epub" in routes
+
+    def test_epub_html_has_export_button(self):
+        """Story studio past-story cards have an EPUB export button."""
+        html_path = Path("src/interface/static/story_studio.html")
+        content = html_path.read_text(encoding="utf-8")
+        assert 'exportStoryEpub' in content
+        assert 'psc-export-epub' in content
+
+    def test_epub_chapter_text_in_xhtml(self, tmp_path):
+        """Chapter text content appears in the chapter XHTML."""
+        import zipfile
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "s1"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("The hero woke up.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"Hero","genre":[],"chapters":[{"chapter_number":1,"title":"Dawn","image_url":null}]}',
+                encoding="utf-8"
+            )
+            result = sm.export_story_epub("testuser", "s1")
+            with zipfile.ZipFile(io.BytesIO(result)) as zf:
+                ch_content = zf.read("OEBPS/chapter_01.xhtml").decode("utf-8")
+            assert "The hero woke up." in ch_content
+            assert "Dawn" in ch_content
+        finally:
+            sm._DATA_DIR = original
+
+
 class TestV8Thumbnails:
     """V8 — story thumbnails and chapter dot navigation."""
 

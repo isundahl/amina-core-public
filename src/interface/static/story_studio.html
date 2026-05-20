@@ -892,6 +892,7 @@ async function loadPastStories() {
           <div class="psc-meta">${escapeHTML(story.genre || '')} | ${story.total_chapters || 0} chapters${date ? ' | ' + date : ''}${story.in_progress ? ' | In Progress' : ''}</div>
           <button class="btn btn-small btn-danger psc-delete" style="position:absolute;top:0;right:0;padding:2px 8px;font-size:11px;" title="Delete story">✕</button>
           <button class="btn btn-small psc-export" style="position:absolute;top:0;right:30px;padding:2px 8px;font-size:11px;" title="Export story as zip">↓</button>
+          <button class="btn btn-small psc-export-epub" style="position:absolute;top:0;right:60px;padding:2px 8px;font-size:11px;" title="Export story as EPUB e-book">📖</button>
         </div>
       `;
       card.addEventListener('click', () => loadPastStory(story));
@@ -902,6 +903,10 @@ async function loadPastStories() {
       card.querySelector('.psc-export').addEventListener('click', (e) => {
         e.stopPropagation();
         exportStory(story.folder);
+      });
+      card.querySelector('.psc-export-epub').addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportStoryEpub(story.folder);
       });
       list.appendChild(card);
     });
@@ -939,6 +944,26 @@ async function exportStory(folder) {
     URL.revokeObjectURL(url);
   } catch (e) {
     alert('Export failed: ' + e);
+  }
+}
+
+async function exportStoryEpub(folder) {
+  try {
+    const resp = await fetch('/api/story/' + encodeURIComponent(folder) + '/export-epub', {
+      headers: _authHeaders()
+    });
+    if (!resp.ok) { alert('EPUB export failed'); return; }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = folder + '.epub';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert('EPUB export failed: ' + e);
   }
 }
 
