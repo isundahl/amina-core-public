@@ -1,3 +1,72 @@
+# Review - 2026-05-20 (Two Hundred and Nineteenth Review)
+
+## Changes Made
+
+### Revert Gemma-4-31B Q8_0 KV cache (`src/interface/server.py`)
+
+Ian reported Fatal Decode Error + access violation when using the Gemma-4-31B model after yesterday's n_ctx=16384 + type_k/v=8 change. Root cause: 31706 MiB was already in VRAM before the brain swap, leaving only ~300 MiB headroom. Adding the model (~20 GB) + Q8_0 KV cache at 16k (~7.2 GB) overflowed 32 GB → CUDA memory corruption. The model file itself is not damaged.
+
+- `_PARAMS_PATTERNS` for `gemma-4-31b` and `gemma-4-ortenzya`: reverted `n_ctx` to `8192`, removed `type_k=8, type_v=8`.
+- Updated comment explaining the revert and root cause.
+- Updated `tests/test_image_gen.py` (`TestKVCacheParams`): `test_gemma_31b_pattern_sets_type_k_q8` → `test_gemma_31b_pattern_no_type_k` (expects `None` and `n_ctx=8192`); same for Ortenzya.
+- Updated `tests/test_memory_api.py` (`test_gemma_model_params_include_n_ctx`): expects `n_ctx=8192`, `type_k=None`.
+
+### Strip [NO TAG] and similar hallucinated meta-comment tags
+
+Ian noticed Gemma E4B appending `[NO TAG]` to responses. Added a catch-all regex `\[\s*[A-Z][A-Z _]{1,18}\s*\](?!\()` in:
+- `_clean_display_text()` in `server.py` — web display path
+- TTS sentence buffer clean (`clean_chunk`) in `main_service.py`
+- Remainder buffer in `main_service.py`
+- `clean_reply` post-processing in `main_service.py`
+
+The `(?!\()` lookahead prevents stripping markdown links like `[NASA](url)`. Lowercase text like `[sic]` or `[laughs]` is not affected (pattern requires uppercase).
+
+**`tests/test_display_clean.py`** — 7 new assertions in `test_clean_display_text_meta_comment_tags`:
+- `[NO TAG]` stripped, surrounding text preserved
+- `[DONE]`, `[END]`, `[NO_TAG]` stripped
+- Markdown link `[NASA](url)` preserved
+- Lowercase `[sic]` preserved
+- `[MUSIC]` still stripped (by earlier pattern)
+
+## Issues Found (Not Fixed)
+
+- **Gemma E4B context confusion**: Ian noticed Gemma sometimes answers the previous question instead of the current one on the second turn. Logs show context is being built correctly (~8k chars). Likely a model behavior quirk (small E4B MoE responding to whatever is most salient in context). No clear code fix — possibly experiment with reducing `max_recent_turns` for E4B or injecting a stronger "answer the most recent question only" rule into the Gemma system prompt section.
+- **Gemma-4-31B VRAM**: With VRAM headroom tight (31706 MiB before swap), the 31B model will continue to have OOM risk unless other services are deloaded first. No code fix here — operational issue.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+None worked directly. NOTES.md items addressed:
+- Gemma-4-31B corruption: reverted KV cache changes
+- `[NO TAG]` stripping: implemented catch-all
+- llama.cpp SWA cache watch item: added to Watch Items below
+
+## Test Results
+
+```
+1533 passed, 9 deselected in 76.95s
+```
+
+1 new test function with 7 assertions added. No regressions.
+
+## Watch Items
+
+- **llama.cpp SWA cache fix (PR #13194)**: When merged, SWA layers will only allocate `sliding_window=1024` cells (not full `n_ctx`), dropping KV from 128 MB → 8 MB per SWA layer. At that point Gemma-4-31B could safely run at 64k+ context with no KV quantization. Watch llama.cpp releases.
+- **Gemma E4B context confusion**: Small MoE model sometimes answers earlier context instead of current question. May need per-model context formatting tweak.
+- **sched001**: V14.1 stable. Monitor autonomous scheduling cadence.
+
+## Suggested Next Steps
+
+1. **Test Gemma-4-31B after restart**: Verify the reverted n_ctx=8192 no longer causes the access violation. If VRAM is still tight, consider deloading image/composer before swapping to 31B.
+2. **Manga character consistency** (`d45ceb53`): Remaining work is LoRA-based consistency across panels — the big missing piece for V1.0 completeness.
+3. **Story mode V10** (`196e6813`): EPUB export or chapter TTS replay.
+4. **pub00001 Phase 17**: Dependency audit badge in CI.
+
+---
+
 # Review - 2026-05-19 (Two Hundred and Eighteenth Review)
 
 ## Changes Made
