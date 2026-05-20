@@ -1282,17 +1282,21 @@ def test_share_media_copies_file(tmp_path):
 
 
 def test_gemma_model_params_include_n_ctx():
-    """Gemma model params should include appropriate n_ctx via pattern matching."""
+    """Gemma model params should include appropriate n_ctx and type_k/type_v via pattern matching."""
     from src.interface.server import get_model_params
-    # Dense Gemma 4 31B: n_ctx=8192 (16k causes OOM — 50 full-attn layers × 16k = 12.5GB KV)
+    # Dense Gemma 4 31B: n_ctx=16384 with Q8_0 KV cache (type_k/v=8) to fit in 32GB VRAM.
+    # SWA architecture but llama.cpp uses full-size SWA cache → Q8_0 halves KV bytes.
     params = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
-    assert params.get("n_ctx") == 8192
+    assert params.get("n_ctx") == 16384
+    assert params.get("type_k") == 8
+    assert params.get("type_v") == 8
     assert params["temperature"] == 0.8
     assert params["repeat_penalty"] == 1.25
-    # Gemma-4-Ortenzya also matches gemma-4-31b pattern
+    # Gemma-4-Ortenzya also matches gemma-4-ortenzya pattern (more specific, checked first)
     params_ortenzya = get_model_params("gemma-4-Ortenzya-31B-it-heretic-Q4_K_M.gguf")
-    assert params_ortenzya.get("n_ctx") == 8192
-    # Gemma 4 A4B MoE: gets n_ctx=16384 (sparse MoE — much smaller KV footprint)
+    assert params_ortenzya.get("n_ctx") == 16384
+    assert params_ortenzya.get("type_k") == 8
+    # Gemma 4 A4B MoE: gets n_ctx=16384 (sparse MoE — much smaller KV footprint), no KV quant needed
     params_moe = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
     assert params_moe.get("n_ctx") == 16384
     assert params_moe["repeat_penalty"] == 1.05

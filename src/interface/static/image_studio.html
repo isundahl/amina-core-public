@@ -484,7 +484,29 @@
       border-radius: 8px;
       padding: 14px;
       margin-bottom: 10px;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
+    .panel-card.panel-composing {
+      border-color: var(--accent);
+      box-shadow: 0 0 8px rgba(96,165,250,0.25);
+    }
+    .panel-card.panel-done {
+      border-color: #4caf50;
+    }
+    .panel-card.panel-error {
+      border-color: #f44336;
+    }
+    .panel-status-icon {
+      font-size: 15px;
+      margin-left: 6px;
+      min-width: 18px;
+      display: inline-block;
+      animation: none;
+    }
+    .panel-card.panel-composing .panel-status-icon {
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .panel-card-header {
       display: flex;
       align-items: center;
@@ -892,9 +914,11 @@
       const d = defaults[i] || {w: 832, h: 1216, ip: 0.65, shot: 'Panel'};
       const card = document.createElement('div');
       card.className = 'panel-card';
+      card.id = `panelCard${i}`;
       card.innerHTML = `
         <div class="panel-card-header">
           <span>Panel ${i+1} — ${d.shot}</span>
+          <span id="panelStatus${i}" class="panel-status-icon"></span>
         </div>
         <textarea class="form-textarea" id="panelPrompt${i}" placeholder="Panel ${i+1} prompt..."></textarea>
         <div class="form-row">
@@ -1088,12 +1112,25 @@
     const btn = document.getElementById('btnCompose');
     btn.disabled = true;
 
+    // Clear all panel states from previous run
+    for (let j = 0; j < panelCount; j++) {
+      const c = document.getElementById(`panelCard${j}`);
+      if (c) c.className = 'panel-card';
+      const ic = document.getElementById(`panelStatus${j}`);
+      if (ic) ic.textContent = '';
+    }
+
     let composed = 0;
     let failed = 0;
     for (let i = 0; i < panelCount; i++) {
       const ta = document.getElementById(`panelPrompt${i}`);
       const prompt = ta ? ta.value.trim() : '';
       if (!prompt) continue;
+
+      const card = document.getElementById(`panelCard${i}`);
+      const icon = document.getElementById(`panelStatus${i}`);
+      if (card) { card.className = 'panel-card panel-composing'; card.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+      if (icon) icon.textContent = '↻';
 
       btn.textContent = `Composing ${i + 1}/${panelCount}...`;
       showStatus(`Composing panel ${i + 1} of ${panelCount}...`);
@@ -1111,12 +1148,18 @@
         const data = await resp.json();
         if (data.error) {
           failed++;
+          if (card) card.className = 'panel-card panel-error';
+          if (icon) icon.textContent = '✗';
         } else {
           ta.value = data.composed_prompt || prompt;
           composed++;
+          if (card) card.className = 'panel-card panel-done';
+          if (icon) icon.textContent = '✓';
         }
       } catch (e) {
         failed++;
+        if (card) card.className = 'panel-card panel-error';
+        if (icon) icon.textContent = '✗';
       }
     }
 

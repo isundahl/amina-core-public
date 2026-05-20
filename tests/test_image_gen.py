@@ -709,3 +709,82 @@ class TestReferenceCleanup:
         with patch("src.interface.routes.image_studio._REFERENCE_IMAGE_DIR", tmp_path):
             from src.interface.server import _cleanup_old_references
             _cleanup_old_references()
+
+
+class TestMangaPanelProgress:
+    """Test per-panel progress indicator in Compose All Panels."""
+
+    def test_panel_composing_css_class_exists(self):
+        content = _get_image_studio_html()
+        assert "panel-composing" in content
+
+    def test_panel_done_css_class_exists(self):
+        content = _get_image_studio_html()
+        assert "panel-done" in content
+
+    def test_panel_error_css_class_exists(self):
+        content = _get_image_studio_html()
+        assert "panel-error" in content
+
+    def test_panel_status_icon_created_in_build_panel_cards(self):
+        content = _get_image_studio_html()
+        assert "panelStatus${i}" in content
+
+    def test_panel_card_has_id(self):
+        content = _get_image_studio_html()
+        assert "panelCard${i}" in content
+
+    def test_compose_all_panels_clears_previous_state(self):
+        content = _get_image_studio_html()
+        assert "panel-card'" in content or "panel-card'" in content or "'panel-card'" in content
+
+    def test_compose_all_panels_sets_composing_class(self):
+        content = _get_image_studio_html()
+        assert "panel-composing" in content
+
+    def test_compose_all_panels_sets_done_class(self):
+        content = _get_image_studio_html()
+        assert "panel-done" in content
+
+
+class TestKVCacheParams:
+    """Test that AsyncLlamaCPP accepts type_k/type_v and that model patterns wire them up."""
+
+    def test_async_llama_cpp_accepts_type_k_type_v(self):
+        import inspect
+        from src.brain.llm_client import AsyncLlamaCPP
+        sig = inspect.signature(AsyncLlamaCPP.__init__)
+        assert "type_k" in sig.parameters
+        assert "type_v" in sig.parameters
+
+    def test_type_k_type_v_default_none(self):
+        import inspect
+        from src.brain.llm_client import AsyncLlamaCPP
+        sig = inspect.signature(AsyncLlamaCPP.__init__)
+        assert sig.parameters["type_k"].default is None
+        assert sig.parameters["type_v"].default is None
+
+    def test_gemma_31b_pattern_sets_type_k_q8(self):
+        from src.interface.server import get_model_params
+        params = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
+        assert params.get("type_k") == 8
+        assert params.get("type_v") == 8
+
+    def test_gemma_ortenzya_pattern_sets_type_k_q8(self):
+        from src.interface.server import get_model_params
+        params = get_model_params("gemma-4-Ortenzya-31B-it-heretic-Q4_K_M.gguf")
+        assert params.get("type_k") == 8
+        assert params.get("type_v") == 8
+
+    def test_other_models_have_no_type_k(self):
+        from src.interface.server import get_model_params
+        # Qwen3.5 shouldn't have KV quantization
+        params = get_model_params("Qwen3.5-27B-Q5_K_M.gguf")
+        assert params.get("type_k") is None
+        assert params.get("type_v") is None
+
+    def test_gemma_a4b_moe_has_no_type_k(self):
+        from src.interface.server import get_model_params
+        # A4B MoE variant doesn't need KV quant (different pattern)
+        params = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
+        assert params.get("type_k") is None

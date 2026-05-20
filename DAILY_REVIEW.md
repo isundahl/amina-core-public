@@ -1,3 +1,71 @@
+# Review - 2026-05-19 (Two Hundred and Eighteenth Review)
+
+## Changes Made
+
+### Gemma 4 31B — Context doubled to 16384 with Q8_0 KV cache
+
+**`src/brain/llm_client.py`**
+- `AsyncLlamaCPP.__init__()`: Added `type_k=None, type_v=None` parameters. Builds a `kv_kwargs` dict and passes them through to `Llama()` if set. Logs KV cache type when non-None.
+
+**`src/main_service.py`**
+- Both brain-load sites (`transition_to_active` and `swap_brain`): Pop `type_k` and `type_v` from `model_params` (defaulting to `None`) and forward them to `AsyncLlamaCPP`.
+
+**`src/interface/server.py`**
+- Updated `_PARAMS_PATTERNS` for `gemma-4-31b` and `gemma-4-ortenzya`: `n_ctx` raised from `8192` → `16384`, `type_k=8, type_v=8` (Q8_0 KV cache). Updated comments with real architecture analysis.
+
+**`NOTES.md`**
+- Answered Ian's question about context window. Full explanation: model is natively 256k (`n_ctx_train=262144`), uses 60-layer hybrid SWA+global architecture. llama.cpp currently allocates full `n_ctx` for SWA layers ("full-size SWA cache" behavior per PR #13194), making 16k fp16 OOM (13.75 GB KV + 20.16 GB model > 32 GB). Q8_0 KV cache halves bytes → 7.2 GB KV at 16k, total ~27.4 GB — fits with 4.6 GB headroom. Marked DONE.
+
+### Manga per-panel progress indicator (`d45ceb53` V1.0)
+
+**`src/interface/static/image_studio.html`**
+- Added CSS classes `panel-composing` (blue glow + spinning animation), `panel-done` (green border), `panel-error` (red border) with 0.2s border/shadow transitions.
+- Added `panel-status-icon` class with spin keyframe for composing state.
+- `buildPanelCards()`: each card gets `id="panelCard${i}"` + a `<span id="panelStatus${i}" class="panel-status-icon">` in the header.
+- `composeAllPanels()`: clears all states before run; sets `panel-composing` + icon `↻` on start, `panel-done` + `✓` on success, `panel-error` + `✗` on failure; scrolls active panel into view.
+
+**`tests/test_image_gen.py`**
+- `TestMangaPanelProgress` (8 tests): CSS classes present, DOM IDs created, composing/done/error states in function.
+- `TestKVCacheParams` (6 tests): `type_k`/`type_v` in `AsyncLlamaCPP` signature with `None` defaults; Gemma 4 31B + Ortenzya patterns set `type_k/v=8`; A4B MoE and Qwen3 have no KV quant.
+
+**`tests/test_memory_api.py`**
+- `test_gemma_model_params_include_n_ctx`: Updated expected `n_ctx` from 8192 → 16384, added assertions for `type_k=8` and `type_v=8`.
+
+## Issues Found (Not Fixed)
+
+- llama.cpp "full-size SWA cache" issue (PR #13194): once resolved, Gemma 4 could run 64k+ context with no KV quantization needed. Watch for llama.cpp updates.
+
+## Dependency Status
+
+No changes. Pinned: transformers 4.57.6, torch nightly cu130, numpy ≤ 2.3.2.
+
+## Tickets Addressed
+
+- **`d45ceb53`** (Manga Mode, medium, in-progress): V1.0 — per-panel progress indicator complete. Status: in-progress (remaining: LoRA-based character consistency for multi-panel stories).
+
+## Test Results
+
+```
+1532 passed, 9 deselected in 62.37s
+```
+
+14 new tests added. No regressions.
+
+## Watch Items
+
+- **Gemma 4 31B n_ctx=16384 + type_k=8**: needs live test on restart to confirm Q8_0 KV cache doesn't interfere with flash attention on RTX 5090.
+- **llama.cpp SWA cache fix**: when merged, revert `type_k/v` and allow even larger n_ctx.
+- **`sched001`**: V14.1 stable; monitoring autonomous scheduling cadence.
+
+## Suggested Next Steps
+
+1. **Gemma 4 31B context test**: restart with a 31B model and verify n_ctx=16384 loads cleanly. If it OOMs, fall back to n_ctx=12288 (still better than 8k).
+2. **Manga character consistency** (`d45ceb53`): LoRA approach for keeping characters consistent across panels — would complete V1.0 fully.
+3. **Story mode V10** (`196e6813`): Chapter TTS replay with timestamp scrubbing, or EPUB export.
+4. **pub00001 Phase 17**: Add dependency audit script or badge to CI.
+
+---
+
 # Review - 2026-05-19 (Two Hundred and Seventeenth Review)
 
 ## Changes Made

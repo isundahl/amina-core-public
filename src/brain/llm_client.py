@@ -109,7 +109,7 @@ def load_grammar_safely():
 GRAMMAR = load_grammar_safely()
 
 class AsyncLlamaCPP:
-    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, repeat_penalty=1.05, frequency_penalty=0.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048):
+    def __init__(self, model_path, n_ctx=32768, n_gpu_layers=-1, chat_format="chatml", temperature=1.0, repeat_penalty=1.05, frequency_penalty=0.0, system_prompt=None, verbose=False, flash_attn=True, n_batch=2048, type_k=None, type_v=None):
         self.lock = asyncio.Lock()
         self.system_prompt = system_prompt
 
@@ -118,6 +118,14 @@ class AsyncLlamaCPP:
         logger.info(f"   ► Context: {n_ctx}")
         logger.info(f"   ► Flash Attention: {flash_attn}")
         logger.info(f"   ► Batch Size: {n_batch}")
+        if type_k is not None or type_v is not None:
+            logger.info(f"   ► KV Cache: type_k={type_k}, type_v={type_v}")
+
+        kv_kwargs = {}
+        if type_k is not None:
+            kv_kwargs["type_k"] = type_k
+        if type_v is not None:
+            kv_kwargs["type_v"] = type_v
 
         try:
             self.model = Llama(
@@ -127,7 +135,8 @@ class AsyncLlamaCPP:
                 n_batch=n_batch,
                 chat_format=chat_format,
                 flash_attn=flash_attn,
-                verbose=verbose
+                verbose=verbose,
+                **kv_kwargs
             )
             self.model_path = model_path
             self.model_name = os.path.basename(model_path)
