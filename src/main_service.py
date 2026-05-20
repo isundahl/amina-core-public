@@ -720,6 +720,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
                 clean_chunk = re.sub(r'<start_of_turn>.*', '', clean_chunk, flags=re.DOTALL | re.IGNORECASE)
                 clean_chunk = re.sub(r'<end_of_turn>', '', clean_chunk, flags=re.IGNORECASE)
                 clean_chunk = re.sub(r'<end_turn>', '', clean_chunk, flags=re.IGNORECASE)
+                # Strip meta-comment tags hallucinated by models: [NO TAG], [DONE], [END], etc.
+                clean_chunk = re.sub(r'\[\s*[A-Z][A-Z _]{1,18}\s*\](?!\()', '', clean_chunk)
                 clean_chunk = clean_chunk.strip()
                 if len(clean_chunk) > 10:
                     sentence_time = time.time() - chunk_start_time
@@ -758,6 +760,7 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
         remainder = re.sub(r'</?think(?:ing)?>', '', remainder, flags=re.IGNORECASE)
         remainder = re.sub(r'<\|start\|>.*?<\|end\|>', '', remainder, flags=re.DOTALL)
         remainder = re.sub(r'<\|(start|end|message|channel)\|>', '', remainder)
+        remainder = re.sub(r'\[\s*[A-Z][A-Z _]{1,18}\s*\](?!\()', '', remainder)
         remainder = remainder.strip()
         if len(remainder) > 3:
             if source == "voice":
@@ -873,6 +876,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     clean_reply = strip_llm_thinking(full_buffer)
     tag_pattern = r"(?i)\[\s*(music|tool|atmosphere|search|schedule|media_share|vision|lighting|composer|generate|playlist|image|video|watch|email|desktop)\s*\]"
     clean_reply = re.sub(tag_pattern, "", clean_reply).strip()
+    # Strip meta-comment tags hallucinated by models: [NO TAG], [DONE], [END], etc.
+    clean_reply = re.sub(r'\[\s*[A-Z][A-Z _]{1,18}\s*\](?!\()', '', clean_reply).strip()
     # Strip fenced JSON code blocks that the LLM emits after [TOOL] tags
     clean_reply = re.sub(r'```(?:json)?\s*\{.*?\}\s*```', '', clean_reply, flags=re.DOTALL).strip()
     clean_reply = re.sub(r'```(?:json)?\s*.*?```', '', clean_reply, flags=re.DOTALL).strip()

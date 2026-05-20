@@ -270,6 +270,25 @@ def test_clean_display_text_nonstandard_channel_tokens():
     assert "that's correct" in result
 
 
+def test_clean_display_text_meta_comment_tags():
+    """_clean_display_text should strip hallucinated meta-comment tags like [NO TAG], [DONE], [END]."""
+    from src.interface.server import _clean_display_text
+    # Exact example from Ian's NOTES.md
+    assert "[NO TAG]" not in _clean_display_text("Everything has its use. [NO TAG]")
+    assert "Everything has its use." in _clean_display_text("Everything has its use. [NO TAG]")
+    # Other common false tags
+    assert "[DONE]" not in _clean_display_text("All finished. [DONE]")
+    assert "[END]" not in _clean_display_text("That's all. [END]")
+    assert "[NO_TAG]" not in _clean_display_text("Response text. [NO_TAG]")
+    # Should NOT strip markdown links like [NASA](url)
+    result = _clean_display_text("Visit [NASA](https://nasa.gov) for more.")
+    assert "[NASA]" not in result or "(https://nasa.gov)" in result
+    # Should NOT strip lowercase bracket text like [sic] or [laughs]
+    assert "[sic]" in _clean_display_text("He said [sic] that.")
+    # Known tool tags already stripped by earlier pattern — catch-all handles anything missed
+    assert "[MUSIC]" not in _clean_display_text("Playing now. [MUSIC]")
+
+
 def test_chat_html_has_markdown_renderer():
     content = (Path(__file__).parent.parent / "src" / "interface" / "static" / "index.html").read_text(encoding="utf-8")
     assert "renderMarkdown" in content

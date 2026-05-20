@@ -764,17 +764,21 @@ class TestKVCacheParams:
         assert sig.parameters["type_k"].default is None
         assert sig.parameters["type_v"].default is None
 
-    def test_gemma_31b_pattern_sets_type_k_q8(self):
+    def test_gemma_31b_pattern_no_type_k(self):
+        # Q8_0 KV cache reverted — caused Fatal Decode Error / access violation at runtime
         from src.interface.server import get_model_params
         params = get_model_params("gemma-4-31b-it-Q5_K_M.gguf")
-        assert params.get("type_k") == 8
-        assert params.get("type_v") == 8
+        assert params.get("type_k") is None
+        assert params.get("type_v") is None
+        assert params.get("n_ctx") == 8192
 
-    def test_gemma_ortenzya_pattern_sets_type_k_q8(self):
+    def test_gemma_ortenzya_pattern_no_type_k(self):
+        # Q8_0 KV cache reverted — caused Fatal Decode Error / access violation at runtime
         from src.interface.server import get_model_params
         params = get_model_params("gemma-4-Ortenzya-31B-it-heretic-Q4_K_M.gguf")
-        assert params.get("type_k") == 8
-        assert params.get("type_v") == 8
+        assert params.get("type_k") is None
+        assert params.get("type_v") is None
+        assert params.get("n_ctx") == 8192
 
     def test_other_models_have_no_type_k(self):
         from src.interface.server import get_model_params

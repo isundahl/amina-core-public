@@ -45,6 +45,9 @@ def _clean_display_text(text: str) -> str:
     text = re.sub(r'</?think(?:ing)?>', '', text)
     # Remove tool dispatch tags: [TOOL], [MUSIC], [COMPOSER], [GENERATE], [PLAYLIST], [IMAGE], [ATMOSPHERE], etc.
     text = re.sub(r'(?i)\[\s*(tool|music|atmosphere|search|schedule|media_share|vision|lighting|watch|composer|generate|playlist|image|video|email|desktop)\s*\]', '', text)
+    # Strip meta-comment tags hallucinated by models: [NO TAG], [DONE], [END], etc.
+    # Matches [2+ UPPERCASE WORDS] not followed by ( to avoid breaking markdown links like [NASA](url)
+    text = re.sub(r'\[\s*[A-Z][A-Z _]{1,18}\s*\](?!\()', '', text)
     # Remove fenced code blocks containing JSON objects/arrays — LLM tool output
     text = re.sub(r'```(?:json)?\s*[\{\[].*?[\}\]]\s*```', '', text, flags=re.DOTALL)
     # Remove chat template tokens leaked by LLM (chatml and harmony formats)
@@ -656,14 +659,11 @@ _PARAMS_PATTERNS: list[tuple[str, dict]] = [
     # More specific patterns must come before the generic "gemma" entry (first match wins).
     ("gemma-4-26b-a4b", {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 8}),
     ("gemma-4-e4b",     {"temperature": 0.8, "repeat_penalty": 1.05, "n_ctx": 16384, "max_recent_turns": 6}),
-    # Gemma-4 dense 31B: 60 layers (50 SWA + 10 global), ~20GB weights.
-    # llama.cpp uses full-size SWA cache (allocates n_ctx cells for all layers, not just sliding_window=1024).
-    # At n_ctx=16384 fp16: ~13.75GB KV + 20GB model > 32GB VRAM.
-    # Fix: Q8_0 KV cache (type_k/type_v=8, ~half the bytes) → ~7.2GB KV at 16k.
-    # Total: ~27.4GB — fits in 32GB with ~4.6GB headroom.
+    # Gemma-4 dense 31B: ~20GB weights + large KV cache. Reverted to n_ctx=8192 (safe default).
+    # Q8_0 KV cache (type_k/type_v=8) caused Fatal Decode Error / access violation in practice.
     # Two patterns: "gemma-4-31b" matches standard quants; "gemma-4-ortenzya" matches the Ortenzya fine-tune.
-    ("gemma-4-31b", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "type_k": 8, "type_v": 8, "max_recent_turns": 8}),
-    ("gemma-4-ortenzya", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "type_k": 8, "type_v": 8, "max_recent_turns": 8}),
+    ("gemma-4-31b", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 8192, "max_recent_turns": 8}),
+    ("gemma-4-ortenzya", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 8192, "max_recent_turns": 8}),
     # Gemma dense (non-31B): 1.25 penalty prevents spirals; smaller 16k context to save VRAM
     ("gemma", {"temperature": 0.8, "repeat_penalty": 1.25, "n_ctx": 16384, "max_recent_turns": 8}),
     # Qwen 3.x MoE / dense: large context (32k+), can hold more recent turns for better coherence
