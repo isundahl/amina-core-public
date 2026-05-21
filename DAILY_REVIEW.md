@@ -1,3 +1,71 @@
+# Review - 2026-05-21 (Two Hundred and Twentieth Review)
+
+## Changes Made
+
+### Journal thinking-text fix
+
+**Problem (from NOTES.md):** With Qwen 3.6 27B NEO as the brain, journal entries were storing the model's raw chain-of-thought reasoning ("Thinking Process: 1. Deconstruct the Transcript...") instead of the JSON narrative. Root cause was three compounding bugs.
+
+**`src/brain/llm_client.py` — `strip_llm_thinking`**
+- **Bug 1 (leading newline):** The regex `^Thinking(?:\s+Process)?:` uses `^` (start of string) but Qwen 3.6 outputs a leading `\n` before the thinking block. Python's `^` without `re.MULTILINE` only matches position 0, so the regex never fired.
+  - Fix: added `text = text.lstrip('\n\r ')` before that regex so `^` always sees "Thinking Process:" at position 0.
+- **Bug 2 (JSON stripped to \Z):** The lookahead `(?=\n[A-Z][A-Za-z\s]{1,30}:|\Z)` only stops at labeled headings. When the model writes thinking text directly followed by `{...}` JSON (no heading), the regex strips to `\Z` and removes the JSON too.
+  - Fix: added `|\{` to the lookahead — the regex now stops when it sees the opening brace of a JSON object.
+
+**`src/memory/memory_manager.py` — `_sanitize_json`**
+- **Bug 3 (preamble not extracted):** Even when some preamble text slips through `strip_llm_thinking`, `_sanitize_json` returned the full text starting from the preamble. `json.loads` then failed at character 0.
+  - Fix: after existing backtick stripping, extract JSON by brace bounds (`find('{')` / `rfind('}')`). Any preamble before `{` is discarded.
+
+**`src/memory/memory_manager.py` — `_archive_chunk` fallback**
+- **Bug 4 (dangerous fallback):** When JSON parse failed, the fallback stored the raw response as the journal narrative if it didn't start with `{`. This is what caused the thinking process to be written as a journal entry.
+  - Fix: removed the fallback. Non-JSON responses are now silently skipped (WARNING logged). The prompt says "Output ONLY valid JSON" — if the model doesn't comply, the entry is dropped rather than corrupted.
+
+**`tests/test_display_clean.py`** — 3 new `strip_llm_thinking` tests:
+- `test_strip_llm_thinking_leading_newline` — leading `\n` before "Thinking Process:"
+- `test_strip_llm_thinking_before_json` — thinking followed directly by JSON object
+- `test_strip_llm_thinking_leading_newline_before_json` — both issues combined
+
+**`tests/test_memory.py`** — 4 new tests:
+- `test_sanitize_json_extracts_from_preamble` — labeled heading before JSON
+- `test_sanitize_json_thinking_preamble` — thinking text before JSON
+- `test_sanitize_json_plain_json_unchanged` — regression: plain JSON not modified
+- `test_archive_chunk_skips_non_json_response` — non-JSON responses not stored as narrative
+
+## Issues Found (Not Fixed)
+
+- **Ian's n_ctx suggestion:** Ian asked about making 16k the standard context for all models except Pi workspace. Not implemented — noted in NOTES.md. Would require adding `n_ctx=16384` to `qwen3` and other `_PARAMS_PATTERNS` entries and reducing the brain load default. Safe to do separately.
+- **sched001 orchestrator fallback cap:** Still no upper-bound check in the orchestrator LLM fallback for scheduling (from previous session).
+
+## Dependency Status
+
+No changes.
+
+## Tickets Addressed
+
+None — addressed NOTES.md bug report from Ian. No tickets modified.
+
+## Test Results
+
+```
+1552 passed, 9 deselected in 61.71s
+```
+
+7 new tests added (3 display_clean + 4 memory). No regressions.
+
+## Watch Items
+
+- **Journal quality with Qwen 3.6 NEO:** Monitor whether the journal now produces clean JSON entries. The fixes should handle both the leading-newline case and the JSON-following-thinking case.
+- **llama.cpp SWA cache fix (PR #13194):** When merged, Gemma-4-31B could run at 64k+ context.
+- **sched001 72h+ wakes:** Still monitoring whether model stays within 48h hint.
+
+## Suggested Next Steps
+
+1. **n_ctx 16k standard** (Ian's suggestion): If you want lower VRAM by default, add `n_ctx=16384` to the `qwen3` pattern in `_PARAMS_PATTERNS` and set the brain load default to 16384. Pi workspace is unaffected (uses llama-server separately). Low risk.
+2. **sched001 orchestrator fallback cap**: Add a 72h upper-bound check in the orchestrator LLM fallback path.
+3. **Manga Mode V1.1** (d45ceb53): LoRA-based character consistency or IPAdapter reference-image injection across panels.
+
+---
+
 # Review - 2026-05-20 (Two Hundred and Nineteenth Review — Session 3)
 
 ## Changes Made
