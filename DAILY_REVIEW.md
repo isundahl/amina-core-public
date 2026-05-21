@@ -1,3 +1,60 @@
+# Review - 2026-05-21 (Two Hundred and Twenty-First Review)
+
+## Changes Made
+
+### sched001 V14.3 — orchestrator fallback wake-time cap
+
+**Problem:** The [SCHEDULE] fast-path rejects wake times >72h and falls through to a full orchestrator LLM call. That LLM fallback had no upper-bound check — if the orchestrator model returned a 100h or 3-day wake time, `scheduler.add_task()` would accept it without complaint.
+
+**`src/brain/orchestrator.py`**
+- In the `elif tool_name == "schedule"` block, added a pre-validation step for `task_type == 'wake'`: parse the time string, compute delta from now, and if it exceeds 72h clamp it to 48h (midpoint of the 24-48h hint range).
+- Logs a WARNING with the original and capped times when clamping occurs.
+- Non-wake task types (reminders, etc.) are unaffected — the guard is inside `if task_type == 'wake'`.
+
+**`tests/test_orchestrator.py`** — 3 new tests in `TestScheduleOrchestratorFallbackCap`:
+- `test_fallback_cap_exists_in_source` — cap guard present in orchestrator source
+- `test_fallback_cap_clamps_to_48h` — cap produces a ≤72h time
+- `test_fallback_cap_only_applies_to_wake_tasks` — guard scoped to wake tasks only, inside schedule block
+
+## Issues Found (Not Fixed)
+
+- None new this session.
+
+## Dependency Status
+
+Notable available upgrades (all safe in principle, but deferring pending Ian's review):
+- `fastapi` 0.135.3 → 0.136.1
+- `ctranslate2` 4.7.1 → 4.7.2 (small patch — involved in CUDA DLL fix, safe to test)
+- `diffusers` 0.36.0 → 0.38.0
+- `certifi` 2026.2.25 → 2026.5.20
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging): V14.3 — orchestrator fallback wake cap. Status: in-progress (ongoing; core wake scheduling now fully guarded at both fast-path and fallback levels).
+
+## Test Results
+
+```
+1555 passed, 9 deselected in 73.02s
+```
+
+3 new tests added. No regressions.
+
+## Watch Items
+
+- **sched001 scheduling quality:** Both the fast-path (72h window) and the LLM fallback (72h cap → 48h clamp) are now aligned. The full scheduling pipeline is defended end-to-end.
+- **llama.cpp SWA cache fix:** When merged, Gemma-4-31B could run at 64k+ context.
+
+## Suggested Next Steps
+
+1. **n_ctx 16k standard** (Ian's suggestion from NOTES.md): Add `n_ctx=16384` to the `qwen3` pattern in `_PARAMS_PATTERNS`, lower brain load default. Low risk, saves VRAM.
+2. **Manga Mode V1.1** (d45ceb53): LoRA-based character consistency or IPAdapter reference-image injection for consistent characters across panels.
+3. **Story Mode V11** (196e6813): Consider a "continuous story" feature — user can extend a completed story with additional chapters.
+
+---
+
 # Review - 2026-05-21 (Two Hundred and Twentieth Review)
 
 ## Changes Made
