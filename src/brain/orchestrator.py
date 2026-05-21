@@ -459,10 +459,33 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
                 cancel_all=cancel_all
             )
         else:
+            task_type = tool_args.get('task_type', 'reminder')
+            time_str = tool_args.get('time')
+            # Cap autonomous wake times at 72h — prevents the orchestrator fallback from
+            # accepting far-future times that the fast-path would reject. If the LLM
+            # returns a wake time beyond 72h, clamp to 48h (midpoint of the 24-48h hint).
+            if task_type == 'wake' and time_str:
+                import datetime as _dt
+                from dateutil import parser as _dp
+                try:
+                    _parsed = _dp.parse(time_str)
+                    if _parsed.tzinfo is None:
+                        _parsed = _parsed.astimezone()
+                    _now_utc = _dt.datetime.now(_dt.timezone.utc)
+                    _parsed_utc = _parsed.astimezone(_dt.timezone.utc)
+                    if _parsed_utc > _now_utc + _dt.timedelta(hours=72):
+                        _capped = _now_utc + _dt.timedelta(hours=48)
+                        logger.warning(
+                            f"[SCHEDULE] orchestrator: wake time {_parsed_utc} exceeds 72h cap, "
+                            f"clamping to 48h ({_capped})"
+                        )
+                        time_str = _capped.isoformat().replace("+00:00", "Z")
+                except Exception as _e:
+                    logger.warning(f"[SCHEDULE] orchestrator: could not validate wake time '{time_str}': {_e}")
             tool_result = await deps['scheduler'].add_task(
                 subject=tool_args.get('subject'),
-                time_str=tool_args.get('time'),
-                task_type=tool_args.get('task_type', 'reminder'),
+                time_str=time_str,
+                task_type=task_type,
                 payload=tool_args.get('payload', {}),
                 repeat=tool_args.get('repeat', 'once'),
             )

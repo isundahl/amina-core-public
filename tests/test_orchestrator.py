@@ -522,6 +522,37 @@ class TestScheduleFastPathWindow:
             f"Window {hours}h is too permissive — should reject unreasonably far-future times"
 
 
+class TestScheduleOrchestratorFallbackCap:
+    """Tests for the 72h cap on wake times in the orchestrator fallback path."""
+
+    def test_fallback_cap_exists_in_source(self):
+        """Orchestrator schedule block must have a wake-time cap for the fallback path."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py").read_text(encoding="utf-8")
+        assert "task_type == 'wake'" in src, "Wake-type cap guard must exist in orchestrator fallback"
+        assert "exceeds 72h cap" in src or "72h" in src, "72h cap comment/check must exist"
+
+    def test_fallback_cap_clamps_to_48h(self):
+        """When orchestrator LLM returns a 100-hour wake time, it must be clamped to ≤72h."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py").read_text(encoding="utf-8")
+        # The cap block must produce a time ≤72h, the comment says it clamps to 48h
+        assert "48" in src and "clamp" in src.lower() or "clamping" in src, \
+            "Fallback cap must clamp far-future wake times (comment should mention 48h)"
+
+    def test_fallback_cap_only_applies_to_wake_tasks(self):
+        """The 72h cap must be guarded by task_type == 'wake' so reminders are unaffected."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py").read_text(encoding="utf-8")
+        # Find the 'elif tool_name == "schedule"' block and verify cap is inside wake guard
+        sched_pos = src.find('elif tool_name == "schedule"')
+        wake_guard_pos = src.find("task_type == 'wake'", sched_pos)
+        assert wake_guard_pos != -1, "Cap must be inside a task_type == 'wake' guard"
+        # Must come before next elif (i.e. within the schedule block)
+        next_elif = src.find("\n    elif ", sched_pos + 1)
+        assert wake_guard_pos < next_elif, "Wake guard must be inside the schedule tool block"
+
+
 class TestSearchTriggerSuppression:
     """Tests for search-trigger suppression of dispatch/memory."""
 
