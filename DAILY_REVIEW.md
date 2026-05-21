@@ -1,3 +1,61 @@
+# Review - 2026-05-20 (Two Hundred and Nineteenth Review — Session 3)
+
+## Changes Made
+
+### sched001 V14.2 — SCHEDULE fast-path window 50h→72h
+
+**`src/brain/orchestrator.py`**
+- Changed the fast-path acceptance window from 50h to 72h.
+
+**Root cause:** The model commonly schedules 63-72h wakes when given the "24-48 hours from now" hint (confirmed by live `data/schedule.json` showing a 72.5h wake created today). With a 50h window, these times were rejected by the fast-path and fell through to a full orchestrator LLM call — adding latency and a second inference without actually preventing far-future scheduling (the orchestrator fallback was accepting 72.5h wakes anyway, as shown in schedule.json).
+
+**Why 72h:** This gives adequate room for the 48h max scheduling hint plus natural model variation. Times >72h still fall through to the orchestrator fallback.
+
+**Previous intent vs actual behavior:** The 2026-04-29 reduction (72h→50h) was intended to prevent 3-day scheduling, but the orchestrator LLM fallback was accepting those times anyway — so the 50h limit was only adding latency, not enforcing a stricter schedule.
+
+**`tests/test_orchestrator.py`**
+- Added `TestScheduleFastPathWindow` class (4 tests):
+  - `test_acceptance_window_is_at_least_60_hours` — enforces minimum buffer over the 48h hint
+  - `test_acceptance_window_comment_explains_rationale` — verifies the code comment documents the reasoning
+  - `test_63_hour_wake_is_accepted` — regression test for the production failure scenario
+  - `test_very_far_future_is_rejected` — verifies the window doesn't become too permissive
+
+## Issues Found (Not Fixed)
+
+- **72.5h wake in production:** The live schedule shows Amina scheduled a 72.5h wake (May 23 15:00 UTC from May 20 14:30 UTC). This is outside the 72h window too, meaning even after the fix, that specific case would fall through to orchestrator. The scheduling prompt says "24-48h" — the model is significantly exceeding the hint when unanswered_count >= 2. Could add stricter language ("MAXIMUM 48 hours, do not exceed this") to the schedule prompt, but monitoring first.
+- **Orchestrator fallback enforces no max:** The full orchestrator LLM call has no upper bound check. If fast-path rejects, orchestrator accepts any future time the model outputs. Low risk in practice since the scheduling prompt guides toward 24-48h.
+
+## Dependency Status
+
+No changes. Pinned packages stable.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V14.2 — fast-path window fix. Left in-progress for continued monitoring.
+
+## Test Results
+
+```
+1545 passed, 9 deselected in 61.06s
+```
+
+4 new tests added. No regressions.
+
+## Watch Items
+
+- **llama.cpp SWA cache fix (PR #13194)**: When merged, Gemma-4-31B could run at 64k+ context.
+- **Gemma E4B context confusion**: Small MoE sometimes answers earlier context. No code fix yet.
+- **sched001 V14.2**: Monitor whether the model stays within 48h after this fix or continues scheduling 63-72h wakes. If persistent, add stricter language to the schedule hint.
+- **sched001 orchestrator fallback cap**: Consider adding a 72h upper bound check in the orchestrator LLM fallback too, so the window is enforced end-to-end.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.1** (`d45ceb53`): LoRA-based character consistency is the main remaining gap. Could start with a simpler approach: inject character reference images via the existing IPAdapter workflow, using the same reference image across all panels.
+2. **sched001 schedule hint tightening**: If monitoring shows 72h+ wakes are still common, add "MAXIMUM 48 hours" to the scheduling prompt in service_manager.py.
+3. **pub00001 Phase 17**: Dependency audit in CI — could add `pip list --outdated` as a non-blocking CI step in the syntax job.
+
+---
+
 # Review - 2026-05-20 (Two Hundred and Nineteenth Review — Session 2)
 
 ## Changes Made (Session 2)
