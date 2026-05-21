@@ -203,6 +203,41 @@ def test_strip_llm_thinking_no_false_positives():
     assert strip_llm_thinking(text) == text
 
 
+def test_strip_llm_thinking_leading_newline():
+    """Thinking Process: preceded by a leading newline — ^ anchor must still fire."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = "\nThinking Process:\n1.  Analyze.\n2.  Brainstorm.\nOutput: Cool Beats"
+    result = strip_llm_thinking(text)
+    assert "Brainstorm" not in result
+    assert "Cool Beats" in result
+
+
+def test_strip_llm_thinking_before_json():
+    """Thinking Process: followed directly by JSON object — JSON must be preserved."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = (
+        "Thinking Process:\n1.  Deconstruct the transcript.\n"
+        "2.  Draft the summary.\n"
+        '{"narrative": "Ian greeted me.", "tags": ["greeting"], "importance": 2}'
+    )
+    result = strip_llm_thinking(text)
+    assert "Deconstruct" not in result
+    assert '"narrative"' in result
+    assert "Ian greeted me" in result
+
+
+def test_strip_llm_thinking_leading_newline_before_json():
+    """Leading newline + Thinking Process: + JSON — both fixes needed together."""
+    from src.brain.llm_client import strip_llm_thinking
+    text = (
+        "\nThinking Process:\n1.  Analyze.\n"
+        '{"narrative": "Short session.", "tags": [], "importance": 1}'
+    )
+    result = strip_llm_thinking(text)
+    assert "Analyze" not in result
+    assert '"narrative"' in result
+
+
 def test_strip_llm_thinking_chatml_tokens():
     """strip_llm_thinking should remove leaked <|im_start|>/<|im_end|> chatml tokens."""
     from src.brain.llm_client import strip_llm_thinking

@@ -608,6 +608,13 @@ class AsyncMemoryManager:
         try:
             clean = re.sub(r'```json|```', '', raw_str).strip()
             clean = re.sub(r',\s*([}\]])', r'\1', clean)
+            # Extract JSON object bounds — skips any preamble text (thinking blocks,
+            # labeled headings, etc.) that appears before the opening brace
+            brace_idx = clean.find('{')
+            if brace_idx > 0:
+                rbrace_idx = clean.rfind('}')
+                if rbrace_idx > brace_idx:
+                    clean = clean[brace_idx:rbrace_idx + 1]
             return clean
         except Exception:
             return raw_str
@@ -952,12 +959,7 @@ Output ONLY valid JSON — no prose, no extra text:
                 data = json.loads(clean_json)
             except json.JSONDecodeError as je:
                 logger.warning(f"Journal archive JSON parse failed: {je}. Raw response: {response[:200]}")
-                # Fallback: store the raw response as narrative if it looks like readable prose
-                stripped = response.strip()
-                if stripped and not stripped.startswith("{") and len(stripped) > 20:
-                    data = {"narrative": stripped[:500], "tags": [], "importance": 2}
-                else:
-                    return
+                return
 
             narrative = data.get("narrative", "")
             tags = data.get("tags", [])

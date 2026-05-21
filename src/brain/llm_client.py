@@ -35,7 +35,10 @@ def strip_llm_thinking(text):
     text = re.sub(r'<\|im_start\|>.*?(?:<\|im_end\|>|(?=<\|im_start\|>))', '', text, flags=re.DOTALL)
     text = re.sub(r'<\|im_(start|end)\|>', '', text)
     # 3. Plain-text thinking preambles (Qwen 3.5 sometimes outputs untagged)
-    text = re.sub(r'^Thinking(?:\s+Process)?:.*?(?=\n[A-Z][A-Za-z\s]{1,30}:|\Z)', '', text, flags=re.DOTALL | re.IGNORECASE)
+    # lstrip so ^ anchor works when model outputs a leading newline before the thinking block
+    text = text.lstrip('\n\r ')
+    # Also stop at { (JSON object start) so JSON following the thinking block is preserved
+    text = re.sub(r'^Thinking(?:\s+Process)?:.*?(?=\n[A-Z][A-Za-z\s]{1,30}:|\{|\Z)', '', text, flags=re.DOTALL | re.IGNORECASE)
     # 4. Gemma 4 untagged thinking — "thought" prefix before actual content
     # Gemma leaks internal analysis as plain text starting with "thought" keyword
     text = re.sub(r'^(?:thought\s*)+', '', text, flags=re.IGNORECASE | re.MULTILINE)

@@ -9,18 +9,23 @@ Ian will clear out addressed notes periodically.
 
 ---
 
-**Why KV is large right now:** llama.cpp currently uses `full-size SWA cache` — it allocates `n_ctx` cells for ALL layers (SWA and global), not just `window_size=1024` for SWA layers. This is a known limitation (see PR #13194). When llama.cpp fixes this, SWA layers would only need 1024×4096×2 = 8 MB each instead of 16384×4096×2 = 128 MB each, and 128k+ context would easily fit.
+Amina seemed to have trouble with the journal again today? I don't what to think on this one. It seems like she went with a completely different format unless the journal is entering her thoughts. The format is fine, I guess, if it wasn't erroneously entered thinking. I'm not sure what to think about this entry. (this one was with qwen 3.6 27B NEO). (DONE — fixed 2026-05-21: three-part fix. (1) strip_llm_thinking: leading newline before "Thinking Process:" prevented ^ anchor from matching — added lstrip('\n\r ') before that regex. (2) strip_llm_thinking: JSON {…} following thinking text got stripped to \Z because lookahead only stopped at labeled headings — added \{ to the lookahead. (3) _sanitize_json: now extracts JSON by brace bounds so any remaining preamble is skipped. (4) _archive_chunk fallback removed — was storing thinking text as narrative when JSON parse failed.)
 
-Can we keep a watch item on this then? (DONE — added to Watch Items in DAILY_REVIEW.md)
+INFO:src.interface.routes.auth:Logout triggered: Executing background transition...
+INFO:Amina.Main:Transitioning to BACKGROUND state...
+WARNING:Amina.Memory:Journal archive JSON parse failed: Expecting value: line 1 column 1 (char 0). Raw response: Thinking Process:
 
-Looks like our 31B model is corrupted now: [...log omitted...]
+1.  **Deconstruct the Transcript:**
+    *   [12:42 AM] Ian: "Good evening Amina, how are you?"
+    *   [12:42 AM] Amina: Notes he's late, demands straight talk ("no
+INFO:Amina.Memory:New Memory Archived: Thinking Process:
 
-I think the changes we made broke it. Perhaps we should just switch back to the original setup. (DONE — reverted gemma-4-31b and gemma-4-ortenzya to n_ctx=8192, removed type_k/type_v=8. The access violation was likely OOM: 31706 MiB already in VRAM before swap, then adding 20GB model + 7GB Q8_0 KV at 16k exceeded 32GB. The model file itself is not corrupted — it's a CUDA memory issue from the code change.)
+1.  **Deconstruct the Transcript:**
+    *   [12:42 AM] Ian: "Good evening Amina, how are you?"
+    *   [12:42 AM] Amina: Notes he's late, demands straight talk ("no fluff").
+    *   [12:43 AM] Ian: Planning to work on volleyball VR game before bed.
+    *   [12:43 AM] Amina: Praises focus. Gives strict instructions: no doomscrolling, pick one task, complete it. Asks for report in an hour with specifics. Calls him engineer.
+    *   [12:44 AM] Ia
+INFO:Amina.Memory:Session consolidated: 3 turns archived to journal
 
-I've also noticed that Gemma E4B has trouble understanding the context of the conversation. (Documented in DAILY_REVIEW.md Watch Items — likely a model behavior issue rather than a code bug. The context structure appears correct from the logs.)
-
-Also Gemma E4B responded to an earlier question like this:
-
-Everything has its use, much like trying to nail down a perfect volleyball spike. [NO TAG]
-
-It put that [NO TAG] at the end. Maybe we should have our json parser strip out any of those short tags in square brackets like that. (DONE — added catch-all regex in _clean_display_text(), TTS sentence buffer, remainder buffer, and clean_reply. Strips any [2+ UPPERCASE WORDS] not followed by ( to preserve markdown links.)
+Maybe we should just make the standard context 16k for all models except for when using workspace (Pi). That needs much higher context. Or once we have turboquant we can increase it. (NOTED — not implementing now; would require adding n_ctx=16384 to qwen3 and other _PARAMS_PATTERNS entries and removing it from the brain load default. Safe to do as a separate pass if you want lower VRAM usage by default. The workspace path (llama-server) is separate and already unconstrained.)

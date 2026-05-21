@@ -1510,3 +1510,71 @@ async def test_journal_retrieval_zero_score_not_padded(mock_brain, temp_data_dir
 
     # Zero-relevance entry should NOT appear even though journal_min is 3
     assert "playlist" not in result.lower()
+
+
+# ---------------------------------------------------------------------------
+#  _sanitize_json — preamble text extraction
+# ---------------------------------------------------------------------------
+
+def test_sanitize_json_extracts_from_preamble():
+    """_sanitize_json should extract JSON object when preamble text precedes it."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(MagicMock(), data_dir="/tmp")
+        raw = 'Output JSON:\n{"narrative": "Ian logged in.", "tags": ["greeting"], "importance": 1}'
+        result = mgr._sanitize_json(raw)
+        data = json.loads(result)
+        assert data["narrative"] == "Ian logged in."
+
+
+def test_sanitize_json_thinking_preamble():
+    """_sanitize_json should extract JSON even when thinking text comes first."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(MagicMock(), data_dir="/tmp")
+        raw = (
+            "Thinking Process:\n1. Analyze.\n2. Draft.\n"
+            '{"narrative": "Worked on volleyball VR.", "tags": ["work"], "importance": 3}'
+        )
+        result = mgr._sanitize_json(raw)
+        data = json.loads(result)
+        assert "volleyball" in data["narrative"]
+        assert "Thinking" not in result
+
+
+def test_sanitize_json_plain_json_unchanged():
+    """_sanitize_json should not modify a plain JSON object."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+        mgr = AsyncMemoryManager(MagicMock(), data_dir="/tmp")
+        raw = '{"narrative": "Direct JSON.", "tags": [], "importance": 2}'
+        result = mgr._sanitize_json(raw)
+        data = json.loads(result)
+        assert data["narrative"] == "Direct JSON."
+
+
+@pytest.mark.asyncio
+async def test_archive_chunk_skips_non_json_response(temp_data_dir):
+    """_archive_chunk should not store non-JSON (thinking text) as a journal entry."""
+    with patch("src.memory.memory_manager.HardwareMonitor"):
+        from src.memory.memory_manager import AsyncMemoryManager
+
+        async def fake_chat(messages, **kwargs):
+            return "Thinking Process:\n1. Analyze.\n2. Draft.\nSome plain text, no JSON."
+
+        brain = MagicMock()
+        brain.chat_text = fake_chat
+        brain.chat_format = "chatml"
+
+        mgr = AsyncMemoryManager(brain, data_dir=temp_data_dir)
+        mgr.journal_file = os.path.join(temp_data_dir, "journal.json")
+        mgr.guest_mode = False
+
+        turns = [{"timestamp": "2026-05-21T10:00:00+00:00", "user": "Hello", "ai": "Hi!"}]
+        await mgr._archive_chunk(turns)
+
+        # Journal should NOT be created — non-JSON responses are skipped
+        if os.path.exists(mgr.journal_file):
+            with open(mgr.journal_file, "r") as f:
+                content = f.read().strip()
+            assert "Thinking Process" not in content, "Thinking text must not be stored as journal narrative"
