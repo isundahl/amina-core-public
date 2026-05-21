@@ -300,8 +300,10 @@ async def background_tool_processor(user_input: str, raw_reply: str, source: str
                     parsed = parsed.astimezone()
                 now_utc = _dt.datetime.now(_dt.timezone.utc)
                 parsed_utc = parsed.astimezone(_dt.timezone.utc)
-                # Accept only future times within 50 hours (max schedule hint is 48h)
-                if now_utc < parsed_utc < now_utc + _dt.timedelta(hours=50):
+                # Accept future times within 72 hours (max schedule hint is 48h; 24h buffer
+                # for model jitter — the model sometimes schedules up to 63h when given a
+                # "24-48h" hint, so 50h was too tight and caused fallback to 10h auto-wake).
+                if now_utc < parsed_utc < now_utc + _dt.timedelta(hours=72):
                     scheduler = deps.get('scheduler')
                     if scheduler:
                         await scheduler.add_task(

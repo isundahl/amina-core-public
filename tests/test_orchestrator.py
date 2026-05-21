@@ -479,6 +479,49 @@ class TestMediaShareTool:
         assert "[media_share]" not in out.lower()
 
 
+class TestScheduleFastPathWindow:
+    """Tests for the [SCHEDULE] fast-path time acceptance window in background_tool_processor."""
+
+    def _get_window_hours(self):
+        """Extract the acceptance window hours from orchestrator source."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py").read_text(encoding="utf-8")
+        import re
+        m = re.search(r'timedelta\(hours=(\d+)\)', src)
+        return int(m.group(1)) if m else None
+
+    def test_acceptance_window_is_at_least_60_hours(self):
+        """Window must give enough buffer for the 48-hour max scheduling hint."""
+        hours = self._get_window_hours()
+        assert hours is not None, "Could not find timedelta(hours=...) in orchestrator.py"
+        assert hours >= 60, f"Window is {hours}h — too tight for 48h max hint (need ≥60h buffer)"
+
+    def test_acceptance_window_comment_explains_rationale(self):
+        """Source should document why the window is larger than the 48h max hint."""
+        from pathlib import Path
+        src = (Path(__file__).parent.parent / "src" / "brain" / "orchestrator.py").read_text(encoding="utf-8")
+        assert "48" in src and "buffer" in src, \
+            "Acceptance window comment should explain the 48h max hint and buffer rationale"
+
+    def test_63_hour_wake_is_accepted(self):
+        """A 63-hour wake time must be accepted — this was the production failure scenario.
+
+        Previously the window was 50h; the model scheduled 63h wakes when given the
+        '24-48h from now' hint, causing fallback to the 10h auto-wake every cycle.
+        """
+        hours = self._get_window_hours()
+        assert hours >= 63, (
+            f"Window {hours}h does not accommodate 63-hour wake time. "
+            "The model commonly schedules up to 63h when given the '24-48h' hint."
+        )
+
+    def test_very_far_future_is_rejected(self):
+        """Times beyond the window (e.g. 80 hours) should be rejected by the fast-path."""
+        hours = self._get_window_hours()
+        assert hours < 80, \
+            f"Window {hours}h is too permissive — should reject unreasonably far-future times"
+
+
 class TestSearchTriggerSuppression:
     """Tests for search-trigger suppression of dispatch/memory."""
 

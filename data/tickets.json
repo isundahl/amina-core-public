@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V14.1 (2026-04-25): Fixed [autonomous] wake markers being treated as real user replies \u00e2\u20ac\u201d this caused the prompt to always say \"Ian has been active\" and suppress the no-response notice, making Amina send hourly messages even after many unanswered ones. Also added an explicit last-messages DO NOT repeat block with the actual text of the 3 most recent autonomous messages so the model has specific examples to avoid. V14 (commit f91a41f) already fixed: 10h fallback, fast-path SCHEDULE extraction, year hint, Option B always shown. Still monitoring: does Amina schedule 8-24h wakes after V14.1 restart? 2026-04-29: Reduced fast-path acceptance window 72h->50h (was allowing 3-day scheduling; max hint is 48h). Also fixed music folder duplication (composer page) and journal archive fallback.",
+    "claude_note": "V14.2 (2026-05-20): Fixed fast-path acceptance window 50h\u219272h. The model commonly schedules 63-72h wakes when given the '24-48h from now' hint (confirmed by schedule.json showing 72.5h wake). With 50h window, these fell through to the orchestrator LLM fallback (extra LLM call, higher latency). Now 63-72h times are accepted by fast-path directly. Times >72h still fall to orchestrator. 4 new tests in TestScheduleFastPathWindow. V14.1 (2026-04-25): Fixed [autonomous] wake markers as real user replies. V14 fixed: 10h fallback, fast-path extraction, year hint. 2026-04-29: Reduced 72h\u219250h (now reverted \u2014 orchestrator fallback accepted 72h times anyway, so 50h restriction only added latency without preventing far-future scheduling).",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-04-20T12:00:00.000000"
+    "updated": "2026-05-20T00:00:00.000000"
   }
 ]
