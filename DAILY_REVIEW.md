@@ -1,3 +1,66 @@
+# Review - 2026-05-21 (Two Hundred and Twenty-Second Review)
+
+## Changes Made
+
+### Telegram Multimedia Fix — auto-start ComfyUI for autonomous image/song generation
+
+**Problem (from NOTES.md):** Ian has never seen Amina send an image or song through Telegram during autonomous wake-ups, only text messages.
+
+**Root cause:** Two functions — `generate_image()` in `comfy_image.py` and `compose_and_play()` in `comfy_manager.py` — are the entry points called by the orchestrator when the brain emits `[IMAGE]` or `[COMPOSER]` tags. Neither function called `_ensure_server_running()` before queuing work to ComfyUI. During autonomous wake cycles, ComfyUI is never pre-started (only the brain is loaded), so every image/song generation job failed immediately with a connection error. The failure was silent — the text message had already been sent in Phase 1, Phase 2 polled for 180 seconds and found nothing, and no error reached the user.
+
+**Contrast:** `generate_image_studio()` (the Image Studio UI path) DOES call `_ensure_server_running()`, which is why manual image generation from the UI works fine.
+
+Note: `can_create_media` in `_build_wake_prompt()` was computed but never used — the Option B prompt (showing [IMAGE]/[COMPOSER]) was always displayed regardless. This is now fine since the underlying functions actually work.
+
+**`src/tools/comfyui/comfy_image.py` — `generate_image()`**
+- Added `_ensure_server_running()` call (via `asyncio.to_thread`) before `_run_image_job`
+- Returns early with error message if ComfyUI cannot be started
+- Mirrors the pattern already used in `generate_image_studio()`
+
+**`src/tools/comfyui/comfy_manager.py` — `compose_and_play()`**
+- Added `_ensure_server_running()` call (via `asyncio.to_thread`) at function entry
+- Returns early with router dispatch + error string if ComfyUI cannot be started
+
+**Expected flow now:** Wake fires → brain emits [IMAGE] → orchestrator calls `generate_image()` → ComfyUI starts (~30s) → image generates (~30-60s) → file saved to `data/users/{user}/generated_images/` → Phase 2 polling detects new file → `telegram_bot.send_media_to_user()` delivers it. Total time well within the 195s Phase 2 window (15s sleep + 180s polling).
+
+## Issues Found (Not Fixed)
+
+- None new this session.
+
+## Dependency Status
+
+Same as previous review — notable safe upgrades available but deferred:
+- `fastapi` 0.135.3 → 0.136.1
+- `certifi` 2026.2.25 → 2026.5.20
+- `diffusers` 0.36.0 → 0.38.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + text messaging): Telegram multimedia now functional. ComfyUI auto-starts when [IMAGE] or [COMPOSER] is emitted during wake cycles. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1555 passed, 9 deselected in 71.96s
+```
+
+No regressions. No new tests added (fix is a guard-clause, not new logic).
+
+## Watch Items
+
+- **Telegram multimedia quality:** First test will reveal if Phase 2 polling window (180s) is sufficient for full ComfyUI startup + generation on Ian's machine. If images time out, increase `timeout=180` in `_wait_for_new_media()`.
+- **ComfyUI shutdown after wake:** After multimedia delivery, Amina backgrounds but ComfyUI remains running. This is intentional (composer may reuse it), but Ian may want an explicit shutdown. Can be added later if VRAM pressure is an issue.
+
+## Suggested Next Steps
+
+1. **Test the Telegram multimedia flow** — trigger an autonomous wake (or force one) and verify an image/song arrives via Telegram.
+2. **Story Mode V11** (196e6813): Continuous story extension feature.
+3. **Manga Mode V1.1** (d45ceb53): LoRA-based character consistency across panels.
+
+---
+
 # Review - 2026-05-21 (Two Hundred and Twenty-First Review)
 
 ## Changes Made
