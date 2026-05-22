@@ -109,6 +109,107 @@ async def plan_story(brain, title: str, genre: str, perspective: str,
     }
 
 
+async def plan_story_extension(brain, story_folder: str, user: str,
+                               new_count: int, direction: str = "") -> "dict | None":
+    """Plan additional chapters that continue an existing story.
+
+    Loads existing metadata to understand the story so far, then asks the LLM
+    to plan new continuation chapters starting from chapter N+1.
+
+    Returns a plan dict (same shape as plan_story()) with extend_folder set,
+    or None if the story cannot be found / has no chapters.
+    """
+    safe_folder = Path(story_folder).name
+    story_dir = _get_user_stories_dir(user) / safe_folder
+    if not story_dir.is_dir():
+        return None
+
+    meta_path = story_dir / "story_meta.json"
+    if not meta_path.exists():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+
+    title = meta.get("title", safe_folder)
+    genre = meta.get("genre", "fiction")
+    perspective = meta.get("perspective", "third")
+    existing_chapters = meta.get("chapters", [])
+    last_chapter_num = len(existing_chapters)
+    if last_chapter_num == 0:
+        return None
+
+    new_count = max(1, min(new_count, 20))
+    start_num = last_chapter_num + 1
+    is_dir = _is_direct(perspective)
+    perspective_label = _perspective_label(perspective)
+
+    # Build context summary from existing chapters (text[:200] as a stand-in for summary)
+    summary_lines = []
+    for ch in existing_chapters:
+        ch_num = ch.get("chapter_number", "?")
+        ch_title = ch.get("title", f"Chapter {ch_num}")
+        snippet = (ch.get("text") or "")[:200].replace("\n", " ")
+        summary_lines.append(f"  Ch{ch_num}: {ch_title} — {snippet}")
+
+    already_planned = (
+        f"STORY SO FAR ({last_chapter_num} chapters completed):\n"
+        + "\n".join(summary_lines)
+        + f"\n\nContinue from chapter {start_num}."
+    )
+    if direction:
+        already_planned += f"\nDirection for continuation: {direction}"
+
+    if is_dir:
+        json_example = (
+            f'[{{"chapter_number": {start_num}, "summary": "Detailed outline of the turn.", '
+            f'"visual_description": "A vivid scene description."}}]'
+        )
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are continuing a {genre} conversation for the story '{title}'. "
+                f"Plan exactly {new_count} more turns (turns {start_num}–{start_num + new_count - 1}).\n"
+                f"{already_planned}\n\n"
+                f"Output ONLY a valid JSON array of exactly {new_count} objects:\n{json_example}\n"
+                "Output valid JSON only, no markdown, no commentary."
+            ),
+        }]
+    else:
+        json_example = (
+            f'[{{"chapter_number": {start_num}, "title": "Example Title", '
+            f'"summary": "Detailed outline of the events.", '
+            f'"visual_description": "A vivid scene description.", "characters": "Amina, User"}}]'
+        )
+        prompt = [{
+            "role": "system",
+            "content": (
+                f"You are a creative story planner continuing the existing {genre} story "
+                f"'{title}' written in {perspective_label}.\n"
+                f"{already_planned}\n\n"
+                f"Plan exactly {new_count} continuation chapters "
+                f"(chapters {start_num}–{start_num + new_count - 1}).\n"
+                f"Output ONLY a valid JSON array of exactly {new_count} objects:\n{json_example}\n"
+                "Output valid JSON only, no markdown, no commentary."
+            ),
+        }]
+
+    raw = await brain.chat_text(prompt, inject_persona=False, max_tokens=2048)
+    new_chapters = _parse_chapter_plan(raw, new_count, start_number=start_num, is_direct=is_dir)
+
+    return {
+        "title": title,
+        "genre": genre,
+        "perspective": perspective,
+        "description": meta.get("description", ""),
+        "nsfw": meta.get("nsfw", False),
+        "chapters": new_chapters,
+        "character_visuals": meta.get("character_visuals") or {},
+        "extend_folder": safe_folder,
+    }
+
+
 async def _generate_title(brain, genre: str, description: str, personality: str = "") -> str:
     """Ask the LLM to generate a story title when the user leaves it blank."""
     prompt = [{
@@ -583,15 +684,50 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     personality = plan.get("personality", "")
     safe_name = _sanitize_name(title)
 
-    story_dir = _get_user_stories_dir(user) / safe_name
-    story_dir.mkdir(parents=True, exist_ok=True)
+    # V11: Extension mode — append new chapters to an existing story
+    extend_folder = plan.get("extend_folder")
+    _original_created = None
+    chapter_offset = 0
+    _existing_prior_chapters: list[dict] = []
+
+    if extend_folder:
+        safe_folder = Path(extend_folder).name
+        story_dir = _get_user_stories_dir(user) / safe_folder
+        story_dir.mkdir(parents=True, exist_ok=True)
+        existing_meta_path = story_dir / "story_meta.json"
+        try:
+            existing_meta = json.loads(existing_meta_path.read_text(encoding="utf-8"))
+            generated_chapters: list[dict] = list(existing_meta.get("chapters", []))
+            _original_created = existing_meta.get("created")
+            chapter_offset = len(generated_chapters)
+            _existing_prior_chapters = [
+                {
+                    "chapter_number": ch.get("chapter_number", idx + 1),
+                    "title": ch.get("title", f"Chapter {idx + 1}"),
+                    "summary": (ch.get("text") or "")[:200],
+                }
+                for idx, ch in enumerate(generated_chapters)
+            ]
+            previous_text = ""
+            if chapter_offset > 0:
+                last_txt = story_dir / f"chapter_{chapter_offset:02d}.txt"
+                try:
+                    previous_text = last_txt.read_text(encoding="utf-8")
+                except OSError:
+                    pass
+        except (json.JSONDecodeError, OSError):
+            generated_chapters = []
+            previous_text = ""
+    else:
+        story_dir = _get_user_stories_dir(user) / safe_name
+        story_dir.mkdir(parents=True, exist_ok=True)
+        generated_chapters = []
+        previous_text = ""
 
     plan_path = story_dir / "story_plan.json"
     plan_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    total = len(chapters)
-    generated_chapters: list[dict] = []
-    previous_text = ""
+    total = chapter_offset + len(chapters)
     audio_tasks: list[asyncio.Task] = []
     image_tasks: list[asyncio.Task] = []
     prev_image_task = None  # V6: chained for img2img — each chapter awaits the previous
@@ -616,7 +752,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             meta = {
                 "title": title, "genre": genre, "perspective": perspective,
                 "total_chapters": total, "chapters": generated_chapters,
-                "created": time.time(),
+                "created": _original_created or time.time(),
                 "full_story_audio": (
                     f"/api/story/audio/{user}/{safe_name}/full_story.wav"
                     if audio_tasks else None
@@ -739,7 +875,7 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     await _broadcast({"type": "story_progress", "story": title, "status": "starting", "current": 0, "total": total})
 
     for i, chapter in enumerate(chapters):
-        chapter_num = i + 1
+        chapter_num = chapter_offset + i + 1
 
         # Check for cancellation between chapters
         if cancel.is_set():
@@ -765,11 +901,12 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         })
 
         # 1. Text Generation (sequential — brain holds GPU lock)
+        # For extensions, prior_chapters includes existing story summaries for continuity
         try:
             chapter_text = await _generate_chapter_text(
                 brain, plan, chapter, chapter_num, total, previous_text, perspective,
                 nsfw=nsfw, personality=personality, user=user,
-                prior_chapters=chapters[:i],
+                prior_chapters=_existing_prior_chapters + chapters[:i],
             )
         except RuntimeError as e:
             log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)

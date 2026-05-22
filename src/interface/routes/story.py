@@ -207,6 +207,37 @@ def api_story_export_epub(story_folder: str, request: Request):
     )
 
 
+@router.post("/api/story/{story_folder}/plan-extension")
+async def api_story_plan_extension(story_folder: str, request: Request):
+    """Plan additional chapters that continue an existing story.
+
+    Body: {"new_count": 3, "direction": "optional guidance for where to take the story"}
+    Returns the same plan shape as /api/story/plan, with extend_folder set.
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Not logged in"}
+    if not _srv._deps:
+        return {"error": "Services not ready"}
+    brain = _srv._deps.get('brain')
+    if not brain:
+        return {"error": "Brain not available"}
+
+    data = await request.json()
+    new_count = max(1, min(int(data.get("new_count", 3)), 20))
+    direction = data.get("direction", "").strip()
+
+    from src.tools.story_manager import plan_story_extension
+    try:
+        plan = await plan_story_extension(brain, story_folder, user, new_count, direction)
+        if plan is None:
+            return {"error": "Story not found or has no completed chapters"}
+        return plan
+    except Exception as e:
+        logger.error("Story extension planning failed: %s", e)
+        return {"error": str(e)}
+
+
 @router.get("/api/story/chapter-text/{story_folder}/{chapter_num}")
 def api_story_chapter_text(story_folder: str, chapter_num: int, request: Request):
     """Retrieve the text content of a specific chapter from a past story."""

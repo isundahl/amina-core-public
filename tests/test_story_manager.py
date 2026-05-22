@@ -2120,3 +2120,267 @@ class TestV9ReadAll:
         """showReadAll function renders all chapters into the overlay."""
         assert 'function showReadAll()' in self.html
         assert 'read-all-body' in self.html
+
+
+class TestV11StoryExtension:
+    """V11 — continuous story extension: plan and generate new chapters for an existing story."""
+
+    def setup_method(self):
+        html_path = Path("src/interface/static/story_studio.html")
+        self.html = html_path.read_text(encoding="utf-8")
+
+    # --- Backend: plan_story_extension ---
+
+    def test_plan_story_extension_returns_none_for_missing_folder(self, tmp_path):
+        """plan_story_extension returns None when the story folder does not exist."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            result = asyncio.get_event_loop().run_until_complete(
+                sm.plan_story_extension(None, "nonexistent", "testuser", 3)
+            )
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_plan_story_extension_returns_none_when_no_meta(self, tmp_path):
+        """plan_story_extension returns None when story_meta.json is missing."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            result = asyncio.get_event_loop().run_until_complete(
+                sm.plan_story_extension(None, "my_story", "u", 3)
+            )
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_plan_story_extension_returns_none_when_no_chapters(self, tmp_path):
+        """plan_story_extension returns None when the story has zero completed chapters."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"T","genre":"fantasy","perspective":"third","chapters":[]}',
+                encoding="utf-8"
+            )
+            result = asyncio.get_event_loop().run_until_complete(
+                sm.plan_story_extension(None, "my_story", "u", 3)
+            )
+            assert result is None
+        finally:
+            sm._DATA_DIR = original
+
+    def test_plan_story_extension_sets_extend_folder(self, tmp_path):
+        """plan_story_extension sets extend_folder in the returned plan."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"My Story","genre":"sci-fi","perspective":"third","chapters":['
+                '{"chapter_number":1,"title":"Ch1","text":"Once upon a time...","image_url":null}]}',
+                encoding="utf-8"
+            )
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value=(
+                '[{"chapter_number":2,"title":"New Ch","summary":"continues","visual_description":"A scene","characters":"Hero"}]'
+            ))
+            result = asyncio.get_event_loop().run_until_complete(
+                sm.plan_story_extension(mock_brain, "my_story", "u", 1)
+            )
+            assert result is not None
+            assert result["extend_folder"] == "my_story"
+            assert result["title"] == "My Story"
+            assert result["genre"] == "sci-fi"
+        finally:
+            sm._DATA_DIR = original
+
+    def test_plan_story_extension_chapters_start_after_existing(self, tmp_path):
+        """New chapters are numbered starting from last_chapter + 1."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"T","genre":"fantasy","perspective":"third","chapters":['
+                '{"chapter_number":1,"title":"A","text":"text1"},'
+                '{"chapter_number":2,"title":"B","text":"text2"}]}',
+                encoding="utf-8"
+            )
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value=(
+                '[{"chapter_number":3,"title":"C","summary":"s","visual_description":"v","characters":""}]'
+            ))
+            result = asyncio.get_event_loop().run_until_complete(
+                sm.plan_story_extension(mock_brain, "my_story", "u", 1)
+            )
+            assert result is not None
+            assert len(result["chapters"]) == 1
+            assert result["chapters"][0]["chapter_number"] == 3
+        finally:
+            sm._DATA_DIR = original
+
+    # --- Backend: generate_story extend_folder ---
+
+    def test_generate_story_extend_uses_existing_directory(self, tmp_path):
+        """generate_story with extend_folder uses the existing story directory."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Old chapter text.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"My Story","genre":"fantasy","perspective":"third","total_chapters":1,'
+                '"chapters":[{"chapter_number":1,"title":"Old Ch","text":"Old chapter text.","image_url":null,"narration_url":null}],'
+                '"created":1700000000}',
+                encoding="utf-8"
+            )
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="Chapter 2 content.")
+
+            plan = {
+                "title": "My Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "nsfw": False,
+                "personality": "",
+                "extend_folder": "my_story",
+                "chapters": [{"chapter_number": 2, "title": "New Ch", "summary": "s",
+                               "visual_description": "v", "characters": ""}],
+                "character_visuals": {},
+            }
+            deps = {"brain": mock_brain}
+            asyncio.get_event_loop().run_until_complete(
+                sm.generate_story(plan, deps, "u")
+            )
+            # New chapter file must be in the EXISTING directory
+            assert (story_dir / "chapter_02.txt").exists()
+            # Old chapter should still exist
+            assert (story_dir / "chapter_01.txt").exists()
+        finally:
+            sm._DATA_DIR = original
+
+    def test_generate_story_extend_preserves_original_created(self, tmp_path):
+        """generate_story with extend_folder keeps the original created timestamp."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Old text.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"My Story","genre":"fantasy","perspective":"third","total_chapters":1,'
+                '"chapters":[{"chapter_number":1,"title":"C1","text":"Old text.","image_url":null}],'
+                '"created":1600000000}',
+                encoding="utf-8"
+            )
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="New text.")
+
+            plan = {
+                "title": "My Story", "genre": "fantasy", "perspective": "third",
+                "nsfw": False, "personality": "", "extend_folder": "my_story",
+                "chapters": [{"chapter_number": 2, "title": "C2", "summary": "s",
+                               "visual_description": "v", "characters": ""}],
+                "character_visuals": {},
+            }
+            deps = {"brain": mock_brain}
+            asyncio.get_event_loop().run_until_complete(
+                sm.generate_story(plan, deps, "u")
+            )
+            import json
+            meta = json.loads((story_dir / "story_meta.json").read_text(encoding="utf-8"))
+            assert meta["created"] == 1600000000
+        finally:
+            sm._DATA_DIR = original
+
+    def test_generate_story_extend_total_chapters_includes_old(self, tmp_path):
+        """total_chapters in metadata equals old + new after extension."""
+        from src.tools import story_manager as sm
+        import asyncio
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            story_dir = tmp_path / "users" / "u" / "generated_stories" / "my_story"
+            story_dir.mkdir(parents=True)
+            (story_dir / "chapter_01.txt").write_text("Old.", encoding="utf-8")
+            (story_dir / "story_meta.json").write_text(
+                '{"title":"T","genre":"f","perspective":"third","total_chapters":1,'
+                '"chapters":[{"chapter_number":1,"title":"C1","text":"Old.","image_url":null}],'
+                '"created":1000}',
+                encoding="utf-8"
+            )
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="New.")
+
+            plan = {
+                "title": "T", "genre": "f", "perspective": "third",
+                "nsfw": False, "personality": "", "extend_folder": "my_story",
+                "chapters": [
+                    {"chapter_number": 2, "title": "C2", "summary": "s", "visual_description": "v", "characters": ""},
+                    {"chapter_number": 3, "title": "C3", "summary": "s", "visual_description": "v", "characters": ""},
+                ],
+                "character_visuals": {},
+            }
+            deps = {"brain": mock_brain}
+            asyncio.get_event_loop().run_until_complete(sm.generate_story(plan, deps, "u"))
+            import json
+            meta = json.loads((story_dir / "story_meta.json").read_text(encoding="utf-8"))
+            assert meta["total_chapters"] == 3
+            assert len(meta["chapters"]) == 3
+        finally:
+            sm._DATA_DIR = original
+
+    # --- API route ---
+
+    def test_plan_extension_route_exists(self):
+        """POST /api/story/{story_folder}/plan-extension route is registered."""
+        import src.interface.server as server
+        routes = [r.path for r in server.app.routes]
+        assert "/api/story/{story_folder}/plan-extension" in routes
+
+    # --- HTML ---
+
+    def test_html_has_extend_modal(self):
+        """Extension modal overlay is present in story_studio.html."""
+        assert 'extend-modal-overlay' in self.html
+
+    def test_html_has_open_extend_modal_function(self):
+        """openExtendModal function is defined."""
+        assert 'function openExtendModal(' in self.html
+
+    def test_html_has_plan_extension_function(self):
+        """planExtension function calls plan-extension API."""
+        assert 'function planExtension()' in self.html
+        assert 'plan-extension' in self.html
+
+    def test_html_has_extend_button_on_past_cards(self):
+        """Past story cards have a continue/extend button."""
+        assert 'psc-extend' in self.html
+
+    def test_html_handles_extend_folder_in_start_generation(self):
+        """startGeneration detects extension mode via extend_folder."""
+        assert 'extend_folder' in self.html
+        assert 'isExtension' in self.html
