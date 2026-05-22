@@ -1,3 +1,67 @@
+# Review - 2026-05-22 (Two Hundred and Twenty-Third Review)
+
+## Changes Made
+
+### Story Mode V11 — Continuous Story Extension
+
+Added the ability to extend an existing story with additional chapters, picked up from where the previous story ended.
+
+**`src/tools/story_manager.py`**
+- `plan_story_extension(brain, story_folder, user, new_count, direction)`: loads existing `story_meta.json`, builds a "story so far" context from chapter text snippets, and asks the LLM to plan `new_count` continuation chapters starting from `chapter_offset + 1`. Returns the same plan dict shape as `plan_story()` with `extend_folder` set to the existing folder name.
+- `generate_story()` now checks `plan.get("extend_folder")`: when present, uses the existing story directory instead of creating a new one, loads prior chapters from meta as `generated_chapters`, preserves the original `created` timestamp, computes `chapter_offset`, loads last chapter text for narrative continuity, and passes `_existing_prior_chapters + chapters[:i]` as `prior_chapters` to `_generate_chapter_text()` for full story context.
+
+**`src/interface/routes/story.py`**
+- New `POST /api/story/{story_folder}/plan-extension` endpoint: authenticates user, calls `plan_story_extension()`, returns the plan for the workshop.
+
+**`src/interface/static/story_studio.html`**
+- "+" button added to each past story card (alongside export/epub/delete buttons).
+- Extension modal: chapter count input + optional direction textarea.
+- `openExtendModal(story)` / `closeExtendModal()` / `planExtension()` functions — modal calls the API and loads result into the workshop phase.
+- Workshop meta shows "| Continuation" label for extension plans.
+- `startGeneration()` detects `isExtension` from `storyPlan.extend_folder` and skips the design-form checkboxes (nsfw/personality/ipadapter/img2img) which don't apply to extensions.
+- `loadExtendedStory(folder)` reloads the full story (old + new chapters) from `/api/story/list` on generation complete, so the user sees the complete narrative rather than only the new chapters.
+
+**14 new tests in `tests/test_story_manager.py`** (class `TestV11StoryExtension`) covering: `plan_story_extension` missing folder/meta/chapters, returned `extend_folder` field, chapter numbering, `generate_story` extension directory usage, timestamp preservation, total chapter count, route registration, and HTML elements.
+
+## Issues Found (Not Fixed)
+
+- None new this session.
+
+## Dependency Status
+
+Same as previous reviews — safe upgrades available but deferred pending Ian's review:
+- `fastapi` 0.135.3 → 0.136.1
+- `certifi` 2026.2.25 → 2026.5.20
+- `diffusers` 0.36.0 → 0.38.0
+- `ctranslate2` 4.7.1 → 4.7.2
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **196e6813** (Story Mode): V11 — continuous story extension feature. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1569 passed, 9 deselected in 61.69s
+```
+
+14 new tests added for story extension. No regressions.
+
+## Watch Items
+
+- **Telegram multimedia quality:** First autonomous wake test after the ComfyUI fix will reveal if the 180s Phase 2 polling window is sufficient.
+- **Story extension in practice:** Test with a completed multi-chapter story to verify the "story so far" context produces coherent continuations. The text[:200] summary truncation may miss key plot points in long chapters — could be improved with a dedicated summary generation step if needed.
+
+## Suggested Next Steps
+
+1. **Test the Telegram multimedia flow** — trigger an autonomous wake and verify an image/song arrives via Telegram.
+2. **Manga Mode V1.1** (d45ceb53): LoRA-based character consistency across panels.
+3. **Test story extension** — generate a short story, then use the "+" button to extend it by 2-3 chapters.
+
+---
+
 # Review - 2026-05-21 (Two Hundred and Twenty-Second Review)
 
 ## Changes Made

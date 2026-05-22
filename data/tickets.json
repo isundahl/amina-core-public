@@ -404,10 +404,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V10 (2026-05-20): EPUB export. export_story_epub() in story_manager.py builds a valid EPUB 3 archive: uncompressed mimetype entry (EPUB spec), META-INF/container.xml, OEBPS/content.opf, cover page, per-chapter XHTML with text and inline images, CSS styling. Route GET /api/story/{folder}/export-epub added to routes/story.py. story_studio.html: book icon button (psc-export-epub) next to zip button; exportStoryEpub() JS downloads .epub. 8 new tests in TestExportStoryEpub. V9 (2026-05-18): Continuous read-all overlay. V8 (2026-05-18): Thumbnails + chapter dots.",
+    "claude_note": "V11 (2026-05-22): Continuous story extension. plan_story_extension() plans new continuation chapters from chapter N+1 using existing story as context. generate_story() accepts extend_folder: uses existing directory, preserves created timestamp, starts numbering from chapter_offset+1, passes existing summaries as prior_chapters for LLM continuity. New API: POST /api/story/{folder}/plan-extension. UI: + button on past story cards opens extension modal, planExtension() loads result into workshop, loadExtendedStory() reloads full story on complete. 14 new tests. V10: EPUB export. V9: read-all overlay.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
-    "updated": "2026-05-17T00:00:00.000000"
+    "updated": "2026-05-22T00:00:00.000000"
   },
   {
     "id": "baec8464",
