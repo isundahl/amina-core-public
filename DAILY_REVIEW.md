@@ -1,3 +1,56 @@
+# Review - 2026-05-22 (Two Hundred and Twenty-Fourth Review)
+
+## Changes Made
+
+### Video Generator WebSocket hang fix + silent except logging
+
+**`src/tools/comfyui/comfy_ltx.py`**
+- `_queue_and_wait()`: wrapped `ws.connect()` in try/except so a "connection refused" gives a clear `RuntimeError` instead of an uncaught exception. Moved `ws.close()` into a `finally` block — previously, any exception thrown inside the while loop would skip the close call, leaking the WebSocket. Added `timeout=ws_timeout` (default 300 s) to the connect call so `ws.recv()` raises a `WebSocketTimeoutException` if ComfyUI stops sending events for 5+ minutes, turning an infinite hang into a clean error. Added `timeout=30` to both `urlopen` calls in the function. Wrapped `ws.recv()` in its own try/except to surface the error with the prompt_id in the message.
+- `_download_video()`: added `timeout=120` and error handling — previously any network hiccup produced an unhandled exception at the call site.
+
+**`src/tools/music_player.py`**
+- `set_volume()`, `duck()`, `unduck()`, `stop()`: replaced bare `except Exception: pass` with `logger.debug(...)` so pygame init failures are visible in debug logs instead of silently disappearing.
+
+## Issues Found (Not Fixed)
+
+- `comfy_manager.py:686`: `except Exception: pass` in the mp3 polling loop. Low risk — the loop retries 30 times anyway, but a log line at DEBUG would help diagnose generation failures. Left for a future session.
+- `atmosphere.py _repair_and_load_json()`: two-stage JSON parsing with `except: pass` is intentional by design (try strict parse, fall back to regex repair). Not a bug.
+
+## Dependency Status
+
+Safe upgrades available (deferred — Ian's review needed):
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+- `fastapi` (not in outdated list this run)
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- No ticket work this session — code quality fixes only (no open ticket matched these specific bugs).
+
+## Test Results
+
+```
+1569 passed, 9 deselected in 65.31s
+```
+
+No regressions. All 1569 tests passing.
+
+## Watch Items
+
+- **Video generation hang**: the `_queue_and_wait()` fix ensures a crashed ComfyUI no longer deadlocks the async task pool. First video generation after this fix will confirm the timeout fires correctly if ComfyUI is unresponsive.
+- **Telegram multimedia quality**: first autonomous wake after the ComfyUI auto-start fix (last session) will reveal if the 180 s Phase 2 polling window is sufficient for image/song delivery.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.1** (d45ceb53): LoRA-based character consistency across panels — select a LoRA from the ComfyUI loras dir per-story and inject it into each panel workflow.
+2. **comfy_manager.py:686**: add `logger.debug()` to the mp3 polling loop's silent except.
+3. **Test story extension** — generate a short story, then use the "+" button to extend it by 2-3 chapters.
+
+---
+
 # Review - 2026-05-22 (Two Hundred and Twenty-Third Review)
 
 ## Changes Made
