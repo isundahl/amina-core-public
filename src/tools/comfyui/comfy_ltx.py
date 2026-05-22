@@ -117,11 +117,18 @@ def _upload_file(file_path):
         raise RuntimeError(f"File upload failed: {e.code} {e.reason}")
 
 
-def _queue_and_wait(prompt_workflow):
-    """Queue a workflow and wait for completion via WebSocket. BLOCKING."""
+def _queue_and_wait(prompt_workflow, ws_timeout=300):
+    """Queue a workflow and wait for completion via WebSocket. BLOCKING.
+
+    ws_timeout: seconds to wait for each WebSocket message (default 5 min).
+    Raises RuntimeError if ComfyUI stops responding within that window.
+    """
     client_id = str(uuid.uuid4())
     ws = websocket.WebSocket()
-    ws.connect(f"ws://{COMFY_SERVER}/ws?clientId={client_id}")
+    try:
+        ws.connect(f"ws://{COMFY_SERVER}/ws?clientId={client_id}", timeout=ws_timeout)
+    except Exception as e:
+        raise RuntimeError(f"Cannot connect to ComfyUI WebSocket: {e}") from e
 
     p = {"prompt": prompt_workflow, "client_id": client_id}
     data = json.dumps(p).encode('utf-8')
@@ -129,27 +136,31 @@ def _queue_and_wait(prompt_workflow):
     req = urllib.request.Request(f"http://{COMFY_SERVER}/prompt", data=data, headers=headers)
 
     try:
-        response = urllib.request.urlopen(req)
-    except urllib.error.HTTPError as e:
-        error_msg = e.read().decode('utf-8')
+        try:
+            response = urllib.request.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            error_msg = e.read().decode('utf-8')
+            raise RuntimeError(f"ComfyUI server error ({e.code}): {error_msg}") from e
+
+        prompt_id = json.loads(response.read())['prompt_id']
+        logger.info(f"Video generation queued: {prompt_id}")
+
+        while True:
+            try:
+                out = ws.recv()
+            except Exception as e:
+                raise RuntimeError(f"ComfyUI WebSocket error while waiting for job {prompt_id}: {e}") from e
+            if isinstance(out, str):
+                message = json.loads(out)
+                if message['type'] == 'executing':
+                    msg_data = message['data']
+                    if msg_data['node'] is None and msg_data['prompt_id'] == prompt_id:
+                        break
+    finally:
         ws.close()
-        raise RuntimeError(f"ComfyUI server error ({e.code}): {error_msg}") from e
-
-    prompt_id = json.loads(response.read())['prompt_id']
-    logger.info(f"Video generation queued: {prompt_id}")
-
-    while True:
-        out = ws.recv()
-        if isinstance(out, str):
-            message = json.loads(out)
-            if message['type'] == 'executing':
-                msg_data = message['data']
-                if msg_data['node'] is None and msg_data['prompt_id'] == prompt_id:
-                    break
-    ws.close()
 
     req = urllib.request.Request(f"http://{COMFY_SERVER}/history/{prompt_id}")
-    with urllib.request.urlopen(req) as response:
+    with urllib.request.urlopen(req, timeout=30) as response:
         return json.loads(response.read())[prompt_id]
 
 
@@ -173,8 +184,11 @@ def _download_video(filename, subfolder, folder_type):
     data = {"filename": filename, "subfolder": subfolder, "type": folder_type}
     url_values = urllib.parse.urlencode(data)
     req = urllib.request.Request(f"http://{COMFY_SERVER}/view?{url_values}")
-    response = urllib.request.urlopen(req)
-    return response.read()
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            return response.read()
+    except Exception as e:
+        raise RuntimeError(f"Failed to download video '{filename}' from ComfyUI: {e}") from e
 
 
 # --- WORKFLOW MUTATION ---

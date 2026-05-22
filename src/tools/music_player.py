@@ -121,19 +121,22 @@ class MusicPlayer:
             self.base_volume = max(0.0, min(1.0, v))
             if not self.is_ducked:
                 pygame.mixer.music.set_volume(self.base_volume)
-        except Exception: pass
+        except Exception as e:
+            logger.debug(f"set_volume failed (pygame not ready?): {e}")
 
     def duck(self):
         try:
             self.is_ducked = True
             pygame.mixer.music.set_volume(0.3)
-        except Exception: pass
+        except Exception as e:
+            logger.debug(f"duck failed (pygame not ready?): {e}")
 
     def unduck(self):
         try:
             self.is_ducked = False
             pygame.mixer.music.set_volume(self.base_volume)
-        except Exception: pass
+        except Exception as e:
+            logger.debug(f"unduck failed (pygame not ready?): {e}")
 
     def stop(self):
         try:
@@ -141,7 +144,8 @@ class MusicPlayer:
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()
             self.playback_finish_time = 0
-        except Exception: pass
+        except Exception as e:
+            logger.debug(f"stop failed (pygame not ready?): {e}")
         
     def pause(self): 
         pygame.mixer.music.pause()
