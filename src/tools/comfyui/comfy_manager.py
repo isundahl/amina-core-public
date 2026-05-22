@@ -209,11 +209,19 @@ async def _handle_menu_selection(user_text, deps, original_context, source, opti
         return retry_msg
 
 async def compose_and_play(full_context_str: str, deps: dict, source: str = "voice", locked_assets: dict = None, force_menu: bool = False, auto_play: bool = True):
-    
+
+    # Auto-start ComfyUI if not running (needed for autonomous wake-up cycles)
+    server_ok = await asyncio.to_thread(_ensure_server_running)
+    if not server_ok:
+        router = deps.get('router')
+        if router:
+            await router.dispatch("Music generation failed — ComfyUI could not start.", mode=source)
+        return "Music generation failed — ComfyUI could not start."
+
     # =========================================================================
     # 🔗 CHAIN A: THE ASSET MANAGER (Curator)
     # =========================================================================
-    
+
     run_curator = False
     
     # 1. Decision Logic

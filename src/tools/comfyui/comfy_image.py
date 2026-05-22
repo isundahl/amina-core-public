@@ -311,6 +311,13 @@ async def generate_image(prompt_text, deps, source="voice", user=None):
     if router:
         await router.dispatch("Generating your image now...", mode=source)
 
+    # Auto-start ComfyUI if not running (needed for autonomous wake-up cycles)
+    server_ok = await asyncio.to_thread(_ensure_server_running)
+    if not server_ok:
+        if router:
+            await router.dispatch("Image generation failed — ComfyUI could not start.", mode=source)
+        return "Image generation failed — ComfyUI could not start."
+
     # Run blocking ComfyUI job in thread
     file_path = await asyncio.to_thread(
         _run_image_job,
