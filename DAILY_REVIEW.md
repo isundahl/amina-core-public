@@ -1,3 +1,65 @@
+# Review - 2026-05-23 (Two Hundred and Twenty-Sixth Review)
+
+## Changes Made
+
+### sched001 V15 — Incoming Telegram Photo Support + Vision Analysis
+
+**`src/tools/telegram_bot.py`**
+- `poll_updates()`: changed `if not msg or not msg.text:` to `if not msg or (not msg.text and not msg.photo):` so photo-only messages are no longer silently skipped.
+- When `msg.photo` is present, downloads the highest-resolution photo via `bot.get_file(msg.photo[-1].file_id).download_as_bytearray()` and stores bytes in the result dict as `photo_bytes`. Download failures are caught and logged at WARNING — the message is still returned with `photo_bytes=None` (caption still reaches the brain).
+- `msg.caption` used as `text` for photo messages; `msg.text` for regular messages.
+- Added `photo_bytes: None` key to all result dicts for consistent shape.
+
+**`src/tools/vision.py`**
+- New `analyze_image_bytes(img_bytes)` method on `VisionSystem`. Accepts raw bytes, encodes to base64 JPEG data URI, and runs the same GGUF inference path as `analyze()` — without needing a live camera frame. Returns descriptive text or an error string when vision model is not loaded.
+
+**`src/brain/service_manager.py`**
+- `telegram_receive_loop()`: after getting each message, checks `msg.get("photo_bytes")`. If present and the vision system is available (`self.deps.get('vision')` with `analyze_image_bytes` attr), calls vision analysis and prepends `[Photo: {description}]` + optional caption to the queued text. Falls back to `[User sent a photo via Telegram]` when vision is unavailable or analysis fails.
+- Text-only messages are unaffected — identical behavior to before.
+
+**`tests/test_scheduler.py`**
+- 6 new tests: `test_telegram_bot_poll_photo_message`, `test_telegram_bot_poll_photo_no_caption`, `test_telegram_bot_poll_photo_download_failure`, `test_telegram_bot_poll_text_has_no_photo_bytes`, `test_vision_analyze_image_bytes_no_model`, `test_vision_analyze_image_bytes_calls_model`.
+
+## Issues Found (Not Fixed)
+
+- `vision.py analyze_image_bytes()`: if Ian sends a PNG, it's still sent as `image/jpeg` in the data URI. This is usually fine since the model only sees the base64 payload, but could be improved to detect format from bytes header.
+- Telegram voice messages (msg.voice), audio clips (msg.audio), and documents (msg.document) are still skipped. Photo was the highest-value gap; others can be addressed in future sessions.
+
+## Dependency Status
+
+Same as previous reviews — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + Telegram): V15 — incoming Telegram photo support. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1589 passed, 9 deselected in 53.35s
+```
+
+6 new tests added. No regressions.
+
+## Watch Items
+
+- **Telegram photo flow end-to-end**: vision system must be loaded (ACTIVE state) for photo analysis to work. If Ian sends a photo while Amina is in BACKGROUND, she wakes and processes the text/description but the vision model may not be loaded yet. The fallback "[User sent a photo]" message still reaches the brain so Amina can respond and ask for context.
+- **Image MIME type**: `analyze_image_bytes` uses `data:image/jpeg` regardless of source format. If Ian sends a PNG, it still works in practice but the header is technically wrong.
+
+## Suggested Next Steps
+
+1. **Telegram voice message handling**: `msg.voice` messages (voice notes from Telegram) could be transcribed via Whisper and routed as text. This would let Ian speak to Amina via Telegram voice notes.
+2. **Manga Mode V1.2**: LoRA browser/management page — list available LoRAs with thumbnails, allow rename/delete via UI.
+3. **sched001 V16**: Implement the `command` task type — allow Amina to schedule specific tool calls (e.g., generate an image at midnight) without a full wake cycle.
+4. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter generation to maintain tighter narrative continuity.
+
+---
+
 # Review - 2026-05-22 (Two Hundred and Twenty-Fifth Review)
 
 ## Changes Made
