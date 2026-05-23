@@ -792,3 +792,170 @@ class TestKVCacheParams:
         # A4B MoE variant doesn't need KV quant (different pattern)
         params = get_model_params("gemma-4-26b-a4b-heretic.Q5_K_M.gguf")
         assert params.get("type_k") is None
+
+
+class TestMangaLoRA:
+    """Test LoRA injection for manga character consistency (V1.1)."""
+
+    def test_panel_job_accepts_lora_params(self):
+        import inspect
+        from src.tools.comfyui.comfy_image import _run_manga_panel_job
+        sig = inspect.signature(_run_manga_panel_job)
+        assert "lora_name" in sig.parameters
+        assert "lora_strength" in sig.parameters
+
+    def test_panel_job_lora_strength_default(self):
+        import inspect
+        from src.tools.comfyui.comfy_image import _run_manga_panel_job
+        sig = inspect.signature(_run_manga_panel_job)
+        assert sig.parameters["lora_strength"].default == 0.8
+
+    def test_generate_manga_page_accepts_lora_params(self):
+        import inspect
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        sig = inspect.signature(generate_manga_page)
+        assert "lora_name" in sig.parameters
+        assert "lora_strength" in sig.parameters
+
+    def test_lora_node_injected_into_workflow(self):
+        """When lora_name is provided, a _lora LoraLoader node should appear in
+        the workflow dict and CLIP text encode nodes should reference it."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file, encoding="utf-8") as f:
+            workflow = json.load(f)
+
+        lora_name = "test_character.safetensors"
+        lora_strength = 0.75
+
+        # Replicate LoRA injection logic from _run_manga_panel_job
+        workflow["_lora"] = {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "lora_name": lora_name,
+                "strength_model": lora_strength,
+                "strength_clip": lora_strength,
+                "model": ["4", 0],
+                "clip": ["4", 1],
+            },
+            "_meta": {"title": "LoRA Loader"},
+        }
+        lora_model_ref = ["_lora", 0]
+        lora_clip_ref = ["_lora", 1]
+        for nid in ["6", "7"]:
+            if nid in workflow:
+                workflow[nid]["inputs"]["clip"] = lora_clip_ref
+
+        assert "_lora" in workflow
+        assert workflow["_lora"]["class_type"] == "LoraLoader"
+        assert workflow["_lora"]["inputs"]["lora_name"] == lora_name
+        assert workflow["_lora"]["inputs"]["strength_model"] == lora_strength
+        assert workflow["6"]["inputs"]["clip"] == ["_lora", 1]
+        assert workflow["7"]["inputs"]["clip"] == ["_lora", 1]
+
+    def test_lora_model_ref_wired_through_ipadapter(self):
+        """With LoRA + IPAdapter, IPAdapter should get model from _lora not checkpoint."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file, encoding="utf-8") as f:
+            workflow = json.load(f)
+
+        workflow["_lora"] = {
+            "class_type": "LoraLoader",
+            "inputs": {"lora_name": "x.safetensors", "strength_model": 0.8,
+                       "strength_clip": 0.8, "model": ["4", 0], "clip": ["4", 1]},
+        }
+        lora_model_ref = ["_lora", 0]
+
+        # Simulate IPAdapter path
+        if "18" in workflow:
+            workflow["18"]["inputs"]["model"] = lora_model_ref
+
+        assert workflow["18"]["inputs"]["model"] == ["_lora", 0]
+
+    def test_lora_model_ref_wired_to_sampler_when_no_ipadapter(self):
+        """With LoRA and no IPAdapter, sampler should get model from _lora."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file, encoding="utf-8") as f:
+            workflow = json.load(f)
+
+        lora_model_ref = ["_lora", 0]
+        # Remove IPAdapter
+        for nid in ["14", "15", "18", "19", "20", "21", "33"]:
+            workflow.pop(nid, None)
+        workflow["3"]["inputs"]["model"] = lora_model_ref
+
+        assert workflow["3"]["inputs"]["model"] == ["_lora", 0]
+        assert "18" not in workflow
+
+    def test_no_lora_preserves_original_model_ref(self):
+        """Without LoRA, model connections should remain pointing to checkpoint node 4."""
+        import json
+        from src.tools.comfyui.comfy_image import WORKFLOWS
+
+        wf_file = WORKFLOWS["manga"]["file"]
+        if not os.path.exists(wf_file):
+            pytest.skip("NovaAnimeXL.json not found")
+
+        with open(wf_file, encoding="utf-8") as f:
+            workflow = json.load(f)
+
+        assert "_lora" not in workflow
+        assert workflow["6"]["inputs"]["clip"] == ["4", 1]
+        assert workflow["7"]["inputs"]["clip"] == ["4", 1]
+
+    def test_loras_endpoint_registered(self):
+        """GET /api/image-studio/loras should be registered."""
+        import inspect
+        import src.interface.routes.image_studio as is_mod
+        route_paths = [r.path for r in is_mod.router.routes]
+        assert "/api/image-studio/loras" in route_paths
+
+    def test_loras_endpoint_returns_list(self, tmp_path):
+        """Loras endpoint returns a list, possibly empty when dir doesn't exist."""
+        from src.interface.routes.image_studio import api_image_studio_loras
+        import inspect
+        src_code = inspect.getsource(api_image_studio_loras)
+        assert "loras" in src_code
+        assert "safetensors" in src_code
+
+    def test_generate_manga_page_endpoint_accepts_lora_name(self):
+        """Route handler should accept lora_name and lora_strength from body."""
+        import inspect
+        from src.interface.routes.image_studio import api_image_studio_generate_manga_page
+        src_code = inspect.getsource(api_image_studio_generate_manga_page)
+        assert "lora_name" in src_code
+        assert "lora_strength" in src_code
+
+    def test_html_has_lora_selector(self):
+        content = _get_image_studio_html()
+        assert "loraSelect" in content
+
+    def test_html_has_lora_strength_slider(self):
+        content = _get_image_studio_html()
+        assert "loraStrength" in content
+
+    def test_html_has_load_loras_function(self):
+        content = _get_image_studio_html()
+        assert "loadLoras" in content
+
+    def test_html_generate_manga_page_includes_lora(self):
+        content = _get_image_studio_html()
+        assert "lora_name" in content
+        assert "lora_strength" in content

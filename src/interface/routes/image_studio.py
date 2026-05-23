@@ -238,6 +238,22 @@ async def api_image_studio_generate(request: Request):
     return result
 
 
+@router.get("/api/image-studio/loras")
+async def api_image_studio_loras(request: Request):
+    """List available LoRA files for manga character consistency.
+
+    Returns: {"loras": ["filename.safetensors", ...]}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    from src.tools.comfyui.comfy_manager import LORA_DIR
+    loras = []
+    if os.path.isdir(LORA_DIR):
+        loras = sorted(f for f in os.listdir(LORA_DIR) if f.endswith(".safetensors"))
+    return {"loras": loras}
+
+
 @router.post("/api/image-studio/generate-manga-page")
 async def api_image_studio_generate_manga_page(request: Request):
     """Generate a multi-panel manga page with character consistency.
@@ -249,7 +265,9 @@ async def api_image_studio_generate_manga_page(request: Request):
         "shapes": ["bubble", "box", ...],
         "ref_path": "...",
         "filter": "greyscale"|"ink"|"binary"|"none",
-        "style": "color"|"bw"|"watercolor"|"custom"
+        "style": "color"|"bw"|"watercolor"|"custom",
+        "lora_name": "character.safetensors",
+        "lora_strength": 0.8
     }
     """
     user = _srv._get_request_user(request)
@@ -272,6 +290,9 @@ async def api_image_studio_generate_manga_page(request: Request):
     style = body.get("style", "bw")
     if style == "custom":
         style = None
+    lora_name = body.get("lora_name") or None
+    lora_strength = float(body.get("lora_strength", 0.8))
+    lora_strength = max(0.0, min(1.0, lora_strength))
 
     from src.tools.comfyui.comfy_image import generate_manga_page
     result = await generate_manga_page(
@@ -282,6 +303,8 @@ async def api_image_studio_generate_manga_page(request: Request):
         manga_filter=manga_filter,
         style=style,
         user=user,
+        lora_name=lora_name,
+        lora_strength=lora_strength,
     )
     return result
 

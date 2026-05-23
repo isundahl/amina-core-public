@@ -384,11 +384,12 @@ async def generate_image_studio(prompt_text, workflow_name="normal",
 def _run_manga_panel_job(positive_text, negative_text=None,
                          width=832, height=1216,
                          input_image_name=None, ip_weight=0.65,
-                         user=None):
+                         user=None, lora_name=None, lora_strength=0.8):
     """Generate a single manga panel with IP-Adapter weight control.
 
     Unlike _run_image_job, this always uses the 'manga' workflow and accepts
     an already-uploaded ComfyUI image name (not a local path) plus ip_weight.
+    lora_name: optional LoRA filename (e.g. "character.safetensors") for consistency.
     Returns raw image bytes or None on failure.
     """
     wf_config = WORKFLOWS["manga"]
@@ -400,6 +401,31 @@ def _run_manga_panel_job(positive_text, negative_text=None,
 
     with open(wf_file, "r", encoding="utf-8") as f:
         workflow = json.load(f)
+
+    # Inject LoRA between checkpoint and downstream nodes when requested.
+    # lora_model_ref / lora_clip_ref track what model/clip source the rest
+    # of the workflow should connect to (either checkpoint directly or via LoRA).
+    lora_model_ref = ["4", 0]
+    lora_clip_ref = ["4", 1]
+    if lora_name:
+        workflow["_lora"] = {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "lora_name": lora_name,
+                "strength_model": lora_strength,
+                "strength_clip": lora_strength,
+                "model": ["4", 0],
+                "clip": ["4", 1],
+            },
+            "_meta": {"title": "LoRA Loader"},
+        }
+        lora_model_ref = ["_lora", 0]
+        lora_clip_ref = ["_lora", 1]
+        # Redirect CLIP text encode nodes to use LoRA-modified clip
+        for nid in ["6", "7"]:
+            if nid in workflow:
+                workflow[nid]["inputs"]["clip"] = lora_clip_ref
+        logger.info(f"LoRA injected: {lora_name} (strength={lora_strength})")
 
     # Set prompt, seed, negative, dimensions
     workflow[wf_config["prompt_node"]]["inputs"]["text"] = positive_text
@@ -415,6 +441,8 @@ def _run_manga_panel_job(positive_text, negative_text=None,
     if "18" in workflow:
         if ip_weight > 0 and input_image_name:
             workflow["18"]["inputs"]["weight"] = ip_weight
+            # Wire IPAdapter to use LoRA-modified model (or checkpoint directly)
+            workflow["18"]["inputs"]["model"] = lora_model_ref
             # Wire sampler model through IPAdapter
             workflow["3"]["inputs"]["model"] = ["18", 0]
             # Set reference image on LoadImage nodes
@@ -422,8 +450,8 @@ def _run_manga_panel_job(positive_text, negative_text=None,
                 if isinstance(node_data, dict) and node_data.get("class_type") == "LoadImage":
                     node_data["inputs"]["image"] = input_image_name
         else:
-            # Bypass IPAdapter — wire sampler directly to checkpoint
-            workflow["3"]["inputs"]["model"] = ["4", 0]
+            # Bypass IPAdapter — wire sampler to LoRA output (or checkpoint directly)
+            workflow["3"]["inputs"]["model"] = lora_model_ref
             # Remove IPAdapter-related nodes so ComfyUI doesn't try to
             # load their hardcoded default images (which may not exist)
             for nid in ["14", "15", "18", "19", "20", "21", "33"]:
@@ -462,7 +490,8 @@ def _run_manga_panel_job(positive_text, negative_text=None,
 
 async def generate_manga_page(storyboard, dialogues=None, shapes=None,
                                ref_image_path=None, manga_filter=None,
-                               style=None, user=None):
+                               style=None, user=None,
+                               lora_name=None, lora_strength=0.8):
     """Generate a multi-panel manga page with character consistency.
 
     Args:
@@ -473,6 +502,8 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
         manga_filter: optional filter ("greyscale", "ink", "binary", or None)
         style: manga style for auto-prepending tags ("color", "bw", "watercolor")
         user: user ID for per-user output directory
+        lora_name: optional LoRA filename for character consistency across all panels
+        lora_strength: LoRA model and clip strength (0.0-1.0, default 0.8)
 
     Returns:
         dict with url/filename or error
@@ -525,6 +556,7 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
             _run_manga_panel_job,
             prompt, negative, w, h,
             uploaded_image_name, ip_w, user,
+            lora_name, lora_strength,
         )
 
         if image_data is None:

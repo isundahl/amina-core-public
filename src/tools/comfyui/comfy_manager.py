@@ -683,7 +683,8 @@ def _run_comfy_job(prompt_text, duration, lyrics, filename_override, bpm=120, ke
                 if time.time() - os.path.getmtime(newest) < 300: 
                     found_file = newest
                     break
-        except Exception: pass
+        except Exception as e:
+            logger.debug(f"mp3 poll attempt {i}: {e}")
         time.sleep(1.0)
 
     if found_file:
