@@ -1,3 +1,67 @@
+# Review - 2026-05-23 (Two Hundred and Twenty-Seventh Review)
+
+## Changes Made
+
+### sched001 V16 — Telegram Voice Note Transcription
+
+**`src/tools/telegram_bot.py`**
+- `poll_updates()`: skip condition updated from `(not msg.text and not msg.photo)` to also allow `msg.voice` — voice-only messages were previously dropped.
+- When `msg.voice` is present, downloads the OGG/Opus file via `bot.get_file(msg.voice.file_id).download_as_bytearray()`, stores bytes in result dict as `voice_bytes`. Download failures caught and logged at WARNING — message still returned with `voice_bytes=None`.
+- Added `voice_bytes: None` key to all result dicts for consistent shape.
+- Log preview now falls back to `[voice]` for voice-only messages (was `[photo]`).
+
+**`src/brain/service_manager.py`**
+- New `_transcribe_telegram_voice(voice_bytes, from_name)` async method: writes OGG bytes to a `tempfile.NamedTemporaryFile(.ogg)`, calls `mic.transcribe_file(path)` in `run_in_executor` (non-blocking), cleans up the temp file in a `finally` block. Returns `[Voice Note: <transcription>]` on success. Three fallback strings: Whisper unavailable, empty/silence, exception.
+- `telegram_receive_loop()`: checks `voice_bytes` after `photo_bytes` check. When voice is present, awaits `_transcribe_telegram_voice()` and uses the result as `queued_text`. Text messages and photo messages are unaffected.
+
+**`tests/test_scheduler.py`** (6 new tests)
+- `test_telegram_bot_poll_voice_message`: voice bytes downloaded and returned correctly
+- `test_telegram_bot_poll_voice_download_failure`: graceful on network error, voice_bytes=None
+- `test_telegram_bot_poll_text_has_voice_bytes_none`: text messages always have voice_bytes=None
+- `test_transcribe_telegram_voice_no_mic`: fallback string returned when mic unavailable
+- `test_transcribe_telegram_voice_with_mic`: calls transcribe_file, returns `[Voice Note: ...]`
+- `test_transcribe_telegram_voice_empty_transcription`: silence/empty fallback
+
+## Issues Found (Not Fixed)
+
+- Voice notes arrive as OGG/Opus. `mic.transcribe_file()` delegates to faster-whisper which uses ffmpeg to decode — this requires ffmpeg to be on PATH. The `models/OmniVoice/ffmpeg/` directory exists (bundled for OmniVoice) but may not be on PATH during transcription. If Ian sends a voice note and gets a transcription error, add the OmniVoice ffmpeg to PATH or ensure the system ffmpeg is installed.
+- Telegram `msg.audio` (music files), `msg.document` (documents), and `msg.video_note` (round videos) are still skipped.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + Telegram): V16 — incoming Telegram voice note transcription. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1595 passed, 9 deselected in 66.33s
+```
+
+6 new tests added. No regressions.
+
+## Watch Items
+
+- **ffmpeg availability for voice transcription**: `mic.transcribe_file()` calls faster-whisper which uses ffmpeg internally. If the system ffmpeg is not on PATH, voice note transcription will fail with a clean fallback message. The OmniVoice bundled ffmpeg at `models/OmniVoice/ffmpeg/` could be added to PATH in `src/utils/cuda_compat.py` or `run.bat` if needed.
+- **Voice note when BACKGROUND**: if Amina is in BACKGROUND and a voice note arrives, `transition_to_active()` runs first (loads brain), then transcription is attempted. The mic (and its WhisperModel) persists across state transitions so it should be available immediately after wake.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.2**: LoRA browser/management page — list available LoRAs with thumbnails, allow rename/delete via UI.
+2. **sched001 V17**: `command` task type — allow Amina to schedule specific tool calls (e.g., generate an image at midnight) without a full wake cycle.
+3. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter to maintain tighter narrative continuity.
+4. **Video gen (f8807bb4) V4**: Next improvement pass on the video generation workflow.
+
+---
+
 # Review - 2026-05-23 (Two Hundred and Twenty-Sixth Review)
 
 ## Changes Made

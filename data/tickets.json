@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V15 (2026-05-23): Incoming Telegram photo support. poll_updates() now detects msg.photo, downloads highest-res JPEG via get_file().download_as_bytearray(), returns photo_bytes in result dict (caption becomes text). VisionSystem.analyze_image_bytes(img_bytes) added — base64-encodes raw bytes and runs the same GGUF inference path without needing a live camera. telegram_receive_loop() checks for photo_bytes on each incoming message: if vision system is loaded, calls analyze_image_bytes() and prefixes the brain input with '[Photo: {description}]\\nCaption: {text}'; falls back to '[User sent a photo via Telegram]' when vision unavailable. 6 new tests. V14.3 (2026-05-21): Added 72h cap to orchestrator LLM fallback path. V14.2 (2026-05-20): Fixed fast-path acceptance window 50h→72h.",
+    "claude_note": "V16 (2026-05-23): Telegram voice note transcription. poll_updates() now detects msg.voice, downloads OGG/Opus bytes via get_file().download_as_bytearray(), adds voice_bytes to result dict. New _transcribe_telegram_voice() in service_manager writes bytes to temp file, calls mic.transcribe_file() in executor (non-blocking), cleans up. Brain receives '[Voice Note: <transcription>]'. Falls back gracefully when Whisper unavailable. 6 new tests. V15 (2026-05-23): Incoming Telegram photo support. V14.3 (2026-05-21): 72h cap. V14.2 (2026-05-20): Fast-path fix.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-23T00:00:00.000000"
+    "updated": "2026-05-23T12:00:00.000000"
   }
 ]
