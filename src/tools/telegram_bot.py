@@ -254,11 +254,12 @@ class AminaTelegramBot:
         Returns list of dicts with keys:
         - chat_id: str
         - user: str|None (Amina username if mapped)
-        - text: str
+        - text: str (message text, or photo caption)
         - from_name: str
         - is_command: bool
         - command: str (e.g. "status", empty if not a command)
         - command_args: str (arguments after the command)
+        - photo_bytes: bytes|None (raw JPEG bytes if user sent a photo)
 
         Only returns messages from allowed chat IDs.
         """
@@ -279,7 +280,7 @@ class AminaTelegramBot:
         for update in updates:
             self._last_update_id = update.update_id
             msg = update.message
-            if not msg or not msg.text:
+            if not msg or (not msg.text and not msg.photo):
                 continue
 
             chat_id = str(msg.chat_id)
@@ -291,20 +292,36 @@ class AminaTelegramBot:
 
             # Security gate: only process messages from allowed chat IDs
             if not self.is_allowed(chat_id):
-                logger.warning(f"Telegram message from unauthorized chat_id {chat_id} ({from_name}): {msg.text[:30]}...")
+                preview = (msg.text or "")[:30]
+                logger.warning(f"Telegram message from unauthorized chat_id {chat_id} ({from_name}): {preview}...")
                 continue
 
             amina_user = self.get_user_for_chat_id(chat_id)
-            cmd, cmd_args = self.parse_command(msg.text)
+
+            # Download photo if present (use highest resolution)
+            photo_bytes = None
+            if msg.photo:
+                try:
+                    tg_file = await self._bot.get_file(msg.photo[-1].file_id)
+                    raw = await tg_file.download_as_bytearray()
+                    photo_bytes = bytes(raw)
+                    logger.info(f"Telegram photo received from {from_name} ({len(photo_bytes)} bytes)")
+                except Exception as e:
+                    logger.warning(f"Could not download Telegram photo: {e}")
+
+            text = msg.text or msg.caption or ""
+            cmd, cmd_args = self.parse_command(text)
             results.append({
                 "chat_id": chat_id,
                 "user": amina_user,
-                "text": msg.text,
+                "text": text,
                 "from_name": from_name,
-                "is_command": self.is_command(msg.text),
+                "is_command": self.is_command(text),
                 "command": cmd,
                 "command_args": cmd_args,
+                "photo_bytes": photo_bytes,
             })
-            logger.info(f"Telegram received from {from_name} (chat={chat_id}, user={amina_user}): {msg.text[:50]}...")
+            log_preview = text[:50] or "[photo]"
+            logger.info(f"Telegram received from {from_name} (chat={chat_id}, user={amina_user}): {log_preview}...")
 
         return results

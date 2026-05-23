@@ -331,9 +331,50 @@ class VisionSystem:
             logger.error(f"Vision Inference Failed: {e}")
             return f"Error analyzing image: {e}"
 
+    async def analyze_image_bytes(self, img_bytes: bytes) -> str:
+        """Analyze an arbitrary image provided as raw bytes (e.g. from Telegram).
+
+        Unlike analyze() which reads from the live camera, this method accepts
+        any image data directly — JPEG, PNG, etc.
+        """
+        if not self.vision_model:
+            return "Vision model not loaded."
+
+        try:
+            img_b64 = base64.b64encode(img_bytes).decode('utf-8')
+            data_uri = f"data:image/jpeg;base64,{img_b64}"
+
+            prompt = (
+                "Describe this image in detail. What do you see? "
+                "Be concise but thorough. Respond in English only."
+            )
+
+            vp = self._vision_params
+            response = await asyncio.to_thread(
+                self.vision_model.create_chat_completion,
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                        {"type": "text", "text": prompt}
+                    ]
+                }],
+                max_tokens=vp["max_tokens"],
+                temperature=vp["temperature"],
+                repeat_penalty=vp["repeat_penalty"],
+                top_p=vp["top_p"],
+            )
+
+            result_text = response['choices'][0]['message']['content']
+            logger.info(f"Telegram photo analyzed: {result_text[:100]}...")
+            return result_text
+        except Exception as e:
+            logger.error(f"Failed to analyze Telegram photo: {e}")
+            return f"Error analyzing image: {e}"
+
     async def process_request(self, brain, user_query):
         """
-        Full Pipeline: 
+        Full Pipeline:
         1. Technical Analysis (Qwen3-VL Local)
         2. Persona Synthesis (Amina)
         """

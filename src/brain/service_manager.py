@@ -1229,14 +1229,39 @@ class ServiceManager:
 
                             if current_state == _ms.ServiceState.BACKGROUND:
                                 # Wake Amina for this user
-                                logger.warning(f"Telegram wake from {from_name} ({amina_user}): {text[:50]}...")
+                                logger.warning(f"Telegram wake from {from_name} ({amina_user}): {(text or '[photo]')[:50]}...")
                                 await _ms.transition_to_active(amina_user, "telegram")
                             elif current_state == _ms.ServiceState.ACTIVE:
-                                logger.info(f"Telegram message (ACTIVE state) from {from_name}: {text[:50]}...")
+                                logger.info(f"Telegram message (ACTIVE state) from {from_name}: {(text or '[photo]')[:50]}...")
+
+                            # Build queued text, optionally prepending vision analysis of photo
+                            photo_bytes = msg.get("photo_bytes")
+                            queued_text = text
+                            if photo_bytes:
+                                vision = self.deps.get('vision')
+                                if vision and hasattr(vision, 'analyze_image_bytes'):
+                                    try:
+                                        description = await vision.analyze_image_bytes(photo_bytes)
+                                        queued_text = f"[Photo: {description}]"
+                                        if text:
+                                            queued_text += f"\nCaption: {text}"
+                                    except Exception as e:
+                                        logger.warning(f"Vision analysis of Telegram photo failed: {e}")
+                                        queued_text = "[User sent a photo via Telegram]"
+                                        if text:
+                                            queued_text += f"\nCaption: {text}"
+                                else:
+                                    queued_text = "[User sent a photo via Telegram]"
+                                    if text:
+                                        queued_text += f"\nCaption: {text}"
+
+                            if not queued_text:
+                                logger.debug("Telegram message with no text and no photo, skipping")
+                                continue
 
                             # Route message to INPUT_QUEUE with "telegram" source
-                            await _ms.INPUT_QUEUE.put((text, "telegram", amina_user))
-                            logger.info(f"Telegram message queued for {amina_user}: {text[:50]}...")
+                            await _ms.INPUT_QUEUE.put((queued_text, "telegram", amina_user))
+                            logger.info(f"Telegram message queued for {amina_user}: {queued_text[:60]}...")
                         except Exception as e:
                             logger.error(f"Failed to route Telegram message: {e}")
             except Exception as e:
