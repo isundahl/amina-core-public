@@ -1,3 +1,71 @@
+# Review - 2026-05-22 (Two Hundred and Twenty-Fifth Review)
+
+## Changes Made
+
+### Manga Mode V1.1 — LoRA Character Consistency
+
+**`src/tools/comfyui/comfy_image.py`**
+- `_run_manga_panel_job()`: Added `lora_name=None` and `lora_strength=0.8` parameters. When `lora_name` is provided, dynamically injects a `LoraLoader` node (keyed `_lora`) into the workflow dict between the `CheckpointLoaderSimple` (node 4) and all downstream consumers. CLIP text encode nodes (6, 7) are redirected to use `[_lora, 1]` (LoRA clip output) instead of `[4, 1]`. When IPAdapter is active, it receives the LoRA model ref `[_lora, 0]` instead of `[4, 0]`. When IPAdapter is bypassed, the KSampler gets the LoRA model ref directly. No LoRA leaves the workflow unchanged.
+- `generate_manga_page()`: Added `lora_name=None` and `lora_strength=0.8` params, threaded through to each `_run_manga_panel_job()` call so the same LoRA is applied to every panel (character consistency).
+
+**`src/interface/routes/image_studio.py`**
+- New `GET /api/image-studio/loras` endpoint: authenticates user, lists all `.safetensors` files in `LORA_DIR` (sorted), returns `{"loras": [...]}`. Returns empty list when ComfyUI lora dir doesn't exist.
+- `api_image_studio_generate_manga_page()`: Now accepts `lora_name` and `lora_strength` from request body; passes them to `generate_manga_page()`. Clamps `lora_strength` to 0.0–1.0.
+
+**`src/interface/static/image_studio.html`**
+- Added LoRA selector `<select id="loraSelect">` + strength slider `<input id="loraStrength">` + value readout in the storyboard section, below the filter row.
+- `loadLoras()`: async function that fetches `/api/image-studio/loras` and populates the dropdown; called once on first storyboard mode activation (`_lorasLoaded` flag prevents re-fetching). Silently no-ops if ComfyUI is offline.
+- `updateLoraStrengthVisibility()`: shows/hides the strength slider based on whether a LoRA is selected.
+- `generateMangaPage()`: reads `loraSelect.value` and `loraStrength.value`, appends `lora_name`/`lora_strength` to request body when a LoRA is selected.
+- `setPageMode('storyboard')` now calls `loadLoras()`.
+
+**`src/tools/comfyui/comfy_manager.py`**
+- Mp3 poll loop `except Exception: pass` (line 686) upgraded to `except Exception as e: logger.debug(f"mp3 poll attempt {i}: {e}")` — helps diagnose autonomous music generation failures.
+
+**`tests/test_image_gen.py`**
+- 14 new tests in `TestMangaLoRA`: param signatures, LoRA node injection logic, model/clip reference wiring (IPAdapter path and bypass path), no-LoRA baseline, `/api/image-studio/loras` endpoint registration, endpoint source contains required keywords, HTML elements (`loraSelect`, `loraStrength`, `loadLoras`, `lora_name`, `lora_strength`).
+
+## Issues Found (Not Fixed)
+
+- `comfy_manager.py:240`: `except Exception: pass` in context string parsing — very low risk (pure string manipulation, no I/O). Left as-is.
+- `comfy_manager.py:697`: `except Exception: pass` on temp ref audio cleanup — intentionally ignorable (file may already be gone).
+
+## Dependency Status
+
+Same as previous reviews — safe upgrades available but deferred pending Ian's review:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **d45ceb53** (Image studio v1 / Manga Mode): V1.1 — LoRA character consistency. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1583 passed, 9 deselected in 110.58s
+```
+
+14 new tests added. No regressions.
+
+## Watch Items
+
+- **LoRA availability**: Ian needs at least one character `.safetensors` LoRA in the ComfyUI loras directory for the dropdown to populate. The selector gracefully shows empty otherwise.
+- **LoRA + IPAdapter interaction**: when both are enabled, IPAdapter provides cross-panel pose/style reference; LoRA provides character identity. Good combination for story consistency.
+- **Telegram multimedia quality**: still watching whether the 180s Phase 2 polling window is sufficient for image/song delivery during autonomous wakes.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.2**: LoRA browser / management page — Ian can see what LoRAs are available, preview thumbnails, rename/delete via UI.
+2. **Test LoRA + IPAdapter together**: generate a 3-panel story with a character LoRA + a reference image to validate combined consistency.
+3. **comfy_manager.py:686**: now logged at DEBUG — check server logs to confirm mp3 poll failures surface correctly during autonomous music generation.
+4. **sched001 V15**: review recent autonomous wake logs and Telegram delivery results; look for next scheduling optimization.
+
+---
+
 # Review - 2026-05-22 (Two Hundred and Twenty-Fourth Review)
 
 ## Changes Made
