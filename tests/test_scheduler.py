@@ -631,6 +631,198 @@ async def test_vision_analyze_image_bytes_calls_model():
         assert expected_b64 in image_parts[0]["image_url"]["url"]
 
 
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_voice_message():
+    """poll_updates should detect voice messages and return voice_bytes."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_voice = MagicMock()
+        mock_voice.file_id = "voice_file_001"
+        mock_voice.duration = 5
+
+        mock_file = MagicMock()
+        mock_file.download_as_bytearray = AsyncMock(return_value=bytearray(b"OGGdata"))
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = mock_voice
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 10
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(return_value=mock_file)
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        msg = results[0]
+        assert msg["voice_bytes"] == b"OGGdata"
+        assert msg["photo_bytes"] is None
+        assert msg["text"] == ""
+        assert msg["chat_id"] == "111"
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_voice_download_failure():
+    """poll_updates should gracefully handle a voice download failure."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_voice = MagicMock()
+        mock_voice.file_id = "voice_bad"
+        mock_voice.duration = 3
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = mock_voice
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 11
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(side_effect=RuntimeError("network error"))
+
+        results = await bot.poll_updates()
+
+        # Message still returned but voice_bytes is None
+        assert len(results) == 1
+        assert results[0]["voice_bytes"] is None
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_text_has_voice_bytes_none():
+    """Text messages should always have voice_bytes=None in the result dict."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_msg = MagicMock()
+        mock_msg.text = "Hello there"
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 12
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        assert results[0]["voice_bytes"] is None
+        assert results[0]["text"] == "Hello there"
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_voice_no_mic():
+    """_transcribe_telegram_voice should return fallback when mic is unavailable."""
+    from src.brain.service_manager import ServiceManager
+
+    router = MagicMock()
+    deps = {}  # No mic
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_voice(b"OGGdata", "Ian")
+    assert "unavailable" in result.lower() or "not loaded" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_voice_with_mic():
+    """_transcribe_telegram_voice should call mic.transcribe_file and return [Voice Note: ...]."""
+    import tempfile
+    from src.brain.service_manager import ServiceManager
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="Turn left at the light")
+
+    router = MagicMock()
+    deps = {'mic': mock_mic}
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_voice(b"OGGdata", "Ian")
+    assert result == "[Voice Note: Turn left at the light]"
+    assert mock_mic.transcribe_file.called
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_voice_empty_transcription():
+    """_transcribe_telegram_voice should return silence fallback when transcription is empty."""
+    from src.brain.service_manager import ServiceManager
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="")
+
+    router = MagicMock()
+    deps = {'mic': mock_mic}
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_voice(b"silence", "Ian")
+    assert "no speech" in result.lower() or "silence" in result.lower()
+
+
 def test_telegram_chat_id_in_default_settings():
     """telegram_chat_id should be in the default settings."""
     from src.interface.server import _DEFAULT_SETTINGS

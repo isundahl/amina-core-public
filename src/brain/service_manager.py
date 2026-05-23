@@ -1169,6 +1169,47 @@ class ServiceManager:
         # Unknown command — let it fall through to brain as regular text
         return False
 
+    async def _transcribe_telegram_voice(self, voice_bytes: bytes, from_name: str = "") -> str:
+        """Transcribe a Telegram voice note (OGG/Opus bytes) via faster-whisper.
+
+        Writes the bytes to a temp file and calls mic.transcribe_file().
+        Returns a formatted string like '[Voice Note: ...]' for the brain queue,
+        or a fallback string if the mic is unavailable or transcription fails.
+        """
+        import tempfile
+        import os
+
+        mic = self.deps.get('mic')
+        if mic is None or not hasattr(mic, 'transcribe_file'):
+            logger.warning("Telegram voice note received but mic/Whisper is unavailable for transcription")
+            return "[User sent a voice note via Telegram (transcription unavailable — Whisper not loaded)]"
+
+        tmp_path = None
+        try:
+            # Write OGG bytes to a temp file; faster-whisper decodes via ffmpeg
+            with tempfile.NamedTemporaryFile(suffix=".ogg", delete=False) as tmp:
+                tmp.write(voice_bytes)
+                tmp_path = tmp.name
+
+            loop = asyncio.get_running_loop()
+            transcription = await loop.run_in_executor(None, mic.transcribe_file, tmp_path)
+
+            if transcription:
+                logger.info(f"Telegram voice note from {from_name} transcribed: {transcription[:80]}...")
+                return f"[Voice Note: {transcription}]"
+            else:
+                logger.warning(f"Telegram voice note from {from_name} — transcription returned empty (silence?)")
+                return "[User sent a voice note via Telegram (no speech detected)]"
+        except Exception as e:
+            logger.error(f"Telegram voice note transcription error: {e}")
+            return "[User sent a voice note via Telegram (transcription failed)]"
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
     async def telegram_receive_loop(self):
         """Poll Telegram for incoming messages and route them to Amina's brain.
 
@@ -1236,6 +1277,7 @@ class ServiceManager:
 
                             # Build queued text, optionally prepending vision analysis of photo
                             photo_bytes = msg.get("photo_bytes")
+                            voice_bytes = msg.get("voice_bytes")
                             queued_text = text
                             if photo_bytes:
                                 vision = self.deps.get('vision')
@@ -1254,6 +1296,8 @@ class ServiceManager:
                                     queued_text = "[User sent a photo via Telegram]"
                                     if text:
                                         queued_text += f"\nCaption: {text}"
+                            elif voice_bytes:
+                                queued_text = await self._transcribe_telegram_voice(voice_bytes, from_name)
 
                             if not queued_text:
                                 logger.debug("Telegram message with no text and no photo, skipping")
