@@ -723,7 +723,7 @@ class ServiceManager:
 
                     # Poll for new media files (image/music generation takes 30-120s)
                     new_media = await self._wait_for_new_media(
-                        wake_user, pre_wake_files, timeout=180
+                        wake_user, pre_wake_files, timeout=600
                     )
 
                     # Send any new media via Telegram

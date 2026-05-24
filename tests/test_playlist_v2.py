@@ -6,13 +6,10 @@ tracklist pre-planning, filename deduplication, DJ intros, and orchestrator inte
 """
 import pytest
 import os
-import sys
 import asyncio
 import json
 import subprocess
 from unittest.mock import AsyncMock, MagicMock, patch
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 
 @pytest.fixture
