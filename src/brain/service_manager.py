@@ -756,10 +756,9 @@ class ServiceManager:
                 _ms._background_tasks.add(task)
                 task.add_done_callback(_ms._background_tasks.discard)
             else:
-                # Already active — just deliver the message
-                logger.info(f"Wake task fired but already ACTIVE: {subject}")
-                if subject:
-                    await self.router.dispatch(f"Scheduled: {subject}", mode="voice")
+                # Already active — user is present; skip autonomous outreach, just reschedule next check-in
+                logger.info(f"Wake task fired but already ACTIVE — skipping autonomous message, rescheduling.")
+                await self.ensure_wake_task_exists()
         except Exception as e:
             logger.error(f"Wake task failed: {e}")
 

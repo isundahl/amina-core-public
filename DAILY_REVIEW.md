@@ -1,3 +1,55 @@
+# Review - 2026-05-24 (Two Hundred and Thirtieth Review)
+
+## Changes Made
+
+### sched001 V19 — Fix Wake Task ACTIVE Path
+
+**`src/brain/service_manager.py`**
+- `_handle_wake_task()` ACTIVE branch (lines 758–762): previously dispatched `"Scheduled: <subject>"` as a voice message when a wake task fired while the service was already ACTIVE, and **never rescheduled the next wake**. Two problems: (1) announcing the schedule subject in voice mid-conversation is confusing and breaks the natural flow; (2) without rescheduling, if the wake fires while the user is home/active, the entire autonomous schedule chain is silently dropped — Amina won't wake up again until the next boot's fallback fires.
+- Fix: ACTIVE path now calls `ensure_wake_task_exists()` (guarantees a next wake is scheduled) and skips the voice announcement entirely. The user is already present; no need to reach out via Telegram or announce it.
+
+**`tests/test_scheduler.py`** (1 new test)
+- `test_handle_wake_task_active_reschedules`: verifies that `_handle_wake_task` calls `ensure_wake_task_exists()` and does NOT call `router.dispatch()` when the service is already ACTIVE.
+
+## Issues Found (Not Fixed)
+
+- Video note (`msg.video_note`) support in Telegram receive (round videos from phone) — still skipped at line 283 of telegram_bot.py. Would need Whisper transcription or vision analysis pipeline. Deferred.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + Telegram): V19 — fixed wake ACTIVE path rescheduling bug. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1602 passed, 9 deselected in 62.74s
+```
+
++1 new test vs previous review (1601). No regressions.
+
+## Watch Items
+
+- Wake task ACTIVE path fix is the primary change. The next opportunity: Telegram `video_note` (round video) receive — would require downloading OGG file and passing through Whisper, similar to voice note handling already in place.
+- The existing `ensure_wake_task_exists()` fallback (10h default) catches any gaps if the LLM fails to output `[SCHEDULE]`. V19 closes a separate gap where the user being home caused the whole schedule chain to silently drop.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.2**: LoRA browser/management page — list available LoRAs with rename/delete via UI (ticket d45ceb53).
+2. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter (ticket 196e6813).
+3. **Telegram video_note receive**: Download and transcribe round-video messages via Whisper (same path as voice notes already in telegram_bot.py).
+4. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+
+---
+
 # Review - 2026-05-24 (Two Hundred and Twenty-Ninth Review)
 
 ## Changes Made

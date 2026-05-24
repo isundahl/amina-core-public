@@ -1377,6 +1377,31 @@ async def test_handle_wake_task_uses_telegram_source():
         assert "[Autonomous Wake-Up]" in args[0]  # prompt
 
 
+@pytest.mark.asyncio
+async def test_handle_wake_task_active_reschedules():
+    """When already ACTIVE, _handle_wake_task should reschedule (not dispatch voice)."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sched = MagicMock()
+    sched.get_upcoming_summary = MagicMock(return_value="No events.")
+    sched.cache = []
+    sched.add_task = AsyncMock()
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    with patch('src.main_service._service_state') as mock_state, \
+         patch('src.main_service.ServiceState') as mock_ss:
+        # State is ACTIVE (not BACKGROUND)
+        mock_state.__eq__ = lambda self, other: other != mock_ss.BACKGROUND
+        mock_ss.BACKGROUND = object()
+
+        with patch.object(sm, 'ensure_wake_task_exists', new_callable=AsyncMock) as mock_ensure:
+            await sm._handle_wake_task("Test wake active", {"user": "Ian"})
+            mock_ensure.assert_awaited_once()
+        # Router should NOT be called for autonomous wake when already active
+        router.dispatch.assert_not_awaited()
+
+
 def test_snapshot_user_media_empty():
     """_snapshot_user_media should return empty set when no media dirs exist."""
     from src.brain.service_manager import ServiceManager
