@@ -24,8 +24,8 @@ def _fire_and_forget(coro) -> asyncio.Task:
 def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None:
     """Resolve a bare filename to an absolute path for [MEDIA_SHARE].
 
-    Searches the user's images directory (for photos) or the Amina Generations
-    folder (for audio). Returns None if not found.
+    Searches the user's images directory (for photos), videos directory (for video),
+    or the Amina Generations folder (for audio). Returns None if not found.
     """
     import os
     from pathlib import Path
@@ -36,6 +36,15 @@ def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None
                 for mp3 in music_root.rglob(filename):
                     if mp3.is_file():
                         return str(mp3)
+        elif media_type in ("video", "clip", "mp4"):
+            try:
+                from src.utils.user_paths import get_user_videos_dir
+                vid_dir = Path(get_user_videos_dir(user))
+                candidate = vid_dir / filename
+                if candidate.exists() and candidate.is_file():
+                    return str(candidate)
+            except Exception:
+                pass
         else:
             try:
                 from src.utils.user_paths import get_user_images_dir

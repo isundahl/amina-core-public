@@ -1448,3 +1448,80 @@ async def test_wait_for_new_media_timeout():
 
     results = await sm._wait_for_new_media("Ian", pre, timeout=6)
     assert results == []
+
+
+def test_snapshot_user_media_finds_video_files(tmp_path):
+    """_snapshot_user_media should include .mp4 and .webm files from the videos dir."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+    vid_dir = tmp_path / "videos"
+    vid_dir.mkdir()
+    (vid_dir / "clip.mp4").write_bytes(b"fake")
+    (vid_dir / "clip2.webm").write_bytes(b"fake")
+    (vid_dir / "readme.txt").write_text("not a video")
+
+    music_dir = tmp_path / "music" / "Amina Generations"
+    music_dir.mkdir(parents=True)
+
+    with patch('src.utils.user_paths.get_user_images_dir', return_value=str(img_dir)), \
+         patch('src.utils.user_paths.get_user_videos_dir', return_value=vid_dir), \
+         patch.dict(os.environ, {"AMINA_MUSIC_DIR": str(tmp_path / "music")}):
+        result = sm._snapshot_user_media("Ian")
+
+    assert any("clip.mp4" in f for f in result)
+    assert any("clip2.webm" in f for f in result)
+    assert not any("readme.txt" in f for f in result)
+
+
+def test_get_recent_media_summary_includes_videos(tmp_path):
+    """_get_recent_media_summary should list recent .mp4 videos."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    sm = ServiceManager({}, router, {"services": True})
+
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+    vid_dir = tmp_path / "videos"
+    vid_dir.mkdir()
+    (vid_dir / "awesome_clip.mp4").write_bytes(b"fake")
+
+    music_dir = tmp_path / "music" / "Amina Generations"
+    music_dir.mkdir(parents=True)
+
+    with patch('src.utils.user_paths.get_user_images_dir', return_value=str(img_dir)), \
+         patch('src.utils.user_paths.get_user_videos_dir', return_value=vid_dir), \
+         patch.dict(os.environ, {"AMINA_MUSIC_DIR": str(tmp_path / "music")}):
+        result = sm._get_recent_media_summary("Ian")
+
+    assert "awesome_clip.mp4" in result
+    assert "Video:" in result
+
+
+def test_build_wake_prompt_includes_video_option_when_available():
+    """_build_wake_prompt should offer [VIDEO] option when video_gen is in deps."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    deps = {'video_gen': True}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    with patch.object(sm, '_get_recent_media_summary', return_value=""):
+        prompt = sm._build_wake_prompt("Ian", "")
+
+    assert "[VIDEO]" in prompt
+
+
+def test_build_wake_prompt_no_video_option_when_unavailable():
+    """_build_wake_prompt should not offer [VIDEO] when video_gen is not loaded."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    deps = {}  # No video_gen
+    sm = ServiceManager(deps, router, {"services": True})
+
+    with patch.object(sm, '_get_recent_media_summary', return_value=""):
+        prompt = sm._build_wake_prompt("Ian", "")
+
+    assert "[VIDEO]" not in prompt

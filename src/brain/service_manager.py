@@ -780,7 +780,8 @@ class ServiceManager:
         # Check which creative tools are available
         has_image = bool(self.deps.get('image_gen'))
         has_composer = bool(self.deps.get('composer'))
-        can_create_media = has_image or has_composer
+        has_video = bool(self.deps.get('video_gen'))
+        can_create_media = has_image or has_composer or has_video
 
         # Build cross-service recent context (last 8 events of ANY kind)
         mem = self.deps.get('memory')
@@ -897,13 +898,23 @@ class ServiceManager:
                 f"\nRecent files you've created (can be shared via Telegram):\n{recent_media}\n"
             )
 
+        # Build list of available generation tags
+        gen_options = []
+        if has_image:
+            gen_options.append("[IMAGE] for a new image")
+        if has_composer:
+            gen_options.append("[COMPOSER] for a new song")
+        if has_video:
+            gen_options.append("[VIDEO] for a short video clip")
+        gen_options_str = ", ".join(gen_options) if gen_options else "[IMAGE] for a new image"
+
         prompt += (
             f"\nYou have three choices:\n"
             f"  A) Send {user} a short Telegram message.\n"
             f"  B) Create or share something:\n"
-            f"     - Generate new content: [IMAGE] for a new image, [COMPOSER] for a new song.\n"
+            f"     - Generate new content: {gen_options_str}.\n"
             f"     - Share an existing file from the list above: include [MEDIA_SHARE] followed by\n"
-            f"       filename=<exact_name> media_type=<photo|audio> caption=<short note>\n"
+            f"       filename=<exact_name> media_type=<photo|audio|video> caption=<short note>\n"
             f"     The file is delivered to {user} via Telegram automatically.\n"
             f"  C) Do nothing. Reply [SILENT] and stay quiet.\n"
         )
@@ -930,12 +941,11 @@ class ServiceManager:
         return prompt
 
     def _get_recent_media_summary(self, user: str) -> str:
-        """Find recent images and songs that Amina could share via Telegram."""
+        """Find recent images, songs, and videos that Amina could share via Telegram."""
         items = []
-        data_dir = Path(os.path.dirname(__file__)).parent.parent / "data"
+        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir
 
         # Check user images
-        from src.utils.user_paths import get_user_images_dir
         try:
             img_dir = Path(get_user_images_dir(user))
             if img_dir.exists():
@@ -961,12 +971,26 @@ class ServiceManager:
         except Exception:
             pass
 
+        # Check recent videos
+        try:
+            vid_dir = Path(get_user_videos_dir(user))
+            if vid_dir.exists():
+                vids = sorted(
+                    [f for f in vid_dir.iterdir() if f.is_file() and f.suffix.lower() in ('.mp4', '.webm')],
+                    key=lambda p: p.stat().st_mtime, reverse=True
+                )[:2]
+                for vid in vids:
+                    age = (time.time() - vid.stat().st_mtime) / 3600
+                    items.append(f"- Video: {vid.name} ({age:.0f}h ago)")
+        except Exception:
+            pass
+
         return "\n".join(items) if items else ""
 
     def _snapshot_user_media(self, user: str) -> set:
         """Snapshot all current media file paths for a user. Used to detect new files."""
         files = set()
-        from src.utils.user_paths import get_user_images_dir
+        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir
         try:
             img_dir = Path(get_user_images_dir(user))
             if img_dir.exists():
@@ -981,6 +1005,15 @@ class ServiceManager:
             if music_dir.exists():
                 for f in music_dir.rglob("*.mp3"):
                     files.add(str(f))
+        except Exception:
+            pass
+
+        try:
+            vid_dir = Path(get_user_videos_dir(user))
+            if vid_dir.exists():
+                for f in vid_dir.iterdir():
+                    if f.is_file() and f.suffix.lower() in ('.mp4', '.webm'):
+                        files.add(str(f))
         except Exception:
             pass
 

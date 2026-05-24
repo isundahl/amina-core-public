@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V16 (2026-05-23): Telegram voice note transcription. poll_updates() now detects msg.voice, downloads OGG/Opus bytes via get_file().download_as_bytearray(), adds voice_bytes to result dict. New _transcribe_telegram_voice() in service_manager writes bytes to temp file, calls mic.transcribe_file() in executor (non-blocking), cleans up. Brain receives '[Voice Note: <transcription>]'. Falls back gracefully when Whisper unavailable. 6 new tests. V15 (2026-05-23): Incoming Telegram photo support. V14.3 (2026-05-21): 72h cap. V14.2 (2026-05-20): Fast-path fix.",
+    "claude_note": "V17 (2026-05-23): Video support in Telegram multimedia pipeline. _snapshot_user_media() now scans get_user_videos_dir() for .mp4/.webm files — newly generated videos are detected and sent via Telegram after autonomous wake. _get_recent_media_summary() lists recent videos (top 2). _build_wake_prompt() offers [VIDEO] as a generation option when video_gen service is loaded. _resolve_media_file() in orchestrator.py now handles media_type=\"video\"/\"clip\"/\"mp4\" — resolves against user videos dir so [MEDIA_SHARE] works for videos. 7 new tests. 1601 passed, 0 failed.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-23T12:00:00.000000"
+    "updated": "2026-05-24T00:08:27"
   }
 ]

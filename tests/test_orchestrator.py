@@ -471,6 +471,32 @@ class TestMediaShareTool:
         result = _resolve_media_file("nonexistent_file_xyz.png", "TestUser", "photo")
         assert result is None
 
+    def test_resolve_media_file_resolves_video(self, tmp_path):
+        """_resolve_media_file should find .mp4 files in the user's videos directory."""
+        from src.brain.orchestrator import _resolve_media_file
+        from unittest.mock import patch
+        vid_dir = tmp_path / "videos"
+        vid_dir.mkdir()
+        (vid_dir / "myvideo.mp4").write_bytes(b"fake")
+
+        with patch('src.utils.user_paths.get_user_videos_dir', return_value=vid_dir):
+            result = _resolve_media_file("myvideo.mp4", "TestUser", "video")
+
+        assert result is not None
+        assert "myvideo.mp4" in result
+
+    def test_resolve_media_file_video_returns_none_when_missing(self, tmp_path):
+        """_resolve_media_file returns None for video media_type when file doesn't exist."""
+        from src.brain.orchestrator import _resolve_media_file
+        from unittest.mock import patch
+        vid_dir = tmp_path / "videos"
+        vid_dir.mkdir()
+
+        with patch('src.utils.user_paths.get_user_videos_dir', return_value=vid_dir):
+            result = _resolve_media_file("nonexistent.mp4", "TestUser", "video")
+
+        assert result is None
+
     def test_media_share_tag_stripped_from_display(self):
         """[MEDIA_SHARE] tag should be stripped from web-displayed text."""
         from src.interface.server import _clean_display_text
