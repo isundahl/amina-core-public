@@ -1,3 +1,70 @@
+# Review - 2026-05-24 (Two Hundred and Twenty-Ninth Review)
+
+## Changes Made
+
+### sched001 V18 — Raise Media Wait Timeout
+
+**`src/brain/service_manager.py`**
+- `_post_wake_media_delivery()`: `_wait_for_new_media` call site raised from `timeout=180` to `timeout=600`. LTX video generation can take 3–10 minutes on the 5090; the old 3-minute cap meant Amina would give up polling before the video was ready, silently skipping Telegram delivery of generated clips.
+
+### test_memory.py Redundancy Reduction (per NOTES.md)
+
+**`tests/test_memory.py`** (−123 lines)
+- Added module-level `from src.memory.memory_manager import AsyncMemoryManager` import — was re-imported inside 65 individual test functions.
+- Added `@pytest.fixture(autouse=True)` `_mock_hw()` fixture that patches `HardwareMonitor` for the whole file — replaces 69 separate `with patch("src.memory.memory_manager.HardwareMonitor"):` context-manager blocks (one per test, some tests had two). Test semantics are identical; the patch is active for every test via the fixture.
+
+### Redundant sys.path Setup Removed
+
+**`tests/test_chats.py`, `tests/test_playlist_v2.py`, `tests/test_vision.py`**
+- Removed `import sys` + `sys.path.insert(0, ...)` from all three files — `conftest.py` already adds the project root to sys.path before any test file is loaded, making these per-file copies dead code. (`test_vision.py` still has `import sys` because it uses `sys.modules.setdefault` inside a test.)
+
+## Issues Found (Not Fixed)
+
+### Remaining test_memory.py cleanup opportunities (larger scale — compile list per NOTES.md)
+The following are deferred for Ian to decide on (larger diffs with no functional change):
+
+- **`tests/test_chats.py`**: `temp_data_dir` and `mock_brain` fixtures are locally redefined — intentionally different from conftest versions (different return types/behavior), so they're NOT true duplicates. Leave as-is.
+- **`_h(token)` helper function**: Defined identically in 7 test files (`test_gallery.py`, `test_leaderboard.py`, `test_memory_api.py`, `test_playlist_workshop.py`, `test_story_manager.py`, `test_workspace_v2.py`, `test_characters.py`). To share, it would need a `tests/helpers.py` module or be promoted to a pytest fixture in conftest. The 7 copies are only 2 lines each (14 lines total) — not worth the churn unless Ian wants it.
+- **`sys.modules.setdefault("llama_cpp", MagicMock())` duplication**: Present in 9 test files at module load time. Could be moved to conftest.py to run once — but the order-of-operations with cuda_compat is subtle and this could break imports in live tests. Higher risk, modest gain.
+- **`story_manager.py` `_get_user_stories_dir()`**: Maintains its own local copy of the get-user-stories-dir pattern when `get_user_stories_dir()` already exists in `src/utils/user_paths.py`. Safe to consolidate but tests mock `sm._DATA_DIR` so switching would require test updates.
+
+## Dependency Status
+
+Same as previous reviews — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + Telegram): V18 — raised media-wait timeout from 3 min to 10 min. Status: in-progress (ongoing).
+- **sys00003** (Code quality): Removed redundant sys.path boilerplate from 3 test files. sys00001/sys00003 progress.
+- Per **NOTES.md**: Reduced test_memory.py from 1580 → 1457 lines (−123 lines) by consolidating the 69 HardwareMonitor patch blocks into one autouse fixture. Compiled list of remaining larger-scale cleanup opportunities above.
+
+## Test Results
+
+```
+1601 passed, 9 deselected in 57.13s
+```
+
+No regressions. Existing test count unchanged (pure refactor).
+
+## Watch Items
+
+- **`_wait_for_new_media` timeout raised to 600s**: Now polls for up to 10 minutes for new media after a wake cycle. If a video is still not done after 10 min (pathological case with 60-frame HD clips), Amina won't send it automatically — but that's an extreme edge case and can always be raised further.
+- **`sys.modules` mocking**: 9 test files still have `sys.modules.setdefault("llama_cpp", MagicMock())` at module level. These could eventually be moved to conftest.py but require careful ordering verification. Flagged as a future cleanup item.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.2**: LoRA browser/management page — list available LoRAs with thumbnails, allow rename/delete via UI (ticket d45ceb53).
+2. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter to maintain tighter narrative continuity (ticket 196e6813).
+3. **Larger test cleanup** (per NOTES.md): If Ian wants, `_h()` helper function could be moved to `tests/helpers.py` and imported in the 7 files — saves ~14 lines with zero functional change. The `sys.modules` consolidation is higher risk.
+4. **Video gen (f8807bb4) V4**: Next improvement pass on video generation workflow.
+
+---
+
 # Review - 2026-05-23 (Two Hundred and Twenty-Eighth Review)
 
 ## Changes Made
