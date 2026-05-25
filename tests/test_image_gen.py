@@ -959,3 +959,141 @@ class TestMangaLoRA:
         content = _get_image_studio_html()
         assert "lora_name" in content
         assert "lora_strength" in content
+
+
+class TestMangaLoRAManager:
+    """Test LoRA management endpoints and UI (V1.2)."""
+
+    def test_delete_lora_endpoint_registered(self):
+        import src.interface.server  # load server first to avoid circular import
+        import src.interface.routes.image_studio as is_mod
+        route_paths = [r.path for r in is_mod.router.routes]
+        assert "/api/image-studio/loras/{lora_name}" in route_paths
+
+    def test_rename_lora_endpoint_registered(self):
+        import src.interface.server  # load server first to avoid circular import
+        import src.interface.routes.image_studio as is_mod
+        route_paths = [r.path for r in is_mod.router.routes]
+        assert "/api/image-studio/loras/{lora_name}/rename" in route_paths
+
+    def test_delete_lora_requires_auth(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_delete_lora
+        src_code = inspect.getsource(api_image_studio_delete_lora)
+        assert "Authentication required" in src_code
+
+    def test_rename_lora_requires_auth(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_rename_lora
+        src_code = inspect.getsource(api_image_studio_rename_lora)
+        assert "Authentication required" in src_code
+
+    def test_delete_lora_requires_protected_user(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_delete_lora
+        src_code = inspect.getsource(api_image_studio_delete_lora)
+        assert "PROTECTED_USERS" in src_code
+
+    def test_rename_lora_requires_protected_user(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_rename_lora
+        src_code = inspect.getsource(api_image_studio_rename_lora)
+        assert "PROTECTED_USERS" in src_code
+
+    def test_delete_lora_validates_extension(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_delete_lora
+        src_code = inspect.getsource(api_image_studio_delete_lora)
+        assert "safetensors" in src_code
+
+    def test_rename_lora_validates_new_name_extension(self):
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_rename_lora
+        src_code = inspect.getsource(api_image_studio_rename_lora)
+        assert "safetensors" in src_code
+
+    @pytest.mark.asyncio
+    async def test_delete_lora_happy_path(self, tmp_path):
+        import src.interface.server as srv
+        from src.interface.routes.image_studio import api_image_studio_delete_lora
+        lora_file = tmp_path / "my_char.safetensors"
+        lora_file.write_bytes(b"fake lora data")
+        with patch.object(srv, '_get_request_user', return_value='ian'), \
+             patch.object(srv, 'PROTECTED_USERS', ['ian']), \
+             patch('src.tools.comfyui.comfy_manager.LORA_DIR', str(tmp_path)):
+            req = MagicMock()
+            result = await api_image_studio_delete_lora("my_char.safetensors", req)
+        assert result.get("ok") is True
+        assert result.get("deleted") == "my_char.safetensors"
+        assert not lora_file.exists()
+
+    @pytest.mark.asyncio
+    async def test_delete_lora_not_found(self, tmp_path):
+        import src.interface.server as srv
+        from src.interface.routes.image_studio import api_image_studio_delete_lora
+        with patch.object(srv, '_get_request_user', return_value='ian'), \
+             patch.object(srv, 'PROTECTED_USERS', ['ian']), \
+             patch('src.tools.comfyui.comfy_manager.LORA_DIR', str(tmp_path)):
+            req = MagicMock()
+            result = await api_image_studio_delete_lora("missing.safetensors", req)
+        assert "error" in result
+        assert "not found" in result["error"].lower()
+
+    @pytest.mark.asyncio
+    async def test_rename_lora_happy_path(self, tmp_path):
+        import src.interface.server as srv
+        from src.interface.routes.image_studio import api_image_studio_rename_lora
+        old_file = tmp_path / "old_name.safetensors"
+        old_file.write_bytes(b"fake lora")
+        with patch.object(srv, '_get_request_user', return_value='ian'), \
+             patch.object(srv, 'PROTECTED_USERS', ['ian']), \
+             patch('src.tools.comfyui.comfy_manager.LORA_DIR', str(tmp_path)):
+            req = MagicMock()
+            req.json = AsyncMock(return_value={"new_name": "new_name.safetensors"})
+            result = await api_image_studio_rename_lora("old_name.safetensors", req)
+        assert result.get("ok") is True
+        assert result.get("new_name") == "new_name.safetensors"
+        assert not old_file.exists()
+        assert (tmp_path / "new_name.safetensors").exists()
+
+    @pytest.mark.asyncio
+    async def test_rename_lora_conflict(self, tmp_path):
+        import src.interface.server as srv
+        from src.interface.routes.image_studio import api_image_studio_rename_lora
+        (tmp_path / "char_a.safetensors").write_bytes(b"lora a")
+        (tmp_path / "char_b.safetensors").write_bytes(b"lora b")
+        with patch.object(srv, '_get_request_user', return_value='ian'), \
+             patch.object(srv, 'PROTECTED_USERS', ['ian']), \
+             patch('src.tools.comfyui.comfy_manager.LORA_DIR', str(tmp_path)):
+            req = MagicMock()
+            req.json = AsyncMock(return_value={"new_name": "char_b.safetensors"})
+            result = await api_image_studio_rename_lora("char_a.safetensors", req)
+        assert "error" in result
+        assert "already exists" in result["error"]
+
+    def test_html_has_manage_lora_button(self):
+        content = _get_image_studio_html()
+        assert "openLoraModal" in content
+
+    def test_html_has_lora_modal(self):
+        content = _get_image_studio_html()
+        assert "loraModal" in content
+        assert "loraManagerList" in content
+
+    def test_html_has_confirm_delete_lora(self):
+        content = _get_image_studio_html()
+        assert "confirmDeleteLora" in content
+
+    def test_html_has_confirm_lora_rename(self):
+        content = _get_image_studio_html()
+        assert "confirmLoraRename" in content
+
+    def test_html_has_reload_lora_dropdown(self):
+        content = _get_image_studio_html()
+        assert "reloadLoraDropdown" in content

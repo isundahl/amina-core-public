@@ -254,6 +254,81 @@ async def api_image_studio_loras(request: Request):
     return {"loras": loras}
 
 
+@router.delete("/api/image-studio/loras/{lora_name}")
+async def api_image_studio_delete_lora(lora_name: str, request: Request):
+    """Delete a LoRA file. PROTECTED_USERS only."""
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if user not in _srv.PROTECTED_USERS:
+        return {"error": "Only admin users can delete LoRA files"}
+
+    safe_name = Path(lora_name).name
+    if safe_name != lora_name or not safe_name.lower().endswith(".safetensors"):
+        return {"error": "Invalid LoRA filename"}
+
+    from src.tools.comfyui.comfy_manager import LORA_DIR
+    lora_dir = Path(LORA_DIR).resolve()
+    lora_path = (lora_dir / safe_name).resolve()
+    if not str(lora_path).startswith(str(lora_dir)):
+        return {"error": "Access denied"}
+    if not lora_path.exists():
+        return {"error": "LoRA not found"}
+
+    try:
+        lora_path.unlink()
+        logger.info("LoRA deleted by %s: %s", user, safe_name)
+        return {"ok": True, "deleted": safe_name}
+    except Exception as e:
+        logger.error("Failed to delete LoRA %s: %s", safe_name, e)
+        return {"error": f"Failed to delete: {e}"}
+
+
+@router.post("/api/image-studio/loras/{lora_name}/rename")
+async def api_image_studio_rename_lora(lora_name: str, request: Request):
+    """Rename a LoRA file. PROTECTED_USERS only.
+
+    Body: {"new_name": "new_filename.safetensors"}
+    """
+    user = _srv._get_request_user(request)
+    if not user:
+        return {"error": "Authentication required"}
+    if user not in _srv.PROTECTED_USERS:
+        return {"error": "Only admin users can rename LoRA files"}
+
+    safe_old = Path(lora_name).name
+    if safe_old != lora_name or not safe_old.lower().endswith(".safetensors"):
+        return {"error": "Invalid LoRA filename"}
+
+    body = await request.json()
+    new_name = body.get("new_name", "").strip()
+    safe_new = Path(new_name).name
+    if not safe_new or not safe_new.lower().endswith(".safetensors"):
+        return {"error": "New name must be a .safetensors filename"}
+    if safe_new != new_name:
+        return {"error": "New name must be a simple filename (no path separators)"}
+
+    from src.tools.comfyui.comfy_manager import LORA_DIR
+    lora_dir = Path(LORA_DIR).resolve()
+    old_path = (lora_dir / safe_old).resolve()
+    new_path = (lora_dir / safe_new).resolve()
+
+    if not str(old_path).startswith(str(lora_dir)) or not str(new_path).startswith(str(lora_dir)):
+        return {"error": "Access denied"}
+    if not old_path.exists():
+        return {"error": "LoRA not found"}
+    if new_path.exists():
+        return {"error": f"A LoRA named '{safe_new}' already exists"}
+
+    try:
+        old_path.rename(new_path)
+        logger.info("LoRA renamed by %s: %s -> %s", user, safe_old, safe_new)
+        return {"ok": True, "old_name": safe_old, "new_name": safe_new}
+    except Exception as e:
+        logger.error("Failed to rename LoRA %s -> %s: %s", safe_old, safe_new, e)
+        return {"error": f"Failed to rename: {e}"}
+
+
 @router.post("/api/image-studio/generate-manga-page")
 async def api_image_studio_generate_manga_page(request: Request):
     """Generate a multi-panel manga page with character consistency.

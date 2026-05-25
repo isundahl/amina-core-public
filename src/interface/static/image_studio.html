@@ -702,6 +702,7 @@
           <select id="loraSelect" class="form-input" style="flex:1;" onchange="updateLoraStrengthVisibility()">
             <option value="">None</option>
           </select>
+          <button onclick="openLoraModal()" style="padding:6px 12px;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text-dim);cursor:pointer;font-size:12px;white-space:nowrap;" title="Manage LoRA files">Manage</button>
           <div id="loraStrengthWrap" style="display:none;align-items:center;gap:8px;flex:1;">
             <label class="form-label" style="margin-bottom:0;min-width:60px;white-space:nowrap;">Strength</label>
             <input type="range" min="0" max="1" step="0.05" value="0.8" id="loraStrength" oninput="document.getElementById('loraStrengthVal').textContent=this.value">
@@ -1594,7 +1595,116 @@
       generateImage();
     }
   });
+
+  // --- LoRA Manager ---
+  function openLoraModal() {
+    document.getElementById('loraModal').style.display = 'flex';
+    refreshLoraManager();
+  }
+  function closeLoraModal() {
+    document.getElementById('loraModal').style.display = 'none';
+  }
+  async function refreshLoraManager() {
+    const list = document.getElementById('loraManagerList');
+    const empty = document.getElementById('loraManagerEmpty');
+    list.innerHTML = '<div style="color:var(--text-dim);text-align:center;padding:12px;">Loading...</div>';
+    empty.style.display = 'none';
+    try {
+      const resp = await fetch('/api/image-studio/loras', { headers: _authHeaders() });
+      const data = await resp.json();
+      list.innerHTML = '';
+      if (!data.loras || data.loras.length === 0) {
+        empty.style.display = 'block';
+        return;
+      }
+      data.loras.forEach(name => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface-hover);border-radius:8px;';
+        row.id = 'lora-row-' + btoa(name);
+        const displayName = name.replace(/\.safetensors$/i, '');
+        const escapedName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        row.innerHTML =
+          '<span style="flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + name + '">' + displayName + '</span>' +
+          '<button onclick="startLoraRename(\'' + escapedName + '\')" style="padding:4px 10px;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text-dim);cursor:pointer;font-size:12px;" title="Rename">&#9998;</button>' +
+          '<button onclick="confirmDeleteLora(\'' + escapedName + '\')" style="padding:4px 10px;background:transparent;border:1px solid var(--danger);border-radius:6px;color:var(--danger);cursor:pointer;font-size:12px;" title="Delete">&#128465;</button>';
+        list.appendChild(row);
+      });
+    } catch (e) {
+      list.innerHTML = '<div style="color:var(--danger);text-align:center;padding:12px;">Error: ' + e.message + '</div>';
+    }
+  }
+  function startLoraRename(name) {
+    const row = document.getElementById('lora-row-' + btoa(name));
+    if (!row) return;
+    const currentDisplay = name.replace(/\.safetensors$/i, '');
+    const escapedName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    row.innerHTML =
+      '<input id="lora-rename-input" type="text" value="' + currentDisplay + '" ' +
+      'style="flex:1;background:var(--bg-color);border:1px solid var(--accent);border-radius:6px;padding:4px 8px;color:var(--text-main);font-size:13px;" ' +
+      'onkeydown="if(event.key===\'Enter\')confirmLoraRename(\'' + escapedName + '\');if(event.key===\'Escape\')refreshLoraManager();">' +
+      '<button onclick="confirmLoraRename(\'' + escapedName + '\')" style="padding:4px 12px;background:var(--accent);border:none;border-radius:6px;color:white;cursor:pointer;font-size:12px;">Save</button>' +
+      '<button onclick="refreshLoraManager()" style="padding:4px 10px;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text-dim);cursor:pointer;font-size:12px;">&#x2715;</button>';
+    const inp = document.getElementById('lora-rename-input');
+    if (inp) { inp.focus(); inp.select(); }
+  }
+  async function confirmLoraRename(oldName) {
+    const input = document.getElementById('lora-rename-input');
+    if (!input) return;
+    let newDisplay = input.value.trim();
+    if (!newDisplay) return;
+    if (!newDisplay.toLowerCase().endsWith('.safetensors')) newDisplay += '.safetensors';
+    if (newDisplay === oldName) { refreshLoraManager(); return; }
+    try {
+      const resp = await fetch('/api/image-studio/loras/' + encodeURIComponent(oldName) + '/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+        body: JSON.stringify({ new_name: newDisplay }),
+      });
+      const data = await resp.json();
+      if (data.error) showStatus('Rename failed: ' + data.error, 4000);
+      else { showStatus('Renamed successfully', 2000); _lorasLoaded = false; }
+    } catch (e) { showStatus('Rename failed: ' + e.message, 4000); }
+    refreshLoraManager();
+    reloadLoraDropdown();
+  }
+  async function confirmDeleteLora(name) {
+    if (!confirm('Delete "' + name.replace(/\.safetensors$/i, '') + '"? This cannot be undone.')) return;
+    try {
+      const resp = await fetch('/api/image-studio/loras/' + encodeURIComponent(name), {
+        method: 'DELETE',
+        headers: _authHeaders(),
+      });
+      const data = await resp.json();
+      if (data.error) showStatus('Delete failed: ' + data.error, 4000);
+      else { showStatus('Deleted: ' + name.replace(/\.safetensors$/i, ''), 2000); _lorasLoaded = false; }
+    } catch (e) { showStatus('Delete failed: ' + e.message, 4000); }
+    refreshLoraManager();
+    reloadLoraDropdown();
+  }
+  async function reloadLoraDropdown() {
+    _lorasLoaded = false;
+    const sel = document.getElementById('loraSelect');
+    if (!sel) return;
+    const currentVal = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    await loadLoras();
+    const match = Array.from(sel.options).find(o => o.value === currentVal);
+    sel.value = match ? currentVal : '';
+    updateLoraStrengthVisibility();
+  }
 </script>
+
+<!-- LoRA Manager Modal -->
+<div id="loraModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1000;align-items:center;justify-content:center;" onclick="if(event.target===this)closeLoraModal()">
+  <div style="background:var(--surface);border-radius:var(--radius);padding:24px;width:480px;max-width:92vw;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;gap:16px;border:1px solid var(--border);">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <h3 style="font-size:1rem;font-weight:600;">LoRA Files</h3>
+      <button onclick="closeLoraModal()" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:18px;line-height:1;">&#x2715;</button>
+    </div>
+    <div id="loraManagerList" style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;min-height:60px;"></div>
+    <div id="loraManagerEmpty" style="display:none;color:var(--text-dim);text-align:center;padding:24px 0;font-size:13px;">No LoRA files found in ComfyUI loras directory</div>
+  </div>
+</div>
 
 </body>
 </html>
