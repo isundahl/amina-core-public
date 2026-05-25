@@ -1,3 +1,65 @@
+# Review - 2026-05-25 (Two Hundred and Thirty-Third Review)
+
+## Changes Made
+
+### sched001 V21 — Telegram Regular Video Receive + Transcription
+
+**`src/tools/telegram_bot.py`**
+- Poll filter now includes `msg.video` (was skipping regular video clips entirely).
+- New download block after `video_note`: downloads `msg.video` as MP4 bytes into `video_bytes` field in result dict.
+- `log_type` shows `[video]` for regular video clips.
+- Added `mock_msg.video = None` guard to all 8 existing test mock_msg setups that lacked it (same pattern as V20 added `video_note = None`).
+
+**`src/brain/service_manager.py`**
+- New `_transcribe_telegram_video()` method — identical ffmpeg/Whisper pipeline to `_transcribe_telegram_video_note()`, writes `.mp4` temp file, returns `[Video: <transcription>]` or appropriate fallback.
+- `telegram_receive_loop`: extracts `video_bytes` from incoming message dict; added `elif video_bytes:` branch routing to `_transcribe_telegram_video()`.
+- `media_type` detection in log label now includes `[video]`.
+
+**`tests/test_scheduler.py`** (5 new tests)
+- `test_telegram_bot_poll_video_message` — verifies `video_bytes` is populated from `msg.video`.
+- `test_telegram_bot_poll_video_download_failure` — graceful handling of download error.
+- `test_transcribe_telegram_video_no_mic` — fallback when Whisper unavailable.
+- `test_transcribe_telegram_video_with_mic` — happy path, checks `.mp4` temp file extension, `[Video: ...]` format.
+- `test_transcribe_telegram_video_empty` — silence/no-speech fallback.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V21 — Telegram regular video support. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1629 passed, 9 deselected in 68.59s
+```
+
++5 new tests vs previous review (1624). No regressions.
+
+## Watch Items
+
+- Telegram multimedia pipeline now covers: text, photo, voice note, video note (round), regular video — all media types the Telegram Bot API delivers as `message` updates.
+- Manga Mode V1.3 ideas: per-panel LoRA override, LoRA upload from browser UI.
+
+## Suggested Next Steps
+
+1. **Story Mode V12**: Better inter-chapter memory — compressed story summary passed to each chapter (ticket 196e6813).
+2. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+3. **Manga Mode V1.3**: Per-panel LoRA override (select a different LoRA per panel instead of global) (ticket d45ceb53).
+
+---
+
 # Review - 2026-05-25 (Two Hundred and Thirty-Second Review)
 
 ## Changes Made
