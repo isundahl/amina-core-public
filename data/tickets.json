@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V20 (2026-05-24): Telegram video_note (round video) receive + transcription. telegram_bot.py downloads msg.video_note as MP4 bytes into video_note_bytes field. service_manager.py adds _transcribe_telegram_video_note() — same Whisper pipeline as voice notes but .mp4 suffix for ffmpeg audio extraction. telegram_receive_loop routes to brain as [Video Note: <transcription>]. 5 new tests. 1607 passed, 0 failed. V19 (2026-05-24): Fix wake task ACTIVE path — reschedule instead of voice announce. V18: raised _wait_for_new_media timeout 180→600s. V17: outbound video in Telegram multimedia pipeline.",
+    "claude_note": "V21 (2026-05-25): Telegram regular video (msg.video) receive + transcription. telegram_bot.py: poll filter now includes msg.video; new download block for video_bytes (MP4); result dict includes video_bytes; log_type shows [video]. service_manager.py: new _transcribe_telegram_video() method (identical pipeline to video_note but label is '[Video: ...]'); telegram_receive_loop extracts video_bytes and routes through transcriber. 5 new tests + video=None guard added to all existing mock_msg setups. 1629 passed, 0 failed. V20 (2026-05-24): Telegram video_note (round video) receive + transcription.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-24T00:00:00"
+    "updated": "2026-05-25T00:00:00"
   }
 ]

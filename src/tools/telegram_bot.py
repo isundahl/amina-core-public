@@ -280,7 +280,7 @@ class AminaTelegramBot:
         for update in updates:
             self._last_update_id = update.update_id
             msg = update.message
-            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note):
+            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note and not msg.video):
                 continue
 
             chat_id = str(msg.chat_id)
@@ -333,6 +333,18 @@ class AminaTelegramBot:
                 except Exception as e:
                     logger.warning(f"Could not download Telegram video note: {e}")
 
+            # Download regular video clip — MP4, extract audio via Whisper+ffmpeg
+            video_bytes = None
+            if msg.video:
+                try:
+                    tg_file = await self._bot.get_file(msg.video.file_id)
+                    raw = await tg_file.download_as_bytearray()
+                    video_bytes = bytes(raw)
+                    duration = getattr(msg.video, "duration", "?")
+                    logger.info(f"Telegram video received from {from_name} ({len(video_bytes)} bytes, {duration}s)")
+                except Exception as e:
+                    logger.warning(f"Could not download Telegram video: {e}")
+
             text = msg.text or msg.caption or ""
             cmd, cmd_args = self.parse_command(text)
             results.append({
@@ -346,6 +358,7 @@ class AminaTelegramBot:
                 "photo_bytes": photo_bytes,
                 "voice_bytes": voice_bytes,
                 "video_note_bytes": video_note_bytes,
+                "video_bytes": video_bytes,
             })
             if photo_bytes:
                 log_type = "[photo]"
@@ -353,6 +366,8 @@ class AminaTelegramBot:
                 log_type = "[voice]"
             elif video_note_bytes:
                 log_type = "[video_note]"
+            elif video_bytes:
+                log_type = "[video]"
             else:
                 log_type = ""
             log_preview = text[:50] or log_type

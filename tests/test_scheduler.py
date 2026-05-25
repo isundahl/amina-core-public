@@ -464,6 +464,7 @@ async def test_telegram_bot_poll_photo_message():
         mock_msg.photo = [photo_size]
         mock_msg.voice = None
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -513,6 +514,7 @@ async def test_telegram_bot_poll_photo_no_caption():
         mock_msg.photo = [photo_size]
         mock_msg.voice = None
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "222"
         mock_msg.from_user.first_name = "Maia"
         mock_msg.from_user.last_name = None
@@ -556,6 +558,7 @@ async def test_telegram_bot_poll_photo_download_failure():
         mock_msg.photo = [photo_size]
         mock_msg.voice = None
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -661,6 +664,7 @@ async def test_telegram_bot_poll_voice_message():
         mock_msg.photo = None
         mock_msg.voice = mock_voice
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -708,6 +712,7 @@ async def test_telegram_bot_poll_voice_download_failure():
         mock_msg.photo = None
         mock_msg.voice = mock_voice
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -748,6 +753,7 @@ async def test_telegram_bot_poll_text_has_voice_bytes_none():
         mock_msg.photo = None
         mock_msg.voice = None
         mock_msg.video_note = None
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -856,6 +862,7 @@ async def test_telegram_bot_poll_video_note_message():
         mock_msg.photo = None
         mock_msg.voice = None
         mock_msg.video_note = mock_video_note
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -903,6 +910,7 @@ async def test_telegram_bot_poll_video_note_download_failure():
         mock_msg.photo = None
         mock_msg.voice = None
         mock_msg.video_note = mock_video_note
+        mock_msg.video = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -986,6 +994,165 @@ async def test_transcribe_telegram_video_note_empty():
     sm.flags = flags
 
     result = await sm._transcribe_telegram_video_note(b"silence_mp4", "Ian")
+    assert "no speech" in result.lower() or "silence" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_video_message():
+    """poll_updates should detect regular video messages and return video_bytes."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_video = MagicMock()
+        mock_video.file_id = "video_file_001"
+        mock_video.duration = 15
+
+        mock_file = MagicMock()
+        mock_file.download_as_bytearray = AsyncMock(return_value=bytearray(b"MP4videodata"))
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = mock_video
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 30
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(return_value=mock_file)
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        msg = results[0]
+        assert msg["video_bytes"] == b"MP4videodata"
+        assert msg["video_note_bytes"] is None
+        assert msg["voice_bytes"] is None
+        assert msg["photo_bytes"] is None
+        assert msg["chat_id"] == "111"
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_video_download_failure():
+    """poll_updates should gracefully handle a regular video download failure."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_video = MagicMock()
+        mock_video.file_id = "video_bad"
+        mock_video.duration = 10
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = mock_video
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 31
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(side_effect=RuntimeError("network error"))
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        assert results[0]["video_bytes"] is None
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_video_no_mic():
+    """_transcribe_telegram_video should return fallback when mic is unavailable."""
+    from src.brain.service_manager import ServiceManager
+
+    router = MagicMock()
+    deps = {}
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_video(b"MP4data", "Ian")
+    assert "unavailable" in result.lower() or "not loaded" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_video_with_mic():
+    """_transcribe_telegram_video should call mic.transcribe_file and return [Video: ...]."""
+    from src.brain.service_manager import ServiceManager
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="Look at this clip")
+
+    router = MagicMock()
+    deps = {'mic': mock_mic}
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_video(b"MP4data", "Ian")
+    assert result == "[Video: Look at this clip]"
+    assert mock_mic.transcribe_file.called
+    call_args = mock_mic.transcribe_file.call_args[0][0]
+    assert call_args.endswith(".mp4")
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_video_empty():
+    """_transcribe_telegram_video should return silence fallback when transcription is empty."""
+    from src.brain.service_manager import ServiceManager
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="")
+
+    router = MagicMock()
+    deps = {'mic': mock_mic}
+    flags = {"services": True}
+
+    sm = ServiceManager.__new__(ServiceManager)
+    sm.deps = deps
+    sm.router = router
+    sm.flags = flags
+
+    result = await sm._transcribe_telegram_video(b"silence_mp4", "Ian")
     assert "no speech" in result.lower() or "silence" in result.lower()
 
 
