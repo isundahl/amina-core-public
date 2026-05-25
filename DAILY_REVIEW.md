@@ -1,3 +1,69 @@
+# Review - 2026-05-25 (Two Hundred and Thirty-Second Review)
+
+## Changes Made
+
+### Manga Mode V1.2 — LoRA Browser/Management UI
+
+**`src/interface/routes/image_studio.py`**
+- `DELETE /api/image-studio/loras/{lora_name}` — permanently deletes a `.safetensors` file from the ComfyUI loras directory. PROTECTED_USERS only. Validates that the filename is a plain basename ending in `.safetensors` and that the resolved path is within LORA_DIR (path traversal protection).
+- `POST /api/image-studio/loras/{lora_name}/rename` — renames a LoRA file. PROTECTED_USERS only. Validates both old and new names (`.safetensors` extension, no path separators), checks new name doesn't already exist.
+
+**`src/interface/static/image_studio.html`**
+- Added **"Manage"** button next to the LoRA `<select>` dropdown in the storyboard section.
+- Added **LoRA Manager modal**: clicking "Manage" opens an overlay listing all LoRAs. Each row shows the display name (without extension) plus a rename button (pencil ✎) and a delete button (trash 🗑).
+- Rename flow: clicking ✎ replaces the row with an inline `<input>` pre-filled with the current name; Enter or "Save" commits; Escape cancels.
+- Delete flow: clicking 🗑 shows `confirm()` dialog before sending DELETE request.
+- After any rename/delete, the modal list refreshes and the LoRA dropdown reloads (restoring prior selection if the file still exists).
+- Clicking the modal backdrop closes without action.
+
+**`tests/test_image_gen.py`** (`TestMangaLoRAManager`, 17 new tests)
+- Route registration for both new endpoints.
+- Auth requirement and PROTECTED_USERS guard for both endpoints.
+- Extension validation for both endpoints.
+- Happy-path delete: creates a real `.safetensors` file in tmp_path, calls endpoint, asserts file gone.
+- Not-found delete: file missing → error response.
+- Happy-path rename: old file renamed to new name in tmp_path.
+- Rename conflict: destination already exists → error response.
+- HTML checks for modal, manage button, and all required JS functions (`confirmDeleteLora`, `confirmLoraRename`, `reloadLoraDropdown`).
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **d45ceb53** (Manga Mode): V1.2 — LoRA browser/management UI. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1624 passed, 9 deselected in 69.32s
+```
+
++17 new tests vs previous review (1607). No regressions.
+
+## Watch Items
+
+- `msg.video` (regular video clips in Telegram, non-round format) still skipped in the receive loop.
+- Manga Mode V1.3 ideas: per-panel LoRA override, LoRA upload from the browser UI.
+
+## Suggested Next Steps
+
+1. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter (ticket 196e6813).
+2. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+3. **sched001 V21**: Next Telegram enhancement — consider `msg.video` (non-round clips) support.
+
+---
+
 # Review - 2026-05-24 (Two Hundred and Thirty-First Review)
 
 ## Changes Made

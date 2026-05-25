@@ -196,10 +196,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V1.1 (2026-05-22): LoRA character consistency across all panels. _run_manga_panel_job() injects LoraLoader node between CheckpointLoader and downstream (IPAdapter + CLIP text encode). generate_manga_page() threads lora_name/lora_strength through to each panel. GET /api/image-studio/loras endpoint lists .safetensors from LORA_DIR. image_studio.html: LoRA dropdown + strength slider in storyboard section, loaded via loadLoras(). 14 new tests in TestMangaLoRA. V1.0 (2026-05-19): Per-panel progress indicator for Compose All Panels.",
+    "claude_note": "V1.2 (2026-05-25): LoRA browser/management UI. 'Manage' button next to LoRA dropdown opens modal listing all LoRAs with rename (inline edit, Enter to save) and delete (confirm dialog) per row. After any action the dropdown reloads. New endpoints: DELETE /api/image-studio/loras/{name} and POST /api/image-studio/loras/{name}/rename — both require PROTECTED_USERS, validate .safetensors ext, prevent path traversal. 17 new tests. V1.1 (2026-05-22): LoRA character consistency across all panels. V1.0 (2026-05-19): Per-panel progress indicator.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
-    "updated": "2026-05-19T00:00:00.000000"
+    "updated": "2026-05-25T00:00:00.000000"
   },
   {
     "id": "d4ac3b13",
