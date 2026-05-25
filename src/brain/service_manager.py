@@ -1242,6 +1242,45 @@ class ServiceManager:
                 except OSError:
                     pass
 
+    async def _transcribe_telegram_video_note(self, video_note_bytes: bytes, from_name: str = "") -> str:
+        """Transcribe a Telegram video note (round video, MP4) via faster-whisper.
+
+        Same pipeline as voice note transcription — ffmpeg extracts audio from the MP4.
+        Returns a formatted string like '[Video Note: ...]' or a fallback string.
+        """
+        import tempfile
+        import os
+
+        mic = self.deps.get('mic')
+        if mic is None or not hasattr(mic, 'transcribe_file'):
+            logger.warning("Telegram video note received but mic/Whisper is unavailable for transcription")
+            return "[User sent a video note via Telegram (transcription unavailable — Whisper not loaded)]"
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
+                tmp.write(video_note_bytes)
+                tmp_path = tmp.name
+
+            loop = asyncio.get_running_loop()
+            transcription = await loop.run_in_executor(None, mic.transcribe_file, tmp_path)
+
+            if transcription:
+                logger.info(f"Telegram video note from {from_name} transcribed: {transcription[:80]}...")
+                return f"[Video Note: {transcription}]"
+            else:
+                logger.warning(f"Telegram video note from {from_name} — transcription returned empty (no speech?)")
+                return "[User sent a video note via Telegram (no speech detected)]"
+        except Exception as e:
+            logger.error(f"Telegram video note transcription error: {e}")
+            return "[User sent a video note via Telegram (transcription failed)]"
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
     async def telegram_receive_loop(self):
         """Poll Telegram for incoming messages and route them to Amina's brain.
 
@@ -1300,16 +1339,19 @@ class ServiceManager:
                         try:
                             current_state = _ms._service_state
 
+                            media_type = "photo" if msg.get("photo_bytes") else ("voice" if msg.get("voice_bytes") else ("[video_note]" if msg.get("video_note_bytes") else None))
+                            log_label = text or (f"[{media_type}]" if media_type else "")
                             if current_state == _ms.ServiceState.BACKGROUND:
                                 # Wake Amina for this user
-                                logger.warning(f"Telegram wake from {from_name} ({amina_user}): {(text or '[photo]')[:50]}...")
+                                logger.warning(f"Telegram wake from {from_name} ({amina_user}): {log_label[:50]}...")
                                 await _ms.transition_to_active(amina_user, "telegram")
                             elif current_state == _ms.ServiceState.ACTIVE:
-                                logger.info(f"Telegram message (ACTIVE state) from {from_name}: {(text or '[photo]')[:50]}...")
+                                logger.info(f"Telegram message (ACTIVE state) from {from_name}: {log_label[:50]}...")
 
                             # Build queued text, optionally prepending vision analysis of photo
                             photo_bytes = msg.get("photo_bytes")
                             voice_bytes = msg.get("voice_bytes")
+                            video_note_bytes = msg.get("video_note_bytes")
                             queued_text = text
                             if photo_bytes:
                                 vision = self.deps.get('vision')
@@ -1330,9 +1372,11 @@ class ServiceManager:
                                         queued_text += f"\nCaption: {text}"
                             elif voice_bytes:
                                 queued_text = await self._transcribe_telegram_voice(voice_bytes, from_name)
+                            elif video_note_bytes:
+                                queued_text = await self._transcribe_telegram_video_note(video_note_bytes, from_name)
 
                             if not queued_text:
-                                logger.debug("Telegram message with no text and no photo, skipping")
+                                logger.debug("Telegram message with no text and no media, skipping")
                                 continue
 
                             # Route message to INPUT_QUEUE with "telegram" source
