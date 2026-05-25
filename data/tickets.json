@@ -481,7 +481,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V19 (2026-05-24): Fix wake task ACTIVE path — reschedule instead of voice announce. When a wake task fires while service is already ACTIVE, the old code dispatched 'Scheduled: ...' as a voice message (confusing mid-conversation) AND never rescheduled the next wake. Fixed: ACTIVE path now calls ensure_wake_task_exists() silently instead. 1 new test. 1602 passed, 0 failed. V18 (2026-05-24): raised _wait_for_new_media timeout 180→600s for LTX video. V17 (2026-05-23): video support in Telegram multimedia pipeline.",
+    "claude_note": "V20 (2026-05-24): Telegram video_note (round video) receive + transcription. telegram_bot.py downloads msg.video_note as MP4 bytes into video_note_bytes field. service_manager.py adds _transcribe_telegram_video_note() — same Whisper pipeline as voice notes but .mp4 suffix for ffmpeg audio extraction. telegram_receive_loop routes to brain as [Video Note: <transcription>]. 5 new tests. 1607 passed, 0 failed. V19 (2026-05-24): Fix wake task ACTIVE path — reschedule instead of voice announce. V18: raised _wait_for_new_media timeout 180→600s. V17: outbound video in Telegram multimedia pipeline.",
     "created": "2026-04-10T12:00:00.000000",
     "updated": "2026-05-24T00:00:00"
   }

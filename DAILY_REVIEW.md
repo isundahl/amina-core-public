@@ -1,3 +1,65 @@
+# Review - 2026-05-24 (Two Hundred and Thirty-First Review)
+
+## Changes Made
+
+### sched001 V20 — Telegram video_note (round video) receive + transcription
+
+**`src/tools/telegram_bot.py`**
+- Added `msg.video_note` to the poll filter (round videos were silently skipped).
+- After the voice-note download block, added a parallel block that downloads `msg.video_note` bytes (MP4) into a `video_note_bytes` field in the result dict.
+- Updated `log_preview` to show `[video_note]` label for round-video messages.
+- All existing photo/voice/text mock setups explicitly set `video_note=None` to prevent MagicMock's auto-truthy attributes from triggering spurious downloads in existing tests.
+
+**`src/brain/service_manager.py`**
+- New `_transcribe_telegram_video_note()` method — identical pipeline to `_transcribe_telegram_voice` but writes a `.mp4` temp file so faster-whisper's ffmpeg backend extracts the audio track. Returns `[Video Note: ...]` or appropriate fallback strings.
+- `telegram_receive_loop`: picks up `video_note_bytes` from the message dict and routes it through `_transcribe_telegram_video_note()`. Brain receives `[Video Note: <transcription>]` just like voice notes.
+- Log labels updated to include `[video_note]` in wake/ACTIVE-state log lines.
+
+**`tests/test_scheduler.py`** (5 new tests)
+- `test_telegram_bot_poll_video_note_message` — verifies `video_note_bytes` is populated.
+- `test_telegram_bot_poll_video_note_download_failure` — graceful handling of download error.
+- `test_transcribe_telegram_video_note_no_mic` — fallback when Whisper unavailable.
+- `test_transcribe_telegram_video_note_with_mic` — happy path, checks `.mp4` temp file extension.
+- `test_transcribe_telegram_video_note_empty` — silence/no-speech fallback.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling + Telegram): V20 — Telegram video_note receive + transcription. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1607 passed, 9 deselected in 89.25s
+```
+
++5 new tests vs previous review (1602). No regressions.
+
+## Watch Items
+
+- `msg.video` (regular video clips sent to Telegram, not round-format) is still skipped — these are typically large MP4s and less common in practice. Could add if Ian sends video clips via Telegram.
+- Manga Mode V1.2 (LoRA browser/management page) is next in priority after sched001.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.2**: LoRA browser/management page — list available LoRAs with rename/delete via UI (ticket d45ceb53).
+2. **Story Mode V12**: Better inter-chapter memory — pass a compressed story summary to each chapter (ticket 196e6813).
+3. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+
+---
+
 # Review - 2026-05-24 (Two Hundred and Thirtieth Review)
 
 ## Changes Made
