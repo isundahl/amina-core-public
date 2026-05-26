@@ -732,6 +732,9 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
     image_tasks: list[asyncio.Task] = []
     prev_image_task = None  # V6: chained for img2img — each chapter awaits the previous
     _meta_lock = asyncio.Lock()  # guards concurrent saves from image/audio background tasks
+    # V12: accumulate actual generated text snippets so each chapter gets a recap of what
+    # was really written (not just the plan outlines, which may diverge from the narrative).
+    _actual_summaries: list[dict] = list(_existing_prior_chapters)
 
     # Pre-build character context once so all image tasks use the same string
     char_ctx = _build_character_context(plan)
@@ -901,12 +904,12 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
         })
 
         # 1. Text Generation (sequential — brain holds GPU lock)
-        # For extensions, prior_chapters includes existing story summaries for continuity
+        # V12: pass actual generated text snippets so recap reflects what was truly written
         try:
             chapter_text = await _generate_chapter_text(
                 brain, plan, chapter, chapter_num, total, previous_text, perspective,
                 nsfw=nsfw, personality=personality, user=user,
-                prior_chapters=_existing_prior_chapters + chapters[:i],
+                prior_chapters=_actual_summaries,
             )
         except RuntimeError as e:
             log.error("Story '%s' aborted at chapter %d/%d: %s", title, chapter_num, total, e)
@@ -949,6 +952,12 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             audio_tasks.append(aud_task)
 
         previous_text = chapter_text
+        # V12: record actual generated text so subsequent chapters get a real recap
+        _actual_summaries.append({
+            "chapter_number": chapter_num,
+            "title": chapter.get("title", f"Chapter {chapter_num}"),
+            "summary": chapter_text[:300],
+        })
 
     # Wait for all background image + audio tasks to finish
     all_bg_tasks = image_tasks + audio_tasks

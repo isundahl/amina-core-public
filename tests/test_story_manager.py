@@ -2384,3 +2384,164 @@ class TestV11StoryExtension:
         """startGeneration detects extension mode via extend_folder."""
         assert 'extend_folder' in self.html
         assert 'isExtension' in self.html
+
+
+class TestV12ActualTextSummaries:
+    """V12 — inter-chapter continuity: generate_story passes actual generated text
+    snippets to _generate_chapter_text instead of plan outline summaries."""
+
+    @pytest.mark.asyncio
+    async def test_prior_chapters_use_actual_text_not_plan_summary(self, tmp_path):
+        """When generating chapter 3, prior_chapters passed to _generate_chapter_text
+        should contain the actual generated text (not plan summaries)."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            call_prior_chapters = {}
+
+            original_fn = sm._generate_chapter_text
+
+            async def capture_fn(brain, plan, chapter, chapter_num, total,
+                                 previous_text, perspective, nsfw=False, personality="",
+                                 user="User", prior_chapters=None):
+                # Copy the list so later mutations to _actual_summaries don't affect this snapshot
+                call_prior_chapters[chapter_num] = list(prior_chapters or [])
+                return f"Generated text for chapter {chapter_num}."
+
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="text")
+
+            plan = {
+                "title": "V12 Test Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "Plan summary 1",
+                     "visual_description": "scene 1", "characters": "Alice"},
+                    {"chapter_number": 2, "title": "Ch2", "summary": "Plan summary 2",
+                     "visual_description": "scene 2", "characters": "Alice"},
+                    {"chapter_number": 3, "title": "Ch3", "summary": "Plan summary 3",
+                     "visual_description": "scene 3", "characters": "Alice"},
+                ],
+            }
+            deps = {"brain": mock_brain}
+
+            with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
+                await sm.generate_story(plan, deps, "testuser")
+
+            # Chapter 1 gets no prior chapters
+            assert call_prior_chapters[1] == []
+
+            # Chapter 2 gets ch1 actual text (not the plan summary "Plan summary 1")
+            assert len(call_prior_chapters[2]) == 1
+            assert call_prior_chapters[2][0]["chapter_number"] == 1
+            assert "Generated text for chapter 1" in call_prior_chapters[2][0]["summary"]
+            assert "Plan summary 1" not in call_prior_chapters[2][0]["summary"]
+
+            # Chapter 3 gets ch1+ch2 actual texts
+            assert len(call_prior_chapters[3]) == 2
+            assert "Generated text for chapter 2" in call_prior_chapters[3][1]["summary"]
+            assert "Plan summary 2" not in call_prior_chapters[3][1]["summary"]
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_actual_summary_truncated_to_300_chars(self, tmp_path):
+        """Actual text summaries are truncated to 300 characters."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            long_text = "X" * 600
+            call_prior_chapters = {}
+
+            async def capture_fn(brain, plan, chapter, chapter_num, total,
+                                 previous_text, perspective, nsfw=False, personality="",
+                                 user="User", prior_chapters=None):
+                call_prior_chapters[chapter_num] = list(prior_chapters or [])
+                return long_text if chapter_num == 1 else "Short chapter text."
+
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="text")
+
+            plan = {
+                "title": "Truncation Test",
+                "genre": "drama",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                    {"chapter_number": 2, "title": "Ch2", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain}
+
+            with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
+                await sm.generate_story(plan, deps, "testuser")
+
+            # Ch2 sees ch1's summary — should be at most 300 chars
+            ch1_summary = call_prior_chapters[2][0]["summary"]
+            assert len(ch1_summary) <= 300
+            assert ch1_summary == long_text[:300]
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_extension_prior_chapters_preserved_as_base(self, tmp_path):
+        """For story extensions, existing chapter summaries are the starting base
+        so new chapters see both old and newly generated summaries."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            call_prior_chapters = {}
+
+            async def capture_fn(brain, plan, chapter, chapter_num, total,
+                                 previous_text, perspective, nsfw=False, personality="",
+                                 user="User", prior_chapters=None):
+                call_prior_chapters[chapter_num] = list(prior_chapters or [])
+                return f"New chapter {chapter_num} text."
+
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="text")
+
+            # Set up an existing story with 2 chapters
+            story_dir = tmp_path / "users" / "testuser" / "generated_stories" / "ExistingStory"
+            story_dir.mkdir(parents=True)
+            existing_meta = {
+                "title": "Existing Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "total_chapters": 2,
+                "created": 12345.0,
+                "chapters": [
+                    {"chapter_number": 1, "title": "Old Ch1", "text": "Old actual text ch1."},
+                    {"chapter_number": 2, "title": "Old Ch2", "text": "Old actual text ch2."},
+                ],
+            }
+            (story_dir / "story_meta.json").write_text(json.dumps(existing_meta))
+            (story_dir / "chapter_02.txt").write_text("Last chapter full text.")
+
+            plan = {
+                "title": "Existing Story",
+                "genre": "fantasy",
+                "perspective": "third",
+                "extend_folder": "ExistingStory",
+                "chapters": [
+                    {"chapter_number": 3, "title": "New Ch3", "summary": "new",
+                     "visual_description": "v", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain}
+
+            with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
+                await sm.generate_story(plan, deps, "testuser")
+
+            # New ch3 should see the 2 existing chapters' summaries
+            assert len(call_prior_chapters[3]) == 2
+            assert call_prior_chapters[3][0]["chapter_number"] == 1
+            assert "Old actual text ch1" in call_prior_chapters[3][0]["summary"]
+        finally:
+            sm._DATA_DIR = original
