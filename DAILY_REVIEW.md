@@ -1,3 +1,58 @@
+# Review - 2026-05-26 (Two Hundred and Thirty-Fifth Review)
+
+## Changes Made
+
+### Story Mode V12 — Actual Text Summaries for Inter-Chapter Continuity
+
+**`src/tools/story_manager.py`**
+- Added `_actual_summaries: list[dict]` list initialized from `_existing_prior_chapters` (empty for new stories, pre-populated for extensions).
+- After each chapter is generated, appends `{chapter_number, title, summary: chapter_text[:300]}` — the first 300 chars of the real generated text.
+- `_generate_chapter_text` now receives `prior_chapters=_actual_summaries` instead of `_existing_prior_chapters + chapters[:i]` (which used plan-outline summaries that often diverged from what was actually written).
+- Result: the "STORY SO FAR" recap block that appears for chapter 3+ now reflects the actual narrative, not the original outline.
+
+**`tests/test_story_manager.py`** (3 new tests in `TestV12ActualTextSummaries`)
+- `test_prior_chapters_use_actual_text_not_plan_summary` — verifies chapters receive actual generated text, not plan summaries.
+- `test_actual_summary_truncated_to_300_chars` — verifies snippets are capped at 300 characters.
+- `test_extension_prior_chapters_preserved_as_base` — verifies extension stories start with existing chapters as the base.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **196e6813** (Story mode): V12 — actual text summaries for inter-chapter continuity. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1637 passed, 9 deselected in 70.06s
+```
+
++3 new tests vs previous review (1634). No regressions.
+
+## Watch Items
+
+- Telegram multimedia pipeline covers all major message types: text, photo, voice note, video note, regular video, document files.
+- Story Mode V12 improves long stories (10+ chapters) where earlier chapters can now be accurately recapped from the real text rather than the initial plan.
+
+## Suggested Next Steps
+
+1. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+2. **Manga Mode V1.3**: Per-panel LoRA override — select a different LoRA per panel (ticket d45ceb53).
+3. **Story Mode V13**: Smarter "Story So Far" — generate a brief LLM summary of each chapter instead of a raw 300-char truncation, giving better context density.
+
+---
+
 # Review - 2026-05-25 (Two Hundred and Thirty-Fourth Review)
 
 ## Changes Made
