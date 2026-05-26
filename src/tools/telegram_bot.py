@@ -280,7 +280,7 @@ class AminaTelegramBot:
         for update in updates:
             self._last_update_id = update.update_id
             msg = update.message
-            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note and not msg.video):
+            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note and not msg.video and not msg.document):
                 continue
 
             chat_id = str(msg.chat_id)
@@ -345,6 +345,19 @@ class AminaTelegramBot:
                 except Exception as e:
                     logger.warning(f"Could not download Telegram video: {e}")
 
+            # Download document (text files, PDFs, code, etc.)
+            document_bytes = None
+            document_filename = None
+            if msg.document:
+                try:
+                    tg_file = await self._bot.get_file(msg.document.file_id)
+                    raw = await tg_file.download_as_bytearray()
+                    document_bytes = bytes(raw)
+                    document_filename = getattr(msg.document, "file_name", None) or "document"
+                    logger.info(f"Telegram document received from {from_name}: {document_filename} ({len(document_bytes)} bytes)")
+                except Exception as e:
+                    logger.warning(f"Could not download Telegram document: {e}")
+
             text = msg.text or msg.caption or ""
             cmd, cmd_args = self.parse_command(text)
             results.append({
@@ -359,6 +372,8 @@ class AminaTelegramBot:
                 "voice_bytes": voice_bytes,
                 "video_note_bytes": video_note_bytes,
                 "video_bytes": video_bytes,
+                "document_bytes": document_bytes,
+                "document_filename": document_filename,
             })
             if photo_bytes:
                 log_type = "[photo]"
@@ -368,6 +383,8 @@ class AminaTelegramBot:
                 log_type = "[video_note]"
             elif video_bytes:
                 log_type = "[video]"
+            elif document_bytes:
+                log_type = f"[document:{document_filename}]"
             else:
                 log_type = ""
             log_preview = text[:50] or log_type

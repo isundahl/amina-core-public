@@ -1320,6 +1320,40 @@ class ServiceManager:
                 except OSError:
                     pass
 
+    def _read_telegram_document(self, document_bytes: bytes, filename: str) -> str:
+        """Extract text from a Telegram document for the brain context.
+
+        Text-based files (code, markdown, JSON, etc.) are decoded and returned inline.
+        Binary files (PDFs, images sent as documents, etc.) get a short notice only.
+        Content is capped at 4000 characters to stay within context limits.
+        """
+        TEXT_EXTENSIONS = {
+            ".txt", ".md", ".py", ".js", ".ts", ".jsx", ".tsx", ".json",
+            ".yaml", ".yml", ".toml", ".ini", ".cfg", ".csv", ".html",
+            ".htm", ".css", ".sh", ".bash", ".zsh", ".ps1", ".bat",
+            ".xml", ".sql", ".log", ".env", ".gitignore",
+            ".rs", ".go", ".java", ".c", ".cpp", ".h", ".rb", ".php",
+        }
+        MAX_CHARS = 4000
+
+        ext = ""
+        if "." in filename:
+            ext = "." + filename.rsplit(".", 1)[-1].lower()
+
+        if ext not in TEXT_EXTENSIONS:
+            return f"[User sent a {ext or 'binary'} document via Telegram: {filename}]"
+
+        try:
+            text = document_bytes.decode("utf-8", errors="replace")
+        except Exception:
+            return f"[User sent a document via Telegram: {filename} (could not decode)]"
+
+        if len(text) > MAX_CHARS:
+            text = text[:MAX_CHARS] + f"\n... [truncated — {len(document_bytes)} bytes total]"
+
+        logger.info(f"Telegram document {filename} decoded: {len(text)} chars")
+        return f'[Document "{filename}":\n{text}]'
+
     async def telegram_receive_loop(self):
         """Poll Telegram for incoming messages and route them to Amina's brain.
 
@@ -1378,7 +1412,7 @@ class ServiceManager:
                         try:
                             current_state = _ms._service_state
 
-                            media_type = "photo" if msg.get("photo_bytes") else ("voice" if msg.get("voice_bytes") else ("[video_note]" if msg.get("video_note_bytes") else ("[video]" if msg.get("video_bytes") else None)))
+                            media_type = "photo" if msg.get("photo_bytes") else ("voice" if msg.get("voice_bytes") else ("[video_note]" if msg.get("video_note_bytes") else ("[video]" if msg.get("video_bytes") else ("[document]" if msg.get("document_bytes") else None))))
                             log_label = text or (f"[{media_type}]" if media_type else "")
                             if current_state == _ms.ServiceState.BACKGROUND:
                                 # Wake Amina for this user
@@ -1392,6 +1426,8 @@ class ServiceManager:
                             voice_bytes = msg.get("voice_bytes")
                             video_note_bytes = msg.get("video_note_bytes")
                             video_bytes = msg.get("video_bytes")
+                            document_bytes = msg.get("document_bytes")
+                            document_filename = msg.get("document_filename") or "document"
                             queued_text = text
                             if photo_bytes:
                                 vision = self.deps.get('vision')
@@ -1416,6 +1452,10 @@ class ServiceManager:
                                 queued_text = await self._transcribe_telegram_video_note(video_note_bytes, from_name)
                             elif video_bytes:
                                 queued_text = await self._transcribe_telegram_video(video_bytes, from_name)
+                            elif document_bytes:
+                                queued_text = self._read_telegram_document(document_bytes, document_filename)
+                                if text:
+                                    queued_text += f"\nCaption: {text}"
 
                             if not queued_text:
                                 logger.debug("Telegram message with no text and no media, skipping")

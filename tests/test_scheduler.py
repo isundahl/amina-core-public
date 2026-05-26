@@ -465,6 +465,7 @@ async def test_telegram_bot_poll_photo_message():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -515,6 +516,7 @@ async def test_telegram_bot_poll_photo_no_caption():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "222"
         mock_msg.from_user.first_name = "Maia"
         mock_msg.from_user.last_name = None
@@ -559,6 +561,7 @@ async def test_telegram_bot_poll_photo_download_failure():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -665,6 +668,7 @@ async def test_telegram_bot_poll_voice_message():
         mock_msg.voice = mock_voice
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -713,6 +717,7 @@ async def test_telegram_bot_poll_voice_download_failure():
         mock_msg.voice = mock_voice
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -754,6 +759,7 @@ async def test_telegram_bot_poll_text_has_voice_bytes_none():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -863,6 +869,7 @@ async def test_telegram_bot_poll_video_note_message():
         mock_msg.voice = None
         mock_msg.video_note = mock_video_note
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -911,6 +918,7 @@ async def test_telegram_bot_poll_video_note_download_failure():
         mock_msg.voice = None
         mock_msg.video_note = mock_video_note
         mock_msg.video = None
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -1022,6 +1030,7 @@ async def test_telegram_bot_poll_video_message():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = mock_video
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -1071,6 +1080,7 @@ async def test_telegram_bot_poll_video_download_failure():
         mock_msg.voice = None
         mock_msg.video_note = None
         mock_msg.video = mock_video
+        mock_msg.document = None
         mock_msg.chat_id = "111"
         mock_msg.from_user.first_name = "Ian"
         mock_msg.from_user.last_name = None
@@ -1883,3 +1893,148 @@ def test_build_wake_prompt_no_video_option_when_unavailable():
         prompt = sm._build_wake_prompt("Ian", "")
 
     assert "[VIDEO]" not in prompt
+
+
+# ---------------------------------------------------------------------------
+# sched001 V22 — Telegram document support
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_document_message():
+    """poll_updates should detect document messages and return document_bytes + document_filename."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_doc = MagicMock()
+        mock_doc.file_id = "doc_file_001"
+        mock_doc.file_name = "hello.py"
+
+        mock_file = MagicMock()
+        mock_file.download_as_bytearray = AsyncMock(return_value=bytearray(b"print('hello world')\n"))
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = "Here is my script"
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = None
+        mock_msg.document = mock_doc
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 40
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(return_value=mock_file)
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        msg = results[0]
+        assert msg["document_bytes"] == b"print('hello world')\n"
+        assert msg["document_filename"] == "hello.py"
+        assert msg["photo_bytes"] is None
+        assert msg["voice_bytes"] is None
+        assert msg["chat_id"] == "111"
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_document_download_failure():
+    """poll_updates should gracefully handle a document download failure."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_doc = MagicMock()
+        mock_doc.file_id = "doc_bad"
+        mock_doc.file_name = "notes.txt"
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = None
+        mock_msg.document = mock_doc
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 41
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(side_effect=RuntimeError("network error"))
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        assert results[0]["document_bytes"] is None
+        assert results[0]["document_filename"] is None
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+def test_read_telegram_document_text_file():
+    """_read_telegram_document should decode text files and return formatted content."""
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+
+    content = b"def greet():\n    print('hello')\n"
+    result = sm._read_telegram_document(content, "greet.py")
+
+    assert '[Document "greet.py"' in result
+    assert "def greet():" in result
+    assert "print('hello')" in result
+
+
+def test_read_telegram_document_binary_file():
+    """_read_telegram_document should return a short notice for unsupported binary types."""
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+
+    result = sm._read_telegram_document(b"%PDF-1.4 binary blob", "report.pdf")
+
+    assert "report.pdf" in result
+    assert result.startswith("[User sent")
+
+
+def test_read_telegram_document_truncation():
+    """_read_telegram_document should truncate files longer than 4000 characters."""
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+
+    big_content = ("x" * 5000).encode("utf-8")
+    result = sm._read_telegram_document(big_content, "big.txt")
+
+    assert "truncated" in result
+    assert len(result) < 5500  # capped — not dumping full 5000 chars verbatim
