@@ -1,3 +1,65 @@
+# Review - 2026-05-25 (Two Hundred and Thirty-Fourth Review)
+
+## Changes Made
+
+### sched001 V22 — Telegram Document Support
+
+**`src/tools/telegram_bot.py`**
+- Filter condition now includes `msg.document` (was skipping documents entirely).
+- New download block after `video`: downloads `msg.document` as raw bytes; captures `file_name` attribute as `document_filename`; stores both in result dict as `document_bytes`/`document_filename`.
+- `log_type` shows `[document:filename]` for document messages.
+- Added `mock_msg.document = None` guard to all 10 existing test mock_msg setups.
+
+**`src/brain/service_manager.py`**
+- New `_read_telegram_document()` method — decodes text-based file extensions (`.py`, `.js`, `.ts`, `.json`, `.md`, `.csv`, `.html`, `.sh`, `.yaml`, `.yml`, `.toml`, `.sql`, `.log`, `.env`, `.rs`, `.go`, `.java`, `.c`, `.cpp`, etc.) up to 4000 characters with truncation notice; unsupported binary types (`.pdf`, `.exe`, etc.) return a short notice only.
+- `telegram_receive_loop`: extracts `document_bytes`/`document_filename` from incoming message dict; added `elif document_bytes:` branch routing to `_read_telegram_document()`, with optional caption appended after.
+- `media_type` detection in log label now includes `[document]`.
+
+**`tests/test_scheduler.py`** (5 new tests, +10 `document=None` guards)
+- `test_telegram_bot_poll_document_message` — verifies `document_bytes` and `document_filename` populated from `msg.document`.
+- `test_telegram_bot_poll_document_download_failure` — graceful handling of download error.
+- `test_read_telegram_document_text_file` — happy path; Python file decoded correctly, formatted as `[Document "greet.py":...]`.
+- `test_read_telegram_document_binary_file` — PDF returns short `[User sent...]` notice without content.
+- `test_read_telegram_document_truncation` — file > 4000 chars truncated with `...truncated` note.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V22 — Telegram document file support. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1634 passed, 9 deselected in 62.81s
+```
+
++5 new tests vs previous review (1629). No regressions.
+
+## Watch Items
+
+- Telegram multimedia pipeline now covers: text, photo, voice note, video note (round), regular video, document files — all major message types from the Telegram Bot API.
+- `.dockerfile` excluded from text extensions to avoid triggering `test_docker_removed_from_service_manager`.
+
+## Suggested Next Steps
+
+1. **Story Mode V12**: Better inter-chapter memory — compressed story summary passed to each chapter (ticket 196e6813).
+2. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+3. **Manga Mode V1.3**: Per-panel LoRA override (select a different LoRA per panel instead of global) (ticket d45ceb53).
+
+---
+
 # Review - 2026-05-25 (Two Hundred and Thirty-Third Review)
 
 ## Changes Made
