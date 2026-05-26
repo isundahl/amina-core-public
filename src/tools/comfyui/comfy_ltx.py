@@ -427,6 +427,16 @@ async def generate_video(prompt_text, deps, source="voice", user=None,
             "filename": filename
         })
 
+        # Deliver video to Telegram when the request originated from Telegram
+        if source == "telegram" and user:
+            telegram_bot = deps.get('telegram_bot')
+            if telegram_bot and getattr(telegram_bot, 'available', False):
+                try:
+                    await telegram_bot.send_media_to_user(user, file_path, media_type="video")
+                    logger.info(f"Telegram video delivery: {filename} → {user}")
+                except Exception as e:
+                    logger.error(f"Telegram video delivery failed: {e}")
+
         return f"Video generated and saved: {filename}"
     else:
         if router:

@@ -303,3 +303,47 @@ class TestGenerateVideoAsync:
             result = await generate_video("A test", deps, "text")
 
         assert "failed" in result.lower()
+
+    @pytest.mark.asyncio
+    async def test_generate_video_telegram_delivers_video(self, tmp_path):
+        """When source='telegram', the generated video is sent via telegram_bot."""
+        from src.tools.comfyui.comfy_ltx import generate_video
+
+        fake_video = tmp_path / "amina_video_99.mp4"
+        fake_video.write_bytes(b"\x00\x00\x00 ftypisom")
+
+        mock_tg = MagicMock()
+        mock_tg.available = True
+        mock_tg.send_media_to_user = AsyncMock(return_value="Video sent via Telegram.")
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+
+        deps = {"router": mock_router, "telegram_bot": mock_tg}
+
+        with patch("src.tools.comfyui.comfy_ltx._run_video_job", return_value=str(fake_video)):
+            with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                await generate_video("A waterfall", deps, "telegram", user="Ian")
+
+        mock_tg.send_media_to_user.assert_called_once_with("Ian", str(fake_video), media_type="video")
+
+    @pytest.mark.asyncio
+    async def test_generate_video_non_telegram_no_delivery(self, tmp_path):
+        """When source='voice', telegram delivery is skipped."""
+        from src.tools.comfyui.comfy_ltx import generate_video
+
+        fake_video = tmp_path / "amina_video_98.mp4"
+        fake_video.write_bytes(b"\x00\x00\x00 ftypisom")
+
+        mock_tg = MagicMock()
+        mock_tg.available = True
+        mock_tg.send_media_to_user = AsyncMock()
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+
+        deps = {"router": mock_router, "telegram_bot": mock_tg}
+
+        with patch("src.tools.comfyui.comfy_ltx._run_video_job", return_value=str(fake_video)):
+            with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                await generate_video("A mountain", deps, "voice", user="Ian")
+
+        mock_tg.send_media_to_user.assert_not_called()

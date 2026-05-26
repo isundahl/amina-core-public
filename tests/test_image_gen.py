@@ -143,6 +143,72 @@ class TestGenerateImageAsync:
 
         assert "failed" in result.lower()
 
+    @pytest.mark.asyncio
+    async def test_generate_image_telegram_delivers_photo(self, tmp_path):
+        """When source='telegram', the generated image is sent via telegram_bot."""
+        from src.tools.comfyui.comfy_image import generate_image
+
+        fake_image = tmp_path / "amina_image_99.png"
+        fake_image.write_bytes(b"\x89PNG fake")
+
+        mock_tg = MagicMock()
+        mock_tg.available = True
+        mock_tg.send_media_to_user = AsyncMock(return_value="Photo sent via Telegram.")
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+
+        deps = {"router": mock_router, "telegram_bot": mock_tg}
+
+        with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=str(fake_image)):
+            with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                await generate_image("A castle", deps, "telegram", user="Ian")
+
+        mock_tg.send_media_to_user.assert_called_once_with("Ian", str(fake_image), media_type="photo")
+
+    @pytest.mark.asyncio
+    async def test_generate_image_non_telegram_no_delivery(self, tmp_path):
+        """When source='voice', telegram_bot.send_media_to_user is NOT called."""
+        from src.tools.comfyui.comfy_image import generate_image
+
+        fake_image = tmp_path / "amina_image_98.png"
+        fake_image.write_bytes(b"\x89PNG fake")
+
+        mock_tg = MagicMock()
+        mock_tg.available = True
+        mock_tg.send_media_to_user = AsyncMock()
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+
+        deps = {"router": mock_router, "telegram_bot": mock_tg}
+
+        with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=str(fake_image)):
+            with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                await generate_image("A forest", deps, "voice", user="Ian")
+
+        mock_tg.send_media_to_user.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_generate_image_telegram_delivery_failure_is_logged(self, tmp_path):
+        """A Telegram delivery error does not propagate or crash image generation."""
+        from src.tools.comfyui.comfy_image import generate_image
+
+        fake_image = tmp_path / "amina_image_97.png"
+        fake_image.write_bytes(b"\x89PNG fake")
+
+        mock_tg = MagicMock()
+        mock_tg.available = True
+        mock_tg.send_media_to_user = AsyncMock(side_effect=Exception("Network error"))
+        mock_router = MagicMock()
+        mock_router.dispatch = AsyncMock()
+
+        deps = {"router": mock_router, "telegram_bot": mock_tg}
+
+        with patch("src.tools.comfyui.comfy_image._run_image_job", return_value=str(fake_image)):
+            with patch("src.interface.server.broadcast_event", new_callable=AsyncMock):
+                result = await generate_image("A sunset", deps, "telegram", user="Ian")
+
+        assert "generated and saved" in result.lower()
+
 
 class TestOrchestratorImageTool:
     """Test that the image tool is registered in the orchestrator."""

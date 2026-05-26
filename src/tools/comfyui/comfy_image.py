@@ -344,6 +344,16 @@ async def generate_image(prompt_text, deps, source="voice", user=None):
             "filename": filename
         })
 
+        # Deliver image to Telegram when the request originated from Telegram
+        if source == "telegram" and user:
+            telegram_bot = deps.get('telegram_bot')
+            if telegram_bot and getattr(telegram_bot, 'available', False):
+                try:
+                    await telegram_bot.send_media_to_user(user, file_path, media_type="photo")
+                    logger.info(f"Telegram image delivery: {filename} → {user}")
+                except Exception as e:
+                    logger.error(f"Telegram image delivery failed: {e}")
+
         return f"Image generated and saved: {filename}"
     else:
         if router:
