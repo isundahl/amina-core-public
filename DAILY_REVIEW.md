@@ -1,3 +1,65 @@
+# Review - 2026-05-26 (Two Hundred and Thirty-Sixth Review)
+
+## Changes Made
+
+### sched001 V23 — Telegram Auto-Delivery of Generated Media
+
+**Problem:** When a Telegram user asked Amina to generate an image or video, the text response ("Your image is ready.") was sent back to Telegram, but the actual file was only broadcast to the web UI. The user had to open the web UI separately to see it.
+
+**`src/tools/comfyui/comfy_image.py`**
+- After `generate_image()` successfully creates a file: if `source == "telegram"` and `user` is set, calls `telegram_bot.send_media_to_user(user, file_path, media_type="photo")`.
+- Errors are caught and logged (non-fatal — image generation still succeeds).
+
+**`src/tools/comfyui/comfy_ltx.py`**
+- Same pattern in `generate_video()` with `media_type="video"`.
+
+**`tests/test_image_gen.py`** (3 new tests in `TestGenerateImageAsync`)
+- `test_generate_image_telegram_delivers_photo` — verifies send_media_to_user called once with correct args
+- `test_generate_image_non_telegram_no_delivery` — verifies no Telegram call for source='voice'
+- `test_generate_image_telegram_delivery_failure_is_logged` — network error doesn't crash generation
+
+**`tests/test_video_gen.py`** (2 new tests in `TestGenerateVideoAsync`)
+- `test_generate_video_telegram_delivers_video` — verifies video delivery
+- `test_generate_video_non_telegram_no_delivery` — verifies skip for non-telegram source
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Same as previous — safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V23 — Telegram media delivery on image/video generation. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1642 passed, 9 deselected in 73.45s
+```
+
++5 new tests vs previous review (1637). No regressions.
+
+## Watch Items
+
+- Telegram multimedia pipeline is now fully bidirectional: Amina can receive and send all major media types (photo, audio, video, document).
+- The `_post_wake_media_delivery()` in `_handle_wake_task` already handled media delivery for autonomous WAKE cycles. V23 closes the gap for interactive Telegram sessions.
+
+## Suggested Next Steps
+
+1. **Story Mode V13**: LLM-generated 2-3 sentence chapter summaries instead of raw 300-char truncation for "Story So Far" context — better density for long stories.
+2. **Manga Mode V1.3**: Per-panel LoRA override — let each panel use a different LoRA (ticket d45ceb53).
+3. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+
+---
+
 # Review - 2026-05-26 (Two Hundred and Thirty-Fifth Review)
 
 ## Changes Made

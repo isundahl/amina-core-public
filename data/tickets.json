@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V22 (2026-05-25): Telegram document support. telegram_bot.py: msg.document added to filter; download block saves document_bytes + document_filename; result dict updated; document=None guard on 10 existing test setups. service_manager.py: _read_telegram_document() decodes text files (py, js, ts, json, md, csv, html, sh, yaml, sql, etc.) up to 4000 chars; binary types get short notice; receive loop routes document_bytes through reader. 5 new tests. 1634 passed, 0 failed. V21 (2026-05-25): Telegram regular video receive + transcription.",
+    "claude_note": "V23 (2026-05-26): Auto-deliver generated media to Telegram. comfy_image.generate_image(): after image is ready, if source=='telegram' and user provided, calls telegram_bot.send_media_to_user(user, file_path, media_type='photo'). comfy_ltx.generate_video(): same with media_type='video'. Previously Amina replied 'Your image is ready' but couldn't see it without opening the web UI. 5 new tests covering delivery, non-delivery for non-telegram source, error resilience. V22 (2026-05-25): Telegram document support.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-25T20:09:47.412799"
+    "updated": "2026-05-26T00:00:00.000000"
   }
 ]
