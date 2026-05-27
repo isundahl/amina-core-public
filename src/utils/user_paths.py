@@ -99,6 +99,16 @@ def get_user_stories_dir(user: str) -> Path:
     return d
 
 
+def get_music_dir() -> Path:
+    """Return the root music library directory (AMINA_MUSIC_DIR or ~/Music)."""
+    return Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music")))
+
+
+def get_generations_dir() -> Path:
+    """Return the Amina Generations directory inside the music library."""
+    return get_music_dir() / "Amina Generations"
+
+
 def resolve_media_path(user: str, media_type: str, filename: str) -> Path | None:
     """Resolve a media file path, checking new per-user location first, then legacy.
 

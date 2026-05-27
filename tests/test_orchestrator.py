@@ -623,3 +623,23 @@ class TestSearchTriggerSuppression:
         code = ms_path.read_text(encoding="utf-8")
         assert "end_of_turn" in code
         assert "Stream abort" in code
+
+
+class TestMusicPathHelpers:
+    def test_get_music_dir_returns_path(self):
+        """get_music_dir() returns a Path ending in the configured music directory."""
+        from src.utils.user_paths import get_music_dir
+        d = get_music_dir()
+        assert hasattr(d, "is_dir"), "should be a Path object"
+
+    def test_get_generations_dir_is_subdir(self):
+        """get_generations_dir() returns 'Amina Generations' inside get_music_dir()."""
+        from src.utils.user_paths import get_music_dir, get_generations_dir
+        assert get_generations_dir() == get_music_dir() / "Amina Generations"
+
+    def test_get_generations_dir_respects_env(self, monkeypatch, tmp_path):
+        """get_generations_dir() uses AMINA_MUSIC_DIR env var when set."""
+        monkeypatch.setenv("AMINA_MUSIC_DIR", str(tmp_path))
+        from src.utils.user_paths import get_music_dir, get_generations_dir
+        assert get_music_dir() == tmp_path
+        assert get_generations_dir() == tmp_path / "Amina Generations"

@@ -482,7 +482,8 @@ def api_gallery(request: Request):
     data_dir = _srv.data_dir
 
     # --- Playlists ---
-    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+    from src.utils.user_paths import get_generations_dir
+    playlists_dir = get_generations_dir()
     if playlists_dir.is_dir():
         for entry in sorted(playlists_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if not entry.is_dir():
@@ -659,7 +660,8 @@ async def api_share_media(request: Request):
 @router.get("/api/playlist_download/{playlist_name}/{filename}")
 def api_playlist_download(playlist_name: str, filename: str):
     """Serve generated playlist files (concatenated MP3) for download."""
-    playlists_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+    from src.utils.user_paths import get_generations_dir
+    playlists_dir = get_generations_dir()
     # Sanitize both components to prevent path traversal
     safe_playlist = Path(playlist_name).name
     safe_filename = Path(filename).name
@@ -679,7 +681,8 @@ async def stream_music(path: str, request: Request):
     if not caller:
         return {"error": "Authentication required"}
     # Validate path is within the music library to prevent path traversal
-    allowed_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))).resolve()
+    from src.utils.user_paths import get_music_dir
+    allowed_dir = get_music_dir().resolve()
     # Support both absolute and library-relative paths
     candidate = Path(path)
     if not candidate.is_absolute():

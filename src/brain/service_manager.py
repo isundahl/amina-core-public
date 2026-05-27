@@ -942,7 +942,7 @@ class ServiceManager:
     def _get_recent_media_summary(self, user: str) -> str:
         """Find recent images, songs, and videos that Amina could share via Telegram."""
         items = []
-        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir
+        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir, get_generations_dir
 
         # Check user images
         try:
@@ -956,7 +956,7 @@ class ServiceManager:
             pass
 
         # Check recent songs
-        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+        music_dir = get_generations_dir()
         try:
             if music_dir.exists():
                 songs = []
@@ -989,7 +989,7 @@ class ServiceManager:
     def _snapshot_user_media(self, user: str) -> set:
         """Snapshot all current media file paths for a user. Used to detect new files."""
         files = set()
-        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir
+        from src.utils.user_paths import get_user_images_dir, get_user_videos_dir, get_generations_dir
         try:
             img_dir = Path(get_user_images_dir(user))
             if img_dir.exists():
@@ -999,7 +999,7 @@ class ServiceManager:
         except Exception:
             pass
 
-        music_dir = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+        music_dir = get_generations_dir()
         try:
             if music_dir.exists():
                 for f in music_dir.rglob("*.mp3"):

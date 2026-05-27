@@ -15,7 +15,8 @@ logger = logging.getLogger("Amina.Music")
 
 class MusicPlayer:
     def __init__(self):
-        self.library_path = os.environ.get("AMINA_MUSIC_DIR", str(os.path.join(os.path.expanduser("~"), "Music")))
+        from src.utils.user_paths import get_music_dir
+        self.library_path = str(get_music_dir())
         
         # 1. SETUP HEADLESS DISPLAY (Required for Event System)
         os.environ["SDL_VIDEODRIVER"] = "dummy"

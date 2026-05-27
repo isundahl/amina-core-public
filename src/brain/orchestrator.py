@@ -27,18 +27,17 @@ def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None
     Searches the user's images directory (for photos), videos directory (for video),
     or the Amina Generations folder (for audio). Returns None if not found.
     """
-    import os
     from pathlib import Path
+    from src.utils.user_paths import get_generations_dir, get_user_videos_dir, get_user_images_dir
     try:
         if media_type in ("audio", "song", "music"):
-            music_root = Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+            music_root = get_generations_dir()
             if music_root.exists():
                 for mp3 in music_root.rglob(filename):
                     if mp3.is_file():
                         return str(mp3)
         elif media_type in ("video", "clip", "mp4"):
             try:
-                from src.utils.user_paths import get_user_videos_dir
                 vid_dir = Path(get_user_videos_dir(user))
                 candidate = vid_dir / filename
                 if candidate.exists() and candidate.is_file():
@@ -47,7 +46,6 @@ def _resolve_media_file(filename: str, user: str, media_type: str) -> str | None
                 pass
         else:
             try:
-                from src.utils.user_paths import get_user_images_dir
                 img_dir = Path(get_user_images_dir(user))
                 candidate = img_dir / filename
                 if candidate.exists() and candidate.is_file():
