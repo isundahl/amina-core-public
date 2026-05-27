@@ -231,6 +231,27 @@ class AminaTelegramBot:
         else:
             return await self.send_photo(file_path, caption=caption, chat_id=chat_id)
 
+    async def send_chat_action(self, action: str = "typing", chat_id: str = None) -> None:
+        """Send a chat action (e.g. 'typing') to show status in Telegram.
+
+        Telegram displays the action for up to 5 seconds, then clears it.
+        Call repeatedly every ~4s to keep the indicator alive.
+        """
+        if not self.available or not self._bot:
+            return
+        target = chat_id or self.default_chat_id
+        if not target:
+            return
+        try:
+            await self._bot.send_chat_action(chat_id=target, action=action)
+        except Exception as e:
+            logger.debug(f"Telegram chat_action failed: {e}")
+
+    async def send_typing_to_user(self, user: str) -> None:
+        """Send 'typing' chat action to a specific Amina user."""
+        chat_id = self.get_chat_id_for_user(user)
+        await self.send_chat_action("typing", chat_id=chat_id)
+
     def is_command(self, text: str) -> bool:
         """Check if a message is a bot command (starts with /)."""
         return bool(text and text.startswith("/"))

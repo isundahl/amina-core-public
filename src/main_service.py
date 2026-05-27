@@ -581,6 +581,22 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     first_token_time = None 
     full_buffer = "" # Holds the complete response for memory/tools
     sentence_buffer = "" # Holds chunks for TTS sentence streaming (voice source only)
+    # Telegram typing indicator: refreshes every 4s while brain generates (5s Telegram timeout)
+    _typing_task: asyncio.Task | None = None
+    if source == "telegram":
+        _tg_bot = deps.get('telegram_bot')
+        if _tg_bot and _tg_bot.available:
+            _typing_chat_id = _tg_bot.get_chat_id_for_user(user)
+            if _typing_chat_id:
+                async def _keep_typing(bot=_tg_bot, cid=_typing_chat_id):
+                    while True:
+                        try:
+                            await bot.send_chat_action("typing", chat_id=cid)
+                        except Exception:
+                            pass
+                        await asyncio.sleep(4)
+                _typing_task = asyncio.create_task(_keep_typing())
+
     # Web voice: async queue + consumer ensures sentences are synthesized and sent in order
     _wv_queue: asyncio.Queue | None = None
     _wv_consumer_task: asyncio.Task | None = None
@@ -749,6 +765,8 @@ async def execute_brain_cycle(input_text: str, source: str = "voice", user: str 
     finally:
         if _gpu_inference_lock.locked():
             _gpu_inference_lock.release()
+        if _typing_task and not _typing_task.done():
+            _typing_task.cancel()
 
     # Flush any remaining sentence_buffer (text that didn't end with .!?)
     if sentence_buffer.strip():

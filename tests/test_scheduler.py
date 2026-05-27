@@ -2038,3 +2038,80 @@ def test_read_telegram_document_truncation():
 
     assert "truncated" in result
     assert len(result) < 5500  # capped — not dumping full 5000 chars verbatim
+
+
+# --- Typing indicator tests ---
+
+@pytest.mark.asyncio
+async def test_send_chat_action_calls_bot_api():
+    """send_chat_action should call _bot.send_chat_action with correct args."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = True
+        bot.default_chat_id = "999"
+        bot._bot = MagicMock()
+        bot._bot.send_chat_action = AsyncMock()
+        await bot.send_chat_action("typing", chat_id="999")
+        bot._bot.send_chat_action.assert_awaited_once_with(chat_id="999", action="typing")
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+
+
+@pytest.mark.asyncio
+async def test_send_chat_action_not_available():
+    """send_chat_action should be a no-op when bot is not available."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = False
+        bot._bot = MagicMock()
+        bot._bot.send_chat_action = AsyncMock()
+        await bot.send_chat_action("typing", chat_id="999")
+        bot._bot.send_chat_action.assert_not_awaited()
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+
+
+@pytest.mark.asyncio
+async def test_send_typing_to_user_uses_chat_id_map():
+    """send_typing_to_user should look up the user's chat ID and send typing action."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = True
+        bot.set_user_chat_ids({"Ian": "555"})
+        bot._bot = MagicMock()
+        bot._bot.send_chat_action = AsyncMock()
+        await bot.send_typing_to_user("Ian")
+        bot._bot.send_chat_action.assert_awaited_once_with(chat_id="555", action="typing")
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+
+
+@pytest.mark.asyncio
+async def test_send_chat_action_swallows_exception():
+    """send_chat_action should not raise even if the Telegram API call fails."""
+    import os
+    old_token = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+        bot = AminaTelegramBot()
+        bot.available = True
+        bot.default_chat_id = "999"
+        bot._bot = MagicMock()
+        bot._bot.send_chat_action = AsyncMock(side_effect=RuntimeError("network error"))
+        # Should not raise
+        await bot.send_chat_action("typing", chat_id="999")
+    finally:
+        if old_token:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old_token
