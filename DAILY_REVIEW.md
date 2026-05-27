@@ -1,3 +1,76 @@
+# Review - 2026-05-27 (Two Hundred and Thirty-Ninth Review)
+
+## Changes Made
+
+### Music Path Centralization — `get_music_dir()` / `get_generations_dir()`
+
+**Motivation:** Ian's open NOTES.md item to reduce redundant code. The pattern:
+```python
+Path(os.environ.get("AMINA_MUSIC_DIR", os.path.join(os.path.expanduser("~"), "Music"))) / "Amina Generations"
+```
+was copy-pasted across **8 locations in 5 files**. A single typo in any copy would break music path resolution silently.
+
+**`src/utils/user_paths.py`**
+- Added `get_music_dir()` — returns `Path(AMINA_MUSIC_DIR or ~/Music)`
+- Added `get_generations_dir()` — returns `get_music_dir() / "Amina Generations"`
+- These sit alongside the existing `get_user_images_dir()` / `get_user_videos_dir()` helpers (same pattern, same module)
+
+**Updated callers (all 8 raw occurrences replaced):**
+- `src/brain/orchestrator.py` — `_resolve_media_file()` audio branch; also consolidated 3 separate inner imports into one
+- `src/brain/service_manager.py` — `_get_recent_media_summary()` and `_snapshot_user_media()`
+- `src/tools/music_player.py` — `MusicPlayer.__init__()` library path assignment
+- `src/interface/routes/leaderboard.py` — `api_leaderboard()` scanner
+- `src/interface/routes/image_studio.py` — gallery scanner, playlist download, stream_music path validation (3 spots)
+
+**`tests/test_orchestrator.py`** (3 new tests in `TestMusicPathHelpers`)
+- `test_get_music_dir_returns_path` — returns a Path object
+- `test_get_generations_dir_is_subdir` — is exactly `get_music_dir() / "Amina Generations"`
+- `test_get_generations_dir_respects_env` — honors `AMINA_MUSIC_DIR` env var
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+Safe upgrades available (minor versions):
+- `fastapi` 0.135.3 → 0.136.3
+- `aiohttp` 3.13.3 → 3.13.5
+- `cryptography` 46.0.6 → 48.0.0 (security; safe to upgrade)
+- `pydantic` 2.12.5 → 2.13.4 / `pydantic_core` 2.41.5 → 2.47.0
+- `uvicorn` 0.44.0 → 0.48.0
+- `requests` 2.33.1 → 2.34.2
+- `ddgs` 9.14.2 → 9.14.4 (web search)
+
+## Tickets Addressed
+
+- **NOTES.md "reduce redundant code"**: Removed 8 duplicate copies of the AMINA_MUSIC_DIR path pattern. This is continuation of that open item.
+
+## Test Results
+
+```
+1649 passed, 9 deselected in 53.95s
+```
+
+3 new tests added. No regressions. Previous count was 1646.
+
+## Watch Items
+
+- Full `_get_user_stories_dir` → `user_paths.get_user_stories_dir` migration still pending (needs 50+ test updates, per previous review).
+- `cryptography` 48.0.0 is available — security upgrade worth considering.
+
+## Suggested Next Steps
+
+1. **sched001 V25**: Telegram message editing — edit in-place if Amina has more to add after search results return.
+2. **Manga Mode V1.3**: Per-panel LoRA override (ticket d45ceb53 in-progress).
+3. **Story Mode V13**: LLM-generated 2-3 sentence chapter summaries instead of raw 300-char truncation.
+4. **Upgrade cryptography**: `pip install --upgrade cryptography` (security fix, low risk).
+5. **JSON repair consolidation**: `sanitize_json()` in orchestrator, `_sanitize_json()` in memory_manager, and `_repair_and_load_json()` in atmosphere are three separate implementations of the same thing. Could be extracted to `src/utils/json_repair.py` — medium effort, medium risk (orchestrator path is critical).
+
+---
+
 # Review - 2026-05-27 (Two Hundred and Thirty-Eighth Review)
 
 ## Changes Made
