@@ -10,6 +10,12 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from src.utils.cuda_compat import ensure_cuda_dlls
 ensure_cuda_dlls()
 
+# Mock llama_cpp before any test file imports it, so tests that don't have live
+# GPU hardware available still work. setdefault is a no-op if already registered.
+from unittest.mock import MagicMock
+sys.modules.setdefault("llama_cpp", MagicMock())
+sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
+
 import pytest
 import asyncio
 import json

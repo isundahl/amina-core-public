@@ -9,9 +9,6 @@ import asyncio
 from pathlib import Path
 from unittest.mock import patch, MagicMock, AsyncMock
 
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
-
 
 # ---------------------------------------------------------------------------
 # story_manager unit tests

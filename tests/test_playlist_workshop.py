@@ -8,10 +8,6 @@ import json
 import sys
 from unittest.mock import patch, MagicMock, AsyncMock
 
-# Mock modules that server.py imports transitively
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
-
 
 def _h(token):
     return {"x-session-token": token}

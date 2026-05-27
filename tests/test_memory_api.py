@@ -10,10 +10,6 @@ import sys
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-# Mock modules that server.py imports transitively
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
-
 
 @pytest.fixture
 def memory_client(tmp_path):

@@ -21,7 +21,7 @@ log = logging.getLogger("Amina.StoryManager")
 _background_tasks = set()
 _cancel_events: dict[str, asyncio.Event] = {}  # per-user cancel signals
 
-from src.utils.user_paths import get_data_dir
+from src.utils.user_paths import get_data_dir, _is_user_encrypted
 
 # Base data directory (project_root/data) — tests override this via sm._DATA_DIR = tmp_path
 _DATA_DIR = get_data_dir()
@@ -33,6 +33,8 @@ STORIES_DIR = _DATA_DIR / "generated_stories"
 def _get_user_stories_dir(user: str) -> Path:
     """Return the stories directory for a user. Creates it if needed."""
     d = _DATA_DIR / "users" / user / "generated_stories"
+    if _is_user_encrypted(user):
+        return d
     d.mkdir(parents=True, exist_ok=True)
     return d
 

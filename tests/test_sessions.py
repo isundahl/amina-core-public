@@ -4,11 +4,6 @@ Tests for the multi-user session layer (Phase 1).
 """
 import pytest
 import sys
-from unittest.mock import MagicMock
-
-# Mock modules that server.py imports transitively
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 
 @pytest.fixture

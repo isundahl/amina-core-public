@@ -6,12 +6,9 @@ The Amina character (default) uses the user-root data files.
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
-
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 
 @pytest.fixture

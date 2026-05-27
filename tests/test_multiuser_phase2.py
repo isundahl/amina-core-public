@@ -7,11 +7,6 @@ import pytest
 import asyncio
 import inspect
 import sys
-from unittest.mock import MagicMock, AsyncMock, patch
-
-# Mock heavy imports
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
 
 
 class TestExecuteBrainCycleSignature:

@@ -11,10 +11,6 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-# Mock modules that server.py imports transitively
-sys.modules.setdefault("llama_cpp", MagicMock())
-sys.modules.setdefault("llama_cpp.llama_chat_format", MagicMock())
-
 
 def _h(token):
     return {"x-session-token": token}
