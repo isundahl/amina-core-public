@@ -481,7 +481,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V23 (2026-05-26): Auto-deliver generated media to Telegram. comfy_image.generate_image(): after image is ready, if source=='telegram' and user provided, calls telegram_bot.send_media_to_user(user, file_path, media_type='photo'). comfy_ltx.generate_video(): same with media_type='video'. Previously Amina replied 'Your image is ready' but couldn't see it without opening the web UI. 5 new tests covering delivery, non-delivery for non-telegram source, error resilience. V22 (2026-05-25): Telegram document support.",
+    "claude_note": "V24 (2026-05-26): Telegram typing indicator. When a Telegram message arrives, Amina now shows \"typing...\" while generating the response. asyncio background task refreshes the indicator every 4s (Telegram 5s timeout). Cancelled in the GPU inference finally block. New methods in telegram_bot.py: send_chat_action() + send_typing_to_user(). 4 new tests.",
     "created": "2026-04-10T12:00:00.000000",
     "updated": "2026-05-26T00:00:00.000000"
   }

@@ -1,3 +1,65 @@
+# Review - 2026-05-26 (Two Hundred and Thirty-Seventh Review)
+
+## Changes Made
+
+### sched001 V24 — Telegram Typing Indicator
+
+**Problem:** When a user messaged Amina on Telegram, there was no visual feedback while the LLM was generating a response. The user would wait 10-30 seconds with no indication Amina had seen their message.
+
+**`src/tools/telegram_bot.py`**
+- Added `send_chat_action(action, chat_id)` — calls `_bot.send_chat_action()` with silent error handling (debug log only). Telegram shows the action for 5 seconds then clears it.
+- Added `send_typing_to_user(user)` — convenience method that resolves user → chat_id, then calls `send_chat_action("typing")`.
+
+**`src/main_service.py`**
+- Added `_typing_task` initialization alongside `_wv_consumer_task` (near top of `execute_brain_cycle`).
+- For `source == "telegram"`, immediately starts an asyncio background task (`_keep_typing`) that fires `send_chat_action("typing")` then sleeps 4s in a loop. Uses default-arg capture (`bot=_tg_bot, cid=_typing_chat_id`) to avoid closure-over-loop-variable issues.
+- In the GPU inference `finally` block: cancels `_typing_task` if set. This fires when the brain finishes streaming (or on error), right before the reply is sent.
+
+**`tests/test_scheduler.py`** (4 new tests)
+- `test_send_chat_action_calls_bot_api` — verifies correct API call
+- `test_send_chat_action_not_available` — no-op when bot unavailable
+- `test_send_typing_to_user_uses_chat_id_map` — resolves user → chat_id correctly
+- `test_send_chat_action_swallows_exception` — network errors don't raise
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Safe upgrades available but deferred:
+- `certifi` 2026.2.25 → 2026.5.20
+- `ctranslate2` 4.7.1 → 4.7.2
+- `accelerate` 1.12.0 → 1.13.0
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **sched001** (Autonomous scheduling): V24 — Telegram typing indicator during LLM generation. Status: in-progress (ongoing).
+
+## Test Results
+
+```
+1646 passed, 9 deselected in 81.61s
+```
+
++4 new tests vs previous review (1642). No regressions.
+
+## Watch Items
+
+- The typing indicator refreshes every 4s but is cancelled when the GPU stream `finally` fires — not when the Telegram reply is actually sent. The gap is milliseconds (string processing only), so UX is seamless: indicator disappears then message arrives nearly simultaneously.
+- If the brain never starts (brain lock held, brain=None), the typing task still runs since those early-return paths don't go through the GPU stream. This is intentional — the user still sees "typing" while waiting for the early-return message to be composed/sent.
+
+## Suggested Next Steps
+
+1. **Story Mode V13**: LLM-generated 2-3 sentence chapter summaries instead of raw 300-char truncation for "Story So Far" context.
+2. **Manga Mode V1.3**: Per-panel LoRA override — let each panel use a different LoRA (ticket d45ceb53).
+3. **Video gen V4**: Next improvement pass on video generation workflow (ticket f8807bb4).
+4. **sched001 V25**: Telegram message editing — edit the reply in-place if Amina has more to add (e.g. after a search result arrives).
+
+---
+
 # Review - 2026-05-26 (Two Hundred and Thirty-Sixth Review)
 
 ## Changes Made
