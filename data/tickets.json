@@ -404,10 +404,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V12 (2026-05-26): Better inter-chapter memory. generate_story() now accumulates _actual_summaries (first 300 chars of real generated text per chapter) and passes them to _generate_chapter_text instead of plan-outline summaries. Chapter 3+ recap now reflects what was truly written, not the original outline. 3 new tests. V11 (2026-05-22): Continuous story extension. plan_story_extension() plans new continuation chapters from chapter N+1 using existing story as context. generate_story() accepts extend_folder: uses existing directory, preserves created timestamp, starts numbering from chapter_offset+1, passes existing summaries as prior_chapters for LLM continuity. New API: POST /api/story/{folder}/plan-extension. UI: + button on past story cards opens extension modal, planExtension() loads result into workshop, loadExtendedStory() reloads full story on complete. 14 new tests. V10: EPUB export. V9: read-all overlay.",
+    "claude_note": "V13 (2026-05-27): LLM-generated chapter summaries for the 'story so far' recap. _summarize_chapter() calls brain.chat_text (max_tokens=80) to produce a 1-2 sentence summary of each non-last chapter in narrative (non-direct) mode. Replaces raw 300-char text truncation — which cut off mid-sentence and only showed the opening paragraph. Fallback to first 300 chars if brain raises. 4 new tests. V12 (2026-05-26): Better inter-chapter memory. generate_story() now accumulates _actual_summaries (first 300 chars of real generated text per chapter) and passes them to _generate_chapter_text instead of plan-outline summaries. Chapter 3+ recap now reflects what was truly written, not the original outline. 3 new tests. V11 (2026-05-22): Continuous story extension. 14 new tests. V10: EPUB export. V9: read-all overlay.",
     "user_note": "",
     "created": "2026-03-26T19:56:51.953150",
-    "updated": "2026-05-26T00:00:00.000000"
+    "updated": "2026-05-27T00:00:00.000000"
   },
   {
     "id": "baec8464",

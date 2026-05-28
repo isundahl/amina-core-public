@@ -1,3 +1,81 @@
+# Review - 2026-05-27 (Two Hundred and Fortieth Review)
+
+## Changes Made
+
+### Story Mode V13 — LLM-Generated Chapter Summaries (`src/tools/story_manager.py`)
+
+**Problem with V12**: The "story so far" recap block used `chapter_text[:300]` — a hard truncation that:
+- Cut off mid-sentence (the 300th char rarely lands at a sentence boundary)
+- Only showed the opening paragraph (scene-setting/description, not the key events)
+- For a 1200-word chapter, 300 chars = ~50 words = maybe 2 incomplete sentences of scene-setting
+
+**V13 solution**: After generating each chapter's text, call `_summarize_chapter()` to get a proper 1-2 sentence LLM summary:
+
+```python
+async def _summarize_chapter(brain, title: str, text: str) -> str:
+    """Generate a 1-2 sentence LLM summary of a chapter for the 'story so far' recap."""
+    prompt = [{"role": "system", "content": "Write 1-2 sentences capturing key events..."},
+              {"role": "user", "content": f"Chapter: {title}\n\n{text[:2000]}"}]
+    try:
+        summary = await brain.chat_text(prompt, inject_persona=False, max_tokens=80)
+        return strip_llm_thinking(summary).strip()
+    except Exception:
+        return text[:300]  # fallback
+```
+
+**Optimization**:
+- Skip last chapter (its summary would never appear in any recap)
+- Skip direct/chat-mode stories (they have no "story so far" recap block)
+- Fallback to `text[:300]` on any brain error
+
+**V12 tests updated** (2 tests refactored to reflect V13 behavior):
+- `test_prior_chapters_use_actual_text_not_plan_summary` — now checks that LLM summary ("LLM chapter summary" from mock) is used, not plan outlines
+- `test_actual_summary_truncated_to_300_chars` → renamed `test_actual_summary_uses_llm_not_raw_truncation`
+
+**4 new tests** in `TestV13LLMChapterSummaries`:
+- `test_summarize_chapter_returns_brain_output` — helper returns stripped LLM text
+- `test_summarize_chapter_fallback_on_brain_error` — RuntimeError → first 300 chars
+- `test_summarize_chapter_skipped_for_last_chapter` — last chapter patch never called
+- `test_summarize_chapter_skipped_for_direct_perspective` — direct mode never calls helper
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+Safe upgrades still available (from previous review):
+- `fastapi`, `aiohttp`, `cryptography`, `pydantic`, `uvicorn`, `requests`, `ddgs`
+
+## Tickets Addressed
+
+- **196e6813 (Story mode)**: V13 — LLM-generated chapter summaries. `story_manager.py` updated to call `_summarize_chapter()` after each non-last narrative chapter. `claude_note` updated.
+
+## Test Results
+
+```
+1653 passed, 9 deselected in 67.55s
+```
+
+4 new tests added (2 from V13, 2 refactored from V12 updates). No regressions. Previous count was 1649.
+
+## Watch Items
+
+- Full `_get_user_stories_dir` → `user_paths.get_user_stories_dir` migration still pending (needs 50+ test updates).
+- `cryptography` 48.0.0 security upgrade still available.
+
+## Suggested Next Steps
+
+1. **sched001 V25**: Telegram message editing — edit-in-place when tool results arrive post-response. Requires `telegram_bot.py` to return message_id from `send_message()` and add `edit_message()`.
+2. **Manga Mode V1.3**: Per-panel LoRA override — per-panel storyboard config with optional LoRA field, patching workflow JSON node at generation time.
+3. **Story Mode V14**: Cover image — generate a title-page illustration using the story title + genre + characters before chapter 1 begins.
+4. **Upgrade cryptography**: `pip install --upgrade cryptography` (security fix, low risk).
+5. **JSON repair consolidation**: Three implementations in orchestrator, memory_manager, atmosphere — `_sanitize_json()` in memory_manager and `_repair_and_load_json()` in atmosphere could share a common `_extract_json_str()` helper (low risk).
+
+---
+
 # Review - 2026-05-27 (Two Hundred and Thirty-Ninth Review)
 
 ## Changes Made
