@@ -4,6 +4,7 @@ import asyncio
 import logging
 import datetime
 from dateutil import parser
+from dateutil.relativedelta import relativedelta
 from typing import List, Dict, Optional
 
 # Configure logging
@@ -59,7 +60,7 @@ class AsyncScheduler:
             time_str: ISO format or natural language (e.g. "in 5 minutes").
             task_type: "reminder" (speak) or "command" (execute tool).
             payload: Optional args for the command (e.g. {"device": "lights", "state": "off"}).
-            repeat: "once", "daily", or "hourly".
+            repeat: "once", "daily", "weekly", "monthly", or "hourly".
         """
         try:
             # Parse time (Naive objects are assumed to be Local -> converted to UTC)
@@ -111,6 +112,14 @@ class AsyncScheduler:
                     # Handle Recurrence
                     if event.get("repeat") == "daily":
                         next_time = event_time + datetime.timedelta(days=1)
+                        event["time"] = next_time.isoformat().replace("+00:00", "Z")
+                        remaining_tasks.append(event)
+                    elif event.get("repeat") == "weekly":
+                        next_time = event_time + datetime.timedelta(weeks=1)
+                        event["time"] = next_time.isoformat().replace("+00:00", "Z")
+                        remaining_tasks.append(event)
+                    elif event.get("repeat") == "monthly":
+                        next_time = event_time + relativedelta(months=1)
                         event["time"] = next_time.isoformat().replace("+00:00", "Z")
                         remaining_tasks.append(event)
                     elif event.get("repeat") == "hourly":

@@ -97,6 +97,39 @@ async def test_daily_repeat_reschedules(temp_data_dir):
 
 
 @pytest.mark.asyncio
+async def test_weekly_repeat_reschedules(temp_data_dir):
+    """A 'weekly' task should stay in cache rescheduled +7 days after being polled."""
+    sched = make_scheduler(temp_data_dir)
+    past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)
+    await sched.add_task("Weekly Sync", past.isoformat(), repeat="weekly")
+
+    due = await sched.poll()
+    assert len(due) == 1
+    assert len(sched.cache) == 1
+    # Next fire time should be ~7 days from now (check total seconds to handle partial days)
+    next_time = datetime.datetime.fromisoformat(sched.cache[0]["time"].replace("Z", "+00:00"))
+    delta_seconds = (next_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    assert 6 * 86400 < delta_seconds < 8 * 86400
+
+
+@pytest.mark.asyncio
+async def test_monthly_repeat_reschedules(temp_data_dir):
+    """A 'monthly' task should stay in cache rescheduled +1 month after being polled."""
+    sched = make_scheduler(temp_data_dir)
+    past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)
+    await sched.add_task("Monthly Review", past.isoformat(), repeat="monthly")
+
+    due = await sched.poll()
+    assert len(due) == 1
+    assert len(sched.cache) == 1
+    next_time = datetime.datetime.fromisoformat(sched.cache[0]["time"].replace("Z", "+00:00"))
+    delta = next_time - datetime.datetime.now(datetime.timezone.utc)
+    # Should be roughly 28-31 days away (check total seconds to handle partial days)
+    delta_seconds = (next_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    assert 27 * 86400 < delta_seconds < 32 * 86400
+
+
+@pytest.mark.asyncio
 async def test_upcoming_summary(temp_data_dir):
     """get_upcoming_summary should return a readable string."""
     sched = make_scheduler(temp_data_dir)

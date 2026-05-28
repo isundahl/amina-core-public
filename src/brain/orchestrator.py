@@ -81,7 +81,7 @@ TOOL_REGISTRY = {
         "check": "scheduler",
         "prompt": """- "schedule": Use for reminders, calendar, wake-ups, text messages, or time-specific tasks.
    args: "action" ("add" or "cancel"), "time" (relative or specific), "subject" (what to do),
-         "task_type" ("reminder", "wake", "text"), "repeat" ("once", "daily", "hourly").
+         "task_type" ("reminder", "wake", "text"), "repeat" ("once", "daily", "weekly", "monthly", "hourly").
    - "reminder" = speak it aloud (default). "wake" = wake Amina from sleep at that time.
      "text" = send a Telegram message. "cancel" action removes matching tasks.
    Examples:
