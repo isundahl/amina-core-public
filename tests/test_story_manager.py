@@ -2390,14 +2390,12 @@ class TestV12ActualTextSummaries:
     @pytest.mark.asyncio
     async def test_prior_chapters_use_actual_text_not_plan_summary(self, tmp_path):
         """When generating chapter 3, prior_chapters passed to _generate_chapter_text
-        should contain the actual generated text (not plan summaries)."""
+        should contain LLM summaries of actual text (not plan outline summaries)."""
         from src.tools import story_manager as sm
         original = sm._DATA_DIR
         sm._DATA_DIR = tmp_path
         try:
             call_prior_chapters = {}
-
-            original_fn = sm._generate_chapter_text
 
             async def capture_fn(brain, plan, chapter, chapter_num, total,
                                  previous_text, perspective, nsfw=False, personality="",
@@ -2407,7 +2405,8 @@ class TestV12ActualTextSummaries:
                 return f"Generated text for chapter {chapter_num}."
 
             mock_brain = MagicMock()
-            mock_brain.chat_text = AsyncMock(return_value="text")
+            # V13: brain.chat_text is called by _summarize_chapter for each non-last chapter
+            mock_brain.chat_text = AsyncMock(return_value="LLM chapter summary")
 
             plan = {
                 "title": "V12 Test Story",
@@ -2430,22 +2429,22 @@ class TestV12ActualTextSummaries:
             # Chapter 1 gets no prior chapters
             assert call_prior_chapters[1] == []
 
-            # Chapter 2 gets ch1 actual text (not the plan summary "Plan summary 1")
+            # Chapter 2 gets ch1's LLM summary (not the plan summary "Plan summary 1")
             assert len(call_prior_chapters[2]) == 1
             assert call_prior_chapters[2][0]["chapter_number"] == 1
-            assert "Generated text for chapter 1" in call_prior_chapters[2][0]["summary"]
+            assert call_prior_chapters[2][0]["summary"] == "LLM chapter summary"
             assert "Plan summary 1" not in call_prior_chapters[2][0]["summary"]
 
-            # Chapter 3 gets ch1+ch2 actual texts
+            # Chapter 3 gets ch1+ch2 LLM summaries
             assert len(call_prior_chapters[3]) == 2
-            assert "Generated text for chapter 2" in call_prior_chapters[3][1]["summary"]
+            assert call_prior_chapters[3][1]["summary"] == "LLM chapter summary"
             assert "Plan summary 2" not in call_prior_chapters[3][1]["summary"]
         finally:
             sm._DATA_DIR = original
 
     @pytest.mark.asyncio
-    async def test_actual_summary_truncated_to_300_chars(self, tmp_path):
-        """Actual text summaries are truncated to 300 characters."""
+    async def test_actual_summary_uses_llm_not_raw_truncation(self, tmp_path):
+        """V13: non-last chapters get LLM-generated summaries, not raw text truncation."""
         from src.tools import story_manager as sm
         original = sm._DATA_DIR
         sm._DATA_DIR = tmp_path
@@ -2460,7 +2459,7 @@ class TestV12ActualTextSummaries:
                 return long_text if chapter_num == 1 else "Short chapter text."
 
             mock_brain = MagicMock()
-            mock_brain.chat_text = AsyncMock(return_value="text")
+            mock_brain.chat_text = AsyncMock(return_value="LLM summary")
 
             plan = {
                 "title": "Truncation Test",
@@ -2478,10 +2477,10 @@ class TestV12ActualTextSummaries:
             with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
                 await sm.generate_story(plan, deps, "testuser")
 
-            # Ch2 sees ch1's summary — should be at most 300 chars
+            # Ch1 is non-last → V13 calls _summarize_chapter → LLM summary stored
             ch1_summary = call_prior_chapters[2][0]["summary"]
-            assert len(ch1_summary) <= 300
-            assert ch1_summary == long_text[:300]
+            assert ch1_summary == "LLM summary"
+            assert ch1_summary != long_text[:300]  # raw truncation is now the fallback only
         finally:
             sm._DATA_DIR = original
 
@@ -2540,5 +2539,117 @@ class TestV12ActualTextSummaries:
             assert len(call_prior_chapters[3]) == 2
             assert call_prior_chapters[3][0]["chapter_number"] == 1
             assert "Old actual text ch1" in call_prior_chapters[3][0]["summary"]
+        finally:
+            sm._DATA_DIR = original
+
+
+class TestV13LLMChapterSummaries:
+    """V13 — LLM-generated chapter summaries for the 'story so far' recap block,
+    replacing raw 300-char text truncation."""
+
+    @pytest.mark.asyncio
+    async def test_summarize_chapter_returns_brain_output(self):
+        """_summarize_chapter() returns the LLM output stripped of thinking tokens."""
+        from src.tools import story_manager as sm
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(return_value="  Elena crossed the bridge.  ")
+        result = await sm._summarize_chapter(mock_brain, "Chapter 1", "Some long chapter text.")
+        assert result == "Elena crossed the bridge."
+
+    @pytest.mark.asyncio
+    async def test_summarize_chapter_fallback_on_brain_error(self):
+        """_summarize_chapter() falls back to first 300 chars if brain raises."""
+        from src.tools import story_manager as sm
+        mock_brain = MagicMock()
+        mock_brain.chat_text = AsyncMock(side_effect=RuntimeError("brain down"))
+        long_text = "A" * 500
+        result = await sm._summarize_chapter(mock_brain, "Chapter 1", long_text)
+        assert result == long_text[:300]
+        assert len(result) == 300
+
+    @pytest.mark.asyncio
+    async def test_summarize_chapter_skipped_for_last_chapter(self, tmp_path):
+        """The last chapter in a batch never calls _summarize_chapter
+        (its summary is never used in any recap)."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            summarize_calls: list[int] = []
+
+            async def mock_summarize(brain, title, text):
+                summarize_calls.append(1)
+                return "LLM summary"
+
+            async def capture_fn(brain, plan, chapter, chapter_num, total,
+                                 previous_text, perspective, nsfw=False, personality="",
+                                 user="User", prior_chapters=None):
+                return f"Text for chapter {chapter_num}."
+
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="LLM summary")
+
+            plan = {
+                "title": "Last Chapter Test",
+                "genre": "fantasy",
+                "perspective": "third",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Ch1", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                    {"chapter_number": 2, "title": "Ch2", "summary": "s",
+                     "visual_description": "v", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain}
+
+            with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
+                with patch.object(sm, "_summarize_chapter", side_effect=mock_summarize):
+                    await sm.generate_story(plan, deps, "testuser")
+
+            # 2-chapter story: only ch1 (non-last) should trigger _summarize_chapter
+            assert len(summarize_calls) == 1
+        finally:
+            sm._DATA_DIR = original
+
+    @pytest.mark.asyncio
+    async def test_summarize_chapter_skipped_for_direct_perspective(self, tmp_path):
+        """Direct (chat-mimicry) perspective does not call _summarize_chapter."""
+        from src.tools import story_manager as sm
+        original = sm._DATA_DIR
+        sm._DATA_DIR = tmp_path
+        try:
+            summarize_calls: list[int] = []
+
+            async def mock_summarize(brain, title, text):
+                summarize_calls.append(1)
+                return "LLM summary"
+
+            async def capture_fn(brain, plan, chapter, chapter_num, total,
+                                 previous_text, perspective, nsfw=False, personality="",
+                                 user="User", prior_chapters=None):
+                return f"Chapter {chapter_num} direct text."
+
+            mock_brain = MagicMock()
+            mock_brain.chat_text = AsyncMock(return_value="text")
+
+            plan = {
+                "title": "Direct Mode Story",
+                "genre": "chat",
+                "perspective": "direct",
+                "chapters": [
+                    {"chapter_number": 1, "title": "Turn1", "summary": "s",
+                     "visual_description": "", "characters": ""},
+                    {"chapter_number": 2, "title": "Turn2", "summary": "s",
+                     "visual_description": "", "characters": ""},
+                ],
+            }
+            deps = {"brain": mock_brain}
+
+            with patch.object(sm, "_generate_chapter_text", side_effect=capture_fn):
+                with patch.object(sm, "_summarize_chapter", side_effect=mock_summarize):
+                    await sm.generate_story(plan, deps, "testuser")
+
+            # Direct mode: _summarize_chapter must never be called
+            assert summarize_calls == []
         finally:
             sm._DATA_DIR = original

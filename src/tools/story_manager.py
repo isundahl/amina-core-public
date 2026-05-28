@@ -954,11 +954,18 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
             audio_tasks.append(aud_task)
 
         previous_text = chapter_text
-        # V12: record actual generated text so subsequent chapters get a real recap
+        # V13: LLM-generated chapter summary for the 'story so far' recap block.
+        # Skip the last chapter (its summary is never used in any recap) and
+        # direct-mode stories (which have no recap block).
+        ch_summary = chapter_text[:300]
+        if not _is_direct(perspective) and i < len(chapters) - 1:
+            ch_summary = await _summarize_chapter(
+                brain, chapter.get("title", f"Chapter {chapter_num}"), chapter_text
+            )
         _actual_summaries.append({
             "chapter_number": chapter_num,
             "title": chapter.get("title", f"Chapter {chapter_num}"),
-            "summary": chapter_text[:300],
+            "summary": ch_summary,
         })
 
     # Wait for all background image + audio tasks to finish
@@ -982,6 +989,29 @@ async def generate_story(plan: dict, deps: dict, user: str, broadcast_fn=None):
 
     # Clean up cancel event
     _cancel_events.pop(user, None)
+
+
+async def _summarize_chapter(brain, title: str, text: str) -> str:
+    """Generate a 1-2 sentence LLM summary of a chapter for the 'story so far' recap.
+
+    Falls back to first 300 chars of text if the brain call fails.
+    """
+    prompt = [{
+        "role": "system",
+        "content": (
+            "You are a story editor. Write a 1-2 sentence summary of the key events "
+            "in this chapter. Be specific: name characters and what they did or experienced. "
+            "Output ONLY the summary sentences, no labels, headers, or commentary."
+        ),
+    }, {
+        "role": "user",
+        "content": f"Chapter: {title}\n\n{text[:2000]}",
+    }]
+    try:
+        summary = await brain.chat_text(prompt, inject_persona=False, max_tokens=80)
+        return strip_llm_thinking(summary).strip()
+    except Exception:
+        return text[:300]
 
 
 async def _generate_chapter_text(brain, plan, chapter, chapter_num, total,
