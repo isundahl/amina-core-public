@@ -1,3 +1,60 @@
+# Review - 2026-05-28 (Two Hundred and Forty-Second Review)
+
+## Changes Made
+
+### sched001 V25 — Weekly and Monthly Scheduler Recurrence (`src/tools/scheduler.py`, `src/brain/orchestrator.py`)
+
+The `AsyncScheduler` supported `"once"`, `"daily"`, and `"hourly"` repeat modes. Added two new
+patterns that cover common real-world scheduling needs:
+
+- **`"weekly"`**: reschedules the task +7 days after each firing (via `timedelta(weeks=1)`)
+- **`"monthly"`**: reschedules +1 calendar month (via `dateutil.relativedelta(months=1)`,
+  which correctly handles month-end edge cases like Jan 31 → Feb 28)
+
+Also updated the `add_task()` docstring and the orchestrator's `schedule` tool prompt so the LLM
+knows these options exist and can use them (e.g., "remind me every Monday morning").
+
+2 new tests: `test_weekly_repeat_reschedules`, `test_monthly_repeat_reschedules`. Both verify that
+after polling a due task the cache contains one rescheduled copy with the correct future time.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Many packages have available upgrades. The pinned set (transformers, torch, numpy) was not touched.
+Ian already upgraded the core web stack in the previous session (fastapi, uvicorn, aiohttp, pydantic,
+requests, cryptography, ddgs). No further upgrades recommended this session.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling + text messaging)**: V25 — weekly/monthly recurrence. Still in-progress.
+
+## Test Results
+
+```
+1655 passed, 9 deselected in 55.43s
+```
+
+2 new tests. No regressions. Count up from 1653 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` still needs Ian to run `git remote add public <url>` before first use.
+- The scheduler now supports weekly/monthly — the orchestrator prompt teaches the LLM these
+  options, but verify in practice that the LLM uses them correctly when prompted.
+
+## Suggested Next Steps
+
+1. **sched001 V26**: Telegram audio file support — standard MP3/WAV sent from file browser
+   (`msg.audio` type) is the last major unhandled Telegram message type. Pattern mirrors voice_note.
+2. **Manga Mode V1.3**: Per-panel LoRA override in the storyboard config.
+3. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1.
+4. **Run sync_public.bat**: Once Ian adds the public remote, push the first clean snapshot.
+
+---
+
 # Review - 2026-05-28 (Two Hundred and Forty-First Review)
 
 ## Changes Made
