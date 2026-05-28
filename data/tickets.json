@@ -430,9 +430,9 @@
     "status": "open",
     "author": "Ian",
     "recurring": true,
-    "claude_note": "Phase 16 (2026-05-18): GitHub Actions CI. .github/workflows/test.yml \u00e2\u20ac\u201d two jobs: (1) syntax job on ubuntu-latest (no GPU needed): runs py_compile on core modules; (2) test job on self-hosted runner: runs full pytest suite with `not live` marker + uploads JUnit XML artifact. Setup docs embedded in workflow comments. Phase 15 (2026-05-17): Real OmniVoice Dockerfile. Phase 14 (2026-05-17): OmniVoice env vars + docker-compose refresh. Phase 13 (2026-05-16): Abstract service ports/addresses to env vars. Phase 12 (2026-05-16): Suppress CUDA Graph spam + env-var for Windows-specific paths. Phase 11-9: hardcoded paths, usernames, ENABLE_* flags.",
+    "claude_note": "Phase 17 (2026-05-28): Public branch sync infrastructure. (1) models/OmniVoice/voices_config.example.json \u2014 sanitized starter config with 5 ears speakers, placeholder amina voice (no private WAVs/transcripts). (2) .gitignore.public \u2014 lists all private files to strip from public: NOTES.md, DAILY_REVIEW.md, CLAUDE.md, .claude/, claude-daily-review.bat, ian/amina reference WAVs, voices_config.json. (3) scripts/sync_public.bat \u2014 Windows script to sync main\u2192public: creates fresh public branch, removes tracked private files, swaps in example voices_config, merges .gitignore.public, commits, pushes to 'public' remote. Setup: `git remote add public <url>` once, then run sync_public.bat. Phase 16 (2026-05-18): GitHub Actions CI. Phase 15 (2026-05-17): Real OmniVoice Dockerfile. Phase 14-9: OmniVoice env vars, ports, CUDA spam, hardcoded paths.",
     "created": "2026-03-30T18:00:00.000000",
-    "updated": "2026-05-18T18:00:00.000000"
+    "updated": "2026-05-28T12:00:00.000000"
   },
   {
     "id": "e8056f46",

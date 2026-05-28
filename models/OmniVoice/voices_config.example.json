@@ -1,0 +1,29 @@
+{
+  "default_voice": "amina",
+  "speech_rate": 1.15,
+  "ears_transcript": "That wall in the living room is white. There is one more piece of bread in the pantry. The store closes at 8pm tonight.",
+  "custom_voices": {
+    "amina": {
+      "wav": "amina_reference.wav",
+      "transcript": "Replace this with a transcript of what is spoken in your reference WAV. The sentence should be natural speech, 10-30 seconds long.",
+      "description": "Default assistant voice — record your own reference WAV and update this transcript"
+    }
+  },
+  "speakers": {
+    "p001": {
+      "description": "M 40Y 170LB White German 6'1\""
+    },
+    "p002": {
+      "description": "F 50Y 110LB White American english 5'1\""
+    },
+    "p003": {
+      "description": "F 30Y 110LB Black American english 5'5\""
+    },
+    "p004": {
+      "description": "M 21Y 150LB White American english 5'9\""
+    },
+    "p005": {
+      "description": "M 21Y 150LB Asian Mandarin 5'5\""
+    }
+  }
+}

@@ -294,7 +294,7 @@ class AminaTelegramBot:
                 allowed_updates=["message"],
             )
         except Exception as e:
-            logger.error(f"Telegram poll error: {e}")
+            logger.warning(f"Telegram poll: temporary error, retrying ({e})")
             return []
 
         results = []

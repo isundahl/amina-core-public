@@ -1,0 +1,21 @@
+# === Public branch exclusions ===
+# These files are intentionally tracked on main (private) but must be
+# stripped before pushing to the public repository.
+#
+# Usage: see scripts/sync_public.bat — it applies these rules automatically.
+
+# Claude Code project files
+NOTES.md
+DAILY_REVIEW.md
+CLAUDE.md
+.claude/
+scripts/claude-daily-review.bat
+scripts/review.log
+
+# Private voice reference recordings
+models/OmniVoice/amina_trimmed_reference.wav
+models/OmniVoice/ian_reference.wav
+
+# Full voices config (contains private transcripts/recordings)
+# The public branch uses voices_config.example.json instead
+models/OmniVoice/voices_config.json

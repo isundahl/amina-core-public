@@ -1,3 +1,99 @@
+# Review - 2026-05-28 (Two Hundred and Forty-First Review)
+
+## Changes Made
+
+### Telegram Poll Log Level (`src/tools/telegram_bot.py`)
+
+Ian asked why he was seeing `ERROR:Amina.Telegram:Telegram poll error: Timed out` at startup.
+
+**Root cause**: The poll uses `timeout=0` (non-blocking), but Telegram's API server occasionally
+responds slowly, causing the underlying HTTP client to time out. The loop catches the exception,
+returns `[]`, and immediately retries — so no messages are lost and the system keeps running
+correctly. It was logging at ERROR level despite being routine expected behavior.
+
+**Fix**: Changed `logger.error(f"Telegram poll error: {e}")` → `logger.warning(f"Telegram poll: temporary error, retrying ({e})")`.
+
+Result: less alarming log output. The Timed Out messages are now WARNING-level and clearly
+describe the transient nature of the event.
+
+### pub00001 Phase 17 — Public Branch Sync Infrastructure
+
+Ian created a public GitHub repo and asked how to prevent private files from being pushed.
+Three new files implement the solution:
+
+**`models/OmniVoice/voices_config.example.json`** — sanitized starter config for the public
+repo. Removes the private amina/ian voice entries (which reference personal WAV files and
+transcripts), keeps 5 diverse speakers from the EARS dataset (p001–p005) as starters.
+
+**`.gitignore.public`** — additional exclusion list for the public branch. Documents every
+file that is intentionally tracked on main but must be stripped from public:
+- `NOTES.md`, `DAILY_REVIEW.md`, `CLAUDE.md`, `.claude/` — project-specific Claude files
+- `scripts/claude-daily-review.bat` — personal automation script
+- `models/OmniVoice/amina_trimmed_reference.wav`, `ian_reference.wav` — private recordings
+- `models/OmniVoice/voices_config.json` — replaced by the example file
+
+**`scripts/sync_public.bat`** — Windows batch script for the full sync workflow:
+1. Verifies you're on main with a clean working tree
+2. Creates a fresh `public` branch from `main`
+3. `git rm --cached` each private file
+4. Replaces `voices_config.json` with `voices_config.example.json`
+5. Merges `.gitignore.public` into `.gitignore` on the public branch
+6. Commits and pushes to the `public` git remote
+7. Deletes the local `public` branch and returns to `main`
+
+**Setup**: One-time step before first use — `git remote add public <your-public-repo-url>`.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Ian upgraded packages (per NOTES.md): fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0,
+cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4.
+All successfully installed. Unsloth and paddlex have known incompatibility warnings
+(different torch/PyYAML requirements) — these are pre-existing and non-blocking.
+
+Pinned (do NOT upgrade): transformers, torch/torchvision/torchaudio, numpy.
+
+## Tickets Addressed
+
+- **pub00001 (Public fork preparation)**: Phase 17 — public branch sync infrastructure.
+  Three new files created, ticket claude_note updated. Still recurring/open.
+
+## Test Results
+
+```
+1653 passed, 9 deselected in 56.02s
+```
+
+No new tests needed — changes were log-level adjustment and new non-code files.
+No regressions. Count unchanged from previous review (1653).
+
+## Watch Items
+
+- `sync_public.bat` needs Ian to run `git remote add public <url>` before first use.
+  Consider a README note in the public repo explaining the voices_config.example.json → voices_config.json setup step.
+- The public branch will NOT have CLAUDE.md — if you want a public-facing version of project
+  documentation, you'd want to add a `README.md` to the public branch (currently only
+  `docs/` and inline comments exist there).
+
+## Suggested Next Steps
+
+1. **sched001 V25**: Telegram message editing — edit-in-place when tool results arrive
+   post-response (return `message_id` from `send_message()`, add `edit_message()` to
+   `telegram_bot.py`).
+2. **Run sync_public.bat**: Once Ian adds the public remote, run the script to push the
+   first clean public snapshot.
+3. **Public README**: Add a `README.md` to the public branch explaining setup, configuration,
+   and the voices_config.example.json → voices_config.json step.
+4. **Manga Mode V1.3**: Per-panel LoRA override — per-panel storyboard config with optional
+   LoRA field, patching workflow JSON node at generation time.
+5. **Story Mode V14**: Cover image — generate a title-page illustration using story title +
+   genre + characters before chapter 1 begins.
+
+---
+
 # Review - 2026-05-27 (Two Hundred and Fortieth Review)
 
 ## Changes Made
