@@ -1,3 +1,65 @@
+# Review - 2026-05-29 (Two Hundred and Forty-Fourth Review)
+
+## Changes Made
+
+### sched001 V27 — Telegram `/tasks` and `/cancel` commands (`src/brain/service_manager.py`)
+
+Two new Telegram fast-path commands in `_handle_telegram_command`:
+
+- **`/tasks`**: Reads `scheduler.cache`, sorts by time, and returns a formatted list
+  showing each task's timestamp (truncated to minute), repeat mode badge
+  (`[daily]`, `[weekly]`, `[monthly]`) when not "once", and subject. Replies
+  "No scheduled tasks." when empty.
+
+- **`/cancel <keyword>`**: Delegates to `scheduler.cancel_task(keyword)`, which
+  cancels any tasks whose subject contains the keyword (case-insensitive) and
+  returns a human-readable confirmation. Returns a usage hint when called with
+  no arguments.
+
+- **`/help`** updated to list both new commands.
+
+4 new tests: empty `/tasks`, `/tasks` with 2 items and recurrence labels,
+`/cancel` matching a specific task, `/cancel` with no args (usage hint).
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+Packages upgraded by Ian last session (fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0,
+cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4).
+Pinned set (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling + text messaging)**: V27 — `/tasks` and `/cancel` Telegram commands. Still in-progress.
+
+## Test Results
+
+```
+1664 passed, 9 deselected in 54.68s
+```
+
+4 new tests. No regressions. Count up from 1660 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` still needs Ian to run `git remote add public <url>` before first use.
+- All standard Telegram message types handled (V21–V26). Command suite now covers:
+  /ping, /status, /stats, /summary, /tasks, /cancel, /help.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.3**: Per-panel LoRA override — set a different character LoRA per panel
+   rather than one global LoRA for all panels.
+2. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1.
+3. **Desktop Agent V3**: Vision skill — agent takes a screenshot and describes what it sees
+   to inform the next action.
+4. **Run sync_public.bat**: Once Ian adds the public remote, push the first clean snapshot.
+
+---
+
 # Review - 2026-05-28 (Two Hundred and Forty-Third Review)
 
 ## Changes Made

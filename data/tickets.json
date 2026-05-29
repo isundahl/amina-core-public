@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V26 (2026-05-28): Telegram audio file support. AminaTelegramBot.poll_updates() detects msg.audio (MP3/WAV sent from file browser), downloads bytes, returns audio_bytes + audio_filename in result dict. ServiceManager._transcribe_telegram_audio() transcribes via Whisper (original ext for ffmpeg). Wired into telegram_receive_loop elif chain. 5 new tests. Previous: V25 (2026-05-28): Weekly and monthly recurrence.",
+    "claude_note": "V27 (2026-05-29): Telegram /tasks and /cancel commands. /tasks lists all upcoming scheduler items sorted by time, showing [daily]/[weekly]/[monthly] repeat labels. /cancel <keyword> delegates to scheduler.cancel_task() and confirms. /help updated to include both. 4 new tests. Previous: V26 (2026-05-28): Telegram audio file support.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-26T00:00:00.000000"
+    "updated": "2026-05-29T00:00:00.000000"
   }
 ]
