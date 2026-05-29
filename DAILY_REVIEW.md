@@ -1,3 +1,64 @@
+# Review - 2026-05-28 (Two Hundred and Forty-Third Review)
+
+## Changes Made
+
+### sched001 V26 — Telegram Audio File Support (`src/tools/telegram_bot.py`, `src/brain/service_manager.py`)
+
+Telegram supports several audio types; the last unhandled one was `msg.audio` — standard audio
+files (MP3, WAV, M4A, etc.) sent from the phone's file browser, as opposed to `msg.voice` (OGG/Opus
+from the in-app hold-mic button).
+
+Changes:
+- **`telegram_bot.py`**: Added `msg.audio` to the poll filter condition; added an audio download
+  block that reads `msg.audio.file_id`, `file_name`, and `duration`; adds `audio_bytes` and
+  `audio_filename` to the result dict; logs `[audio:filename]` in the log type summary.
+- **`service_manager.py`**: New `_transcribe_telegram_audio(audio_bytes, filename, from_name)`
+  method — mirrors the voice/video pattern but uses the original file extension (so ffmpeg decodes
+  MP3/WAV/M4A correctly). Returns `[Audio: <transcript>]` or a contextual fallback. Wired into
+  the `telegram_receive_loop` processing chain as the final `elif` after document handling.
+
+5 new tests: poll detects audio, graceful download failure, no-mic fallback, transcription success,
+empty transcription fallback.
+
+## Issues Found (Not Fixed)
+
+- None this session.
+
+## Dependency Status
+
+Packages upgraded by Ian last session (fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0,
+cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4).
+Pinned set (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling + text messaging)**: V26 — Telegram audio file support. Still in-progress.
+
+## Test Results
+
+```
+1660 passed, 9 deselected in 69.48s
+```
+
+5 new tests. No regressions. Count up from 1655 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` still needs Ian to run `git remote add public <url>` before first use.
+- All standard Telegram message types are now handled: text, photo, voice, video_note, video,
+  document, and audio. Future additions (sticker, location) would be low-value.
+
+## Suggested Next Steps
+
+1. **Manga Mode V1.3**: Per-panel LoRA override in the storyboard config — Ian can set a
+   different character LoRA per panel rather than one global LoRA for all panels.
+2. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1 starts.
+3. **Desktop Agent V3**: Vision skill — the agent can take a screenshot and describe what it sees
+   to inform the next action (currently it acts blind).
+4. **Run sync_public.bat**: Once Ian adds the public remote, push the first clean snapshot.
+
+---
+
 # Review - 2026-05-28 (Two Hundred and Forty-Second Review)
 
 ## Changes Made
