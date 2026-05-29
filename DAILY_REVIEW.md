@@ -1,3 +1,50 @@
+# Review - 2026-05-29 (Two Hundred and Forty-Fifth Review)
+
+## Changes Made
+
+### Manga Mode V1.3 — Per-Panel LoRA Override (`src/tools/comfyui/comfy_image.py`, `src/interface/static/image_studio.html`, `src/interface/routes/image_studio.py`)
+
+Multi-character scenes need different LoRAs per panel — e.g., character A in panel 1, character B in panel 2. Previously the global LoRA applied to all panels equally.
+
+Changes:
+- **`comfy_image.py`**: `generate_manga_page()` now reads `panel.get("lora_name")` per storyboard entry. Falls back to global `lora_name` param if panel doesn't specify one. Per-panel log line shows which LoRA is active.
+- **`image_studio.html`**: Renamed global selector to "Default LoRA (override per panel)". Each panel card gets a "LoRA Override" dropdown + strength slider. Refactored `loadLoras()` → `_populateAllLoraSelects()` helper so all dropdowns (global + per-panel) are populated on both first load and rebuild. `buildPanelCards()` calls `_populateAllLoraSelects()` if loras are already cached.
+- **`image_studio.py`**: Added per-panel `lora_strength` clamping in the API validation loop.
+- 7 new tests in `TestMangaPerPanelLoRA`.
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+All packages current. Pinned set (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **d45ceb53 (Image Studio / Manga Mode)**: V1.3 — per-panel LoRA override. Still in-progress.
+
+## Test Results
+
+```
+1671 passed, 9 deselected in 67.21s
+```
+
+7 new tests. No regressions. Count up from 1664 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` still needs Ian to run `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1.
+2. **sched001 V28**: Scheduled message preview / dry-run before a task fires.
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Run sync_public.bat**: Once Ian adds the public remote, push the first clean snapshot.
+
+---
+
 # Review - 2026-05-29 (Two Hundred and Forty-Fourth Review)
 
 ## Changes Made

@@ -196,10 +196,10 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V1.2 (2026-05-25): LoRA browser/management UI. 'Manage' button next to LoRA dropdown opens modal listing all LoRAs with rename (inline edit, Enter to save) and delete (confirm dialog) per row. After any action the dropdown reloads. New endpoints: DELETE /api/image-studio/loras/{name} and POST /api/image-studio/loras/{name}/rename \u00e2\u20ac\u201d both require PROTECTED_USERS, validate .safetensors ext, prevent path traversal. 17 new tests. V1.1 (2026-05-22): LoRA character consistency across all panels. V1.0 (2026-05-19): Per-panel progress indicator.",
+    "claude_note": "V1.3 (2026-05-29): Per-panel LoRA override. Each panel card now has a 'LoRA Override' dropdown + strength slider. Global 'Default LoRA' applies to all panels as a fallback; individual panels can override with a different LoRA \u2014 useful for multi-character scenes. generate_manga_page() reads panel.get('lora_name') per panel, falling back to global. _populateAllLoraSelects() helper keeps all dropdowns in sync. 7 new tests. V1.2 (2026-05-25): LoRA browser/management UI. V1.1 (2026-05-22): LoRA character consistency across all panels. V1.0 (2026-05-19): Per-panel progress indicator.",
     "user_note": "",
     "created": "2026-03-03T10:13:13.643281",
-    "updated": "2026-05-25T00:00:00.000000"
+    "updated": "2026-05-29T00:00:00.000000"
   },
   {
     "id": "d4ac3b13",
