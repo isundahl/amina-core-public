@@ -1129,6 +1129,8 @@ class ServiceManager:
                 "/status - Current state and active user\n"
                 "/stats - Hardware stats (VRAM, CPU, RAM)\n"
                 "/summary - Recent activity summary\n"
+                "/tasks - List upcoming scheduled tasks\n"
+                "/cancel <keyword> - Cancel scheduled task(s) by keyword\n"
                 "/help - Show this message"
             )
             await telegram_bot.send_message(help_text, chat_id=chat_id)
@@ -1196,6 +1198,45 @@ class ServiceManager:
                 await telegram_bot.send_message(f"Recent activity:\n{summary}", chat_id=chat_id)
             except Exception as e:
                 await telegram_bot.send_message(f"Error getting summary: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "tasks":
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler or not scheduler.cache:
+                    await telegram_bot.send_message("No scheduled tasks.", chat_id=chat_id)
+                    return True
+
+                sorted_tasks = sorted(scheduler.cache, key=lambda x: x.get("time", ""))
+                lines = []
+                for t in sorted_tasks:
+                    repeat = t.get("repeat", "once")
+                    repeat_str = f" [{repeat}]" if repeat != "once" else ""
+                    lines.append(f"• {t['time'][:16].replace('T', ' ')}{repeat_str}: {t['subject']}")
+                await telegram_bot.send_message(
+                    f"Scheduled tasks ({len(sorted_tasks)}):\n" + "\n".join(lines),
+                    chat_id=chat_id,
+                )
+            except Exception as e:
+                await telegram_bot.send_message(f"Error listing tasks: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "cancel":
+            args = msg.get("command_args", "").strip()
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler:
+                    await telegram_bot.send_message("Scheduler not loaded.", chat_id=chat_id)
+                    return True
+                if not args:
+                    await telegram_bot.send_message(
+                        "Usage: /cancel <keyword>\nExample: /cancel meeting", chat_id=chat_id
+                    )
+                    return True
+                result = await scheduler.cancel_task(args)
+                await telegram_bot.send_message(result, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error cancelling task: {e}", chat_id=chat_id)
             return True
 
         # Unknown command — let it fall through to brain as regular text

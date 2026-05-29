@@ -2322,3 +2322,104 @@ async def test_transcribe_telegram_audio_empty():
 
     assert "no speech detected" in result
     assert "recording.wav" in result
+
+
+# --- V27: /tasks and /cancel Telegram commands ---
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_tasks_empty():
+    """/tasks should report no tasks when scheduler cache is empty."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    sched = MagicMock()
+    sched.cache = []
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "tasks", "chat_id": "123", "text": "/tasks"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "no scheduled" in sent_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_tasks_lists_items(temp_data_dir):
+    """/tasks should list upcoming tasks sorted by time."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Morning standup", "2030-01-02T09:00:00Z", repeat="daily")
+    await sched.add_task("Buy groceries", "2030-01-01T10:00:00Z", repeat="once")
+
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "tasks", "chat_id": "123", "text": "/tasks"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Scheduled tasks (2)" in sent_text
+    assert "Buy groceries" in sent_text
+    assert "Morning standup" in sent_text
+    assert "[daily]" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_cancel_matching(temp_data_dir):
+    """/cancel <keyword> should remove matching tasks and confirm."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Remind Ian about dentist", "2030-03-01T08:00:00Z")
+    await sched.add_task("Buy groceries", "2030-03-02T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "cancel", "command_args": "dentist",
+           "chat_id": "123", "text": "/cancel dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Cancelled 1 task" in sent_text
+    # Groceries task should remain
+    assert len(sched.cache) == 1
+    assert sched.cache[0]["subject"] == "Buy groceries"
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_cancel_no_args():
+    """/cancel without arguments should return usage help."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    sched = MagicMock()
+    sched.cache = []
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "cancel", "command_args": "",
+           "chat_id": "123", "text": "/cancel"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Usage" in sent_text or "usage" in sent_text
