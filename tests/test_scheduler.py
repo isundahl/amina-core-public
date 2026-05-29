@@ -2148,3 +2148,177 @@ async def test_send_chat_action_swallows_exception():
     finally:
         if old_token:
             os.environ["TELEGRAM_BOT_TOKEN"] = old_token
+
+
+# ---------------------------------------------------------------------------
+# sched001 V26 — Telegram audio file support
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_audio_message():
+    """poll_updates should detect audio messages and return audio_bytes + audio_filename."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_audio = MagicMock()
+        mock_audio.file_id = "audio_file_001"
+        mock_audio.file_name = "song.mp3"
+        mock_audio.duration = 180
+
+        mock_file = MagicMock()
+        mock_file.download_as_bytearray = AsyncMock(return_value=bytearray(b"MP3data"))
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = None
+        mock_msg.document = None
+        mock_msg.audio = mock_audio
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 50
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(return_value=mock_file)
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        msg = results[0]
+        assert msg["audio_bytes"] == b"MP3data"
+        assert msg["audio_filename"] == "song.mp3"
+        assert msg["voice_bytes"] is None
+        assert msg["photo_bytes"] is None
+        assert msg["chat_id"] == "111"
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_poll_audio_download_failure():
+    """poll_updates should gracefully handle an audio download failure."""
+    import os
+    old = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    try:
+        from src.tools.telegram_bot import AminaTelegramBot
+
+        bot = AminaTelegramBot()
+        bot.available = True
+
+        mock_audio = MagicMock()
+        mock_audio.file_id = "audio_bad"
+        mock_audio.file_name = "broken.mp3"
+
+        mock_msg = MagicMock()
+        mock_msg.text = None
+        mock_msg.caption = None
+        mock_msg.photo = None
+        mock_msg.voice = None
+        mock_msg.video_note = None
+        mock_msg.video = None
+        mock_msg.document = None
+        mock_msg.audio = mock_audio
+        mock_msg.chat_id = "111"
+        mock_msg.from_user.first_name = "Ian"
+        mock_msg.from_user.last_name = None
+
+        mock_update = MagicMock()
+        mock_update.update_id = 51
+        mock_update.message = mock_msg
+
+        bot._allowed_ids = {"111"}
+        bot._bot = MagicMock()
+        bot._bot.get_updates = AsyncMock(return_value=[mock_update])
+        bot._bot.get_file = AsyncMock(side_effect=RuntimeError("network error"))
+
+        results = await bot.poll_updates()
+
+        assert len(results) == 1
+        assert results[0]["audio_bytes"] is None
+        assert results[0]["audio_filename"] is None
+    finally:
+        if old:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_audio_no_mic():
+    """_transcribe_telegram_audio should return fallback when mic is unavailable."""
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+
+    result = await sm._transcribe_telegram_audio(b"MP3data", "track.mp3", "Ian")
+
+    assert "transcription unavailable" in result
+    assert "track.mp3" in result
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_audio_with_mic():
+    """_transcribe_telegram_audio should call mic.transcribe_file and return [Audio: ...]."""
+    import tempfile, os
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="This is an audio recording")
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+    sm.deps['mic'] = mock_mic
+
+    with patch("tempfile.NamedTemporaryFile") as mock_tmp_ctx, \
+         patch("os.path.exists", return_value=False):
+        mock_tmp = MagicMock()
+        mock_tmp.name = "fake_audio.mp3"
+        mock_tmp.__enter__ = MagicMock(return_value=mock_tmp)
+        mock_tmp.__exit__ = MagicMock(return_value=False)
+        mock_tmp_ctx.return_value = mock_tmp
+
+        result = await sm._transcribe_telegram_audio(b"MP3data", "track.mp3", "Ian")
+
+    assert result == "[Audio: This is an audio recording]"
+    mock_mic.transcribe_file.assert_called_once_with("fake_audio.mp3")
+
+
+@pytest.mark.asyncio
+async def test_transcribe_telegram_audio_empty():
+    """_transcribe_telegram_audio should return silence fallback when transcription is empty."""
+    import tempfile, os
+    from src.brain.service_manager import ServiceManager
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    mock_mic = MagicMock()
+    mock_mic.transcribe_file = MagicMock(return_value="")
+
+    sm = ServiceManager({}, AsyncMock(), {"services": True})
+    sm.deps['mic'] = mock_mic
+
+    with patch("tempfile.NamedTemporaryFile") as mock_tmp_ctx, \
+         patch("os.path.exists", return_value=False):
+        mock_tmp = MagicMock()
+        mock_tmp.name = "fake_audio.wav"
+        mock_tmp.__enter__ = MagicMock(return_value=mock_tmp)
+        mock_tmp.__exit__ = MagicMock(return_value=False)
+        mock_tmp_ctx.return_value = mock_tmp
+
+        result = await sm._transcribe_telegram_audio(b"silence", "recording.wav", "Ian")
+
+    assert "no speech detected" in result
+    assert "recording.wav" in result

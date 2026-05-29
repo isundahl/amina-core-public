@@ -1354,6 +1354,49 @@ class ServiceManager:
         logger.info(f"Telegram document {filename} decoded: {len(text)} chars")
         return f'[Document "{filename}":\n{text}]'
 
+    async def _transcribe_telegram_audio(self, audio_bytes: bytes, filename: str = "audio.mp3", from_name: str = "") -> str:
+        """Transcribe a Telegram audio file (MP3, WAV, etc.) via faster-whisper.
+
+        Uses the original file extension so ffmpeg decodes it correctly.
+        Returns a formatted string like '[Audio: ...]' or a fallback string.
+        """
+        import tempfile
+        import os
+
+        mic = self.deps.get('mic')
+        if mic is None or not hasattr(mic, 'transcribe_file'):
+            logger.warning("Telegram audio received but mic/Whisper is unavailable for transcription")
+            return f"[User sent an audio file via Telegram: {filename} (transcription unavailable — Whisper not loaded)]"
+
+        ext = ".mp3"
+        if "." in filename:
+            ext = "." + filename.rsplit(".", 1)[-1].lower()
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+                tmp.write(audio_bytes)
+                tmp_path = tmp.name
+
+            loop = asyncio.get_running_loop()
+            transcription = await loop.run_in_executor(None, mic.transcribe_file, tmp_path)
+
+            if transcription:
+                logger.info(f"Telegram audio from {from_name} transcribed: {transcription[:80]}...")
+                return f"[Audio: {transcription}]"
+            else:
+                logger.warning(f"Telegram audio from {from_name} — transcription returned empty (no speech?)")
+                return f"[User sent an audio file via Telegram: {filename} (no speech detected)]"
+        except Exception as e:
+            logger.error(f"Telegram audio transcription error: {e}")
+            return f"[User sent an audio file via Telegram: {filename} (transcription failed)]"
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
     async def telegram_receive_loop(self):
         """Poll Telegram for incoming messages and route them to Amina's brain.
 
@@ -1412,7 +1455,7 @@ class ServiceManager:
                         try:
                             current_state = _ms._service_state
 
-                            media_type = "photo" if msg.get("photo_bytes") else ("voice" if msg.get("voice_bytes") else ("[video_note]" if msg.get("video_note_bytes") else ("[video]" if msg.get("video_bytes") else ("[document]" if msg.get("document_bytes") else None))))
+                            media_type = "photo" if msg.get("photo_bytes") else ("voice" if msg.get("voice_bytes") else ("[video_note]" if msg.get("video_note_bytes") else ("[video]" if msg.get("video_bytes") else ("[document]" if msg.get("document_bytes") else ("[audio]" if msg.get("audio_bytes") else None)))))
                             log_label = text or (f"[{media_type}]" if media_type else "")
                             if current_state == _ms.ServiceState.BACKGROUND:
                                 # Wake Amina for this user
@@ -1428,6 +1471,8 @@ class ServiceManager:
                             video_bytes = msg.get("video_bytes")
                             document_bytes = msg.get("document_bytes")
                             document_filename = msg.get("document_filename") or "document"
+                            audio_bytes = msg.get("audio_bytes")
+                            audio_filename = msg.get("audio_filename") or "audio.mp3"
                             queued_text = text
                             if photo_bytes:
                                 vision = self.deps.get('vision')
@@ -1454,6 +1499,10 @@ class ServiceManager:
                                 queued_text = await self._transcribe_telegram_video(video_bytes, from_name)
                             elif document_bytes:
                                 queued_text = self._read_telegram_document(document_bytes, document_filename)
+                                if text:
+                                    queued_text += f"\nCaption: {text}"
+                            elif audio_bytes:
+                                queued_text = await self._transcribe_telegram_audio(audio_bytes, audio_filename, from_name)
                                 if text:
                                     queued_text += f"\nCaption: {text}"
 

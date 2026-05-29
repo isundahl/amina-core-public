@@ -301,7 +301,7 @@ class AminaTelegramBot:
         for update in updates:
             self._last_update_id = update.update_id
             msg = update.message
-            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note and not msg.video and not msg.document):
+            if not msg or (not msg.text and not msg.photo and not msg.voice and not msg.video_note and not msg.video and not msg.document and not msg.audio):
                 continue
 
             chat_id = str(msg.chat_id)
@@ -379,6 +379,20 @@ class AminaTelegramBot:
                 except Exception as e:
                     logger.warning(f"Could not download Telegram document: {e}")
 
+            # Download audio file (MP3, WAV, etc. sent from file browser)
+            audio_bytes = None
+            audio_filename = None
+            if msg.audio:
+                try:
+                    tg_file = await self._bot.get_file(msg.audio.file_id)
+                    raw = await tg_file.download_as_bytearray()
+                    audio_bytes = bytes(raw)
+                    audio_filename = getattr(msg.audio, "file_name", None) or "audio.mp3"
+                    duration = getattr(msg.audio, "duration", "?")
+                    logger.info(f"Telegram audio received from {from_name}: {audio_filename} ({len(audio_bytes)} bytes, {duration}s)")
+                except Exception as e:
+                    logger.warning(f"Could not download Telegram audio: {e}")
+
             text = msg.text or msg.caption or ""
             cmd, cmd_args = self.parse_command(text)
             results.append({
@@ -395,6 +409,8 @@ class AminaTelegramBot:
                 "video_bytes": video_bytes,
                 "document_bytes": document_bytes,
                 "document_filename": document_filename,
+                "audio_bytes": audio_bytes,
+                "audio_filename": audio_filename,
             })
             if photo_bytes:
                 log_type = "[photo]"
@@ -406,6 +422,8 @@ class AminaTelegramBot:
                 log_type = "[video]"
             elif document_bytes:
                 log_type = f"[document:{document_filename}]"
+            elif audio_bytes:
+                log_type = f"[audio:{audio_filename}]"
             else:
                 log_type = ""
             log_preview = text[:50] or log_type
