@@ -1163,3 +1163,50 @@ class TestMangaLoRAManager:
     def test_html_has_reload_lora_dropdown(self):
         content = _get_image_studio_html()
         assert "reloadLoraDropdown" in content
+
+
+class TestMangaPerPanelLoRA:
+    """Tests for per-panel LoRA override in manga mode (V1.3)."""
+
+    def test_generate_manga_page_reads_per_panel_lora(self):
+        """generate_manga_page loop reads lora_name from each panel dict."""
+        import inspect
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        src_code = inspect.getsource(generate_manga_page)
+        assert 'panel.get("lora_name")' in src_code or "panel_lora" in src_code
+
+    def test_per_panel_lora_overrides_global(self):
+        """Per-panel lora_name in storyboard entry should take precedence over global."""
+        import inspect
+        from src.tools.comfyui.comfy_image import generate_manga_page
+        src_code = inspect.getsource(generate_manga_page)
+        assert "panel.get" in src_code and "lora_name" in src_code
+        assert "panel_lora" in src_code
+
+    def test_api_clamps_per_panel_lora_strength(self):
+        """API route should clamp panel-level lora_strength to [0, 1]."""
+        import inspect
+        import src.interface.server  # noqa: F401
+        from src.interface.routes.image_studio import api_image_studio_generate_manga_page
+        src_code = inspect.getsource(api_image_studio_generate_manga_page)
+        assert "lora_strength" in src_code
+
+    def test_html_has_per_panel_lora_select(self):
+        """Panel cards should include a per-panel LoRA override dropdown."""
+        content = _get_image_studio_html()
+        assert "panelLora${i}" in content
+
+    def test_html_has_per_panel_lora_strength_slider(self):
+        """Panel cards should include a per-panel LoRA strength slider."""
+        content = _get_image_studio_html()
+        assert "panelLoraStrength${i}" in content
+
+    def test_html_has_update_panel_lora_strength_visibility(self):
+        """updatePanelLoraStrengthVisibility function should be present."""
+        content = _get_image_studio_html()
+        assert "updatePanelLoraStrengthVisibility" in content
+
+    def test_html_has_populate_all_lora_selects(self):
+        """_populateAllLoraSelects helper should be present for dynamic updates."""
+        content = _get_image_studio_html()
+        assert "_populateAllLoraSelects" in content

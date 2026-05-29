@@ -556,17 +556,22 @@ async def generate_manga_page(storyboard, dialogues=None, shapes=None,
         h = panel.get("height", 1216)
         ip_w = panel.get("ip_weight", 0.65)
 
+        # Per-panel LoRA overrides the global fallback (V1.3)
+        panel_lora = panel.get("lora_name") or lora_name
+        panel_strength = float(panel.get("lora_strength", lora_strength))
+
         # Auto-prepend style tags
         if style and style in _style_tags:
             prompt = f"{_style_tags[style]}, {prompt}"
 
-        logger.info(f"Generating panel {i+1}/{len(storyboard)} ({w}x{h}, ip={ip_w})")
+        logger.info(f"Generating panel {i+1}/{len(storyboard)} ({w}x{h}, ip={ip_w})"
+                    + (f" [LoRA: {panel_lora}]" if panel_lora else ""))
 
         image_data = await asyncio.to_thread(
             _run_manga_panel_job,
             prompt, negative, w, h,
             uploaded_image_name, ip_w, user,
-            lora_name, lora_strength,
+            panel_lora, panel_strength,
         )
 
         if image_data is None:

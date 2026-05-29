@@ -357,6 +357,8 @@ async def api_image_studio_generate_manga_page(request: Request):
     for i, panel in enumerate(storyboard):
         if not panel.get("prompt", "").strip():
             return {"error": f"Panel {i+1} is missing a prompt"}
+        if "lora_strength" in panel:
+            panel["lora_strength"] = max(0.0, min(1.0, float(panel["lora_strength"])))
 
     dialogues = body.get("dialogues")
     shapes = body.get("shapes")

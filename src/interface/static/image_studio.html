@@ -697,7 +697,7 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label">Character LoRA <span style="font-weight:400;color:var(--text-secondary);font-size:0.8rem;">(applied to all panels for consistency)</span></label>
+        <label class="form-label">Default LoRA <span style="font-weight:400;color:var(--text-secondary);font-size:0.8rem;">(applied to all panels; override per panel below)</span></label>
         <div class="form-row" style="align-items:center;gap:12px;">
           <select id="loraSelect" class="form-input" style="flex:1;" onchange="updateLoraStrengthVisibility()">
             <option value="">None</option>
@@ -923,20 +923,38 @@
     });
   }
 
+  let _lorasList = [];
+
+  function _populateLoraSelect(sel, includeDefault) {
+    const current = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    _lorasList.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name.replace(/\.safetensors$/i, '');
+      sel.appendChild(opt);
+    });
+    if (current) sel.value = current;
+  }
+
+  function _populateAllLoraSelects() {
+    const globalSel = document.getElementById('loraSelect');
+    if (globalSel) _populateLoraSelect(globalSel, false);
+    for (let i = 0; i < panelCount; i++) {
+      const panelSel = document.getElementById(`panelLora${i}`);
+      if (panelSel) _populateLoraSelect(panelSel, true);
+    }
+  }
+
   async function loadLoras() {
     if (_lorasLoaded) return;
     try {
       const resp = await fetch('/api/image-studio/loras', { headers: _authHeaders() });
       const data = await resp.json();
-      const sel = document.getElementById('loraSelect');
       if (data.loras && data.loras.length > 0) {
-        data.loras.forEach(name => {
-          const opt = document.createElement('option');
-          opt.value = name;
-          opt.textContent = name.replace(/\.safetensors$/i, '');
-          sel.appendChild(opt);
-        });
+        _lorasList = data.loras;
         _lorasLoaded = true;
+        _populateAllLoraSelects();
       }
     } catch (e) { /* ComfyUI may be offline — silently skip */ }
   }
@@ -944,6 +962,12 @@
   function updateLoraStrengthVisibility() {
     const sel = document.getElementById('loraSelect');
     const wrap = document.getElementById('loraStrengthWrap');
+    if (wrap) wrap.style.display = sel && sel.value ? 'flex' : 'none';
+  }
+
+  function updatePanelLoraStrengthVisibility(i) {
+    const sel = document.getElementById(`panelLora${i}`);
+    const wrap = document.getElementById(`panelLoraStrengthWrap${i}`);
     if (wrap) wrap.style.display = sel && sel.value ? 'flex' : 'none';
   }
 
@@ -985,9 +1009,21 @@
             <option value="ellipse">Ellipse</option>
           </select>
         </div>
+        <div class="ip-weight-row" style="flex-wrap:wrap;gap:8px;">
+          <label class="form-label" style="margin-bottom:0;min-width:80px;">LoRA Override</label>
+          <select id="panelLora${i}" class="form-input" style="flex:1;min-width:120px;" onchange="updatePanelLoraStrengthVisibility(${i})">
+            <option value="">Use default</option>
+          </select>
+          <div id="panelLoraStrengthWrap${i}" style="display:none;align-items:center;gap:6px;flex:1;min-width:120px;">
+            <label class="form-label" style="margin-bottom:0;min-width:55px;white-space:nowrap;font-size:0.78rem;">Strength</label>
+            <input type="range" min="0" max="1" step="0.05" value="0.8" id="panelLoraStrength${i}" oninput="document.getElementById('panelLoraStrengthVal${i}').textContent=this.value">
+            <span class="ip-value" id="panelLoraStrengthVal${i}">0.8</span>
+          </div>
+        </div>
       `;
       container.appendChild(card);
     }
+    if (_lorasLoaded) _populateAllLoraSelects();
   }
 
   function handleGenerate() {
@@ -1010,6 +1046,9 @@
     const dialogues = [];
     const shapes = [];
 
+    const globalLoraName = document.getElementById('loraSelect')?.value || '';
+    const globalLoraStrength = parseFloat(document.getElementById('loraStrength')?.value || '0.8');
+
     for (let i = 0; i < panelCount; i++) {
       const prompt = (document.getElementById(`panelPrompt${i}`)?.value || '').trim();
       if (!prompt) {
@@ -1018,19 +1057,27 @@
         btn.textContent = 'Generate';
         return;
       }
-      storyboard.push({
+      const panelLoraName = document.getElementById(`panelLora${i}`)?.value || '';
+      const effectiveLora = panelLoraName || globalLoraName;
+      const effectiveLoraStrength = panelLoraName
+        ? parseFloat(document.getElementById(`panelLoraStrength${i}`)?.value || '0.8')
+        : globalLoraStrength;
+      const panelEntry = {
         prompt: prompt,
         negative: document.getElementById('negative').value.trim() || undefined,
         width: parseInt(document.getElementById(`panelW${i}`).value) || 832,
         height: parseInt(document.getElementById(`panelH${i}`).value) || 1216,
         ip_weight: parseFloat(document.getElementById(`panelIP${i}`).value) || 0.65,
-      });
+      };
+      if (effectiveLora) {
+        panelEntry.lora_name = effectiveLora;
+        panelEntry.lora_strength = effectiveLoraStrength;
+      }
+      storyboard.push(panelEntry);
       dialogues.push((document.getElementById(`panelDialogue${i}`)?.value || '').trim() || null);
       shapes.push(document.getElementById(`panelShape${i}`)?.value || 'bubble');
     }
 
-    const loraName = document.getElementById('loraSelect')?.value || '';
-    const loraStrength = parseFloat(document.getElementById('loraStrength')?.value || '0.8');
     const body = {
       storyboard,
       dialogues: dialogues.some(d => d) ? dialogues : undefined,
@@ -1038,10 +1085,6 @@
       filter: mangaFilter,
       style: currentStyle,
     };
-    if (loraName) {
-      body.lora_name = loraName;
-      body.lora_strength = loraStrength;
-    }
 
     const rp = getRefPath();
     if (rp) body.ref_path = rp;
