@@ -1239,6 +1239,7 @@ class ServiceManager:
                 "/tasks - List upcoming scheduled tasks\n"
                 "/remind <time> <description> - Schedule a reminder\n"
                 "/snooze <keyword> <time> - Push a task forward (e.g. /snooze dentist 1h)\n"
+                "/reschedule <keyword> <time> - Set a new fire time (e.g. /reschedule dentist tomorrow 3pm)\n"
                 "/cancel <keyword> - Cancel scheduled task(s) by keyword\n"
                 "/help - Show this message"
             )
@@ -1421,6 +1422,67 @@ class ServiceManager:
                 await telegram_bot.send_message(result, chat_id=chat_id)
             except Exception as e:
                 await telegram_bot.send_message(f"Error snoozing task: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "reschedule":
+            raw_args = msg.get("command_args", "").strip()
+            if not raw_args:
+                await telegram_bot.send_message(
+                    "Usage: /reschedule <keyword> <time>\n"
+                    "Examples:\n"
+                    "  /reschedule dentist tomorrow 3pm\n"
+                    "  /reschedule meeting 2030-08-15\n"
+                    "  /reschedule gym in 2h",
+                    chat_id=chat_id,
+                )
+                return True
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler:
+                    await telegram_bot.send_message("Scheduler not loaded.", chat_id=chat_id)
+                    return True
+
+                from dateutil import parser as dtp
+                tokens = raw_args.split()
+                new_time_dt = None
+                keyword = None
+                now_utc = datetime.datetime.now(datetime.timezone.utc)
+                # Try last 1-4 tokens as the time phrase; rest is keyword
+                for n in range(1, min(5, len(tokens))):
+                    time_phrase = " ".join(tokens[-n:])
+                    kw = " ".join(tokens[:-n]).strip()
+                    if not kw:
+                        continue
+                    # Relative duration (e.g. "1h", "30m", "2h30m")
+                    delta = _parse_snooze_delta(time_phrase)
+                    if delta is not None:
+                        new_time_dt = now_utc + delta
+                        keyword = kw
+                        break
+                    # Absolute datetime via dateutil
+                    try:
+                        dt = dtp.parse(time_phrase)
+                        if dt.tzinfo is None:
+                            dt = dt.astimezone()
+                        dt_utc = dt.astimezone(datetime.timezone.utc)
+                        if dt_utc > now_utc:
+                            new_time_dt = dt_utc
+                            keyword = kw
+                            break
+                    except Exception:
+                        pass
+
+                if new_time_dt is None or not keyword:
+                    await telegram_bot.send_message(
+                        "Couldn't parse. Try: /reschedule dentist tomorrow 3pm",
+                        chat_id=chat_id,
+                    )
+                    return True
+
+                result = await scheduler.reschedule_task(keyword, new_time_dt)
+                await telegram_bot.send_message(result, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error rescheduling task: {e}", chat_id=chat_id)
             return True
 
         # Unknown command — let it fall through to brain as regular text

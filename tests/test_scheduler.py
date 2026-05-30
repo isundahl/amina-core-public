@@ -2693,3 +2693,160 @@ async def test_telegram_snooze_unparseable_duration(temp_data_dir):
     # No tasks snoozed
     assert len(sched.cache) == 0
     assert len(sched.cache) == 0
+
+
+# sched001 V30 — /reschedule command and reschedule_task() helper
+
+@pytest.mark.asyncio
+async def test_scheduler_reschedule_task_sets_new_time(temp_data_dir):
+    """reschedule_task() updates the fire time of matching tasks to the given datetime."""
+    sched = make_scheduler(temp_data_dir)
+    original_iso = "2030-06-15T10:00:00Z"
+    await sched.add_task(subject="dentist appointment", time_str=original_iso)
+
+    new_dt = datetime.datetime(2030, 9, 1, 14, 0, 0, tzinfo=datetime.timezone.utc)
+    result = await sched.reschedule_task("dentist", new_dt)
+
+    assert "Rescheduled" in result
+    assert "dentist appointment" in result
+    assert len(sched.cache) == 1
+    from dateutil import parser as dtp
+    saved_time = dtp.parse(sched.cache[0]["time"])
+    assert abs((saved_time - new_dt).total_seconds()) < 5
+
+
+@pytest.mark.asyncio
+async def test_scheduler_reschedule_no_match(temp_data_dir):
+    """reschedule_task() returns 'no tasks found' when keyword doesn't match."""
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="gym session", time_str="2030-07-01T08:00:00Z")
+
+    new_dt = datetime.datetime(2030, 8, 1, 9, 0, 0, tzinfo=datetime.timezone.utc)
+    result = await sched.reschedule_task("dentist", new_dt)
+    assert "No tasks found" in result
+    # Original time unchanged
+    assert sched.cache[0]["time"] == "2030-07-01T08:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_telegram_reschedule_no_args():
+    """/reschedule with no arguments returns a usage hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    deps = {}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "reschedule", "command_args": "",
+           "chat_id": "123", "text": "/reschedule"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Usage" in sent_text or "usage" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_reschedule_absolute_date(temp_data_dir):
+    """/reschedule dentist 2030-09-01 sets the task to the given date."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="dentist checkup", time_str="2030-06-15T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "reschedule",
+           "command_args": "dentist 2030-09-01",
+           "chat_id": "123", "text": "/reschedule dentist 2030-09-01"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    from dateutil import parser as dtp
+    new_time = dtp.parse(sched.cache[0]["time"])
+    assert new_time.year == 2030
+    assert new_time.month == 9
+    assert new_time.day == 1
+
+
+@pytest.mark.asyncio
+async def test_telegram_reschedule_relative_duration(temp_data_dir):
+    """/reschedule gym 2h sets the gym task to now + 2h."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="gym session", time_str="2030-07-01T08:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    before = datetime.datetime.now(datetime.timezone.utc)
+    msg = {"is_command": True, "command": "reschedule",
+           "command_args": "gym 2h",
+           "chat_id": "123", "text": "/reschedule gym 2h"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    from dateutil import parser as dtp
+    new_time = dtp.parse(sched.cache[0]["time"])
+    expected_min = before + datetime.timedelta(hours=2)
+    assert abs((new_time - expected_min).total_seconds()) < 10
+
+
+@pytest.mark.asyncio
+async def test_telegram_reschedule_unparseable(temp_data_dir):
+    """/reschedule with an unparseable time returns an error hint without changing the task."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="dentist checkup", time_str="2030-06-15T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "reschedule",
+           "command_args": "dentist someday",
+           "chat_id": "123", "text": "/reschedule dentist someday"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "parse" in sent_text.lower() or "Try" in sent_text
+    # Task time unchanged
+    assert sched.cache[0]["time"] == "2030-06-15T10:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_telegram_reschedule_multi_word_keyword(temp_data_dir):
+    """/reschedule multi-word keyword with date works correctly."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="team standup", time_str="2030-06-15T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "reschedule",
+           "command_args": "team standup 2030-10-01",
+           "chat_id": "123", "text": "/reschedule team standup 2030-10-01"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    from dateutil import parser as dtp
+    new_time = dtp.parse(sched.cache[0]["time"])
+    assert new_time.month == 10

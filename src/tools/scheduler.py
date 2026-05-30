@@ -205,6 +205,32 @@ class AsyncScheduler:
             return f"Snoozed '{matches[0]['subject']}' by {delta_display} → {new_display} UTC."
         return f"Snoozed {len(matches)} task(s) matching '{keyword}' by {delta_display}."
 
+    async def reschedule_task(self, keyword: str, new_time: "datetime.datetime") -> str:
+        """Set all tasks matching keyword to a new absolute fire time.
+
+        Args:
+            keyword: Partial match on subject (case-insensitive).
+            new_time: New UTC-aware datetime to fire at.
+
+        Returns:
+            Human-readable result string.
+        """
+        needle = keyword.lower()
+        matches = [e for e in self.cache if needle in e.get("subject", "").lower()]
+        if not matches:
+            return f"No tasks found matching '{keyword}'."
+
+        new_iso = new_time.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        for task in matches:
+            task["time"] = new_iso
+
+        await self._save_schedule_async()
+
+        new_display = new_iso[:16].replace("T", " ")
+        if len(matches) == 1:
+            return f"Rescheduled '{matches[0]['subject']}' → {new_display} UTC."
+        return f"Rescheduled {len(matches)} task(s) matching '{keyword}' → {new_display} UTC."
+
     def get_upcoming_summary(self, limit=3) -> str:
         """Sync method for the LLM to 'see' the calendar context."""
         if not self.cache:
