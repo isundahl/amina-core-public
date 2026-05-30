@@ -2423,3 +2423,129 @@ async def test_telegram_command_cancel_no_args():
     assert result is True
     sent_text = mock_bot.send_message.call_args[0][0]
     assert "Usage" in sent_text or "usage" in sent_text
+
+
+# ── sched001 V28: /remind command ────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_telegram_remind_no_args():
+    """/remind with no arguments returns a usage hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    deps = {}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "remind", "command_args": "",
+           "chat_id": "123", "text": "/remind"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Usage" in sent_text or "usage" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_remind_relative_hours(temp_data_dir):
+    """/remind in 2h <subject> schedules a task ~2 hours from now."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "remind", "command_args": "in 2h call dentist",
+           "chat_id": "123", "text": "/remind in 2h call dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    assert len(sched.cache) == 1
+    task = sched.cache[0]
+    assert task["subject"] == "call dentist"
+    assert task["type"] == "reminder"
+    # Scheduled time should be approximately 2 hours from now
+    from dateutil import parser as dtp
+    now = datetime.datetime.now(datetime.timezone.utc)
+    task_time = dtp.parse(task["time"])
+    delta = task_time - now
+    assert 1.5 * 3600 < delta.total_seconds() < 2.5 * 3600
+
+
+@pytest.mark.asyncio
+async def test_telegram_remind_absolute_time(temp_data_dir):
+    """/remind <absolute-time> <subject> schedules at the given time."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    # Use an explicit far-future ISO time to avoid timezone edge cases
+    future_iso = "2030-06-15T14:00:00Z"
+    msg = {"is_command": True, "command": "remind",
+           "command_args": f"{future_iso} team standup",
+           "chat_id": "123", "text": f"/remind {future_iso} team standup"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    assert len(sched.cache) == 1
+    assert sched.cache[0]["subject"] == "team standup"
+
+
+@pytest.mark.asyncio
+async def test_telegram_remind_tomorrow(temp_data_dir):
+    """/remind tomorrow 9am <subject> schedules on the next calendar day."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "remind",
+           "command_args": "tomorrow 9am gym session",
+           "chat_id": "123", "text": "/remind tomorrow 9am gym session"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    assert len(sched.cache) == 1
+    task = sched.cache[0]
+    assert task["subject"] == "gym session"
+    from dateutil import parser as dtp
+    task_time = dtp.parse(task["time"])
+    # Use local tomorrow date to match the implementation's datetime.date.today() logic
+    tomorrow_date = datetime.date.today() + datetime.timedelta(days=1)
+    assert task_time.date() == tomorrow_date
+
+
+@pytest.mark.asyncio
+async def test_telegram_remind_unparseable(temp_data_dir):
+    """/remind with unparseable time should return an error hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "remind",
+           "command_args": "sometime do laundry",
+           "chat_id": "123", "text": "/remind sometime do laundry"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "parse" in sent_text.lower() or "Try" in sent_text
+    # No task should have been added
+    assert len(sched.cache) == 0

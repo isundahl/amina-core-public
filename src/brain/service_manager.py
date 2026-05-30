@@ -3,6 +3,7 @@ import datetime
 import importlib
 import logging
 import random
+import re
 import json
 import os
 import time
@@ -19,6 +20,80 @@ import src.tools.comfyui.comfy_ltx as comfy_ltx
 from src.tools.personaplex_manager import PersonaPlexManager
 
 logger = logging.getLogger("Amina.ServiceManager")
+
+
+def _parse_remind_args(args: str):
+    """Split '/remind <time> <subject>' args into (iso_time_str, subject).
+
+    Handles:
+    - "in Xh/Xm <subject>"   relative offsets
+    - "tomorrow HH:MM <sub>" day-relative
+    - "<time_token(s)> <sub>" absolute times via dateutil
+
+    Returns (None, None) when no valid future time is found.
+    """
+    from dateutil import parser as dtp
+
+    args = args.strip()
+    if not args:
+        return None, None
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+    # "in Xh" or "in Xm" relative patterns
+    rel_match = re.match(
+        r"^in\s+(\d+)\s*(h(?:ours?)?|m(?:in(?:utes?)?)?)[\s,]+(.+)$",
+        args, re.IGNORECASE
+    )
+    if rel_match:
+        amount = int(rel_match.group(1))
+        unit = rel_match.group(2)[0].lower()
+        subject = rel_match.group(3).strip()
+        delta = datetime.timedelta(
+            hours=amount if unit == "h" else 0,
+            minutes=amount if unit == "m" else 0,
+        )
+        target = now_utc + delta
+        return target.isoformat().replace("+00:00", "Z"), subject
+
+    # "tomorrow HH:MM <subject>"
+    tomorrow_match = re.match(
+        r"^tomorrow\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)[\s,]+(.+)$",
+        args, re.IGNORECASE
+    )
+    if tomorrow_match:
+        time_part = tomorrow_match.group(1).strip()
+        subject = tomorrow_match.group(2).strip()
+        tomorrow_date = datetime.date.today() + datetime.timedelta(days=1)
+        try:
+            parsed = dtp.parse(f"{tomorrow_date.isoformat()} {time_part}")
+            if parsed.tzinfo is None:
+                parsed = parsed.astimezone()
+            target = parsed.astimezone(datetime.timezone.utc)
+            if target > now_utc:
+                return target.isoformat().replace("+00:00", "Z"), subject
+        except Exception:
+            pass
+
+    # Progressive prefix: try 1-4 tokens as the time phrase
+    tokens = args.split()
+    for n in range(1, min(5, len(tokens))):
+        prefix = " ".join(tokens[:n])
+        subject = " ".join(tokens[n:]).strip()
+        if not subject:
+            continue
+        try:
+            parsed = dtp.parse(prefix)
+            if parsed.tzinfo is None:
+                parsed = parsed.astimezone()
+            target = parsed.astimezone(datetime.timezone.utc)
+            if target > now_utc:
+                return target.isoformat().replace("+00:00", "Z"), subject
+        except Exception:
+            pass
+
+    return None, None
+
 
 class ServiceManager:
     # VRAM-heavy services that can only run one-at-a-time or conflict with each other
@@ -1130,6 +1205,7 @@ class ServiceManager:
                 "/stats - Hardware stats (VRAM, CPU, RAM)\n"
                 "/summary - Recent activity summary\n"
                 "/tasks - List upcoming scheduled tasks\n"
+                "/remind <time> <description> - Schedule a reminder\n"
                 "/cancel <keyword> - Cancel scheduled task(s) by keyword\n"
                 "/help - Show this message"
             )
@@ -1237,6 +1313,38 @@ class ServiceManager:
                 await telegram_bot.send_message(result, chat_id=chat_id)
             except Exception as e:
                 await telegram_bot.send_message(f"Error cancelling task: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "remind":
+            raw_args = msg.get("command_args", "").strip()
+            if not raw_args:
+                await telegram_bot.send_message(
+                    "Usage: /remind <time> <description>\n"
+                    "Examples:\n"
+                    "  /remind 3pm check email\n"
+                    "  /remind tomorrow 9am gym\n"
+                    "  /remind in 2h call dentist",
+                    chat_id=chat_id,
+                )
+                return True
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler:
+                    await telegram_bot.send_message("Scheduler not loaded.", chat_id=chat_id)
+                    return True
+                time_str, subject = _parse_remind_args(raw_args)
+                if not time_str or not subject:
+                    await telegram_bot.send_message(
+                        "Couldn't parse time. Try: /remind 3pm check email",
+                        chat_id=chat_id,
+                    )
+                    return True
+                result = await scheduler.add_task(
+                    subject=subject, time_str=time_str, task_type="reminder"
+                )
+                await telegram_bot.send_message(result, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error scheduling reminder: {e}", chat_id=chat_id)
             return True
 
         # Unknown command — let it fall through to brain as regular text
