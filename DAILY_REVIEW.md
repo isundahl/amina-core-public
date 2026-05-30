@@ -1,3 +1,57 @@
+# Review - 2026-05-30 (Two Hundred and Forty-Seventh Review)
+
+## Changes Made
+
+### sched001 V29 — Telegram `/snooze` command (`src/tools/scheduler.py`, `src/brain/service_manager.py`)
+
+Push an existing scheduled task's fire time forward directly from Telegram without talking to the brain:
+
+- **`_parse_snooze_delta(delta_str)`** — new module-level helper in `service_manager.py`. Parses duration strings into a `timedelta`: single-unit (`1h`, `30m`, `2d`) and compound (`1h30m`). Accepts an optional `"in "` prefix. Returns `None` for non-duration strings.
+
+- **`AsyncScheduler.snooze_task(keyword, delta)`** — new async method in `scheduler.py`. Finds all cache entries where `keyword` is a case-insensitive substring of `subject`, adds `delta` to each `time`, saves, and returns a human-readable confirmation (e.g. `"Snoozed 'dentist checkup' by 1h → 2030-08-10 15:00 UTC."`).
+
+- **`/snooze <keyword> <time>`** in `_handle_telegram_command` — tries the last 1–2 whitespace tokens as the duration; everything before is the keyword. Returns usage hint on no-args or unparseable input.
+
+- **`/help`** updated to list `/snooze`.
+
+- 10 new tests:
+  - 4 unit tests for `_parse_snooze_delta` (hours, minutes, compound, days, invalid)
+  - 2 unit tests for `snooze_task` (matching task pushed forward, no-match returns message)
+  - 4 Telegram command tests (no-args usage hint, keyword+duration end-to-end, unparseable duration error)
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+Packages upgraded by Ian this session: fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0, cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4. All pinned packages (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V29 — Telegram `/snooze` push-forward command. Still in-progress.
+
+## Test Results
+
+```
+1686 passed, 9 deselected in 68.50s
+```
+
+10 new tests. No regressions. Count up from 1676 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` requires `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1.
+2. **sched001 V30**: `/reschedule <keyword> <time>` — set an absolute new fire time (vs relative snooze).
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Video generator V4**: Multiple-clip batch generation — queue several LTX runs and auto-concat.
+
+---
+
 # Review - 2026-05-29 (Two Hundred and Forty-Sixth Review)
 
 ## Changes Made
