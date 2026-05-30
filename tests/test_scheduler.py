@@ -2548,4 +2548,148 @@ async def test_telegram_remind_unparseable(temp_data_dir):
     sent_text = mock_bot.send_message.call_args[0][0]
     assert "parse" in sent_text.lower() or "Try" in sent_text
     # No task should have been added
+
+
+# ---------------------------------------------------------------------------
+# sched001 V29 — /snooze command and _parse_snooze_delta helper
+# ---------------------------------------------------------------------------
+
+def test_parse_snooze_delta_hours():
+    """'1h' parses to a 1-hour timedelta."""
+    from src.brain.service_manager import _parse_snooze_delta
+    d = _parse_snooze_delta("1h")
+    assert d is not None
+    assert d.total_seconds() == 3600
+
+
+def test_parse_snooze_delta_minutes():
+    """'30m' parses to a 30-minute timedelta."""
+    from src.brain.service_manager import _parse_snooze_delta
+    d = _parse_snooze_delta("30m")
+    assert d is not None
+    assert d.total_seconds() == 1800
+
+
+def test_parse_snooze_delta_compound():
+    """'1h30m' parses to a 90-minute timedelta."""
+    from src.brain.service_manager import _parse_snooze_delta
+    d = _parse_snooze_delta("1h30m")
+    assert d is not None
+    assert d.total_seconds() == 5400
+
+
+def test_parse_snooze_delta_days():
+    """'2d' parses to a 2-day timedelta."""
+    from src.brain.service_manager import _parse_snooze_delta
+    d = _parse_snooze_delta("2d")
+    assert d is not None
+    assert d.total_seconds() == 2 * 86400
+
+
+def test_parse_snooze_delta_invalid():
+    """Non-duration strings return None."""
+    from src.brain.service_manager import _parse_snooze_delta
+    assert _parse_snooze_delta("dentist") is None
+    assert _parse_snooze_delta("") is None
+    assert _parse_snooze_delta("asap") is None
+
+
+@pytest.mark.asyncio
+async def test_scheduler_snooze_task_pushes_time(temp_data_dir):
+    """snooze_task() increments the fire time of matching tasks."""
+    sched = make_scheduler(temp_data_dir)
+    original_iso = "2030-06-15T10:00:00Z"
+    await sched.add_task(subject="dentist appointment", time_str=original_iso)
+
+    delta = datetime.timedelta(hours=2)
+    result = await sched.snooze_task("dentist", delta)
+
+    assert "Snoozed" in result
+    assert len(sched.cache) == 1
+    from dateutil import parser as dtp
+    new_time = dtp.parse(sched.cache[0]["time"])
+    expected = dtp.parse(original_iso) + delta
+    assert abs((new_time - expected).total_seconds()) < 5
+
+
+@pytest.mark.asyncio
+async def test_scheduler_snooze_no_match(temp_data_dir):
+    """snooze_task() returns 'not found' message when keyword doesn't match."""
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task(subject="gym session", time_str="2030-07-01T08:00:00Z")
+
+    result = await sched.snooze_task("dentist", datetime.timedelta(hours=1))
+    assert "No tasks found" in result
+    # Unchanged
+    assert sched.cache[0]["time"] == "2030-07-01T08:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_telegram_snooze_no_args():
+    """/snooze with no arguments returns a usage hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    deps = {}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "snooze", "command_args": "",
+           "chat_id": "123", "text": "/snooze"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Usage" in sent_text or "usage" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_snooze_keyword_and_duration(temp_data_dir):
+    """/snooze dentist 1h pushes the matching task forward by 1 hour."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    original_iso = "2030-08-10T14:00:00Z"
+    await sched.add_task(subject="dentist checkup", time_str=original_iso)
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "snooze",
+           "command_args": "dentist 1h",
+           "chat_id": "123", "text": "/snooze dentist 1h"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    from dateutil import parser as dtp
+    new_time = dtp.parse(sched.cache[0]["time"])
+    expected = dtp.parse(original_iso) + datetime.timedelta(hours=1)
+    assert abs((new_time - expected).total_seconds()) < 5
+
+
+@pytest.mark.asyncio
+async def test_telegram_snooze_unparseable_duration(temp_data_dir):
+    """/snooze with an unrecognised duration returns an error hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "snooze",
+           "command_args": "meeting asap",
+           "chat_id": "123", "text": "/snooze meeting asap"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "parse" in sent_text.lower() or "Try" in sent_text
+    # No tasks snoozed
+    assert len(sched.cache) == 0
     assert len(sched.cache) == 0

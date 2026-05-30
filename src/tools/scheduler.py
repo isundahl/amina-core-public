@@ -169,6 +169,42 @@ class AsyncScheduler:
             return f"Cancelled {removed} task(s) matching '{subject_or_id}'."
         return f"No tasks found matching '{subject_or_id}'."
 
+    async def snooze_task(self, keyword: str, delta: datetime.timedelta) -> str:
+        """Push all tasks matching keyword forward by delta.
+
+        Args:
+            keyword: Partial match on subject (case-insensitive).
+            delta: How far to push the fire time into the future.
+
+        Returns:
+            Human-readable result string.
+        """
+        needle = keyword.lower()
+        matches = [e for e in self.cache if needle in e.get("subject", "").lower()]
+        if not matches:
+            return f"No tasks found matching '{keyword}'."
+
+        hours, remainder = divmod(int(delta.total_seconds()), 3600)
+        minutes = remainder // 60
+        if hours and minutes:
+            delta_display = f"{hours}h {minutes}m"
+        elif hours:
+            delta_display = f"{hours}h"
+        else:
+            delta_display = f"{minutes}m"
+
+        for task in matches:
+            old_time = parser.parse(task["time"])
+            new_time = old_time + delta
+            task["time"] = new_time.isoformat().replace("+00:00", "Z")
+
+        await self._save_schedule_async()
+
+        if len(matches) == 1:
+            new_display = matches[0]["time"][:16].replace("T", " ")
+            return f"Snoozed '{matches[0]['subject']}' by {delta_display} → {new_display} UTC."
+        return f"Snoozed {len(matches)} task(s) matching '{keyword}' by {delta_display}."
+
     def get_upcoming_summary(self, limit=3) -> str:
         """Sync method for the LLM to 'see' the calendar context."""
         if not self.cache:

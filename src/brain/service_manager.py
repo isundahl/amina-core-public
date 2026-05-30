@@ -95,6 +95,38 @@ def _parse_remind_args(args: str):
     return None, None
 
 
+def _parse_snooze_delta(delta_str: str):
+    """Parse a duration string like '1h', '30m', '2h30m', '1d' into a timedelta.
+
+    Accepts optional leading 'in '. Returns None if no valid positive duration found.
+    """
+    delta_str = delta_str.strip().lower()
+    if delta_str.startswith("in "):
+        delta_str = delta_str[3:].strip()
+
+    total = datetime.timedelta()
+    found = False
+    for match in re.finditer(
+        r'(\d+)\s*(d(?:ays?)?|h(?:ours?)?|m(?:in(?:utes?)?)?|s(?:ec(?:onds?)?)?)',
+        delta_str
+    ):
+        amount = int(match.group(1))
+        unit = match.group(2)[0]
+        found = True
+        if unit == 'd':
+            total += datetime.timedelta(days=amount)
+        elif unit == 'h':
+            total += datetime.timedelta(hours=amount)
+        elif unit == 'm':
+            total += datetime.timedelta(minutes=amount)
+        elif unit == 's':
+            total += datetime.timedelta(seconds=amount)
+
+    if not found or total.total_seconds() <= 0:
+        return None
+    return total
+
+
 class ServiceManager:
     # VRAM-heavy services that can only run one-at-a-time or conflict with each other
     VRAM_SERVICES = {"composer", "image_gen", "video_gen", "personaplex"}
@@ -1206,6 +1238,7 @@ class ServiceManager:
                 "/summary - Recent activity summary\n"
                 "/tasks - List upcoming scheduled tasks\n"
                 "/remind <time> <description> - Schedule a reminder\n"
+                "/snooze <keyword> <time> - Push a task forward (e.g. /snooze dentist 1h)\n"
                 "/cancel <keyword> - Cancel scheduled task(s) by keyword\n"
                 "/help - Show this message"
             )
@@ -1345,6 +1378,49 @@ class ServiceManager:
                 await telegram_bot.send_message(result, chat_id=chat_id)
             except Exception as e:
                 await telegram_bot.send_message(f"Error scheduling reminder: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "snooze":
+            raw_args = msg.get("command_args", "").strip()
+            if not raw_args:
+                await telegram_bot.send_message(
+                    "Usage: /snooze <keyword> <time>\n"
+                    "Examples:\n"
+                    "  /snooze dentist 1h\n"
+                    "  /snooze meeting 30m\n"
+                    "  /snooze gym 2d",
+                    chat_id=chat_id,
+                )
+                return True
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler:
+                    await telegram_bot.send_message("Scheduler not loaded.", chat_id=chat_id)
+                    return True
+
+                tokens = raw_args.split()
+                delta = None
+                keyword = None
+                # Try last 1 or 2 tokens as the duration, rest is the keyword
+                for n in range(1, min(3, len(tokens))):
+                    candidate = " ".join(tokens[-n:])
+                    d = _parse_snooze_delta(candidate)
+                    if d is not None:
+                        delta = d
+                        keyword = " ".join(tokens[:-n]).strip()
+                        break
+
+                if delta is None or not keyword:
+                    await telegram_bot.send_message(
+                        "Couldn't parse. Try: /snooze dentist 1h",
+                        chat_id=chat_id,
+                    )
+                    return True
+
+                result = await scheduler.snooze_task(keyword, delta)
+                await telegram_bot.send_message(result, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error snoozing task: {e}", chat_id=chat_id)
             return True
 
         # Unknown command — let it fall through to brain as regular text
