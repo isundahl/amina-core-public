@@ -1,3 +1,63 @@
+# Review - 2026-05-30 (Two Hundred and Forty-Eighth Review)
+
+## Changes Made
+
+### sched001 V30 — Telegram `/reschedule` command (`src/tools/scheduler.py`, `src/brain/service_manager.py`)
+
+Set a task's fire time to a new absolute time directly from Telegram — the counterpart to `/snooze` (which adds a relative offset):
+
+- **`AsyncScheduler.reschedule_task(keyword, new_time)`** — new async method in `scheduler.py`. Finds all cache entries where `keyword` is a case-insensitive substring of `subject`, sets their `time` to `new_time` (UTC-aware datetime), saves, and returns confirmation (e.g. `"Rescheduled 'dentist appointment' → 2030-09-01 14:00 UTC."`).
+
+- **`/reschedule <keyword> <time>`** in `_handle_telegram_command` — tries trailing 1–4 whitespace tokens as the time phrase using two strategies:
+  1. **Relative** (e.g. `2h`, `30m`, `1d`) — parsed via `_parse_snooze_delta`, added to `now_utc`
+  2. **Absolute** (e.g. `tomorrow 3pm`, `2030-09-01`) — parsed via `dateutil.parser.parse`, must be in the future
+  - Everything before the matched time phrase becomes the keyword.
+  - Returns usage hint on no-args or unparseable input.
+
+- **`/help`** updated to list `/reschedule`.
+
+- 7 new tests:
+  - `reschedule_task` sets the new fire time correctly
+  - `reschedule_task` no-match returns message
+  - Telegram no-args usage hint
+  - Telegram absolute date (`2030-09-01`)
+  - Telegram relative duration (`2h`)
+  - Telegram unparseable input (task unchanged)
+  - Telegram multi-word keyword (`team standup 2030-10-01`)
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+Packages upgraded by Ian in prior session: fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0, cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4. All pinned packages (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V30 — Telegram `/reschedule` absolute-time command. Still in-progress.
+
+## Test Results
+
+```
+1693 passed, 9 deselected in 70.44s
+```
+
+7 new tests. No regressions. Count up from 1686 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` requires `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1 begins.
+2. **sched001 V31**: `/list` or `/tasks` improvements — show next-fire countdown ("in 2h 30m") alongside UTC times.
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Video generator V4**: Multiple-clip batch generation — queue several LTX runs and auto-concat.
+
+---
+
 # Review - 2026-05-30 (Two Hundred and Forty-Seventh Review)
 
 ## Changes Made

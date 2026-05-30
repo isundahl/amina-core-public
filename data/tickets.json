@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V29 (2026-05-30): Telegram /snooze command. _parse_snooze_delta() in service_manager.py parses '1h', '30m', '2d', '1h30m', optional 'in ' prefix. AsyncScheduler.snooze_task(keyword, delta) pushes matching tasks forward. /snooze handler splits args from the end (tries last 1-2 tokens as delta). /help updated. 10 new tests (4 unit for delta parser, 2 for snooze_task, 4 for Telegram command). Previous: V28 (2026-05-29): /remind command.",
+    "claude_note": "V30 (2026-05-30): Telegram /reschedule command. AsyncScheduler.reschedule_task(keyword, new_time) sets matching task fire times to an absolute datetime. /reschedule handler splits trailing 1-4 tokens as the time phrase (relative via _parse_snooze_delta OR absolute via dateutil), rest is keyword. /help updated. 7 new tests. Previous: V29 (2026-05-30): /snooze relative push-forward command.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-30T12:00:00.000000"
+    "updated": "2026-05-30T18:00:00.000000"
   }
 ]
