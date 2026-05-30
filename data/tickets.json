@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V27 (2026-05-29): Telegram /tasks and /cancel commands. /tasks lists all upcoming scheduler items sorted by time, showing [daily]/[weekly]/[monthly] repeat labels. /cancel <keyword> delegates to scheduler.cancel_task() and confirms. /help updated to include both. 4 new tests. Previous: V26 (2026-05-28): Telegram audio file support.",
+    "claude_note": "V28 (2026-05-29): Telegram /remind command. _parse_remind_args() handles 3 formats: 'in Xh/Xm <desc>' (relative), 'tomorrow HH:MM <desc>' (day-relative), '<time> <desc>' (absolute via dateutil). No-args and unparseable inputs return usage hints. /help updated. 5 new tests. Previous: V27 (2026-05-29): /tasks and /cancel commands.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-29T00:00:00.000000"
+    "updated": "2026-05-29T12:00:00.000000"
   }
 ]

@@ -1,3 +1,56 @@
+# Review - 2026-05-29 (Two Hundred and Forty-Sixth Review)
+
+## Changes Made
+
+### sched001 V28 — Telegram `/remind` command (`src/brain/service_manager.py`)
+
+Ian can now schedule reminders directly from Telegram without talking to the brain:
+
+- **`_parse_remind_args(args)`** — new module-level helper. Handles three formats:
+  - `"in Xh/Xm <description>"` — relative offset (e.g., "in 2h call dentist")
+  - `"tomorrow HH:MM <description>"` — next calendar day at a given time
+  - `"<time_token(s)> <description>"` — absolute time via `dateutil` progressive-prefix scan
+  Returns `(iso_time_str, subject)` or `(None, None)` when unparseable.
+
+- **`/remind <time> <description>`** in `_handle_telegram_command` — calls `_parse_remind_args`, then `scheduler.add_task()` with `task_type="reminder"`. Returns usage hint on no-args or unparseable input.
+
+- **`/help`** updated to list `/remind`.
+
+- 5 new tests: no-args usage hint, relative hours (`in 2h`), absolute ISO time, `tomorrow 9am`, unparseable input (no task created).
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+All packages current. Pinned set (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V28 — Telegram `/remind` quick-schedule. Still in-progress.
+
+## Test Results
+
+```
+1676 passed, 9 deselected in 68.16s
+```
+
+5 new tests. No regressions. Count up from 1671 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` still needs Ian to run `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1.
+2. **sched001 V29**: `/snooze <keyword> <time>` — push an existing task's fire time forward (e.g., `/snooze dentist 1h`).
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Run sync_public.bat**: Once Ian adds the public remote, push the first clean snapshot.
+
+---
+
 # Review - 2026-05-29 (Two Hundred and Forty-Fifth Review)
 
 ## Changes Made
