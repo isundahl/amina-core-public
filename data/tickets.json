@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V31 (2026-05-30): /tasks countdown. _format_countdown() module-level helper returns human-readable time until (or overdue) for a UTC-aware datetime. /tasks handler appends countdown in parens after each task timestamp. 7 new tests. Previous: V30 (2026-05-30): /reschedule absolute-time command.",
+    "claude_note": "V32 (2026-05-31): /tasks keyword filter. /tasks [keyword] now filters by case-insensitive substring match on subject. No-keyword behavior unchanged. Header shows 'Tasks matching X (N):' when filtered; 'No tasks matching X.' if no results. /help updated. 5 new tests. Previous: V31 (2026-05-30): /tasks countdown.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-30T18:00:00.000000"
+    "updated": "2026-05-31T09:00:00.000000"
   }
 ]

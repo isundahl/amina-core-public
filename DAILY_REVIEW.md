@@ -1,3 +1,53 @@
+# Review - 2026-05-31 (Two Hundred and Fiftieth Review)
+
+## Changes Made
+
+### sched001 V32 — `/tasks` keyword filter (`src/brain/service_manager.py`)
+
+`/tasks` now accepts an optional keyword to filter the output:
+
+- **`/tasks`** — lists all scheduled tasks (unchanged behavior)
+- **`/tasks <keyword>`** — lists only tasks whose subject contains `<keyword>` (case-insensitive substring match)
+- Header changes to `Tasks matching '<keyword>' (N):` when a filter is active
+- If no tasks match the keyword, returns `No tasks matching '<keyword>'.` (no empty list)
+- **`/help`** updated: `/tasks [keyword] - List upcoming scheduled tasks (optional filter)`
+- 5 new tests: match filter, no-match message, case-insensitive, no-keyword shows all, header includes keyword+count
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+Several packages have updates available but are not pinned or safety-critical:
+`aiohappyeyeballs`, `attrs`, `av`, `azure-core`, `click`, `diffusers`, `datasets`, etc.
+All pinned packages (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V32 — `/tasks` keyword filter. Still in-progress.
+
+## Test Results
+
+```
+1704 passed, 9 deselected in 55.32s
+```
+
+5 new tests. No regressions. Count up from 1699 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` requires `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **sched001 V33**: Telegram `/done <keyword>` — mark a one-off reminder task as completed without cancelling it (useful for tracking).
+2. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1 begins.
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Video generator V4**: Multiple-clip batch generation — queue several LTX runs and auto-concat.
+
+---
+
 # Review - 2026-05-30 (Two Hundred and Forty-Ninth Review)
 
 ## Changes Made
