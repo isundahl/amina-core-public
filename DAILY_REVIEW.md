@@ -1,3 +1,48 @@
+# Review - 2026-05-30 (Two Hundred and Forty-Ninth Review)
+
+## Changes Made
+
+### sched001 V31 — `/tasks` countdown (`src/brain/service_manager.py`)
+
+Each task in the `/tasks` Telegram response now shows how far away it fires (or how overdue it is):
+
+- **`_format_countdown(event_dt)`** — new module-level helper. Accepts a UTC-aware (or naive) datetime, computes offset from now, and returns a human-readable string: `"in 2h 30m"`, `"in 3d"`, `"in 45m"`, `"5m overdue"`.
+- **`/tasks` handler** updated to import `dateutil.parser` locally, parse each task's ISO timestamp, and append `(in Xh Ym)` in parentheses after the UTC time column.
+- **7 new tests**: 5 unit tests for `_format_countdown` (hours+minutes, days, minutes-only, overdue, timezone-naive), 1 integration test for `/tasks` countdown in output, 1 existing `/tasks` test extended to assert `(in ` appears.
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+All pinned packages (transformers, torch, numpy) untouched. Packages upgraded by Ian in prior session: fastapi 0.136.3, aiohttp 3.13.5, accelerate 1.13.0, cryptography 48.0.0, pydantic 2.13.4, uvicorn 0.48.0, requests 2.34.2, ddgs 9.14.4.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V31 — `/tasks` countdown. Still in-progress.
+
+## Test Results
+
+```
+1699 passed, 9 deselected in 66.49s
+```
+
+7 new tests. No regressions. Count up from 1693 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` requires `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1 begins.
+2. **sched001 V32**: `/tasks` improvements — filter by keyword (`/tasks meeting`) or status.
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Video generator V4**: Multiple-clip batch generation — queue several LTX runs and auto-concat.
+
+---
+
 # Review - 2026-05-30 (Two Hundred and Forty-Eighth Review)
 
 ## Changes Made

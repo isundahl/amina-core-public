@@ -481,7 +481,7 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V30 (2026-05-30): Telegram /reschedule command. AsyncScheduler.reschedule_task(keyword, new_time) sets matching task fire times to an absolute datetime. /reschedule handler splits trailing 1-4 tokens as the time phrase (relative via _parse_snooze_delta OR absolute via dateutil), rest is keyword. /help updated. 7 new tests. Previous: V29 (2026-05-30): /snooze relative push-forward command.",
+    "claude_note": "V31 (2026-05-30): /tasks countdown. _format_countdown() module-level helper returns human-readable time until (or overdue) for a UTC-aware datetime. /tasks handler appends countdown in parens after each task timestamp. 7 new tests. Previous: V30 (2026-05-30): /reschedule absolute-time command.",
     "created": "2026-04-10T12:00:00.000000",
     "updated": "2026-05-30T18:00:00.000000"
   }
