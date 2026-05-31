@@ -1264,7 +1264,7 @@ class ServiceManager:
                 "/status - Current state and active user\n"
                 "/stats - Hardware stats (VRAM, CPU, RAM)\n"
                 "/summary - Recent activity summary\n"
-                "/tasks - List upcoming scheduled tasks\n"
+                "/tasks [keyword] - List upcoming scheduled tasks (optional filter)\n"
                 "/remind <time> <description> - Schedule a reminder\n"
                 "/snooze <keyword> <time> - Push a task forward (e.g. /snooze dentist 1h)\n"
                 "/reschedule <keyword> <time> - Set a new fire time (e.g. /reschedule dentist tomorrow 3pm)\n"
@@ -1345,8 +1345,16 @@ class ServiceManager:
                     await telegram_bot.send_message("No scheduled tasks.", chat_id=chat_id)
                     return True
 
+                keyword = msg.get("command_args", "").strip().lower()
                 from dateutil import parser as dtp
                 sorted_tasks = sorted(scheduler.cache, key=lambda x: x.get("time", ""))
+                if keyword:
+                    sorted_tasks = [t for t in sorted_tasks if keyword in t.get("subject", "").lower()]
+                if not sorted_tasks:
+                    await telegram_bot.send_message(
+                        f"No tasks matching '{keyword}'.", chat_id=chat_id
+                    )
+                    return True
                 lines = []
                 for t in sorted_tasks:
                     repeat = t.get("repeat", "once")
@@ -1359,8 +1367,9 @@ class ServiceManager:
                     lines.append(
                         f"• {t['time'][:16].replace('T', ' ')}{countdown}{repeat_str}: {t['subject']}"
                     )
+                header = f"Tasks matching '{keyword}' ({len(sorted_tasks)}):" if keyword else f"Scheduled tasks ({len(sorted_tasks)}):"
                 await telegram_bot.send_message(
-                    f"Scheduled tasks ({len(sorted_tasks)}):\n" + "\n".join(lines),
+                    header + "\n" + "\n".join(lines),
                     chat_id=chat_id,
                 )
             except Exception as e:

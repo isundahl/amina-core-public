@@ -2918,3 +2918,136 @@ async def test_telegram_reschedule_multi_word_keyword(temp_data_dir):
     from dateutil import parser as dtp
     new_time = dtp.parse(sched.cache[0]["time"])
     assert new_time.month == 10
+
+
+# ---------------------------------------------------------------------------
+# sched001 V32 — /tasks keyword filter
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_telegram_tasks_keyword_filter_match(temp_data_dir):
+    """/tasks <keyword> should only list tasks whose subject contains the keyword."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Morning standup", "2030-01-01T09:00:00Z")
+    await sched.add_task("Buy groceries", "2030-01-02T10:00:00Z")
+    await sched.add_task("Evening standup", "2030-01-01T18:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "tasks",
+           "command_args": "standup", "chat_id": "123", "text": "/tasks standup"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Morning standup" in sent_text
+    assert "Evening standup" in sent_text
+    assert "Buy groceries" not in sent_text
+    assert "standup" in sent_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_telegram_tasks_keyword_filter_no_match(temp_data_dir):
+    """/tasks <keyword> with no matches should report a 'no tasks' message."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Morning standup", "2030-01-01T09:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "tasks",
+           "command_args": "dentist", "chat_id": "123", "text": "/tasks dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "dentist" in sent_text.lower()
+    assert "Morning standup" not in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_tasks_keyword_filter_case_insensitive(temp_data_dir):
+    """/tasks filter should be case-insensitive."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Team STANDUP", "2030-01-01T09:00:00Z")
+    await sched.add_task("Buy groceries", "2030-01-02T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "tasks",
+           "command_args": "standup", "chat_id": "123", "text": "/tasks standup"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Team STANDUP" in sent_text
+    assert "Buy groceries" not in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_tasks_no_keyword_lists_all(temp_data_dir):
+    """/tasks with no keyword still lists all tasks."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Morning standup", "2030-01-01T09:00:00Z")
+    await sched.add_task("Buy groceries", "2030-01-02T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "tasks",
+           "command_args": "", "chat_id": "123", "text": "/tasks"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Morning standup" in sent_text
+    assert "Buy groceries" in sent_text
+    assert "Scheduled tasks (2)" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_tasks_keyword_header_includes_keyword(temp_data_dir):
+    """/tasks <keyword> header should name the filter keyword."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Dentist appointment", "2030-03-15T14:00:00Z")
+    await sched.add_task("Buy groceries", "2030-03-16T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "tasks",
+           "command_args": "dentist", "chat_id": "123", "text": "/tasks dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "dentist" in sent_text.lower()
+    assert "(1)" in sent_text
+    assert "Dentist appointment" in sent_text
