@@ -51,7 +51,7 @@ del .gitignore.tmp
 git add .gitignore
 
 :: Commit
-git commit -m "sync: public branch — strip private files"
+git commit -m "Public branch sync V1.0"
 
 :: Push to public remote
 echo [sync] Pushing to public remote...
