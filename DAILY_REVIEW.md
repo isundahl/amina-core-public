@@ -1,3 +1,50 @@
+# Review - 2026-05-31 (Two Hundred and Fifty-First Review)
+
+## Changes Made
+
+### sched001 V33 — `/done` command with completion log (`src/tools/scheduler.py`, `src/brain/service_manager.py`)
+
+`/done <keyword>` marks matching tasks as completed — removes them from the active queue and records them in a persistent completion log:
+
+- **`AsyncScheduler.done_log`** — new `List[Dict]` field, loaded from `"done"` key in `schedule.json`. Persisted alongside `"calendar"` on every save.
+- **`AsyncScheduler.mark_done(keyword)`** — case-insensitive substring match; moves matching tasks to `done_log` with a `completed_at` UTC timestamp.
+- **`/done <keyword>`** Telegram command — calls `mark_done()` and replies with a confirmation. Usage hint sent when no keyword provided.
+- **`/help`** updated: `/done <keyword> - Mark task(s) as completed`
+- **6 new tests**: mark_done removes from cache, mark_done no-match, mark_done persists to file (reload test), /done no-args usage, /done keyword marks task, /done no-match reply.
+
+## Issues Found (Not Fixed)
+
+- None.
+
+## Dependency Status
+
+Packages upgraded by Ian in prior session (fastapi, aiohttp, accelerate, cryptography, pydantic, uvicorn, requests, ddgs). All pinned packages (transformers, torch, numpy) untouched.
+
+## Tickets Addressed
+
+- **sched001 (Autonomous scheduling)**: V33 — `/done` command with completion log. Still in-progress.
+
+## Test Results
+
+```
+1710 passed, 9 deselected in 63.94s
+```
+
+6 new tests. No regressions. Count up from 1704 (previous session).
+
+## Watch Items
+
+- `sync_public.bat` requires `git remote add public <url>` before first use.
+
+## Suggested Next Steps
+
+1. **sched001 V34**: Telegram `/history` — show the last N completed tasks from `done_log` (e.g. `/history 5`).
+2. **Story Mode V14**: Cover image — generate a title-page illustration before chapter 1 begins.
+3. **Desktop Agent V3**: Vision skill — agent takes screenshot to describe GUI state before each action.
+4. **Video generator V4**: Multiple-clip batch generation — queue several LTX runs and auto-concat.
+
+---
+
 # Review - 2026-05-31 (Two Hundred and Fiftieth Review)
 
 ## Changes Made

@@ -481,8 +481,8 @@
     "status": "in-progress",
     "author": "Ian",
     "recurring": false,
-    "claude_note": "V32 (2026-05-31): /tasks keyword filter. /tasks [keyword] now filters by case-insensitive substring match on subject. No-keyword behavior unchanged. Header shows 'Tasks matching X (N):' when filtered; 'No tasks matching X.' if no results. /help updated. 5 new tests. Previous: V31 (2026-05-30): /tasks countdown.",
+    "claude_note": "V33 (2026-05-31): /done command with completion log. /done <keyword> marks matching tasks as done — removes from active queue and stores in done_log (persisted to schedule.json as 'done' key) with completed_at timestamp. AsyncScheduler.mark_done(keyword) added. /help updated. 6 new tests. Previous: V32 (2026-05-31): /tasks keyword filter.",
     "created": "2026-04-10T12:00:00.000000",
-    "updated": "2026-05-31T09:00:00.000000"
+    "updated": "2026-05-31T12:00:00.000000"
   }
 ]
