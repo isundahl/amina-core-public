@@ -35,6 +35,8 @@ git rm --cached DAILY_REVIEW.md 2>nul
 git rm --cached CLAUDE.md 2>nul
 git rm --cached -r .claude/ 2>nul
 git rm --cached scripts/claude-daily-review.bat 2>nul
+git rm --cached data/tickets.json
+git rm --cached user_registry.json
 
 :: Replace voices_config.json with the sanitized example
 echo [sync] Replacing voices_config.json with example...
