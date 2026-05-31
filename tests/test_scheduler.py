@@ -2373,6 +2373,74 @@ async def test_telegram_command_tasks_lists_items(temp_data_dir):
     assert "Buy groceries" in sent_text
     assert "Morning standup" in sent_text
     assert "[daily]" in sent_text
+    # Each line should have a countdown in parentheses
+    assert "(in " in sent_text
+
+
+def test_format_countdown_future_hours():
+    """_format_countdown returns 'in Xh ...' for times ~2.5 hours away."""
+    from src.brain.service_manager import _format_countdown
+    now = datetime.datetime.now(datetime.timezone.utc)
+    future = now + datetime.timedelta(hours=2, minutes=30)
+    result = _format_countdown(future)
+    assert result.startswith("in 2h")
+
+
+def test_format_countdown_future_days():
+    """_format_countdown returns 'in Xd ...' for times more than a day away."""
+    from src.brain.service_manager import _format_countdown
+    now = datetime.datetime.now(datetime.timezone.utc)
+    future = now + datetime.timedelta(days=3, hours=5)
+    result = _format_countdown(future)
+    assert result.startswith("in 3d")
+
+
+def test_format_countdown_future_minutes_only():
+    """_format_countdown returns 'in Xm' for times less than 1 hour away."""
+    from src.brain.service_manager import _format_countdown
+    now = datetime.datetime.now(datetime.timezone.utc)
+    future = now + datetime.timedelta(minutes=45)
+    result = _format_countdown(future)
+    assert result.startswith("in ") and result.endswith("m")
+
+
+def test_format_countdown_overdue():
+    """_format_countdown returns 'Xm overdue' for past times."""
+    from src.brain.service_manager import _format_countdown
+    past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)
+    result = _format_countdown(past)
+    assert result == "10m overdue"
+
+
+def test_format_countdown_timezone_naive():
+    """_format_countdown treats timezone-naive datetimes as UTC."""
+    from src.brain.service_manager import _format_countdown
+    future = datetime.datetime.utcnow() + datetime.timedelta(hours=1)
+    result = _format_countdown(future)
+    assert result.startswith("in ")
+
+
+@pytest.mark.asyncio
+async def test_telegram_command_tasks_shows_countdown(temp_data_dir):
+    """/tasks output should include a countdown for each task."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Future meeting", "2030-06-01T10:00:00Z", repeat="once")
+
+    deps = {'scheduler': sched}
+    flags = {"services": True}
+    sm = ServiceManager(deps, router, flags)
+
+    msg = {"is_command": True, "command": "tasks", "chat_id": "123", "text": "/tasks"}
+    await sm._handle_telegram_command(mock_bot, msg)
+
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Future meeting" in sent_text
+    assert "(in " in sent_text
 
 
 @pytest.mark.asyncio

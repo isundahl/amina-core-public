@@ -127,6 +127,34 @@ def _parse_snooze_delta(delta_str: str):
     return total
 
 
+def _format_countdown(event_dt: datetime.datetime) -> str:
+    """Return human-readable time until (or since) event_dt.
+
+    Examples: 'in 2d 3h', 'in 45m', 'in 30s', '5m overdue'
+    """
+    if event_dt.tzinfo is None:
+        event_dt = event_dt.replace(tzinfo=datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    total = (event_dt - now).total_seconds()
+    overdue = total < 0
+    secs = abs(total)
+
+    days = int(secs // 86400)
+    hours = int((secs % 86400) // 3600)
+    minutes = int((secs % 3600) // 60)
+
+    if days > 0:
+        parts = f"{days}d {hours}h" if hours else f"{days}d"
+    elif hours > 0:
+        parts = f"{hours}h {minutes}m" if minutes else f"{hours}h"
+    elif minutes > 0:
+        parts = f"{minutes}m"
+    else:
+        parts = f"{int(secs)}s"
+
+    return f"{parts} overdue" if overdue else f"in {parts}"
+
+
 class ServiceManager:
     # VRAM-heavy services that can only run one-at-a-time or conflict with each other
     VRAM_SERVICES = {"composer", "image_gen", "video_gen", "personaplex"}
@@ -1317,12 +1345,20 @@ class ServiceManager:
                     await telegram_bot.send_message("No scheduled tasks.", chat_id=chat_id)
                     return True
 
+                from dateutil import parser as dtp
                 sorted_tasks = sorted(scheduler.cache, key=lambda x: x.get("time", ""))
                 lines = []
                 for t in sorted_tasks:
                     repeat = t.get("repeat", "once")
                     repeat_str = f" [{repeat}]" if repeat != "once" else ""
-                    lines.append(f"• {t['time'][:16].replace('T', ' ')}{repeat_str}: {t['subject']}")
+                    try:
+                        event_dt = dtp.parse(t["time"])
+                        countdown = f" ({_format_countdown(event_dt)})"
+                    except Exception:
+                        countdown = ""
+                    lines.append(
+                        f"• {t['time'][:16].replace('T', ' ')}{countdown}{repeat_str}: {t['subject']}"
+                    )
                 await telegram_bot.send_message(
                     f"Scheduled tasks ({len(sorted_tasks)}):\n" + "\n".join(lines),
                     chat_id=chat_id,
