@@ -3051,3 +3051,122 @@ async def test_telegram_tasks_keyword_header_includes_keyword(temp_data_dir):
     assert "dentist" in sent_text.lower()
     assert "(1)" in sent_text
     assert "Dentist appointment" in sent_text
+
+
+# ── sched001 V33 — /done command and mark_done() ─────────────────────────────
+
+@pytest.mark.asyncio
+async def test_scheduler_mark_done_removes_from_cache(temp_data_dir):
+    """mark_done() removes the matching task from cache and adds it to done_log."""
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Dentist appointment", "2030-03-01T08:00:00Z")
+    await sched.add_task("Buy groceries", "2030-03-02T10:00:00Z")
+
+    result = await sched.mark_done("dentist")
+
+    assert "done" in result.lower()
+    assert len(sched.cache) == 1
+    assert sched.cache[0]["subject"] == "Buy groceries"
+    assert len(sched.done_log) == 1
+    assert sched.done_log[0]["subject"] == "Dentist appointment"
+    assert "completed_at" in sched.done_log[0]
+
+
+@pytest.mark.asyncio
+async def test_scheduler_mark_done_no_match(temp_data_dir):
+    """mark_done() returns 'no tasks found' when keyword doesn't match."""
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Buy groceries", "2030-03-02T10:00:00Z")
+
+    result = await sched.mark_done("dentist")
+
+    assert "no tasks" in result.lower()
+    assert len(sched.cache) == 1
+
+
+@pytest.mark.asyncio
+async def test_scheduler_mark_done_persists_to_file(temp_data_dir):
+    """mark_done() saves done_log to schedule.json so it survives a reload."""
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Dentist appointment", "2030-03-01T08:00:00Z")
+    await sched.mark_done("dentist")
+
+    # Reload from disk: make_scheduler redirects the path but _load_cache_sync
+    # already ran at construction time, so manually reload after setting path.
+    sched2 = make_scheduler(temp_data_dir)
+    sched2._load_cache_sync()
+    assert len(sched2.done_log) == 1
+    assert sched2.done_log[0]["subject"] == "Dentist appointment"
+    assert len(sched2.cache) == 0
+
+
+@pytest.mark.asyncio
+async def test_telegram_done_no_args():
+    """/done without arguments returns a usage hint."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+    sched = MagicMock()
+    sched.cache = []
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "done", "command_args": "",
+           "chat_id": "123", "text": "/done"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "Usage" in sent_text or "usage" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_telegram_done_keyword_marks_task(temp_data_dir):
+    """/done <keyword> moves matching task from cache to done_log."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Dentist appointment", "2030-03-01T08:00:00Z")
+    await sched.add_task("Buy groceries", "2030-03-02T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "done", "command_args": "dentist",
+           "chat_id": "123", "text": "/done dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "done" in sent_text.lower() or "marked" in sent_text.lower()
+    assert len(sched.cache) == 1
+    assert len(sched.done_log) == 1
+
+
+@pytest.mark.asyncio
+async def test_telegram_done_no_match(temp_data_dir):
+    """/done <keyword> with no matching task reports nothing found."""
+    from src.brain.service_manager import ServiceManager
+    router = AsyncMock()
+    mock_bot = MagicMock()
+    mock_bot.send_message = AsyncMock()
+
+    sched = make_scheduler(temp_data_dir)
+    await sched.add_task("Buy groceries", "2030-03-02T10:00:00Z")
+
+    deps = {'scheduler': sched}
+    sm = ServiceManager(deps, router, {"services": True})
+
+    msg = {"is_command": True, "command": "done", "command_args": "dentist",
+           "chat_id": "123", "text": "/done dentist"}
+    result = await sm._handle_telegram_command(mock_bot, msg)
+
+    assert result is True
+    sent_text = mock_bot.send_message.call_args[0][0]
+    assert "no tasks" in sent_text.lower() or "not found" in sent_text.lower()
+    assert len(sched.cache) == 1
+    assert len(sched.done_log) == 0

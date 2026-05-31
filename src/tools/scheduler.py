@@ -20,6 +20,7 @@ class AsyncScheduler:
         
         # Cache the schedule in memory to reduce reads
         self.cache: List[Dict] = []
+        self.done_log: List[Dict] = []
         self._load_cache_sync()
 
     def _load_cache_sync(self):
@@ -31,19 +32,21 @@ class AsyncScheduler:
             with open(self.schedule_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 self.cache = data.get("calendar", [])
+                self.done_log = data.get("done", [])
         except Exception as e:
             logger.error(f"Failed to load schedule: {e}")
             self.cache = []
+            self.done_log = []
 
     async def _save_schedule_async(self):
         """Offloads the save operation to a thread to prevent blocking the event loop."""
         loop = asyncio.get_running_loop()
-        data = {"calendar": self.cache}
-        
+        data = {"calendar": self.cache, "done": self.done_log}
+
         def write_file():
             with open(self.schedule_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
-                
+
         await loop.run_in_executor(None, write_file)
 
     async def add_task(self, 
@@ -230,6 +233,31 @@ class AsyncScheduler:
         if len(matches) == 1:
             return f"Rescheduled '{matches[0]['subject']}' → {new_display} UTC."
         return f"Rescheduled {len(matches)} task(s) matching '{keyword}' → {new_display} UTC."
+
+    async def mark_done(self, keyword: str) -> str:
+        """Mark matching tasks as completed — removes from active queue and records in done log.
+
+        Args:
+            keyword: Case-insensitive substring to match against task subjects.
+
+        Returns:
+            Human-readable result string.
+        """
+        needle = keyword.lower()
+        matches = [e for e in self.cache if needle in e.get("subject", "").lower()]
+        if not matches:
+            return f"No tasks found matching '{keyword}'."
+
+        completed_at = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        for task in matches:
+            self.done_log.append({**task, "completed_at": completed_at})
+
+        self.cache = [e for e in self.cache if needle not in e.get("subject", "").lower()]
+        await self._save_schedule_async()
+
+        if len(matches) == 1:
+            return f"Marked '{matches[0]['subject']}' as done."
+        return f"Marked {len(matches)} task(s) matching '{keyword}' as done."
 
     def get_upcoming_summary(self, limit=3) -> str:
         """Sync method for the LLM to 'see' the calendar context."""

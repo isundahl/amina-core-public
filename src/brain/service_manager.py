@@ -1268,6 +1268,7 @@ class ServiceManager:
                 "/remind <time> <description> - Schedule a reminder\n"
                 "/snooze <keyword> <time> - Push a task forward (e.g. /snooze dentist 1h)\n"
                 "/reschedule <keyword> <time> - Set a new fire time (e.g. /reschedule dentist tomorrow 3pm)\n"
+                "/done <keyword> - Mark task(s) as completed\n"
                 "/cancel <keyword> - Cancel scheduled task(s) by keyword\n"
                 "/help - Show this message"
             )
@@ -1528,6 +1529,24 @@ class ServiceManager:
                 await telegram_bot.send_message(result, chat_id=chat_id)
             except Exception as e:
                 await telegram_bot.send_message(f"Error rescheduling task: {e}", chat_id=chat_id)
+            return True
+
+        elif cmd == "done":
+            args = msg.get("command_args", "").strip()
+            try:
+                scheduler = self.deps.get('scheduler')
+                if not scheduler:
+                    await telegram_bot.send_message("Scheduler not loaded.", chat_id=chat_id)
+                    return True
+                if not args:
+                    await telegram_bot.send_message(
+                        "Usage: /done <keyword>\nExample: /done dentist", chat_id=chat_id
+                    )
+                    return True
+                result = await scheduler.mark_done(args)
+                await telegram_bot.send_message(result, chat_id=chat_id)
+            except Exception as e:
+                await telegram_bot.send_message(f"Error marking task done: {e}", chat_id=chat_id)
             return True
 
         # Unknown command — let it fall through to brain as regular text
